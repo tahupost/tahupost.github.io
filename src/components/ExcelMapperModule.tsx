@@ -34,6 +34,7 @@ import {
   extractWorkbookSnapshot,
   formatWithExcelNumFmt,
 } from '../utils/excelFormulaEngine';
+import { patchXlsxBufferSurgically } from '../utils/xlsxSurgicalPatcher';
 import {
   AttendanceSession,
   Chapter,
@@ -1521,109 +1522,24 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setStatusMessage(null);
     setErrorMessage(null);
     try {
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(rawBuffer);
+      const recalculated = evaluateWorkbookFormulas(
+        workbookSnapshot,
+        allSheetInjections,
+      );
+      const {
+        buffer: outBuffer,
+        writtenCells,
+        touchedSheets,
+      } = await patchXlsxBufferSurgically(
+        rawBuffer,
+        allSheetInjections,
+        recalculated,
+      );
 
-      // Force Excel / LibreOffice / Sheets to recalculate all formulas on file open
-      wb.calcProperties = {
-        ...wb.calcProperties,
-        fullCalcOnLoad: true,
-      };
-
-      let writtenCells = 0;
-      const touchedSheets: string[] = [];
-
-      Object.entries(allSheetInjections).forEach(([sheetTitle, sheetMap]) => {
-        const ws = wb.getWorksheet(sheetTitle);
-        if (!ws) return;
-        const entries = Object.entries(sheetMap);
-        if (entries.length === 0) return;
-        entries.forEach(([address, val]) => {
-          const cell = ws.getCell(address);
-          const target = cell.isMerged && cell.master ? cell.master : cell;
-          target.value = val;
-          writtenCells += 1;
-        });
-        touchedSheets.push(sheetTitle);
-      });
-
-      if (writtenCells === 0 && !wb.getWorksheet(selectedSheet)) {
+      if (writtenCells === 0 && !sheetNames.includes(selectedSheet)) {
         throw new Error('Sheet tidak ditemukan di file Excel.');
       }
 
-      // Recalculate all formulas across all worksheets from post-injection values
-      try {
-        const postInjectSnapshot = extractWorkbookSnapshot(wb);
-        const recalculated = evaluateWorkbookFormulas(postInjectSnapshot, {});
-
-        // Collect formula metadata BEFORE mutating any cell so shared formula translations stay intact
-        interface PendingFormulaUpdate {
-          cell: ExcelJS.Cell;
-          formula: string;
-          isArray: boolean;
-          ref?: string;
-          result?: string | number | boolean;
-        }
-        const formulaUpdates: PendingFormulaUpdate[] = [];
-
-        wb.worksheets.forEach((ws) => {
-          const sheetResults = recalculated[ws.name] || {};
-          ws.eachRow({ includeEmpty: false }, (row) => {
-            row.eachCell({ includeEmpty: false }, (cell) => {
-              if (cell.type !== ExcelJS.ValueType.Formula) return;
-              let resolvedFormula = '';
-              try {
-                resolvedFormula = (cell.formula || '').trim().replace(/^=/, '');
-              } catch {
-                resolvedFormula = '';
-              }
-              if (!resolvedFormula) return;
-
-              const addr = cell.address.toUpperCase();
-              const rawVal =
-                typeof cell.value === 'object' && cell.value !== null
-                  ? (cell.value as { shareType?: string; ref?: string })
-                  : undefined;
-              const isArray = rawVal?.shareType === 'array';
-              const evalRes = sheetResults[addr];
-              const cleanResult =
-                evalRes !== undefined &&
-                evalRes !== null &&
-                !(typeof evalRes === 'string' && evalRes.startsWith('#'))
-                  ? evalRes
-                  : undefined;
-
-              formulaUpdates.push({
-                cell,
-                formula: resolvedFormula,
-                isArray,
-                ref: rawVal?.ref,
-                result: cleanResult,
-              });
-            });
-          });
-        });
-
-        formulaUpdates.forEach(({ cell, formula, isArray, ref, result }) => {
-          if (isArray) {
-            cell.value = {
-              formula,
-              shareType: 'array',
-              ...(ref ? { ref } : {}),
-              ...(result !== undefined ? { result } : {}),
-            } as ExcelJS.CellFormulaValue;
-          } else {
-            cell.value =
-              result !== undefined
-                ? { formula, result }
-                : { formula };
-          }
-        });
-      } catch (formulaErr) {
-        console.warn('Formula pre-calculation warning:', formulaErr);
-      }
-
-      const outBuffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([outBuffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });

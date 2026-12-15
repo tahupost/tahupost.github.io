@@ -70,13 +70,16 @@ export function useStickyTableScroll(
     };
 
     const handleWheel = (e: WheelEvent) => {
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientHeight : 1;
+      const dx = e.deltaX * unit;
+      const dy = e.deltaY * unit;
       const targetInThead = isInsideThead(e.target);
 
       // When cursor is over sticky header, never scroll table contents; scroll outer page vertically
       if (targetInThead) {
         e.preventDefault();
-        if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0) {
-          scrollOuterVertically(el, e.deltaY);
+        if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
+          scrollOuterVertically(el, dy);
         }
         return;
       }
@@ -89,8 +92,8 @@ export function useStickyTableScroll(
         wheelResetTimer = null;
       }, 140);
 
-      const absX = Math.abs(e.deltaX);
-      const absY = Math.abs(e.deltaY);
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
       if (absX === 0 && absY === 0) return;
 
       if (!wheelAxis) {
@@ -99,23 +102,23 @@ export function useStickyTableScroll(
 
       if (wheelAxis === 'x') {
         e.preventDefault();
-        if (e.deltaX !== 0) {
-          el.scrollLeft += e.deltaX;
+        if (dx !== 0) {
+          el.scrollLeft += dx;
         }
         return;
       }
 
       // Vertical axis locked: prevent any horizontal diagonal drift
-      const canScrollUp = e.deltaY < 0 && el.scrollTop > 0;
+      const canScrollUp = dy < 0 && el.scrollTop > 0;
       const canScrollDown =
-        e.deltaY > 0 && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight;
+        dy > 0 && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight;
 
       if (absX > 0) {
         e.preventDefault();
         if (canScrollUp || canScrollDown) {
-          el.scrollTop += e.deltaY;
+          el.scrollTop += dy;
         } else {
-          scrollOuterVertically(el, e.deltaY);
+          scrollOuterVertically(el, dy);
         }
       }
     };
