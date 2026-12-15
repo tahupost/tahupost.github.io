@@ -146,13 +146,37 @@ export interface AttendanceSummary {
   label: AttendanceLabel;
 }
 
+export type ExcelMappingKind =
+  | 'single_subject'
+  | 'col_series'
+  | 'row_series'
+  | 'combined_bab';
+
+export type NonTestSourceType = 'practice_avg' | 'attendance_score' | 'both_avg';
+
 export interface ExcelColumnMapping {
   id: string;
   dataKey: string;
   label: string;
-  excelColumn: string; // e.g., 'D', 'E' (for table mode)
-  targetCell: string; // e.g., 'G14' (for single_cells mode)
-  studentId?: string; // for single_cells mode
+  excelColumn: string; // e.g., 'D', 'E' (for table / series start column)
+  targetCell: string; // e.g., 'G14' (for single_cells / start cell)
+  studentId?: string; // legacy compatibility
+  sheetName?: string;
+  mappingKind?: ExcelMappingKind;
+  startRow?: number;
+  headerRow?: number;
+  valueStartRow?: number;
+  colStep?: number;
+  nonTestSource?: NonTestSourceType;
+  matchByColumn?: string;
+}
+
+export function stripBabPrefix(title: string): string {
+  const trimmed = title.trim();
+  const stripped = trimmed
+    .replace(/^bab\s*(?:[ivxlcdm]+|\d+)?\s*[:.\-–—]?\s*/i, '')
+    .trim();
+  return stripped || trimmed;
 }
 
 export interface ExcelMappingPreset {

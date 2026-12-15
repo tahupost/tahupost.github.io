@@ -1,10 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
+import {
+  getBodyCellCrosshairClass,
+  getCrosshairKind,
+  getHeaderCrosshairClass,
+  getStickyCellBgClass,
+  isColumnInCrosshair,
+  useStickyTableScroll,
+  useTableCrosshair,
+} from '../hooks/useTableInteractions';
 import {
   AttendanceSession,
   Chapter,
@@ -38,6 +47,9 @@ export const CombinedRecapModule: React.FC<Props> = ({
   weights,
   onChangeWeights,
 }) => {
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  useStickyTableScroll(tableScrollRef);
+  const { activeCell, selectCell } = useTableCrosshair();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Tuntas' | 'Tidak Tuntas'>('all');
   const [showWeights, setShowWeights] = useState(false);
@@ -292,47 +304,70 @@ export const CombinedRecapModule: React.FC<Props> = ({
 
       {/* Combined Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll">
+        <div
+          ref={tableScrollRef}
+          className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll"
+        >
           <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
             <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
               <tr className="bg-slate-100 dark:bg-slate-800">
-                <th className="sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px]">
+                <th
+                  className={`sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
+                >
                   No
                 </th>
-                <th className="sticky left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
+                <th
+                  className={`sticky left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+                >
                   Nama Siswa
                 </th>
-                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                <th
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}
+                >
                   H/I/S/A/B
                 </th>
-                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                <th
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}
+                >
                   Skor Hadir
                 </th>
-                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                <th
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}
+                >
                   Predikat Hadir
                 </th>
                 {chapters.map((ch, idx) => (
                   <th
                     key={ch.id}
-                    className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap"
+                    className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5 + idx))}`}
                     title={ch.title}
                   >
                     BAB {idx + 1}
                   </th>
                 ))}
-                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                <th
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5 + chapters.length))}`}
+                >
                   Rata Harian
                 </th>
-                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                <th
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 6 + chapters.length))}`}
+                >
                   UTS
                 </th>
-                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                <th
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 7 + chapters.length))}`}
+                >
                   UAS
                 </th>
-                <th className="py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50 dark:bg-teal-950">
+                <th
+                  className={`py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50 dark:bg-teal-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 8 + chapters.length))}`}
+                >
                   Nilai Akhir
                 </th>
-                <th className="py-3 px-3 text-center font-semibold whitespace-nowrap">
+                <th
+                  className={`py-3 px-3 text-center font-semibold whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 9 + chapters.length))}`}
+                >
                   Ketuntasan
                 </th>
               </tr>
@@ -348,68 +383,108 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row, idx) => (
-                  <tr
-                    key={row.student.id}
-                    className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                  >
-                    <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
-                      {idx + 1}
-                    </td>
-                    <td className="sticky left-[40px] z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {row.student.name}
-                      </p>
-                      <p className="text-[11px] font-mono text-slate-400 truncate">
-                        {row.student.nis || '-'}
-                      </p>
-                    </td>
-                    <td className="py-2 px-2.5 text-center font-mono text-xs text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
-                      {row.att.hadir}/{row.att.izin}/{row.att.sakit}/{row.att.alpa}/{row.att.bolos}
-                    </td>
-                    <td className="py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
-                      {row.att.score !== null ? `${row.att.score.toFixed(1)}%` : '-'}
-                    </td>
-                    <td className="py-2 px-2.5 text-center text-xs font-semibold border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
-                      {row.att.label}
-                    </td>
-                    {chapters.map((ch) => (
+                filteredRows.map((row, idx) => {
+                  const baseCol = 5 + chapters.length;
+                  const kind0 = getCrosshairKind(activeCell, idx, 0);
+                  const kind1 = getCrosshairKind(activeCell, idx, 1);
+
+                  return (
+                    <tr
+                      key={row.student.id}
+                      className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                    >
                       <td
-                        key={ch.id}
-                        className="py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800"
+                        onClick={() => selectCell(idx, 0, true)}
+                        className={`sticky left-0 z-10 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
                       >
-                        {row.chapterAvgs[ch.id] !== null ? row.chapterAvgs[ch.id] : '-'}
+                        {idx + 1}
                       </td>
-                    ))}
-                    <td className="py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
-                      {row.dailyAvg !== null ? row.dailyAvg : '-'}
-                    </td>
-                    <td className="py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800">
-                      {row.midAvg !== null ? row.midAvg : '-'}
-                    </td>
-                    <td className="py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800">
-                      {row.semAvg !== null ? row.semAvg : '-'}
-                    </td>
-                    <td className="py-2 px-3 text-center font-mono font-bold text-teal-800 dark:text-teal-300 border-r border-slate-100 dark:border-slate-800 bg-teal-50/40 dark:bg-teal-950/20">
-                      {row.finalScore !== null ? row.finalScore : '-'}
-                    </td>
-                    <td className="py-2 px-3 text-center">
-                      {row.completion === 'Belum Dinilai' ? (
-                        <span className="text-xs text-slate-400">-</span>
-                      ) : row.completion === 'Tuntas' ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Tuntas
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          Tidak Tuntas
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                      <td
+                        onClick={() => selectCell(idx, 1, true)}
+                        className={`sticky left-[40px] z-10 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                      >
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {row.student.name}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-400 truncate">
+                          {row.student.nis || '-'}
+                        </p>
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, 2, true)}
+                        className={`py-2 px-2.5 text-center font-mono text-xs text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
+                      >
+                        {row.att.hadir}/{row.att.izin}/{row.att.sakit}/{row.att.alpa}/{row.att.bolos}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, 3, true)}
+                        className={`py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 3))}`}
+                      >
+                        {row.att.score !== null ? `${row.att.score.toFixed(1)}%` : '-'}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, 4, true)}
+                        className={`py-2 px-2.5 text-center text-xs font-semibold border-r border-slate-100 dark:border-slate-800 whitespace-nowrap cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
+                      >
+                        {row.att.label}
+                      </td>
+                      {chapters.map((ch, cIdx) => {
+                        const colIdx = 5 + cIdx;
+                        return (
+                          <td
+                            key={ch.id}
+                            onClick={() => selectCell(idx, colIdx, true)}
+                            className={`py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                          >
+                            {row.chapterAvgs[ch.id] !== null ? row.chapterAvgs[ch.id] : '-'}
+                          </td>
+                        );
+                      })}
+                      <td
+                        onClick={() => selectCell(idx, baseCol, true)}
+                        className={`py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol))}`}
+                      >
+                        {row.dailyAvg !== null ? row.dailyAvg : '-'}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, baseCol + 1, true)}
+                        className={`py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 1))}`}
+                      >
+                        {row.midAvg !== null ? row.midAvg : '-'}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, baseCol + 2, true)}
+                        className={`py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 2))}`}
+                      >
+                        {row.semAvg !== null ? row.semAvg : '-'}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, baseCol + 3, true)}
+                        className={`py-2 px-3 text-center font-mono font-bold text-teal-800 dark:text-teal-300 border-r border-slate-100 dark:border-slate-800 bg-teal-50/40 dark:bg-teal-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 3))}`}
+                      >
+                        {row.finalScore !== null ? row.finalScore : '-'}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, baseCol + 4, true)}
+                        className={`py-2 px-3 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 4))}`}
+                      >
+                        {row.completion === 'Belum Dinilai' ? (
+                          <span className="text-xs text-slate-400">-</span>
+                        ) : row.completion === 'Tuntas' ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Tuntas
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            Tidak Tuntas
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

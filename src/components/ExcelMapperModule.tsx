@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import {
   BookmarkCheck,
@@ -20,15 +20,19 @@ import {
   saveExcelPreset,
   saveExcelTemplate,
 } from '../services/academicService';
+import { useDeleteConfirm } from '../context/DeleteConfirmContext';
+import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
   AttendanceSession,
   Chapter,
   CombinedWeights,
   ExcelColumnMapping,
+  ExcelMappingKind,
   ExcelMappingPreset,
   FIELD_LIMITS,
   LearningActivity,
+  NonTestSourceType,
   SchoolClass,
   Student,
   Subject,
@@ -37,6 +41,7 @@ import {
   createClientId,
   getCompletionStatus,
   getTodayIsoDate,
+  stripBabPrefix,
 } from '../types/academic';
 
 interface Props {
@@ -81,9 +86,46 @@ interface DetectedCell {
 interface DataOption {
   key: string;
   label: string;
-  group: string;
-  isMetadata?: boolean;
 }
+
+const SINGLE_SUBJECT_OPTIONS: DataOption[] = [
+  { key: 'meta:subjectName', label: 'Nama Mata Pelajaran' },
+  { key: 'meta:className', label: 'Nama Kelas' },
+  { key: 'meta:teacherName', label: 'Nama Guru Pengampu' },
+  { key: 'meta:kkm', label: 'KKM Mata Pelajaran' },
+  { key: 'meta:academicYear', label: 'Tahun Ajaran' },
+  { key: 'meta:homeroomTeacher', label: 'Wali Kelas' },
+  { key: 'meta:todayDate', label: 'Tanggal Hari Ini' },
+];
+
+const COL_SERIES_OPTIONS: DataOption[] = [
+  { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · Sheet Materi)' },
+  { key: 'series:materi', label: 'Materi (Judul BAB tanpa "BAB" · Sheet Materi)' },
+  { key: 'student:name', label: 'Nama Siswa (otomatis ke bawah)' },
+  { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Skor Kehadiran)' },
+  { key: 'midAvg', label: 'Rata-rata Nilai Mid Semester (UTS)' },
+  { key: 'semAvg', label: 'Rata-rata Nilai Semester (UAS)' },
+];
+
+const ROW_SERIES_OPTIONS: DataOption[] = [
+  { key: 'series:bab_titles', label: 'Judul BAB (tanpa "BAB" · kiri → kanan)' },
+  { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · kiri → kanan)' },
+  { key: 'series:activity_titles', label: 'Judul Aktivitas Pembelajaran (kiri → kanan)' },
+  { key: 'student:name', label: 'Nama Siswa (kiri → kanan)' },
+];
+
+const NON_TEST_SOURCE_OPTIONS: { value: NonTestSourceType; label: string }[] = [
+  { value: 'practice_avg', label: 'Rata-rata Nilai Aktivitas Label Praktik' },
+  { value: 'attendance_score', label: 'Skor Kehadiran (%)' },
+  { value: 'both_avg', label: 'Gabungan (Rata-rata Praktik & Skor Kehadiran)' },
+];
+
+const MODE_LABELS: { value: ExcelMappingKind; label: string }[] = [
+  { value: 'single_subject', label: 'Sel Tunggal (Mapel)' },
+  { value: 'col_series', label: 'Deret Kolom (Atas → Bawah)' },
+  { value: 'row_series', label: 'Deret Baris (Kiri → Kanan)' },
+  { value: 'combined_bab', label: 'Gabungan (BAB + Nilai)' },
+];
 
 function colNumberToLetter(colNum: number): string {
   let num = colNum;
@@ -98,7 +140,7 @@ function colNumberToLetter(colNum: number): string {
 
 function colLetterToNumber(letters: string): number {
   let num = 0;
-  const clean = letters.toUpperCase();
+  const clean = letters.toUpperCase().replace(/[^A-Z]/g, '');
   for (let i = 0; i < clean.length; i++) {
     num = num * 26 + (clean.charCodeAt(i) - 64);
   }
@@ -202,6 +244,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
   sessions,
   weights,
 }) => {
+  const { requestDelete } = useDeleteConfirm();
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  useStickyTableScroll(gridScrollRef);
+
   const [fileName, setFileName] = useState<string>('');
   const [rawBuffer, setRawBuffer] = useState<ArrayBuffer | null>(null);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
@@ -211,7 +257,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [rowHeights, setRowHeights] = useState<number[]>([]);
   const [selectedCell, setSelectedCell] = useState<DetectedCell | null>(null);
 
-  const [mode, setMode] = useState<'table' | 'single_cells'>('table');
+  // Sheet name-lookup cache for multi-sheet matchByColumn resolution
+  const [sheetRowsIndex, setSheetRowsIndex] = useState<Record<string, Record<string, Record<string, number>>>>({});
+
+  const [builderKind, setBuilderKind] = useState<ExcelMappingKind>('col_series');
   const [startRow, setStartRow] = useState<number>(2);
   const [matchByColumn, setMatchByColumn] = useState<string>('');
   const [mappings, setMappings] = useState<ExcelColumnMapping[]>([]);
@@ -225,71 +274,56 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Quick builder inputs (Admin)
-  const [newDataKey, setNewDataKey] = useState<string>('finalScore');
-  const [newExcelCol, setNewExcelCol] = useState<string>('D');
-  const [newTargetCell, setNewTargetCell] = useState<string>('D2');
-  const [newStudentId, setNewStudentId] = useState<string>('');
+  // Mode-specific builder inputs (Admin)
+  const [singleDataKey, setSingleDataKey] = useState<string>('meta:subjectName');
+  const [singleTargetCell, setSingleTargetCell] = useState<string>('C4');
+
+  const [colDataKey, setColDataKey] = useState<string>('student:name');
+  const [colLetterInput, setColLetterInput] = useState<string>('B');
+  const [colStartRow, setColStartRow] = useState<number>(8);
+  const [colMatchBy, setColMatchBy] = useState<string>('');
+  const [nonTestSource, setNonTestSource] = useState<NonTestSourceType>('practice_avg');
+
+  const [rowDataKey, setRowDataKey] = useState<string>('series:bab_titles');
+  const [rowStartCol, setRowStartCol] = useState<string>('D');
+  const [rowSeriesRow, setRowSeriesRow] = useState<number>(7);
+  const [rowColStep, setRowColStep] = useState<number>(1);
+
+  const [combinedStartCol, setCombinedStartCol] = useState<string>('D');
+  const [combinedHeaderRow, setCombinedHeaderRow] = useState<number>(7);
+  const [combinedValueStartRow, setCombinedValueStartRow] = useState<number>(8);
+  const [combinedColStep, setCombinedColStep] = useState<number>(1);
+  const [combinedMatchBy, setCombinedMatchBy] = useState<string>('');
 
   const kkm = subject.kkm || 75;
 
-  useEffect(() => {
-    if (students.length > 0 && !newStudentId) {
-      setNewStudentId(students[0].id);
-    }
-  }, [students, newStudentId]);
+  // Index cell text by sheet -> colLetter -> lowercase value -> rowNumber
+  const indexWorkbookSheets = async (buffer: ArrayBuffer) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    const indexMap: Record<string, Record<string, Record<string, number>>> = {};
 
-  const dataOptions = useMemo<DataOption[]>(() => {
-    const opts: DataOption[] = [
-      { key: 'meta:className', label: 'Nama Kelas', group: 'Info Kelas', isMetadata: true },
-      { key: 'meta:subjectName', label: 'Nama Mata Pelajaran', group: 'Info Kelas', isMetadata: true },
-      { key: 'meta:teacherName', label: 'Nama Guru Pengampu', group: 'Info Kelas', isMetadata: true },
-      { key: 'meta:todayDate', label: 'Tanggal Hari Ini', group: 'Info Kelas', isMetadata: true },
-
-      { key: 'student:nis', label: 'NIS Siswa', group: 'Identitas Siswa' },
-      { key: 'student:name', label: 'Nama Lengkap Siswa', group: 'Identitas Siswa' },
-
-      { key: 'att:hadir', label: 'Jumlah Hadir (H)', group: 'Kehadiran' },
-      { key: 'att:izin', label: 'Jumlah Izin (I)', group: 'Kehadiran' },
-      { key: 'att:sakit', label: 'Jumlah Sakit (S)', group: 'Kehadiran' },
-      { key: 'att:alpa', label: 'Jumlah Alpa (A)', group: 'Kehadiran' },
-      { key: 'att:bolos', label: 'Jumlah Bolos (B)', group: 'Kehadiran' },
-      { key: 'att:total', label: 'Total Pertemuan', group: 'Kehadiran' },
-      { key: 'att:score', label: 'Skor Kehadiran (%)', group: 'Kehadiran' },
-      { key: 'att:label', label: 'Predikat Kehadiran', group: 'Kehadiran' },
-    ];
-
-    chapters.forEach((ch, idx) => {
-      opts.push({
-        key: `chAvg:${ch.id}`,
-        label: `Rata-rata BAB ${idx + 1} (${ch.title})`,
-        group: 'Nilai Per BAB',
-      });
-      opts.push({
-        key: `chStatus:${ch.id}`,
-        label: `Ketuntasan BAB ${idx + 1}`,
-        group: 'Nilai Per BAB',
-      });
+    wb.worksheets.forEach((ws) => {
+      const sheetMap: Record<string, Record<string, number>> = {};
+      const maxR = Math.min(ws.actualRowCount || 20, 200);
+      const maxC = Math.min(ws.actualColumnCount || 10, 40);
+      for (let r = 1; r <= maxR; r++) {
+        const rowObj = ws.getRow(r);
+        for (let c = 1; c <= maxC; c++) {
+          const text = formatExcelCellValue(rowObj.getCell(c)).trim().toLowerCase();
+          if (!text) continue;
+          const colL = colNumberToLetter(c);
+          if (!sheetMap[colL]) sheetMap[colL] = {};
+          if (sheetMap[colL][text] === undefined) {
+            sheetMap[colL][text] = r;
+          }
+        }
+      }
+      indexMap[ws.name] = sheetMap;
     });
 
-    activities.forEach((act) => {
-      opts.push({
-        key: `act:${act.id}`,
-        label: `Nilai: ${act.title} (${act.activityType})`,
-        group: 'Aktivitas & Ujian Spesifik',
-      });
-    });
-
-    opts.push(
-      { key: 'dailyAvg', label: 'Rata-rata Nilai Harian', group: 'Rekap Nilai' },
-      { key: 'midAvg', label: 'Nilai Mid Semester (UTS)', group: 'Rekap Nilai' },
-      { key: 'semAvg', label: 'Nilai Semester (UAS)', group: 'Rekap Nilai' },
-      { key: 'finalScore', label: 'Nilai Akhir Gabungan', group: 'Rekap Nilai' },
-      { key: 'completionStatus', label: 'Status Ketuntasan Akhir', group: 'Rekap Nilai' },
-    );
-
-    return opts;
-  }, [chapters, activities]);
+    setSheetRowsIndex(indexMap);
+  };
 
   // Parse a sheet into precision Excel/Google Sheets grid with merged cells & real styling
   const inspectSheet = async (buffer: ArrayBuffer, targetSheetName: string) => {
@@ -298,7 +332,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
     const ws = wb.getWorksheet(targetSheetName);
     if (!ws) return;
 
-    // Determine exact bounding box including merges
     const mergesList: string[] = Array.isArray(ws.model?.merges) ? ws.model.merges : [];
     const mergeMasterMap = new Map<string, { rowSpan: number; colSpan: number }>();
     const coveredSet = new Set<string>();
@@ -356,7 +389,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const rowObj = ws.getRow(r);
       heights.push(rowObj.height ? Math.max(22, Math.round(rowObj.height * 1.33)) : 26);
 
-      const rowCells: DetectedCell[][] extends never ? never : DetectedCell[] = [];
+      const rowCells: DetectedCell[] = [];
       for (let c = 1; c <= detectedColCount; c++) {
         const colLetter = colNumberToLetter(c);
         const key = `${r}:${c}`;
@@ -446,11 +479,18 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
           const targetSheet = names.includes(tmpl.sheetName) ? tmpl.sheetName : names[0] || '';
           setSelectedSheet(targetSheet);
-          setMode(tmpl.mode);
           setStartRow(tmpl.startRow);
           setMatchByColumn(tmpl.matchByColumn || '');
-          setMappings(tmpl.mappings || []);
+          const loadedMappings = tmpl.mappings || [];
+          setMappings(loadedMappings);
+          const firstKind = loadedMappings[0]?.mappingKind;
+          if (firstKind) {
+            setBuilderKind(firstKind);
+          } else {
+            setBuilderKind(tmpl.mode === 'single_cells' ? 'single_subject' : 'col_series');
+          }
 
+          await indexWorkbookSheets(buffer);
           if (targetSheet) {
             await inspectSheet(buffer, targetSheet);
           }
@@ -460,6 +500,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
           setSheetNames([]);
           setSelectedSheet('');
           setGridRows([]);
+          setSheetRowsIndex({});
           setMappings([]);
         }
       } finally {
@@ -472,9 +513,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
     };
   }, [schoolClass.id, subject.id]);
 
-  // Compute student values
+  // Compute student values including non-test practice avg, attendance score, midAvg, semAvg, and per-chapter avg
   const studentComputedMap = useMemo(() => {
     const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
+    const practiceActs = activities.filter(
+      (a) =>
+        a.activityType === 'Tugas Praktik' ||
+        /praktik/i.test(a.customTypeLabel || ''),
+    );
     const midActs = activities.filter((a) => a.category === 'mid_semester');
     const semActs = activities.filter((a) => a.category === 'semester');
 
@@ -483,6 +529,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
     students.forEach((stu) => {
       const att = computeAttendanceSummary(stu.id, sessions);
       const stuScores = grades[stu.id] || {};
+      const practiceAvg = computeAverage(practiceActs.map((a) => stuScores[a.id]));
+      const nonTestBothAvg = computeAverage([practiceAvg, att.score]);
+
       const record: Record<string, string | number> = {
         'student:nis': stu.nis || '',
         'student:name': stu.name,
@@ -494,6 +543,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
         'att:total': att.totalMeetings,
         'att:score': att.score ?? '',
         'att:label': att.label,
+        practiceAvg: practiceAvg ?? '',
+        nonTestBothAvg: nonTestBothAvg ?? '',
       };
 
       chapters.forEach((ch) => {
@@ -546,17 +597,22 @@ export const ExcelMapperModule: React.FC<Props> = ({
     return map;
   }, [students, sessions, grades, chapters, activities, weights, kkm]);
 
-  const getMetadataValue = (key: string): string => {
+  const getMetadataValue = (key: string): string | number => {
     if (key === 'meta:className') return schoolClass.name;
     if (key === 'meta:subjectName') return subject.name;
     if (key === 'meta:teacherName') return subject.teacherName || '-';
+    if (key === 'meta:kkm') return kkm;
+    if (key === 'meta:academicYear') return schoolClass.academicYear;
+    if (key === 'meta:homeroomTeacher') return schoolClass.homeroomTeacher || '-';
     if (key === 'meta:todayDate') return getTodayIsoDate();
     return '';
   };
 
+  // Immediately upload & persist the Excel file even when no preset/mapping is saved yet
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!isAdmin) return;
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     setStatusMessage(null);
@@ -573,21 +629,51 @@ export const ExcelMapperModule: React.FC<Props> = ({
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer);
     const names = wb.worksheets.map((w) => w.name);
+    const initialSheet = names[0] || 'Sheet1';
 
     setFileName(file.name);
     setRawBuffer(buffer);
     setSheetNames(names);
-
-    const initialSheet = names[0] || '';
     setSelectedSheet(initialSheet);
     setSelectedCell(null);
-    if (initialSheet) {
-      await inspectSheet(buffer, initialSheet);
+
+    await indexWorkbookSheets(buffer);
+    if (names[0]) {
+      await inspectSheet(buffer, names[0]);
+    }
+
+    const base64 = arrayBufferToBase64(buffer);
+    if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
+      setErrorMessage(
+        'File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud, tetapi tetap aktif untuk pratinjau lokal.',
+      );
+      return;
+    }
+
+    setSavingTemplate(true);
+    try {
+      await saveExcelTemplate(schoolClass.id, subject.id, {
+        fileName: file.name,
+        fileBase64: base64,
+        sheetName: initialSheet,
+        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
+        startRow,
+        matchByColumn,
+        mappings,
+      });
+      setStatusMessage(
+        `File Excel "${file.name}" berhasil diunggah dan tersimpan otomatis walaupun belum ada preset.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal menyimpan file Excel ke cloud.',
+      );
+    } finally {
+      setSavingTemplate(false);
     }
   };
 
   const handleSheetChange = async (name: string) => {
-    if (!isAdmin) return;
     setSelectedSheet(name);
     setSelectedCell(null);
     if (rawBuffer && name) {
@@ -595,72 +681,277 @@ export const ExcelMapperModule: React.FC<Props> = ({
     }
   };
 
-  // Compute preview cell values map
-  const previewInjections = useMemo(() => {
-    const injections: Record<string, string | number> = {};
-    if (gridRows.length === 0) return injections;
+  // Compute all cell injections per sheet across the entire workbook
+  const allSheetInjections = useMemo(() => {
+    const bySheet: Record<string, Record<string, string | number>> = {};
+    if (sheetNames.length === 0 && !selectedSheet) return bySheet;
 
-    if (mode === 'table') {
-      const matchColClean = matchByColumn.trim().toUpperCase();
-      const rowByNameLower: Record<string, number> = {};
-      if (matchColClean) {
-        gridRows.forEach((row) => {
-          const matchedCell = row.find((c) => c.colLetter === matchColClean);
-          if (matchedCell && matchedCell.displayValue.trim()) {
-            rowByNameLower[matchedCell.displayValue.trim().toLowerCase()] =
-              matchedCell.rowNumber;
-          }
-        });
+    const put = (sheet: string, addr: string, val: string | number | undefined) => {
+      if (val === undefined || val === '') return;
+      if (!bySheet[sheet]) bySheet[sheet] = {};
+      bySheet[sheet][addr] = val;
+    };
+
+    const resolveStudentRow = (
+      sheet: string,
+      stu: Student,
+      idx: number,
+      baseRow: number,
+      matchCol: string,
+    ): number | null => {
+      const cleanCol = matchCol.trim().toUpperCase();
+      if (cleanCol) {
+        const lookup = sheetRowsIndex[sheet]?.[cleanCol];
+        const found = lookup?.[stu.name.trim().toLowerCase()];
+        return found ?? null;
       }
+      return baseRow + idx;
+    };
 
-      students.forEach((stu, idx) => {
-        let targetRowNum = startRow + idx;
-        if (matchColClean) {
-          const foundRow = rowByNameLower[stu.name.trim().toLowerCase()];
-          if (!foundRow) return;
-          targetRowNum = foundRow;
-        }
+    mappings.forEach((m) => {
+      const targetSheet = m.sheetName || selectedSheet;
+      if (!targetSheet) return;
+      const kind = m.mappingKind;
 
-        mappings.forEach((m) => {
-          const colClean = m.excelColumn.trim().toUpperCase();
-          if (!/^[A-Z]{1,3}$/.test(colClean)) return;
-          const addr = `${colClean}${targetRowNum}`;
-          if (m.dataKey.startsWith('meta:')) {
-            injections[addr] = getMetadataValue(m.dataKey);
-          } else {
-            const val = studentComputedMap[stu.id]?.[m.dataKey];
-            if (val !== undefined && val !== '') {
-              injections[addr] = val;
-            }
-          }
-        });
-      });
-    } else {
-      mappings.forEach((m) => {
+      // 1) Sel Tunggal Spesifik (khusus data mata pelajaran)
+      if (kind === 'single_subject' || (!kind && m.targetCell)) {
         const addr = m.targetCell.trim().toUpperCase();
         if (!/^[A-Z]{1,3}\d+$/.test(addr)) return;
         if (m.dataKey.startsWith('meta:')) {
-          injections[addr] = getMetadataValue(m.dataKey);
+          put(targetSheet, addr, getMetadataValue(m.dataKey));
         } else if (m.studentId) {
-          const val = studentComputedMap[m.studentId]?.[m.dataKey];
-          if (val !== undefined && val !== '') {
-            injections[addr] = val;
+          put(targetSheet, addr, studentComputedMap[m.studentId]?.[m.dataKey]);
+        }
+        return;
+      }
+
+      // 2) Deret dalam Satu Kolom (Atas -> Bawah)
+      if (kind === 'col_series') {
+        const colClean = m.excelColumn.trim().toUpperCase();
+        if (!/^[A-Z]{1,3}$/.test(colClean)) return;
+        const baseRow = Math.max(1, m.startRow ?? startRow);
+
+        if (m.dataKey === 'series:tp') {
+          chapters.forEach((ch, idx) => {
+            put(targetSheet, `${colClean}${baseRow + idx}`, ch.learningObjective || '-');
+          });
+          return;
+        }
+        if (m.dataKey === 'series:materi') {
+          chapters.forEach((ch, idx) => {
+            put(targetSheet, `${colClean}${baseRow + idx}`, stripBabPrefix(ch.title));
+          });
+          return;
+        }
+
+        students.forEach((stu, idx) => {
+          const targetRow = resolveStudentRow(
+            targetSheet,
+            stu,
+            idx,
+            baseRow,
+            m.matchByColumn ?? '',
+          );
+          if (!targetRow) return;
+          const addr = `${colClean}${targetRow}`;
+
+          if (m.dataKey === 'series:non_test') {
+            const src = m.nonTestSource || 'practice_avg';
+            const valKey =
+              src === 'attendance_score'
+                ? 'att:score'
+                : src === 'both_avg'
+                  ? 'nonTestBothAvg'
+                  : 'practiceAvg';
+            put(targetSheet, addr, studentComputedMap[stu.id]?.[valKey]);
+          } else if (m.dataKey.startsWith('meta:')) {
+            put(targetSheet, addr, getMetadataValue(m.dataKey));
+          } else {
+            put(targetSheet, addr, studentComputedMap[stu.id]?.[m.dataKey]);
           }
+        });
+        return;
+      }
+
+      // 3) Deret dalam Satu Baris (Kiri -> Kanan)
+      if (kind === 'row_series') {
+        const startColNum = colLetterToNumber(m.excelColumn);
+        if (startColNum <= 0) return;
+        const targetRow = Math.max(1, m.startRow ?? 1);
+        const step = Math.max(1, m.colStep ?? 1);
+
+        if (m.dataKey === 'series:bab_titles') {
+          chapters.forEach((ch, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            put(targetSheet, `${colL}${targetRow}`, stripBabPrefix(ch.title));
+          });
+          return;
+        }
+        if (m.dataKey === 'series:tp') {
+          chapters.forEach((ch, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            put(targetSheet, `${colL}${targetRow}`, ch.learningObjective || '-');
+          });
+          return;
+        }
+        if (m.dataKey === 'series:activity_titles') {
+          activities.forEach((act, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            put(targetSheet, `${colL}${targetRow}`, act.title);
+          });
+          return;
+        }
+        if (m.dataKey === 'student:name') {
+          students.forEach((stu, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            put(targetSheet, `${colL}${targetRow}`, stu.name);
+          });
+          return;
+        }
+        return;
+      }
+
+      // 4) Gabungan: Deret Baris BAB (kiri -> kanan tanpa kata "BAB") + Deret Kolom Nilai Rata-rata Sinkron
+      if (kind === 'combined_bab') {
+        const startColNum = colLetterToNumber(m.excelColumn);
+        if (startColNum <= 0) return;
+        const babRow = Math.max(1, m.headerRow ?? 7);
+        const valStartRow = Math.max(1, m.valueStartRow ?? babRow + 1);
+        const step = Math.max(1, m.colStep ?? 1);
+        const matchCol = m.matchByColumn ?? '';
+
+        chapters.forEach((ch, chIdx) => {
+          const colL = colNumberToLetter(startColNum + chIdx * step);
+          // Header row: BAB title without "BAB"
+          put(targetSheet, `${colL}${babRow}`, stripBabPrefix(ch.title));
+
+          // Synchronized student averages downward below the BAB row
+          students.forEach((stu, sIdx) => {
+            const targetRow = resolveStudentRow(
+              targetSheet,
+              stu,
+              sIdx,
+              valStartRow,
+              matchCol,
+            );
+            if (!targetRow) return;
+            put(
+              targetSheet,
+              `${colL}${targetRow}`,
+              studentComputedMap[stu.id]?.[`chAvg:${ch.id}`],
+            );
+          });
+        });
+        return;
+      }
+
+      // 5) Legacy 'table' mapping compatibility
+      const colClean = m.excelColumn.trim().toUpperCase();
+      if (!/^[A-Z]{1,3}$/.test(colClean)) return;
+      const baseRow = Math.max(1, m.startRow ?? startRow);
+      students.forEach((stu, idx) => {
+        const targetRow = resolveStudentRow(
+          targetSheet,
+          stu,
+          idx,
+          baseRow,
+          m.matchByColumn ?? matchByColumn,
+        );
+        if (!targetRow) return;
+        const addr = `${colClean}${targetRow}`;
+        if (m.dataKey.startsWith('meta:')) {
+          put(targetSheet, addr, getMetadataValue(m.dataKey));
+        } else {
+          put(targetSheet, addr, studentComputedMap[stu.id]?.[m.dataKey]);
         }
       });
-    }
+    });
 
-    return injections;
-  }, [gridRows, mode, startRow, matchByColumn, mappings, students, studentComputedMap]);
+    return bySheet;
+  }, [
+    mappings,
+    selectedSheet,
+    sheetNames.length,
+    sheetRowsIndex,
+    startRow,
+    matchByColumn,
+    chapters,
+    activities,
+    students,
+    studentComputedMap,
+    schoolClass,
+    subject,
+    kkm,
+  ]);
+
+  const previewInjections = useMemo(() => {
+    return allSheetInjections[selectedSheet] || {};
+  }, [allSheetInjections, selectedSheet]);
+
+  const totalInjectedCount = useMemo(() => {
+    return Object.values(allSheetInjections).reduce(
+      (sum, sheetMap) => sum + Object.keys(sheetMap).length,
+      0,
+    );
+  }, [allSheetInjections]);
 
   const handleAddMapping = () => {
-    if (!isAdmin) return;
-    const opt = dataOptions.find((o) => o.key === newDataKey);
-    if (!opt) return;
+    if (!isAdmin || !selectedSheet) return;
 
-    if (mode === 'table') {
-      const colClean = newExcelCol.trim().toUpperCase();
-      if (!/^[A-Z]{1,3}$/.test(colClean)) return;
+    if (builderKind === 'single_subject') {
+      const cellClean = singleTargetCell.trim().toUpperCase();
+      const opt = SINGLE_SUBJECT_OPTIONS.find((o) => o.key === singleDataKey);
+      if (!opt || !/^[A-Z]{1,3}\d+$/.test(cellClean)) return;
+
+      setMappings((prev) => [
+        ...prev,
+        {
+          id: createClientId('map'),
+          dataKey: opt.key,
+          label: opt.label,
+          excelColumn: '',
+          targetCell: cellClean,
+          sheetName: selectedSheet,
+          mappingKind: 'single_subject',
+        },
+      ]);
+      return;
+    }
+
+    if (builderKind === 'col_series') {
+      const colClean = colLetterInput.trim().toUpperCase();
+      const opt = COL_SERIES_OPTIONS.find((o) => o.key === colDataKey);
+      if (!opt || !/^[A-Z]{1,3}$/.test(colClean)) return;
+
+      const sourceLabel =
+        colDataKey === 'series:non_test'
+          ? NON_TEST_SOURCE_OPTIONS.find((s) => s.value === nonTestSource)?.label || ''
+          : '';
+
+      const newItem: ExcelColumnMapping = {
+        id: createClientId('map'),
+        dataKey: opt.key,
+        label: sourceLabel ? `Nilai Non Tes (${sourceLabel})` : opt.label,
+        excelColumn: colClean,
+        targetCell: `${colClean}${Math.max(1, colStartRow)}`,
+        sheetName: selectedSheet,
+        mappingKind: 'col_series',
+        startRow: Math.max(1, colStartRow),
+        matchByColumn: colMatchBy.trim().toUpperCase(),
+      };
+      if (colDataKey === 'series:non_test') {
+        newItem.nonTestSource = nonTestSource;
+      }
+
+      setMappings((prev) => [...prev, newItem]);
+      return;
+    }
+
+    if (builderKind === 'row_series') {
+      const colClean = rowStartCol.trim().toUpperCase();
+      const opt = ROW_SERIES_OPTIONS.find((o) => o.key === rowDataKey);
+      if (!opt || !/^[A-Z]{1,3}$/.test(colClean)) return;
+
       setMappings((prev) => [
         ...prev,
         {
@@ -668,25 +959,38 @@ export const ExcelMapperModule: React.FC<Props> = ({
           dataKey: opt.key,
           label: opt.label,
           excelColumn: colClean,
-          targetCell: '',
+          targetCell: `${colClean}${Math.max(1, rowSeriesRow)}`,
+          sheetName: selectedSheet,
+          mappingKind: 'row_series',
+          startRow: Math.max(1, rowSeriesRow),
+          colStep: Math.max(1, rowColStep),
         },
       ]);
-    } else {
-      const cellClean = newTargetCell.trim().toUpperCase();
-      if (!/^[A-Z]{1,3}\d+$/.test(cellClean)) return;
-      const stuName = students.find((s) => s.id === newStudentId)?.name || '';
-      setMappings((prev) => [
-        ...prev,
-        {
-          id: createClientId('map'),
-          dataKey: opt.key,
-          label: opt.isMetadata ? opt.label : `${stuName} · ${opt.label}`,
-          excelColumn: '',
-          targetCell: cellClean,
-          studentId: opt.isMetadata ? undefined : newStudentId,
-        },
-      ]);
+      return;
     }
+
+    // combined_bab
+    const colClean = combinedStartCol.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}$/.test(colClean)) return;
+    const hRow = Math.max(1, combinedHeaderRow);
+    const vRow = Math.max(1, combinedValueStartRow);
+
+    setMappings((prev) => [
+      ...prev,
+      {
+        id: createClientId('map'),
+        dataKey: 'combined:bab_with_avgs',
+        label: 'Gabungan BAB (Kiri→Kanan) + Rata-rata BAB (Atas→Bawah)',
+        excelColumn: colClean,
+        targetCell: `${colClean}${hRow}`,
+        sheetName: selectedSheet,
+        mappingKind: 'combined_bab',
+        headerRow: hRow,
+        valueStartRow: vRow,
+        colStep: Math.max(1, combinedColStep),
+        matchByColumn: combinedMatchBy.trim().toUpperCase(),
+      },
+    ]);
   };
 
   const handleSavePatokanTemplate = async () => {
@@ -704,7 +1008,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         fileName,
         fileBase64: base64,
         sheetName: selectedSheet,
-        mode,
+        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
         startRow,
         matchByColumn,
         mappings,
@@ -725,7 +1029,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       await saveExcelPreset(schoolClass.id, subject.id, {
         name: presetName,
         sheetName: selectedSheet,
-        mode,
+        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
         startRow,
         matchByColumn,
         mappings,
@@ -741,10 +1045,16 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
   const handleApplyPreset = async (preset: ExcelMappingPreset) => {
     if (!isAdmin) return;
-    setMode(preset.mode);
     setStartRow(preset.startRow);
     setMatchByColumn(preset.matchByColumn || '');
-    setMappings(preset.mappings || []);
+    const loaded = preset.mappings || [];
+    setMappings(loaded);
+    const firstKind = loaded[0]?.mappingKind;
+    if (firstKind) {
+      setBuilderKind(firstKind);
+    } else {
+      setBuilderKind(preset.mode === 'single_cells' ? 'single_subject' : 'col_series');
+    }
     if (sheetNames.includes(preset.sheetName) && rawBuffer) {
       setSelectedSheet(preset.sheetName);
       await inspectSheet(rawBuffer, preset.sheetName);
@@ -752,27 +1062,51 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setStatusMessage(`Preset "${preset.name}" diterapkan.`);
   };
 
-  const handleDeletePreset = async (id: string) => {
+  const handleDeletePreset = (preset: ExcelMappingPreset) => {
     if (!isAdmin) return;
-    await deleteExcelPreset(schoolClass.id, subject.id, id);
-    const updated = await listExcelPresets(schoolClass.id, subject.id);
-    setPresets(updated);
+    const targetClassId = schoolClass.id;
+    const targetSubjectId = subject.id;
+    requestDelete({
+      key: `preset:${targetClassId}:${targetSubjectId}:${preset.id}`,
+      title: 'Menghapus Preset Pemetaan Excel',
+      targetLabel: preset.name,
+      description: `Sheet ${preset.sheetName} · ${preset.mappings?.length || 0} pemetaan sel tersimpan.`,
+      onConfirm: async () => {
+        await deleteExcelPreset(targetClassId, targetSubjectId, preset.id);
+        const updated = await listExcelPresets(targetClassId, targetSubjectId);
+        setPresets(updated);
+      },
+    });
   };
 
   const handleExportFilledExcel = async () => {
     if (!rawBuffer || !selectedSheet) return;
     setExporting(true);
     setStatusMessage(null);
+    setErrorMessage(null);
     try {
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(rawBuffer);
-      const ws = wb.getWorksheet(selectedSheet);
-      if (!ws) throw new Error('Sheet tidak ditemukan di file Excel.');
 
-      Object.entries(previewInjections).forEach(([address, val]) => {
-        const cell = ws.getCell(address);
-        cell.value = val;
+      let writtenCells = 0;
+      const touchedSheets: string[] = [];
+
+      Object.entries(allSheetInjections).forEach(([sheetTitle, sheetMap]) => {
+        const ws = wb.getWorksheet(sheetTitle);
+        if (!ws) return;
+        const entries = Object.entries(sheetMap);
+        if (entries.length === 0) return;
+        entries.forEach(([address, val]) => {
+          const cell = ws.getCell(address);
+          cell.value = val;
+          writtenCells += 1;
+        });
+        touchedSheets.push(sheetTitle);
       });
+
+      if (writtenCells === 0 && !wb.getWorksheet(selectedSheet)) {
+        throw new Error('Sheet tidak ditemukan di file Excel.');
+      }
 
       const outBuffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([outBuffer], {
@@ -786,11 +1120,57 @@ export const ExcelMapperModule: React.FC<Props> = ({
       a.click();
       URL.revokeObjectURL(url);
       setStatusMessage(
-        `Berhasil mengisi ${Object.keys(previewInjections).length} sel pada sheet "${selectedSheet}" dan mengunduh file.`,
+        writtenCells > 0
+          ? `Berhasil mengisi ${writtenCells} sel pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')} dan mengunduh file.`
+          : 'File Excel berhasil diunduh.',
       );
     } finally {
       setExporting(false);
     }
+  };
+
+  const handleSelectPreviewCell = (cell: DetectedCell) => {
+    setSelectedCell(cell);
+    if (!isAdmin) return;
+    if (builderKind === 'single_subject') {
+      setSingleTargetCell(cell.address);
+    } else if (builderKind === 'col_series') {
+      setColLetterInput(cell.colLetter);
+      setColStartRow(cell.rowNumber);
+    } else if (builderKind === 'row_series') {
+      setRowStartCol(cell.colLetter);
+      setRowSeriesRow(cell.rowNumber);
+    } else if (builderKind === 'combined_bab') {
+      setCombinedStartCol(cell.colLetter);
+      setCombinedHeaderRow(cell.rowNumber);
+      setCombinedValueStartRow(cell.rowNumber + 1);
+    }
+  };
+
+  const renderMappingDescription = (m: ExcelColumnMapping): string => {
+    const sheetTag = m.sheetName ? `[${m.sheetName}] ` : '';
+    const kind = m.mappingKind;
+    if (kind === 'single_subject' || (!kind && m.targetCell)) {
+      return `${sheetTag}Sel ${m.targetCell}`;
+    }
+    if (kind === 'col_series') {
+      const rStart = m.startRow ?? startRow;
+      return `${sheetTag}Kolom ${m.excelColumn} · mulai baris ${rStart} ↓${
+        m.matchByColumn ? ` (cocok nama: ${m.matchByColumn})` : ''
+      }`;
+    }
+    if (kind === 'row_series') {
+      const rNum = m.startRow ?? 1;
+      const stepNote = m.colStep && m.colStep > 1 ? ` · langkah ${m.colStep}` : '';
+      return `${sheetTag}Baris ${rNum} · mulai kolom ${m.excelColumn} →${stepNote}`;
+    }
+    if (kind === 'combined_bab') {
+      const hRow = m.headerRow ?? 7;
+      const vRow = m.valueStartRow ?? hRow + 1;
+      const stepNote = m.colStep && m.colStep > 1 ? ` · langkah ${m.colStep}` : '';
+      return `${sheetTag}BAB di ${m.excelColumn}${hRow}→ · nilai di baris ${vRow}↓${stepNote}`;
+    }
+    return `${sheetTag}Kolom ${m.excelColumn} (mulai baris ${m.startRow ?? startRow})`;
   };
 
   return (
@@ -802,7 +1182,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
             {isAdmin
-              ? 'Unggah file Excel patokan, periksa tata letak sel gabungan (merge), dan tentukan sel tujuan untuk digunakan guru pengampu.'
+              ? 'Unggah file Excel patokan (otomatis tersimpan), periksa tata letak sel, dan tentukan pemetaan sel tunggal, deret kolom, deret baris, atau gabungan.'
               : 'Gunakan file Excel patokan resmi yang telah diatur oleh Admin untuk mengisi nilai dan daftar hadir ke sel yang ditentukan.'}
           </p>
         </div>
@@ -835,7 +1215,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
         {isAdmin ? (
           <label className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0 whitespace-nowrap">
             <Upload className="w-4 h-4" />
-            {fileName ? 'Ganti File Excel Patokan' : 'Unggah File Excel (.xlsx)'}
+            {savingTemplate
+              ? 'Menyimpan File...'
+              : fileName
+                ? 'Ganti File Excel Patokan'
+                : 'Unggah File Excel (.xlsx)'}
             <input
               type="file"
               accept=".xlsx"
@@ -878,7 +1262,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
       {rawBuffer && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Mapping Controls (Editable for Admin, Read-only Summary + Download for Guru) */}
+          {/* Left: Mapping Controls */}
           <div className="lg:col-span-5 space-y-5">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between">
@@ -887,177 +1271,361 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 </h3>
               </div>
 
+              {sheetNames.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">
+                    {isAdmin ? 'Pilih Sheet Target' : 'Pratinjau Sheet'}
+                  </label>
+                  <SeamlessSelect
+                    ariaLabel="Pilih Sheet Terdeteksi"
+                    variant="subtle"
+                    value={selectedSheet}
+                    onChange={(val) => void handleSheetChange(val)}
+                    placeholder="Pilih sheet"
+                    options={sheetNames.map((name) => ({
+                      value: name,
+                      label: name,
+                    }))}
+                  />
+                </div>
+              )}
+
               {isAdmin ? (
                 <>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">
-                      Pilih Sheet Terdeteksi
-                    </label>
-                    <SeamlessSelect
-                      ariaLabel="Pilih Sheet Terdeteksi"
-                      variant="subtle"
-                      value={selectedSheet}
-                      onChange={(val) => void handleSheetChange(val)}
-                      placeholder="Pilih sheet"
-                      options={sheetNames.map((name) => ({
-                        value: name,
-                        label: name,
-                      }))}
-                    />
-                  </div>
-
-                  <div>
                     <label className="block text-xs font-semibold mb-1.5">Mode Penentuan Sel</label>
                     <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-                      <button
-                        type="button"
-                        onClick={() => setMode('table')}
-                        className={`min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                          mode === 'table'
-                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        Per Kolom (Tabel Siswa)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMode('single_cells')}
-                        className={`min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                          mode === 'single_cells'
-                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        Sel Tunggal Spesifik
-                      </button>
+                      {MODE_LABELS.map((item) => (
+                        <button
+                          key={item.value}
+                          type="button"
+                          onClick={() => setBuilderKind(item.value)}
+                          className={`min-h-[36px] px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                            builderKind === item.value
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                              : 'text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  {mode === 'table' && (
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">
-                          Baris Mulai Siswa
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={1000}
-                          value={startRow}
-                          onChange={(e) => setStartRow(Math.max(1, Number(e.target.value)))}
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">
-                          Kolom Cocokkan Nama
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={3}
-                          value={matchByColumn}
-                          onChange={(e) => setMatchByColumn(e.target.value.toUpperCase())}
-                          placeholder="Opsional (mis. B)"
-                          className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                        />
-                      </div>
-                    </div>
-                  )}
-
+                  {/* Mode-Specific Builder Form */}
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                      Tambah Pemetaan Data → Excel
-                    </p>
-
-                    {mode === 'single_cells' && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-500 mb-1">
-                          Siswa (untuk nilai siswa)
-                        </label>
-                        <SeamlessSelect
-                          ariaLabel="Pilih Siswa"
-                          size="compact"
-                          variant="subtle"
-                          value={newStudentId}
-                          onChange={setNewStudentId}
-                          placeholder="Belum ada siswa"
-                          options={students.map((s) => ({
-                            value: s.id,
-                            label: `${s.name} (${s.nis || '-'})`,
-                          }))}
-                        />
-                      </div>
+                    {builderKind === 'single_subject' && (
+                      <>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-500 mb-1">
+                            Data Mata Pelajaran (Sel Tunggal)
+                          </label>
+                          <SeamlessSelect
+                            ariaLabel="Data Mata Pelajaran"
+                            size="compact"
+                            variant="subtle"
+                            value={singleDataKey}
+                            onChange={setSingleDataKey}
+                            options={SINGLE_SUBJECT_OPTIONS.map((o) => ({
+                              value: o.key,
+                              label: o.label,
+                            }))}
+                          />
+                        </div>
+                        <div className="flex items-end gap-2">
+                          <div className="flex-1">
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Sel Target (mis. C4 atau klik grid)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={8}
+                              value={singleTargetCell}
+                              onChange={(e) => setSingleTargetCell(e.target.value.toUpperCase())}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleAddMapping}
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Petakan
+                          </button>
+                        </div>
+                      </>
                     )}
 
-                    <div>
-                      <label className="block text-xs font-medium text-slate-500 mb-1">
-                        Sumber Data Aplikasi
-                      </label>
-                      <SeamlessSelect
-                        ariaLabel="Sumber Data Aplikasi"
-                        size="compact"
-                        variant="subtle"
-                        value={newDataKey}
-                        onChange={setNewDataKey}
-                        placeholder="Pilih sumber data"
-                        options={dataOptions.map((opt) => ({
-                          value: opt.key,
-                          label: `[${opt.group}] ${opt.label}`,
-                        }))}
-                      />
-                    </div>
-
-                    <div className="flex items-end gap-2">
-                      {mode === 'table' ? (
-                        <div className="flex-1">
+                    {builderKind === 'col_series' && (
+                      <>
+                        <div>
                           <label className="block text-xs font-medium text-slate-500 mb-1">
-                            Kolom Excel (mis. D, E, AB)
+                            Sumber Data Deret Kolom (Atas → Bawah)
                           </label>
-                          <input
-                            type="text"
-                            maxLength={3}
-                            value={newExcelCol}
-                            onChange={(e) => setNewExcelCol(e.target.value.toUpperCase())}
-                            className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                          <SeamlessSelect
+                            ariaLabel="Sumber Data Deret Kolom"
+                            size="compact"
+                            variant="subtle"
+                            value={colDataKey}
+                            onChange={setColDataKey}
+                            options={COL_SERIES_OPTIONS.map((o) => ({
+                              value: o.key,
+                              label: o.label,
+                            }))}
                           />
                         </div>
-                      ) : (
-                        <div className="flex-1">
+
+                        {colDataKey === 'series:non_test' && (
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Pilih Pengisi Nilai Non Tes
+                            </label>
+                            <SeamlessSelect
+                              ariaLabel="Pilih Pengisi Nilai Non Tes"
+                              size="compact"
+                              variant="subtle"
+                              value={nonTestSource}
+                              onChange={(val) => setNonTestSource(val as NonTestSourceType)}
+                              options={NON_TEST_SOURCE_OPTIONS}
+                            />
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Kolom Excel (mis. B)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={3}
+                              value={colLetterInput}
+                              onChange={(e) => setColLetterInput(e.target.value.toUpperCase())}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Mulai dari Baris
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={1000}
+                              value={colStartRow}
+                              onChange={(e) => setColStartRow(Math.max(1, Number(e.target.value)))}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-end gap-2">
+                          <div className="flex-1">
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Kolom Cocokkan Nama (Opsional)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={3}
+                              value={colMatchBy}
+                              onChange={(e) => setColMatchBy(e.target.value.toUpperCase())}
+                              placeholder="Kosongkan = urut dari baris"
+                              className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleAddMapping}
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Petakan
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {builderKind === 'row_series' && (
+                      <>
+                        <div>
                           <label className="block text-xs font-medium text-slate-500 mb-1">
-                            Sel Target (mis. E8 atau klik grid)
+                            Sumber Data Deret Baris (Kiri → Kanan)
                           </label>
-                          <input
-                            type="text"
-                            maxLength={8}
-                            value={newTargetCell}
-                            onChange={(e) => setNewTargetCell(e.target.value.toUpperCase())}
-                            className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                          <SeamlessSelect
+                            ariaLabel="Sumber Data Deret Baris"
+                            size="compact"
+                            variant="subtle"
+                            value={rowDataKey}
+                            onChange={setRowDataKey}
+                            options={ROW_SERIES_OPTIONS.map((o) => ({
+                              value: o.key,
+                              label: o.label,
+                            }))}
                           />
                         </div>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={handleAddMapping}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Petakan
-                      </button>
-                    </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Kolom Mulai
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={3}
+                              value={rowStartCol}
+                              onChange={(e) => setRowStartCol(e.target.value.toUpperCase())}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Baris Target
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={1000}
+                              value={rowSeriesRow}
+                              onChange={(e) => setRowSeriesRow(Math.max(1, Number(e.target.value)))}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Jarak Kolom
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={rowColStep}
+                              onChange={(e) => setRowColStep(Math.max(1, Number(e.target.value)))}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={handleAddMapping}
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Petakan Deret Baris
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {builderKind === 'combined_bab' && (
+                      <>
+                        <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800/70 rounded-xl px-3 py-2">
+                          Judul tiap BAB (tanpa kata "BAB") diisi mendatar kiri→kanan pada baris BAB, dan tiap kolom di bawahnya otomatis terisi rata-rata nilai BAB siswa secara sinkron.
+                        </p>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Kolom Mulai BAB
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={3}
+                              value={combinedStartCol}
+                              onChange={(e) => setCombinedStartCol(e.target.value.toUpperCase())}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Baris Judul BAB
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={1000}
+                              value={combinedHeaderRow}
+                              onChange={(e) => {
+                                const nextHeader = Math.max(1, Number(e.target.value));
+                                setCombinedHeaderRow(nextHeader);
+                                setCombinedValueStartRow((prev) =>
+                                  prev <= nextHeader ? nextHeader + 1 : prev,
+                                );
+                              }}
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Baris Mulai Nilai Siswa
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={1000}
+                              value={combinedValueStartRow}
+                              onChange={(e) =>
+                                setCombinedValueStartRow(Math.max(1, Number(e.target.value)))
+                              }
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Jarak Kolom per BAB
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={combinedColStep}
+                              onChange={(e) =>
+                                setCombinedColStep(Math.max(1, Number(e.target.value)))
+                              }
+                              className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-end gap-2">
+                          <div className="flex-1">
+                            <label className="block text-xs font-medium text-slate-500 mb-1">
+                              Kolom Cocokkan Nama (Opsional)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={3}
+                              value={combinedMatchBy}
+                              onChange={(e) => setCombinedMatchBy(e.target.value.toUpperCase())}
+                              placeholder="Kosongkan = urut dari baris"
+                              className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleAddMapping}
+                            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Petakan Gabungan
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </>
               ) : (
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
                   <p className="text-slate-600 dark:text-slate-300">
-                    <span className="font-semibold">Sheet:</span> {selectedSheet}
+                    <span className="font-semibold">Sheet Aktif:</span> {selectedSheet}
                   </p>
                   <p className="text-slate-600 dark:text-slate-300">
-                    <span className="font-semibold">Mode:</span>{' '}
-                    {mode === 'table'
-                      ? `Tabel Siswa (mulai baris ${startRow}${matchByColumn ? `, cocokkan nama di kolom ${matchByColumn}` : ''})`
-                      : 'Sel Tunggal Spesifik'}
+                    <span className="font-semibold">Total Aturan Pemetaan:</span> {mappings.length} aturan
                   </p>
                 </div>
               )}
@@ -1071,7 +1639,17 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   {isAdmin && mappings.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setMappings([])}
+                      onClick={() =>
+                        requestDelete({
+                          key: `mapping-clear:${schoolClass.id}:${subject.id}`,
+                          title: 'Menghapus Semua Pemetaan Sel',
+                          targetLabel: `${mappings.length} pemetaan aktif (${selectedSheet || 'Sheet aktif'})`,
+                          description: 'Seluruh daftar pemetaan sel Excel pada tampilan ini akan dibersihkan.',
+                          onConfirm: async () => {
+                            setMappings([]);
+                          },
+                        })
+                      }
                       className="text-xs text-rose-600 hover:underline cursor-pointer"
                     >
                       Bersihkan
@@ -1096,19 +1674,26 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">
                             {m.label}
                           </p>
-                          <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400">
-                            {mode === 'table'
-                              ? `Kolom ${m.excelColumn} (mulai baris ${startRow})`
-                              : `Sel ${m.targetCell}`}
+                          <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400 truncate">
+                            {renderMappingDescription(m)}
                           </p>
                         </div>
                         {isAdmin && (
                           <button
                             type="button"
                             onClick={() =>
-                              setMappings((prev) => prev.filter((item) => item.id !== m.id))
+                              requestDelete({
+                                key: `mapping:${m.id}`,
+                                title: 'Menghapus Pemetaan Sel Excel',
+                                targetLabel: m.label,
+                                description: renderMappingDescription(m),
+                                onConfirm: async () => {
+                                  setMappings((prev) => prev.filter((item) => item.id !== m.id));
+                                },
+                              })
                             }
                             className="p-1.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer shrink-0"
+                            title={`Hapus pemetaan ${m.label}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1173,8 +1758,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleDeletePreset(p.id)}
+                                onClick={() => handleDeletePreset(p)}
                                 className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                title={`Hapus preset ${p.name}`}
                               >
                                 ×
                               </button>
@@ -1188,14 +1774,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  disabled={exporting || Object.keys(previewInjections).length === 0}
+                  disabled={exporting || totalInjectedCount === 0}
                   onClick={() => void handleExportFilledExcel()}
                   className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   {exporting
                     ? 'Memproses File Excel...'
-                    : `Isi ${Object.keys(previewInjections).length} Sel & Unduh .xlsx`}
+                    : `Isi ${totalInjectedCount} Sel & Unduh .xlsx`}
                 </button>
               </div>
             </div>
@@ -1212,12 +1798,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
               </div>
               <span className="text-xs text-slate-500">
                 {isAdmin
-                  ? 'Sel merge, lebar kolom, & format asli ditampilkan akurat — klik sel untuk memetakan'
-                  : 'Sel hijau menandakan posisi nilai yang akan diinput ke file Excel'}
+                  ? 'Klik sel untuk memetakan & melihat sorotan siku-siku'
+                  : 'Klik sel untuk melihat sorotan siku-siku · Sel hijau menandakan nilai terisi'}
               </span>
             </div>
 
-            {isAdmin && selectedCell && (
+            {selectedCell && (
               <div className="px-4 py-2.5 bg-teal-50/70 dark:bg-teal-950/30 border-b border-teal-200 dark:border-teal-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
                   <span className="font-mono font-bold text-teal-800 dark:text-teal-300">
@@ -1230,47 +1816,83 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     Isi: {selectedCell.displayValue || '(kosong)'}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {mode === 'table' ? (
-                    <>
+                {isAdmin && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {builderKind === 'single_subject' && (
                       <button
                         type="button"
-                        onClick={() => setStartRow(selectedCell.rowNumber)}
-                        className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg font-semibold text-teal-800 dark:text-teal-300 cursor-pointer"
+                        onClick={() => setSingleTargetCell(selectedCell.address)}
+                        className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"
                       >
-                        Mulai Baris {selectedCell.rowNumber}
+                        <Sparkles className="w-3 h-3" />
+                        Gunakan Sel {selectedCell.address}
                       </button>
+                    )}
+                    {builderKind === 'col_series' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setColLetterInput(selectedCell.colLetter);
+                            setColStartRow(selectedCell.rowNumber);
+                          }}
+                          className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
+                        >
+                          Mulai {selectedCell.address} ({selectedCell.colLetter} ↓)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setColMatchBy(selectedCell.colLetter)}
+                          className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
+                        >
+                          Kolom Nama ({selectedCell.colLetter})
+                        </button>
+                      </>
+                    )}
+                    {builderKind === 'row_series' && (
                       <button
                         type="button"
-                        onClick={() => setMatchByColumn(selectedCell.colLetter)}
-                        className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
-                      >
-                        Kolom Nama ({selectedCell.colLetter})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNewExcelCol(selectedCell.colLetter)}
+                        onClick={() => {
+                          setRowStartCol(selectedCell.colLetter);
+                          setRowSeriesRow(selectedCell.rowNumber);
+                        }}
                         className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
                       >
-                        Target Kolom {selectedCell.colLetter}
+                        Mulai Baris {selectedCell.address} (→)
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setNewTargetCell(selectedCell.address)}
-                      className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      Gunakan Sel {selectedCell.address}
-                    </button>
-                  )}
-                </div>
+                    )}
+                    {builderKind === 'combined_bab' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCombinedStartCol(selectedCell.colLetter);
+                            setCombinedHeaderRow(selectedCell.rowNumber);
+                            setCombinedValueStartRow(selectedCell.rowNumber + 1);
+                          }}
+                          className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
+                        >
+                          Sel Awal BAB {selectedCell.address}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCombinedValueStartRow(selectedCell.rowNumber)}
+                          className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg font-semibold text-teal-800 dark:text-teal-300 cursor-pointer"
+                        >
+                          Baris Nilai ({selectedCell.rowNumber})
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             {/* True spreadsheet canvas (white paper with exact colgroup widths, row heights, borders & merges) */}
-            <div className="overflow-auto max-h-[580px] academic-scroll bg-white text-slate-900">
+            <div
+              ref={gridScrollRef}
+              className="overflow-auto max-h-[580px] academic-scroll bg-white text-slate-900"
+            >
               <table className="border-collapse table-fixed">
                 <colgroup>
                   <col style={{ width: '42px' }} />
@@ -1278,17 +1900,26 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     <col key={idx} style={{ width: `${w}px` }} />
                   ))}
                 </colgroup>
-                <thead>
-                  <tr className="bg-slate-100 sticky top-0 z-20">
+                <thead className="sticky top-0 z-20 bg-slate-100">
+                  <tr className="bg-slate-100">
                     <th className="sticky left-0 z-30 w-[42px] min-w-[42px] max-w-[42px] bg-slate-200 border border-slate-300 px-1 py-1.5 text-[11px] font-mono text-slate-600 text-center shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]">
                       #
                     </th>
                     {colWidths.map((_, i) => {
-                      const colLetter = colNumberToLetter(i + 1);
+                      const colNum = i + 1;
+                      const colLetter = colNumberToLetter(colNum);
+                      const isColHeaderHighlighted =
+                        selectedCell !== null &&
+                        colNum >= selectedCell.colNumber &&
+                        colNum < selectedCell.colNumber + selectedCell.colSpan;
                       return (
                         <th
                           key={colLetter}
-                          className="border border-slate-300 px-2 py-1.5 text-center text-[11px] font-mono font-semibold text-slate-700 bg-slate-100"
+                          className={`border border-slate-300 px-2 py-1.5 text-center text-[11px] font-mono font-semibold transition-colors ${
+                            isColHeaderHighlighted
+                              ? 'bg-teal-100 text-teal-900'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
                         >
                           {colLetter}
                         </th>
@@ -1300,9 +1931,20 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   {gridRows.map((row, rIdx) => {
                     const rowNum = rIdx + 1;
                     const rowH = rowHeights[rIdx] || 26;
+                    const isRowHeaderHighlighted =
+                      selectedCell !== null &&
+                      rowNum >= selectedCell.rowNumber &&
+                      rowNum < selectedCell.rowNumber + selectedCell.rowSpan;
+
                     return (
                       <tr key={rowNum} style={{ height: `${rowH}px` }}>
-                        <td className="sticky left-0 z-20 w-[42px] min-w-[42px] max-w-[42px] bg-slate-100 border border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono text-slate-600 font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]">
+                        <td
+                          className={`sticky left-0 z-10 w-[42px] min-w-[42px] max-w-[42px] border border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)] transition-colors ${
+                            isRowHeaderHighlighted
+                              ? 'bg-teal-100 text-teal-900'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
                           {rowNum}
                         </td>
                         {row.map((cell) => {
@@ -1310,7 +1952,35 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
                           const injected = previewInjections[cell.address];
                           const hasInjection = injected !== undefined;
-                          const isSelected = isAdmin && selectedCell?.address === cell.address;
+                          const isSelected = selectedCell?.address === cell.address;
+
+                          const isRowLeftCrosshair =
+                            selectedCell !== null &&
+                            !isSelected &&
+                            selectedCell.rowNumber >= cell.rowNumber &&
+                            selectedCell.rowNumber < cell.rowNumber + cell.rowSpan &&
+                            cell.colNumber < selectedCell.colNumber;
+
+                          const isColTopCrosshair =
+                            selectedCell !== null &&
+                            !isSelected &&
+                            selectedCell.colNumber >= cell.colNumber &&
+                            selectedCell.colNumber < cell.colNumber + cell.colSpan &&
+                            cell.rowNumber < selectedCell.rowNumber;
+
+                          const crosshairShadow = isRowLeftCrosshair
+                            ? 'inset 0 1px 0 rgba(13, 148, 136, 0.45), inset 0 -1px 0 rgba(13, 148, 136, 0.45)'
+                            : isColTopCrosshair
+                              ? 'inset 1px 0 0 rgba(13, 148, 136, 0.45), inset -1px 0 0 rgba(13, 148, 136, 0.45)'
+                              : undefined;
+
+                          const bgResolved = hasInjection
+                            ? '#d1fae5'
+                            : isSelected
+                              ? '#99f6e4'
+                              : isRowLeftCrosshair || isColTopCrosshair
+                                ? '#f0fdfa'
+                                : cell.style.backgroundColor || '#ffffff';
 
                           const cellStyle: React.CSSProperties = {
                             textAlign: cell.style.textAlign,
@@ -1322,11 +1992,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
                             color: hasInjection
                               ? '#065f46'
                               : cell.style.color || '#0f172a',
-                            backgroundColor: hasInjection
-                              ? '#d1fae5'
-                              : isSelected
-                                ? '#ccfbf1'
-                                : cell.style.backgroundColor || '#ffffff',
+                            backgroundColor: bgResolved,
+                            boxShadow: crosshairShadow,
                             borderTop: cell.style.borderTop || '1px solid #e2e8f0',
                             borderRight: cell.style.borderRight || '1px solid #e2e8f0',
                             borderBottom: cell.style.borderBottom || '1px solid #e2e8f0',
@@ -1339,18 +2006,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
                               rowSpan={cell.rowSpan}
                               colSpan={cell.colSpan}
                               style={cellStyle}
-                              onClick={() => {
-                                if (!isAdmin) return;
-                                setSelectedCell(cell);
-                                if (mode === 'table') {
-                                  setNewExcelCol(cell.colLetter);
-                                } else {
-                                  setNewTargetCell(cell.address);
-                                }
-                              }}
-                              className={`px-1.5 py-1 overflow-hidden text-ellipsis ${
-                                isAdmin ? 'cursor-pointer' : ''
-                              } ${isSelected ? 'outline-2 -outline-offset-2 outline-teal-600' : ''}`}
+                              onClick={() => handleSelectPreviewCell(cell)}
+                              className={`px-1.5 py-1 overflow-hidden text-ellipsis cursor-pointer ${
+                                isSelected ? 'outline-2 -outline-offset-2 outline-teal-700' : ''
+                              }`}
                               title={`${cell.address}: ${hasInjection ? `[AKAN DIISI] ${injected}` : cell.displayValue}`}
                             >
                               {hasInjection ? String(injected) : cell.displayValue}

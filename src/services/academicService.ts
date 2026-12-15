@@ -727,6 +727,16 @@ export async function deleteAttendanceSession(
 
 // ==================== EXCEL MAPPING PRESETS ====================
 
+function sanitizeMappings(mappings: ExcelTemplateConfig['mappings']): ExcelTemplateConfig['mappings'] {
+  return mappings.slice(0, 100).map((m) => {
+    const clean: Record<string, unknown> = {};
+    Object.entries(m).forEach(([k, v]) => {
+      if (v !== undefined) clean[k] = v;
+    });
+    return clean as unknown as ExcelTemplateConfig['mappings'][number];
+  });
+}
+
 export async function listExcelPresets(
   classId: string,
   subjectId: string,
@@ -756,6 +766,7 @@ export async function saveExcelPreset(
   const id = input.id || createClientId('xls');
   const path = `classes/${classId}/subjects/${subjectId}/excelPresets/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'excelPresets', id);
+  const cleanMappings = sanitizeMappings(input.mappings);
 
   try {
     if (input.id) {
@@ -765,7 +776,7 @@ export async function saveExcelPreset(
         mode: input.mode,
         startRow: input.startRow,
         matchByColumn: input.matchByColumn.trim().slice(0, 10),
-        mappings: input.mappings.slice(0, 100),
+        mappings: cleanMappings,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -775,7 +786,7 @@ export async function saveExcelPreset(
         mode: input.mode,
         startRow: input.startRow,
         matchByColumn: input.matchByColumn.trim().slice(0, 10),
-        mappings: input.mappings.slice(0, 100),
+        mappings: cleanMappings,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -839,7 +850,7 @@ export async function saveExcelTemplate(
       mode: input.mode,
       startRow: input.startRow,
       matchByColumn: input.matchByColumn.trim().slice(0, 10),
-      mappings: input.mappings.slice(0, 100),
+      mappings: sanitizeMappings(input.mappings),
     };
 
     if (existing.exists()) {

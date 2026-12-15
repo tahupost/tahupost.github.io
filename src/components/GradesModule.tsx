@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -23,6 +23,16 @@ import {
   saveChapter,
   saveStudentGradesBatch,
 } from '../services/academicService';
+import { useDeleteConfirm } from '../context/DeleteConfirmContext';
+import {
+  getBodyCellCrosshairClass,
+  getCrosshairKind,
+  getHeaderCrosshairClass,
+  getStickyCellBgClass,
+  isColumnInCrosshair,
+  useStickyTableScroll,
+  useTableCrosshair,
+} from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
   ActivityCategory,
@@ -61,6 +71,10 @@ export const GradesModule: React.FC<Props> = ({
   grades,
   onReload,
 }) => {
+  const { requestDelete } = useDeleteConfirm();
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  useStickyTableScroll(tableScrollRef);
+  const { activeCell, selectCell } = useTableCrosshair();
   const [viewMode, setViewMode] = useState<'table' | 'quick'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [draftGrades, setDraftGrades] = useState<Record<string, Record<string, number | null>>>({});
@@ -136,6 +150,22 @@ export const GradesModule: React.FC<Props> = ({
     () => activities.filter((a) => a.category === 'semester'),
     [activities],
   );
+
+  const colRanges = useMemo(() => {
+    let cursor = 2;
+    const chapterRanges: Record<string, { start: number; end: number }> = {};
+    chapters.forEach((ch) => {
+      const len = (chapterActivitiesMap[ch.id] || []).length + 2;
+      chapterRanges[ch.id] = { start: cursor, end: cursor + len - 1 };
+      cursor += len;
+    });
+    const midStart = cursor;
+    cursor += midActivities.length;
+    const semStart = cursor;
+    cursor += semesterActivities.length;
+    const recapStart = cursor;
+    return { chapterRanges, midStart, semStart, recapStart };
+  }, [chapters, chapterActivitiesMap, midActivities.length, semesterActivities.length]);
 
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -220,9 +250,20 @@ export const GradesModule: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteChapter = async (chapterId: string) => {
-    await deleteChapter(classId, subject.id, chapterId);
-    await onReload();
+  const handleDeleteChapter = (ch: Chapter) => {
+    const targetClassId = classId;
+    const targetSubjectId = subject.id;
+    const actCount = chapterActivitiesMap[ch.id]?.length || 0;
+    requestDelete({
+      key: `chapter:${targetClassId}:${targetSubjectId}:${ch.id}`,
+      title: 'Menghapus BAB Pembelajaran',
+      targetLabel: ch.title,
+      description: `Mata Pelajaran ${subject.name} · ${actCount} aktivitas penilaian di dalam BAB ini ikut terhapus.`,
+      onConfirm: async () => {
+        await deleteChapter(targetClassId, targetSubjectId, ch.id);
+        await onReload();
+      },
+    });
   };
 
   // Activity Modal Handlers
@@ -324,9 +365,23 @@ export const GradesModule: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteActivity = async (activityId: string) => {
-    await deleteActivity(classId, subject.id, activityId);
-    await onReload();
+  const handleDeleteActivity = (act: LearningActivity) => {
+    const targetClassId = classId;
+    const targetSubjectId = subject.id;
+    const typeLabel =
+      act.activityType === 'Lain-lain' && act.customTypeLabel
+        ? act.customTypeLabel
+        : act.activityType;
+    requestDelete({
+      key: `activity:${targetClassId}:${targetSubjectId}:${act.id}`,
+      title: 'Menghapus Kolom Penilaian',
+      targetLabel: act.title,
+      description: `${typeLabel} · ${act.dayName}, ${formatShortDateId(act.date)} (${subject.name}).`,
+      onConfirm: async () => {
+        await deleteActivity(targetClassId, targetSubjectId, act.id);
+        await onReload();
+      },
+    });
   };
 
   const openDocViewer = async (act: LearningActivity) => {
@@ -446,7 +501,7 @@ export const GradesModule: React.FC<Props> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleDeleteChapter(ch.id)}
+                          onClick={() => handleDeleteChapter(ch)}
                           className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                           title="Hapus BAB"
                         >
@@ -646,20 +701,23 @@ export const GradesModule: React.FC<Props> = ({
       ) : (
         /* Full Grouped Spreadsheet Gradebook Table */
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll">
+          <div
+            ref={tableScrollRef}
+            className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll"
+          >
             <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
                 {/* Row 1: BAB & Exam Groups */}
                 <tr className="bg-slate-100 dark:bg-slate-800">
                   <th
                     rowSpan={2}
-                    className="sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] text-center"
+                    className={`sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] text-center transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
                   >
                     No
                   </th>
                   <th
                     rowSpan={2}
-                    className="sticky left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]"
+                    className={`sticky left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
                   >
                     Nama Siswa
                   </th>
@@ -667,11 +725,12 @@ export const GradesModule: React.FC<Props> = ({
                   {chapters.map((ch) => {
                     const chActs = chapterActivitiesMap[ch.id] || [];
                     const colSpan = chActs.length + 2; // activities + Rata-rata BAB + Ketuntasan
+                    const range = colRanges.chapterRanges[ch.id];
                     return (
                       <th
                         key={ch.id}
                         colSpan={colSpan}
-                        className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-teal-50 dark:bg-teal-950"
+                        className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-teal-50 dark:bg-teal-950 transition-colors ${getHeaderCrosshairClass(range ? isColumnInCrosshair(activeCell, range.start, range.end) : false)}`}
                       >
                         <div className="flex items-center justify-center gap-2">
                           <span className="truncate max-w-[240px]">{ch.title}</span>
@@ -692,7 +751,7 @@ export const GradesModule: React.FC<Props> = ({
                   {midActivities.length > 0 && (
                     <th
                       colSpan={midActivities.length}
-                      className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950"
+                      className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart, colRanges.midStart + midActivities.length - 1))}`}
                     >
                       Mid Semester (UTS)
                     </th>
@@ -701,7 +760,7 @@ export const GradesModule: React.FC<Props> = ({
                   {semesterActivities.length > 0 && (
                     <th
                       colSpan={semesterActivities.length}
-                      className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950"
+                      className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart, colRanges.semStart + semesterActivities.length - 1))}`}
                     >
                       Semester (UAS)
                     </th>
@@ -709,7 +768,7 @@ export const GradesModule: React.FC<Props> = ({
 
                   <th
                     colSpan={2}
-                    className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800"
+                    className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.recapStart, colRanges.recapStart + 1))}`}
                   >
                     Rekap Nilai Harian
                   </th>
@@ -719,12 +778,13 @@ export const GradesModule: React.FC<Props> = ({
                 <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
                   {chapters.map((ch) => {
                     const chActs = chapterActivitiesMap[ch.id] || [];
+                    const chStart = colRanges.chapterRanges[ch.id]?.start ?? 2;
                     return (
                       <React.Fragment key={ch.id}>
-                        {chActs.map((act) => (
+                        {chActs.map((act, aIdx) => (
                           <th
                             key={act.id}
-                            className="py-2 px-2.5 min-w-[130px] border-r border-slate-200 dark:border-slate-700 align-top"
+                            className={`py-2 px-2.5 min-w-[130px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
                           >
                             <div className="flex flex-col gap-1">
                               <div className="flex items-start justify-between gap-1">
@@ -742,7 +802,7 @@ export const GradesModule: React.FC<Props> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => void handleDeleteActivity(act.id)}
+                                    onClick={() => handleDeleteActivity(act)}
                                     className="p-1 rounded text-rose-600 hover:bg-rose-100 dark:hover:bg-rose-950/50 cursor-pointer"
                                     title="Hapus Aktivitas"
                                   >
@@ -775,20 +835,24 @@ export const GradesModule: React.FC<Props> = ({
                             </div>
                           </th>
                         ))}
-                        <th className="py-2 px-2.5 min-w-[82px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                        <th
+                          className={`py-2 px-2.5 min-w-[82px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + chActs.length))}`}
+                        >
                           Rata BAB
                         </th>
-                        <th className="py-2 px-2.5 min-w-[105px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                        <th
+                          className={`py-2 px-2.5 min-w-[105px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + chActs.length + 1))}`}
+                        >
                           Ketuntasan
                         </th>
                       </React.Fragment>
                     );
                   })}
 
-                  {midActivities.map((act) => (
+                  {midActivities.map((act, mIdx) => (
                     <th
                       key={act.id}
-                      className="py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top"
+                      className={`py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
                     >
                       <div className="flex flex-col gap-1">
                         <div className="flex items-start justify-between gap-1">
@@ -805,7 +869,7 @@ export const GradesModule: React.FC<Props> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleDeleteActivity(act.id)}
+                              onClick={() => handleDeleteActivity(act)}
                               className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -829,10 +893,10 @@ export const GradesModule: React.FC<Props> = ({
                     </th>
                   ))}
 
-                  {semesterActivities.map((act) => (
+                  {semesterActivities.map((act, sIdx) => (
                     <th
                       key={act.id}
-                      className="py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top"
+                      className={`py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
                     >
                       <div className="flex flex-col gap-1">
                         <div className="flex items-start justify-between gap-1">
@@ -849,7 +913,7 @@ export const GradesModule: React.FC<Props> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleDeleteActivity(act.id)}
+                              onClick={() => handleDeleteActivity(act)}
                               className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -873,10 +937,14 @@ export const GradesModule: React.FC<Props> = ({
                     </th>
                   ))}
 
-                  <th className="py-2 px-2.5 min-w-[90px] text-center font-semibold border-r border-slate-200 dark:border-slate-700">
+                  <th
+                    className={`py-2 px-2.5 min-w-[90px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.recapStart))}`}
+                  >
                     Rata Harian
                   </th>
-                  <th className="py-2 px-2.5 min-w-[110px] text-center font-semibold">
+                  <th
+                    className={`py-2 px-2.5 min-w-[110px] text-center font-semibold transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.recapStart + 1))}`}
+                  >
                     Status
                   </th>
                 </tr>
@@ -887,16 +955,24 @@ export const GradesModule: React.FC<Props> = ({
                   const stuScores = draftGrades[stu.id] || {};
                   const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
                   const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
+                  const kind0 = getCrosshairKind(activeCell, idx, 0);
+                  const kind1 = getCrosshairKind(activeCell, idx, 1);
 
                   return (
                     <tr
                       key={stu.id}
                       className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                     >
-                      <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
+                      <td
+                        onClick={() => selectCell(idx, 0, true)}
+                        className={`sticky left-0 z-10 py-2 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
+                      >
                         {idx + 1}
                       </td>
-                      <td className="sticky left-[40px] z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
+                      <td
+                        onClick={() => selectCell(idx, 1, true)}
+                        className={`sticky left-[40px] z-10 py-2 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                      >
                         <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {stu.name}
                         </p>
@@ -908,14 +984,17 @@ export const GradesModule: React.FC<Props> = ({
                       {chapters.map((ch) => {
                         const chActs = chapterActivitiesMap[ch.id] || [];
                         const chAvg = computeAverage(chActs.map((a) => stuScores[a.id]));
+                        const chStart = colRanges.chapterRanges[ch.id]?.start ?? 2;
                         return (
                           <React.Fragment key={ch.id}>
-                            {chActs.map((act) => {
+                            {chActs.map((act, aIdx) => {
                               const val = stuScores[act.id];
+                              const colIdx = chStart + aIdx;
                               return (
                                 <td
                                   key={act.id}
-                                  className="py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center"
+                                  onClick={() => selectCell(idx, colIdx)}
+                                  className={`py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
                                   <input
                                     type="number"
@@ -923,6 +1002,7 @@ export const GradesModule: React.FC<Props> = ({
                                     max={100}
                                     step="0.5"
                                     value={val === null || val === undefined ? '' : val}
+                                    onFocus={() => selectCell(idx, colIdx)}
                                     onChange={(e) =>
                                       handleScoreChange(stu.id, act.id, e.target.value)
                                     }
@@ -932,22 +1012,30 @@ export const GradesModule: React.FC<Props> = ({
                                 </td>
                               );
                             })}
-                            <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
+                            <td
+                              onClick={() => selectCell(idx, chStart + chActs.length, true)}
+                              className={`py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length))}`}
+                            >
                               {chAvg !== null ? chAvg : '-'}
                             </td>
-                            <td className="py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
+                            <td
+                              onClick={() => selectCell(idx, chStart + chActs.length + 1, true)}
+                              className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length + 1))}`}
+                            >
                               {renderKetuntasan(chAvg)}
                             </td>
                           </React.Fragment>
                         );
                       })}
 
-                      {midActivities.map((act) => {
+                      {midActivities.map((act, mIdx) => {
                         const val = stuScores[act.id];
+                        const colIdx = colRanges.midStart + mIdx;
                         return (
                           <td
                             key={act.id}
-                            className="py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center"
+                            onClick={() => selectCell(idx, colIdx)}
+                            className={`py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
                             <input
                               type="number"
@@ -955,6 +1043,7 @@ export const GradesModule: React.FC<Props> = ({
                               max={100}
                               step="0.5"
                               value={val === null || val === undefined ? '' : val}
+                              onFocus={() => selectCell(idx, colIdx)}
                               onChange={(e) => handleScoreChange(stu.id, act.id, e.target.value)}
                               placeholder="-"
                               className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-sky-50/30 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
@@ -963,12 +1052,14 @@ export const GradesModule: React.FC<Props> = ({
                         );
                       })}
 
-                      {semesterActivities.map((act) => {
+                      {semesterActivities.map((act, sIdx) => {
                         const val = stuScores[act.id];
+                        const colIdx = colRanges.semStart + sIdx;
                         return (
                           <td
                             key={act.id}
-                            className="py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center"
+                            onClick={() => selectCell(idx, colIdx)}
+                            className={`py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
                             <input
                               type="number"
@@ -976,6 +1067,7 @@ export const GradesModule: React.FC<Props> = ({
                               max={100}
                               step="0.5"
                               value={val === null || val === undefined ? '' : val}
+                              onFocus={() => selectCell(idx, colIdx)}
                               onChange={(e) => handleScoreChange(stu.id, act.id, e.target.value)}
                               placeholder="-"
                               className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-indigo-50/30 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
@@ -984,10 +1076,16 @@ export const GradesModule: React.FC<Props> = ({
                         );
                       })}
 
-                      <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800">
+                      <td
+                        onClick={() => selectCell(idx, colRanges.recapStart, true)}
+                        className={`py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.recapStart))}`}
+                      >
                         {dailyAvg !== null ? dailyAvg : '-'}
                       </td>
-                      <td className="py-2 px-2.5 text-center">
+                      <td
+                        onClick={() => selectCell(idx, colRanges.recapStart + 1, true)}
+                        className={`py-2 px-2.5 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.recapStart + 1))}`}
+                      >
                         {renderKetuntasan(dailyAvg)}
                       </td>
                     </tr>
@@ -1206,7 +1304,17 @@ export const GradesModule: React.FC<Props> = ({
                   {actPhotoDataUrl && (
                     <button
                       type="button"
-                      onClick={() => setActPhotoDataUrl('')}
+                      onClick={() =>
+                        requestDelete({
+                          key: `photo:${editingActivity?.id || 'draft'}`,
+                          title: 'Menghapus Foto Dokumentasi',
+                          targetLabel: actTitle.trim() || editingActivity?.title || 'Foto Dokumentasi Aktivitas',
+                          description: 'Foto lampiran akan dihapus dari aktivitas penilaian ini.',
+                          onConfirm: async () => {
+                            setActPhotoDataUrl('');
+                          },
+                        })
+                      }
                       className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
                     >
                       Hapus Foto

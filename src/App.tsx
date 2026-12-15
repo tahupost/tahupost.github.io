@@ -28,6 +28,7 @@ import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
 import {
   listActivities,
   listAttendanceSessions,
@@ -821,7 +822,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <AcademicWorkspace />
+        <DeleteConfirmProvider>
+          <AcademicWorkspace />
+        </DeleteConfirmProvider>
       </AuthProvider>
     </ErrorBoundary>
   );

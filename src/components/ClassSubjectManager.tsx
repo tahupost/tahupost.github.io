@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   Edit3,
@@ -21,6 +21,15 @@ import {
   saveSubject,
 } from '../services/academicService';
 import { FIELD_LIMITS, SchoolClass, Student, Subject } from '../types/academic';
+import { useDeleteConfirm } from '../context/DeleteConfirmContext';
+import {
+  getBodyCellCrosshairClass,
+  getCrosshairKind,
+  getHeaderCrosshairClass,
+  isColumnInCrosshair,
+  useStickyTableScroll,
+  useTableCrosshair,
+} from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 
 interface Props {
@@ -56,6 +65,10 @@ export const ClassSubjectManager: React.FC<Props> = ({
   onReloadClasses,
   onReloadClassChildren,
 }) => {
+  const { requestDelete } = useDeleteConfirm();
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  useStickyTableScroll(tableScrollRef);
+  const { activeCell, selectCell } = useTableCrosshair();
   const [activeTab, setActiveTab] = useState<'subjects' | 'students'>('subjects');
 
   // Class modal state
@@ -125,9 +138,17 @@ export const ClassSubjectManager: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteClass = async (classId: string) => {
-    await deleteSchoolClass(classId);
-    await onReloadClasses();
+  const handleDeleteClass = (cls: SchoolClass) => {
+    requestDelete({
+      key: `class:${cls.id}`,
+      title: 'Menghapus Kelas',
+      targetLabel: cls.name,
+      description: `Tahun Ajaran ${cls.academicYear}${cls.homeroomTeacher ? ` · Wali Kelas: ${cls.homeroomTeacher}` : ''}. Data mapel, siswa, nilai, dan kehadiran di kelas ini akan dihapus.`,
+      onConfirm: async () => {
+        await deleteSchoolClass(cls.id);
+        await onReloadClasses();
+      },
+    });
   };
 
   const openNewSubject = () => {
@@ -168,10 +189,19 @@ export const ClassSubjectManager: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteSubject = async (subjectId: string) => {
-    if (!selectedClassId) return;
-    await deleteSubject(selectedClassId, subjectId);
-    await onReloadClassChildren();
+  const handleDeleteSubject = (sub: Subject) => {
+    const targetClassId = selectedClassId;
+    if (!targetClassId) return;
+    requestDelete({
+      key: `subject:${targetClassId}:${sub.id}`,
+      title: 'Menghapus Mata Pelajaran',
+      targetLabel: sub.name,
+      description: `${selectedClass ? `Kelas ${selectedClass.name} · ` : ''}KKM ${sub.kkm}${sub.teacherName ? ` · Pengampu: ${sub.teacherName}` : ''}. Nilai dan daftar hadir mapel ini akan terhapus.`,
+      onConfirm: async () => {
+        await deleteSubject(targetClassId, sub.id);
+        await onReloadClassChildren();
+      },
+    });
   };
 
   const openNewStudent = () => {
@@ -239,10 +269,19 @@ export const ClassSubjectManager: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteStudent = async (studentId: string) => {
-    if (!selectedClassId) return;
-    await deleteStudent(selectedClassId, studentId);
-    await onReloadClassChildren();
+  const handleDeleteStudent = (stu: Student) => {
+    const targetClassId = selectedClassId;
+    if (!targetClassId) return;
+    requestDelete({
+      key: `student:${targetClassId}:${stu.id}`,
+      title: 'Menghapus Data Siswa',
+      targetLabel: stu.name,
+      description: `NIS: ${stu.nis || '-'} · ${stu.gender === 'P' ? 'Perempuan' : 'Laki-laki'}${selectedClass ? ` · Kelas ${selectedClass.name}` : ''}.`,
+      onConfirm: async () => {
+        await deleteStudent(targetClassId, stu.id);
+        await onReloadClassChildren();
+      },
+    });
   };
 
   return (
@@ -330,7 +369,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       {(isAdmin || (currentUserUid && cls.createdBy === currentUserUid)) && (
                         <button
                           type="button"
-                          onClick={() => void handleDeleteClass(cls.id)}
+                          onClick={() => handleDeleteClass(cls)}
                           className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                           title="Hapus Kelas"
                         >
@@ -459,7 +498,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void handleDeleteSubject(sub.id)}
+                                  onClick={() => handleDeleteSubject(sub)}
                                   className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                                   title="Hapus Mapel"
                                 >
@@ -510,15 +549,28 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       </p>
                     </div>
                   ) : (
-                    <div className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl">
+                    <div
+                      ref={tableScrollRef}
+                      className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
+                    >
                       <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                         <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
                           <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            <th className="py-2.5 px-3 w-12">No</th>
-                            <th className="py-2.5 px-3">NIS</th>
-                            <th className="py-2.5 px-3">Nama Lengkap</th>
-                            <th className="py-2.5 px-3 w-16">L/P</th>
-                            <th className="py-2.5 px-3 text-right w-24">Aksi</th>
+                            <th className={`py-2.5 px-3 w-12 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>
+                              No
+                            </th>
+                            <th className={`py-2.5 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>
+                              NIS
+                            </th>
+                            <th className={`py-2.5 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>
+                              Nama Lengkap
+                            </th>
+                            <th className={`py-2.5 px-3 w-16 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>
+                              L/P
+                            </th>
+                            <th className={`py-2.5 px-3 text-right w-24 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
+                              Aksi
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -527,19 +579,34 @@ export const ClassSubjectManager: React.FC<Props> = ({
                               key={stu.id}
                               className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
                             >
-                              <td className="py-2.5 px-3 font-mono text-xs text-slate-500">
+                              <td
+                                onClick={() => selectCell(idx, 0, true)}
+                                className={`py-2.5 px-3 font-mono text-xs text-slate-500 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
+                              >
                                 {idx + 1}
                               </td>
-                              <td className="py-2.5 px-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                              <td
+                                onClick={() => selectCell(idx, 1, true)}
+                                className={`py-2.5 px-3 font-mono text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 1))}`}
+                              >
                                 {stu.nis || '-'}
                               </td>
-                              <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100">
+                              <td
+                                onClick={() => selectCell(idx, 2, true)}
+                                className={`py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
+                              >
                                 {stu.name}
                               </td>
-                              <td className="py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300">
+                              <td
+                                onClick={() => selectCell(idx, 3, true)}
+                                className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 3))}`}
+                              >
                                 {stu.gender}
                               </td>
-                              <td className="py-2.5 px-3 text-right">
+                              <td
+                                onClick={() => selectCell(idx, 4, true)}
+                                className={`py-2.5 px-3 text-right cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
+                              >
                                 <div className="inline-flex items-center gap-0.5">
                                   <button
                                     type="button"
@@ -550,7 +617,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => void handleDeleteStudent(stu.id)}
+                                    onClick={() => handleDeleteStudent(stu)}
                                     className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
