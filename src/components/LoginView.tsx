@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 
 export const LoginView: React.FC = () => {
-  const { authStatus, firebaseUser, loginError, loginWithGoogle, logout } = useAuth();
+  const { authStatus, firebaseUser, isConfigured, configError, loginError, loginWithGoogle, logout } = useAuth();
   const [imgError, setImgError] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
@@ -116,6 +116,17 @@ export const LoginView: React.FC = () => {
             </div>
 
             <div>
+              {!isConfigured && (
+                <div className="mb-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                  <p className="font-semibold mb-1">Konfigurasi Firebase Belum Terpasang di Build Ini</p>
+                  <p>
+                    {configError
+                      ? configError
+                      : 'Variabel VITE_FIREBASE_* belum diisi saat build. Tambahkan nilai VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_STORAGE_BUCKET, VITE_FIREBASE_MESSAGING_SENDER_ID, VITE_FIREBASE_APP_ID, dan VITE_FIREBASE_FIRESTORE_DATABASE_ID di GitHub Repository Settings → Secrets and variables → Actions, lalu jalankan ulang workflow deploy.'}
+                  </p>
+                </div>
+              )}
+
               {loginError && (
                 <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
                   {loginError}
@@ -125,8 +136,8 @@ export const LoginView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleLogin}
-                disabled={signingIn}
-                className="w-full min-h-[48px] flex items-center justify-center gap-2.5 px-6 py-3 bg-teal-700 hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-all cursor-pointer"
+                disabled={signingIn || !isConfigured}
+                className="w-full min-h-[48px] flex items-center justify-center gap-2.5 px-6 py-3 bg-teal-700 hover:bg-teal-800 active:scale-[0.99] disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-all cursor-pointer disabled:cursor-not-allowed"
               >
                 <LogIn className="w-4 h-4" />
                 {signingIn ? 'Menghubungkan ke Google...' : 'Masuk dengan Akun Google'}

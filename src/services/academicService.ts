@@ -39,7 +39,7 @@ import {
 } from '../types/academic';
 
 function requireUid(): string {
-  const uid = auth.currentUser?.uid;
+  const uid = auth?.currentUser?.uid;
   if (!uid) throw new Error('Pengguna belum login.');
   return uid;
 }

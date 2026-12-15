@@ -16,8 +16,10 @@ import {
   OperationType,
   auth,
   db,
+  firebaseInitError,
   googleProvider,
   handleFirestoreError,
+  isFirebaseConfigured,
 } from '../lib/firebase';
 import { StaffAccount } from '../types/academic';
 
@@ -29,6 +31,8 @@ interface AuthContextValue {
   firebaseUser: User | null;
   staffProfile: StaffAccount | null;
   isAdmin: boolean;
+  isConfigured: boolean;
+  configError: string | null;
   loginError: string | null;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
@@ -44,8 +48,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [loginError, setLoginError] = useState<string | null>(null);
 
+  const isConfigured = isFirebaseConfigured && !firebaseInitError && Boolean(auth && db);
+
   const resolveStaffProfile = async (user: User | null) => {
-    if (!user || !user.email) {
+    if (!user || !user.email || !db) {
       setStaffProfile(null);
       setAuthStatus('unauthenticated');
       setAuthReady(true);
@@ -114,15 +120,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    if (!isConfigured || !auth) {
+      setStaffProfile(null);
+      setAuthStatus('unauthenticated');
+      setAuthReady(true);
+      return;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       void resolveStaffProfile(user);
     });
     return unsubscribe;
-  }, []);
+  }, [isConfigured]);
 
   const loginWithGoogle = async () => {
     setLoginError(null);
+    if (!isConfigured || !auth || !googleProvider) {
+      setLoginError(
+        firebaseInitError ||
+          'Konfigurasi Firebase belum diisi pada build ini (VITE_FIREBASE_*).',
+      );
+      return;
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -136,6 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     setLoginError(null);
+    if (!auth) return;
     await signOut(auth);
   };
 
@@ -157,6 +178,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         staffProfile,
         isAdmin,
+        isConfigured,
+        configError: firebaseInitError,
         loginError,
         loginWithGoogle,
         logout,
