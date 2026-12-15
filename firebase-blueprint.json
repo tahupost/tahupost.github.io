@@ -563,6 +563,10 @@
         "mappings": {
           "type": "array"
         },
+        "publishedForTeachers": {
+          "type": "boolean",
+          "description": "Menandakan file Excel dan pemetaan sel telah ditetapkan Admin untuk digunakan guru pengampu."
+        },
         "createdBy": {
           "type": "string",
           "maxLength": 128

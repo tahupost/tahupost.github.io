@@ -851,6 +851,7 @@ export async function saveExcelTemplate(
       startRow: input.startRow,
       matchByColumn: input.matchByColumn.trim().slice(0, 10),
       mappings: sanitizeMappings(input.mappings),
+      publishedForTeachers: Boolean(input.publishedForTeachers),
     };
 
     if (existing.exists()) {

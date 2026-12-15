@@ -257,7 +257,7 @@ service cloud.firestore {
         'matchByColumn', 'mappings', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow',
-        'matchByColumn', 'mappings', 'createdBy', 'createdAt', 'updatedAt'
+        'matchByColumn', 'mappings', 'publishedForTeachers', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 150 &&
       data.fileBase64 is string && data.fileBase64.size() >= 1 && data.fileBase64.size() <= 850000 &&
@@ -267,6 +267,7 @@ service cloud.firestore {
       data.matchByColumn is string && data.matchByColumn.size() <= 10 &&
       data.mappings is list && data.mappings.size() <= 100 &&
       (data.mappings.size() == 0 || data.mappings[0] is map) &&
+      (!('publishedForTeachers' in data) || data.publishedForTeachers is bool) &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -571,7 +572,7 @@ service cloud.firestore {
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings', 'updatedAt'
+              'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings', 'publishedForTeachers', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(templateId) && isAdmin();
         }

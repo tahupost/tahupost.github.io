@@ -199,6 +199,7 @@ export interface ExcelTemplateConfig {
   startRow: number;
   matchByColumn: string;
   mappings: ExcelColumnMapping[];
+  publishedForTeachers?: boolean;
   createdBy: string;
 }
 

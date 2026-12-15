@@ -3,12 +3,14 @@ import ExcelJS from 'exceljs';
 import {
   BookmarkCheck,
   Check,
+  CheckCircle2,
   CloudUpload,
   Download,
   FileSpreadsheet,
   Grid,
   Lock,
   Plus,
+  Send,
   Sparkles,
   Trash2,
   Upload,
@@ -363,8 +365,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [selectedCell, setSelectedCell] = useState<DetectedCell | null>(null);
   const [gridZoom, setGridZoom] = useState<0.85 | 1 | 1.2>(1);
 
-  useStickyTableScroll(gridScrollRef, Boolean(rawBuffer));
-
   // Sheet name-lookup & horizontal merge-master cache for multi-sheet resolution
   const [sheetRowsIndex, setSheetRowsIndex] = useState<Record<string, Record<string, Record<string, number>>>>({});
   const [sheetMergeLookup, setSheetMergeLookup] = useState<Record<string, Record<string, string>>>({});
@@ -374,6 +374,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [startRow, setStartRow] = useState<number>(2);
   const [matchByColumn, setMatchByColumn] = useState<string>('');
   const [mappings, setMappings] = useState<ExcelColumnMapping[]>([]);
+  const [publishedForTeachers, setPublishedForTeachers] = useState<boolean>(false);
+  const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
+  const [teacherNonTestSource, setTeacherNonTestSource] = useState<'practice_avg' | 'attendance_score'>('practice_avg');
+
+  useStickyTableScroll(gridScrollRef, Boolean(rawBuffer) && (isAdmin || publishedForTeachers));
 
   const [presets, setPresets] = useState<ExcelMappingPreset[]>([]);
   const [presetName, setPresetName] = useState('');
@@ -643,6 +648,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
           setMatchByColumn(tmpl.matchByColumn || '');
           const loadedMappings = tmpl.mappings || [];
           setMappings(loadedMappings);
+          setPublishedForTeachers(Boolean(tmpl.publishedForTeachers));
+          const nonTestMap = loadedMappings.find((m) => m.dataKey === 'series:non_test');
+          setTeacherNonTestSource(
+            nonTestMap?.nonTestSource === 'attendance_score' ? 'attendance_score' : 'practice_avg',
+          );
           const firstKind = loadedMappings[0]?.mappingKind;
           if (firstKind) {
             setBuilderKind(firstKind);
@@ -664,6 +674,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
           setSheetMergeLookup({});
           setWorkbookSnapshot({});
           setMappings([]);
+          setPublishedForTeachers(false);
+          setTeacherNonTestSource('practice_avg');
         }
       } finally {
         if (!cancelled) setLoadingTemplate(false);
@@ -814,6 +826,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       return;
     }
 
+    setPublishedForTeachers(false);
     setSavingTemplate(true);
     try {
       await saveExcelTemplate(schoolClass.id, subject.id, {
@@ -824,9 +837,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
         startRow,
         matchByColumn,
         mappings,
+        publishedForTeachers: false,
       });
       setStatusMessage(
-        `File Excel "${file.name}" berhasil diunggah dan tersimpan otomatis walaupun belum ada preset.`,
+        `File Excel "${file.name}" berhasil diunggah dan tersimpan otomatis sebagai draft. Tetapkan pemetaan sel lalu klik tombol penetapan agar dapat digunakan guru pengampu.`,
       );
     } catch (err) {
       setErrorMessage(
@@ -873,8 +887,15 @@ export const ExcelMapperModule: React.FC<Props> = ({
       return baseRow + idx;
     };
 
+    const distinctMappedSheets = new Set(
+      mappings.map((m) => m.sheetName).filter((s): s is string => Boolean(s)),
+    );
+    const singleSheetOverrideForTeacher = !isAdmin && distinctMappedSheets.size <= 1;
+
     mappings.forEach((m) => {
-      const rawTargetSheet = m.sheetName || selectedSheet;
+      const rawTargetSheet = singleSheetOverrideForTeacher
+        ? selectedSheet
+        : m.sheetName || selectedSheet;
       const targetSheet =
         sheetNames.length === 0 || sheetNames.includes(rawTargetSheet)
           ? rawTargetSheet
@@ -931,7 +952,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
           const addr = `${colClean}${targetRow}`;
 
           if (m.dataKey === 'series:non_test') {
-            const src = m.nonTestSource || 'practice_avg';
+            const src = isAdmin
+              ? m.nonTestSource || 'practice_avg'
+              : teacherNonTestSource;
             const valKey =
               src === 'attendance_score'
                 ? 'att:score'
@@ -1064,6 +1087,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
     schoolClass,
     subject,
     kkm,
+    isAdmin,
+    teacherNonTestSource,
   ]);
 
   const previewInjections = useMemo(() => {
@@ -1217,12 +1242,57 @@ export const ExcelMapperModule: React.FC<Props> = ({
         startRow,
         matchByColumn,
         mappings,
+        publishedForTeachers,
       });
       setStatusMessage(
-        'File patokan Excel dan pengaturan sel tujuan berhasil disimpan. Guru pengampu kini dapat langsung mengisinya.',
+        publishedForTeachers
+          ? 'Perubahan file patokan & pemetaan berhasil disimpan untuk guru pengampu.'
+          : 'Draft file patokan & pemetaan berhasil disimpan. Klik "Tetapkan File & Pemetaan untuk Guru Pengampu" agar guru pengampu dapat menggunakannya.',
       );
     } finally {
       setSavingTemplate(false);
+    }
+  };
+
+  const handlePublishForTeachers = async (publish: boolean) => {
+    if (!isAdmin || !rawBuffer || !selectedSheet || !fileName) return;
+    setStatusMessage(null);
+    setErrorMessage(null);
+    if (publish && mappings.length === 0) {
+      setErrorMessage(
+        'Tambahkan minimal 1 pemetaan sel terlebih dahulu sebelum menetapkan file Excel untuk guru pengampu.',
+      );
+      return;
+    }
+    setPublishingTemplate(true);
+    try {
+      const base64 = arrayBufferToBase64(rawBuffer);
+      if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
+        setErrorMessage('File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud.');
+        return;
+      }
+      await saveExcelTemplate(schoolClass.id, subject.id, {
+        fileName,
+        fileBase64: base64,
+        sheetName: selectedSheet,
+        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
+        startRow,
+        matchByColumn,
+        mappings,
+        publishedForTeachers: publish,
+      });
+      setPublishedForTeachers(publish);
+      setStatusMessage(
+        publish
+          ? 'File Excel dan pemetaan sel berhasil ditetapkan. Guru pengampu kini dapat melihat pratinjau dan mengekspor file Excel.'
+          : 'Akses ekspor untuk guru pengampu dinonaktifkan sementara hingga Anda menetapkannya kembali.',
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal memperbarui status penetapan file Excel.',
+      );
+    } finally {
+      setPublishingTemplate(false);
     }
   };
 
@@ -1546,24 +1616,36 @@ export const ExcelMapperModule: React.FC<Props> = ({
         </div>
       )}
 
-      {rawBuffer && (
+      {!loadingTemplate && rawBuffer && !publishedForTeachers && !isAdmin && (
+        <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-10 text-center">
+          <Lock className="w-10 h-10 text-amber-500 mx-auto mb-3" />
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            File Excel & Pemetaan Belum Ditetapkan Admin
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+            Admin sedang menyiapkan file Excel patokan dan pemetaan sel. Anda dapat melihat pratinjau serta mengekspor file setelah Admin menetapkannya untuk guru pengampu.
+          </p>
+        </div>
+      )}
+
+      {rawBuffer && (isAdmin || publishedForTeachers) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Mapping Controls */}
+          {/* Left: Mapping Controls (Admin) or Export Controls (Guru Pengampu) */}
           <div className="lg:col-span-5 space-y-5">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold font-display">
-                  {isAdmin ? 'Pengaturan Target Sheet & Sel (Admin)' : 'Ringkasan Sel Tujuan (Resmi Admin)'}
+                  {isAdmin ? 'Pengaturan Target Sheet & Sel (Admin)' : 'Pengaturan Ekspor Excel (Guru Pengampu)'}
                 </h3>
               </div>
 
               {sheetNames.length > 0 && (
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    {isAdmin ? 'Pilih Sheet Target' : 'Pratinjau Sheet'}
+                    Pilih Sheet Target
                   </label>
                   <SeamlessSelect
-                    ariaLabel="Pilih Sheet Terdeteksi"
+                    ariaLabel="Pilih Sheet Target"
                     variant="subtle"
                     value={selectedSheet}
                     onChange={(val) => void handleSheetChange(val)}
@@ -1921,65 +2003,112 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   </div>
                 </>
               ) : (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
-                  <p className="text-slate-600 dark:text-slate-300">
-                    <span className="font-semibold">Sheet Aktif:</span> {selectedSheet}
-                  </p>
-                  <p className="text-slate-600 dark:text-slate-300">
-                    <span className="font-semibold">Total Aturan Pemetaan:</span> {mappings.length} aturan
-                  </p>
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold">
+                    Sumber Data Nilai Non Tes
+                  </label>
+                  <div className="grid grid-cols-1 gap-2">
+                    {[
+                      {
+                        value: 'practice_avg' as const,
+                        title: 'Nilai Praktik',
+                        desc: 'Gunakan rata-rata nilai aktivitas pembelajaran dengan label praktik',
+                      },
+                      {
+                        value: 'attendance_score' as const,
+                        title: 'Skor Kehadiran',
+                        desc: 'Gunakan persentase skor kehadiran siswa dari daftar hadir',
+                      },
+                    ].map((opt) => {
+                      const active = teacherNonTestSource === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setTeacherNonTestSource(opt.value)}
+                          className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
+                            active
+                              ? 'border-teal-600 bg-teal-50/80 dark:bg-teal-950/40 dark:border-teal-500'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-xs font-bold ${
+                                active
+                                  ? 'text-teal-800 dark:text-teal-300'
+                                  : 'text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {opt.title}
+                            </span>
+                            <span
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                                active
+                                  ? 'border-teal-600 bg-teal-600 text-white'
+                                  : 'border-slate-300 dark:border-slate-600'
+                              }`}
+                            >
+                              {active && <Check className="w-2.5 h-2.5" />}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {opt.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              {/* Active Mappings List */}
-              <div className="space-y-2 pt-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500">
-                    Daftar Pemetaan Aktif ({mappings.length})
-                  </span>
-                  {isAdmin && mappings.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        requestDelete({
-                          key: `mapping-clear:${schoolClass.id}:${subject.id}`,
-                          title: 'Menghapus Semua Pemetaan Sel',
-                          targetLabel: `${mappings.length} pemetaan aktif (${selectedSheet || 'Sheet aktif'})`,
-                          description: 'Seluruh daftar pemetaan sel Excel pada tampilan ini akan dibersihkan.',
-                          onConfirm: async () => {
-                            setMappings([]);
-                          },
-                        })
-                      }
-                      className="text-xs text-rose-600 hover:underline cursor-pointer"
-                    >
-                      Bersihkan
-                    </button>
-                  )}
-                </div>
-
-                {mappings.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-3 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                    {isAdmin
-                      ? 'Klik sel di pratinjau sebelah kanan atau tambahkan pemetaan di atas.'
-                      : 'Admin belum menambahkan pemetaan sel.'}
-                  </p>
-                ) : (
-                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                    {mappings.map((m) => (
-                      <div
-                        key={m.id}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+              {/* Active Mappings List (Admin only) */}
+              {isAdmin && (
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-500">
+                      Daftar Pemetaan Aktif ({mappings.length})
+                    </span>
+                    {mappings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestDelete({
+                            key: `mapping-clear:${schoolClass.id}:${subject.id}`,
+                            title: 'Menghapus Semua Pemetaan Sel',
+                            targetLabel: `${mappings.length} pemetaan aktif (${selectedSheet || 'Sheet aktif'})`,
+                            description: 'Seluruh daftar pemetaan sel Excel pada tampilan ini akan dibersihkan.',
+                            onConfirm: async () => {
+                              setMappings([]);
+                            },
+                          })
+                        }
+                        className="text-xs text-rose-600 hover:underline cursor-pointer"
                       >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                            {m.label}
-                          </p>
-                          <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400 truncate">
-                            {renderMappingDescription(m)}
-                          </p>
-                        </div>
-                        {isAdmin && (
+                        Bersihkan
+                      </button>
+                    )}
+                  </div>
+
+                  {mappings.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-3 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                      Klik sel di pratinjau sebelah kanan atau tambahkan pemetaan di atas.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                      {mappings.map((m) => (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                              {m.label}
+                            </p>
+                            <p className="font-mono text-[11px] text-teal-700 dark:text-teal-400 truncate">
+                              {renderMappingDescription(m)}
+                            </p>
+                          </div>
                           <button
                             type="button"
                             onClick={() =>
@@ -1998,27 +2127,72 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
-              {/* Admin Save Patokan + Presets & Export CTA */}
+              {/* Admin Save Patokan, Establish for Guru + Presets & Export CTA */}
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                 {isAdmin && (
                   <>
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        publishedForTeachers
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {publishedForTeachers ? (
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                        )}
+                        <span className="font-semibold truncate">
+                          {publishedForTeachers
+                            ? 'Sudah Ditetapkan untuk Guru Pengampu'
+                            : 'Draft · Belum Ditetapkan untuk Guru'}
+                        </span>
+                      </div>
+                      {publishedForTeachers && (
+                        <button
+                          type="button"
+                          disabled={publishingTemplate}
+                          onClick={() => void handlePublishForTeachers(false)}
+                          className="text-[11px] font-semibold underline hover:no-underline shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          Tarik Akses
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={publishingTemplate || !rawBuffer || !selectedSheet || mappings.length === 0}
+                      onClick={() => void handlePublishForTeachers(true)}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                    >
+                      <Send className="w-4 h-4" />
+                      {publishingTemplate
+                        ? 'Menetapkan untuk Guru...'
+                        : publishedForTeachers
+                          ? 'Perbarui & Tetapkan File untuk Guru Pengampu'
+                          : 'Tetapkan File & Pemetaan untuk Guru Pengampu'}
+                    </button>
+
                     <button
                       type="button"
                       disabled={savingTemplate || !rawBuffer || !selectedSheet}
                       onClick={() => void handleSavePatokanTemplate()}
-                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-50 text-white dark:text-slate-900 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                      className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-50 text-white dark:text-slate-900 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
                     >
                       <CloudUpload className="w-4 h-4" />
                       {savingTemplate
                         ? 'Menyimpan Patokan ke Cloud...'
-                        : 'Simpan Patokan & Pengaturan Sel untuk Guru'}
+                        : 'Simpan Patokan & Pengaturan Sel'}
                     </button>
 
                     <form onSubmit={handleSavePreset} className="flex gap-2">
@@ -2082,7 +2256,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   <Download className="w-4 h-4" />
                   {exporting
                     ? 'Memproses File Excel...'
-                    : `Isi ${totalInjectedCount} Sel & Unduh .xlsx`}
+                    : isAdmin
+                      ? `Isi ${totalInjectedCount} Sel & Unduh .xlsx`
+                      : 'Unduh File Hasil Submit (.xlsx)'}
                 </button>
               </div>
             </div>
