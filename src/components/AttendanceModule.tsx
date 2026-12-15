@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   CalendarPlus,
   CheckCheck,
   Edit3,
@@ -160,6 +161,105 @@ export const AttendanceModule: React.FC<Props> = ({
       (s) => s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q),
     );
   }, [students, searchQuery]);
+
+  const [hoveredMeetingId, setHoveredMeetingId] = useState<string | null>(null);
+
+  const attendanceChartSummary = useMemo(() => {
+    const counts: Record<AttendanceStatus, number> = { H: 0, I: 0, S: 0, A: 0, B: 0 };
+    let totalMarks = 0;
+
+    const sessionTrend = sortedSessions.slice(-14).map((sess) => {
+      let h = 0;
+      let i = 0;
+      let s = 0;
+      let a = 0;
+      let b = 0;
+      students.forEach((stu) => {
+        const st = sess.records?.[stu.id];
+        if (st === 'H') {
+          h += 1;
+          counts.H += 1;
+          totalMarks += 1;
+        } else if (st === 'I') {
+          i += 1;
+          counts.I += 1;
+          totalMarks += 1;
+        } else if (st === 'S') {
+          s += 1;
+          counts.S += 1;
+          totalMarks += 1;
+        } else if (st === 'A') {
+          a += 1;
+          counts.A += 1;
+          totalMarks += 1;
+        } else if (st === 'B') {
+          b += 1;
+          counts.B += 1;
+          totalMarks += 1;
+        }
+      });
+      const recorded = h + i + s + a + b;
+      const denom = recorded > 0 ? recorded : Math.max(1, students.length);
+      const pct = Math.round((h / denom) * 100);
+      return {
+        id: sess.id,
+        meetingNumber: sess.meetingNumber,
+        date: sess.date,
+        dayName: sess.dayName,
+        hadir: h,
+        izin: i,
+        sakit: s,
+        alpa: a,
+        bolos: b,
+        total: denom,
+        pct,
+      };
+    });
+
+    // Include earlier sessions beyond slice(-14) in total counts if any
+    if (sortedSessions.length > 14) {
+      sortedSessions.slice(0, sortedSessions.length - 14).forEach((sess) => {
+        students.forEach((stu) => {
+          const st = sess.records?.[stu.id];
+          if (st && counts[st] !== undefined) {
+            counts[st] += 1;
+            totalMarks += 1;
+          }
+        });
+      });
+    }
+
+    const scoreList = students
+      .map((stu) => computeAttendanceSummary(stu.id, sortedSessions).score)
+      .filter((v): v is number => v !== null);
+    const avgScore =
+      scoreList.length > 0
+        ? Math.round((scoreList.reduce((acc, v) => acc + v, 0) / scoreList.length) * 10) / 10
+        : null;
+
+    const segments: {
+      code: AttendanceStatus;
+      label: string;
+      count: number;
+      pct: number;
+      color: string;
+      dotClass: string;
+    }[] = [
+      { code: 'H', label: 'Hadir', count: counts.H, pct: totalMarks ? Math.round((counts.H / totalMarks) * 100) : 0, color: '#059669', dotClass: 'bg-emerald-600' },
+      { code: 'I', label: 'Izin', count: counts.I, pct: totalMarks ? Math.round((counts.I / totalMarks) * 100) : 0, color: '#0284c7', dotClass: 'bg-sky-600' },
+      { code: 'S', label: 'Sakit', count: counts.S, pct: totalMarks ? Math.round((counts.S / totalMarks) * 100) : 0, color: '#f59e0b', dotClass: 'bg-amber-500' },
+      { code: 'A', label: 'Alpa', count: counts.A, pct: totalMarks ? Math.round((counts.A / totalMarks) * 100) : 0, color: '#e11d48', dotClass: 'bg-rose-600' },
+      { code: 'B', label: 'Bolos', count: counts.B, pct: totalMarks ? Math.round((counts.B / totalMarks) * 100) : 0, color: '#c026d3', dotClass: 'bg-fuchsia-600' },
+    ];
+
+    return {
+      counts,
+      totalMarks,
+      avgScore,
+      segments,
+      sessionTrend,
+    };
+  }, [students, sortedSessions]);
 
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || null;
 
@@ -391,7 +491,154 @@ export const AttendanceModule: React.FC<Props> = ({
           </button>
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <>
+          {/* Compact Attendance Summary Chart */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+              {/* Left: Donut Composition + Counts */}
+              <div className="lg:col-span-5 flex items-center gap-4">
+                <div className="relative w-24 h-24 shrink-0">
+                  <svg viewBox="0 0 96 96" className="w-full h-full -rotate-90" aria-label="Grafik komposisi kehadiran">
+                    <circle
+                      cx="48"
+                      cy="48"
+                      r="36"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="12"
+                      className="text-slate-100 dark:text-slate-800"
+                    />
+                    {(() => {
+                      const circumference = 2 * Math.PI * 36;
+                      let offsetAcc = 0;
+                      return attendanceChartSummary.segments.map((seg) => {
+                        if (seg.count === 0 || attendanceChartSummary.totalMarks === 0) return null;
+                        const length = (seg.count / attendanceChartSummary.totalMarks) * circumference;
+                        const dashOffset = -offsetAcc;
+                        offsetAcc += length;
+                        return (
+                          <circle
+                            key={seg.code}
+                            cx="48"
+                            cy="48"
+                            r="36"
+                            fill="none"
+                            stroke={seg.color}
+                            strokeWidth="12"
+                            strokeDasharray={`${length} ${circumference}`}
+                            strokeDashoffset={dashOffset}
+                          />
+                        );
+                      });
+                    })()}
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                    <span className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100 leading-none">
+                      {attendanceChartSummary.avgScore !== null
+                        ? `${attendanceChartSummary.avgScore.toFixed(0)}%`
+                        : '-'}
+                    </span>
+                    <span className="text-[9px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+                      Rata Skor
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold font-display text-slate-800 dark:text-slate-100">
+                      <BarChart3 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Ringkasan Kehadiran
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      {sortedSessions.length} pertemuan
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {attendanceChartSummary.segments.map((seg) => (
+                      <div
+                        key={seg.code}
+                        className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-1.5 py-1 text-center"
+                        title={`${seg.label}: ${seg.count} (${seg.pct}%)`}
+                      >
+                        <div className="flex items-center justify-center gap-1">
+                          <span className={`w-1.5 h-1.5 rounded-full ${seg.dotClass}`} />
+                          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                            {seg.code}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100 leading-tight mt-0.5">
+                          {seg.count}
+                        </p>
+                        <p className="text-[9px] font-mono text-slate-500 leading-tight">
+                          {seg.pct}%
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Per-Meeting Hadir Percentage Bar Trend */}
+              <div className="lg:col-span-7 lg:border-l lg:border-slate-200/80 dark:lg:border-slate-800 lg:pl-4">
+                {(() => {
+                  const activeTrend =
+                    attendanceChartSummary.sessionTrend.find((t) => t.id === hoveredMeetingId) ||
+                    attendanceChartSummary.sessionTrend[attendanceChartSummary.sessionTrend.length - 1];
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          Tren Persentase Hadir per Pertemuan
+                          {sortedSessions.length > 14 ? ' (14 Terakhir)' : ''}
+                        </span>
+                        {activeTrend && (
+                          <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 font-semibold truncate">
+                            P{activeTrend.meetingNumber} ({formatShortDateId(activeTrend.date)}): {activeTrend.hadir}/{activeTrend.total} Hadir ({activeTrend.pct}%)
+                          </span>
+                        )}
+                      </div>
+                      <div className="h-[74px] flex items-end gap-1.5 pt-2 pb-0.5 px-1 rounded-xl bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/60 dark:border-slate-800/80">
+                        {attendanceChartSummary.sessionTrend.map((item) => {
+                          const isHovered = hoveredMeetingId === item.id;
+                          const barColor =
+                            item.pct >= 85
+                              ? 'bg-emerald-600 dark:bg-emerald-500'
+                              : item.pct >= 65
+                                ? 'bg-teal-600 dark:bg-teal-500'
+                                : 'bg-amber-500';
+                          return (
+                            <div
+                              key={item.id}
+                              onMouseEnter={() => setHoveredMeetingId(item.id)}
+                              onMouseLeave={() => setHoveredMeetingId(null)}
+                              onClick={() => setHoveredMeetingId(item.id)}
+                              className="flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1 cursor-pointer group"
+                              title={`P${item.meetingNumber} · ${item.dayName}, ${formatShortDateId(item.date)} · Hadir ${item.hadir}/${item.total} (${item.pct}%)`}
+                            >
+                              <div className="w-full max-w-[24px] h-[46px] flex items-end">
+                                <div
+                                  style={{ height: `${Math.max(8, item.pct)}%` }}
+                                  className={`w-full rounded-t-md transition-all ${barColor} ${
+                                    isHovered ? 'ring-2 ring-teal-700/40 dark:ring-teal-300/40 brightness-110' : 'opacity-90 group-hover:opacity-100'
+                                  }`}
+                                />
+                              </div>
+                              <span className="text-[9px] font-mono font-semibold text-slate-500 dark:text-slate-400 leading-none truncate">
+                                P{item.meetingNumber}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
           <div
             ref={tableScrollRef}
             className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll"
@@ -599,7 +846,8 @@ export const AttendanceModule: React.FC<Props> = ({
               </tbody>
             </table>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Modal Input / Edit Kehadiran */}

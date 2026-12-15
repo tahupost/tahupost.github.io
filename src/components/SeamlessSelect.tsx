@@ -106,14 +106,35 @@ export function SeamlessSelect({
       }
     };
 
+    const handleWheelInMenu = (e: WheelEvent) => {
+      const menuEl = menuRef.current;
+      if (!menuEl || !menuEl.contains(e.target as Node)) return;
+      const scroller = menuEl.querySelector('[data-popup-scroll="true"]') as HTMLElement | null;
+      if (!scroller) return;
+      const canScroll = scroller.scrollHeight > scroller.clientHeight + 1;
+      if (!canScroll) {
+        e.preventDefault();
+        return;
+      }
+      const atTop = scroller.scrollTop <= 0 && e.deltaY < 0;
+      const atBottom =
+        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 &&
+        e.deltaY > 0;
+      if (atTop || atBottom) {
+        e.preventDefault();
+      }
+    };
+
     window.addEventListener('scroll', handleScrollOrResize, true);
     window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('wheel', handleWheelInMenu, { passive: false });
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('wheel', handleWheelInMenu);
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
@@ -208,7 +229,6 @@ export function SeamlessSelect({
             id={listId}
             role="listbox"
             aria-label={ariaLabel}
-            data-popup-overlay="true"
             style={{
               position: 'fixed',
               top: `${coords.top}px`,

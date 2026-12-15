@@ -257,8 +257,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [rowHeights, setRowHeights] = useState<number[]>([]);
   const [selectedCell, setSelectedCell] = useState<DetectedCell | null>(null);
 
-  // Sheet name-lookup cache for multi-sheet matchByColumn resolution
+  // Sheet name-lookup & horizontal merge-master cache for multi-sheet resolution
   const [sheetRowsIndex, setSheetRowsIndex] = useState<Record<string, Record<string, Record<string, number>>>>({});
+  const [sheetMergeLookup, setSheetMergeLookup] = useState<Record<string, Record<string, string>>>({});
 
   const [builderKind, setBuilderKind] = useState<ExcelMappingKind>('col_series');
   const [startRow, setStartRow] = useState<number>(2);
@@ -297,14 +298,36 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
   const kkm = subject.kkm || 75;
 
-  // Index cell text by sheet -> colLetter -> lowercase value -> rowNumber
+  // Index cell text & same-row merged cell masters by sheet
   const indexWorkbookSheets = async (buffer: ArrayBuffer) => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer);
     const indexMap: Record<string, Record<string, Record<string, number>>> = {};
+    const mergeMap: Record<string, Record<string, string>> = {};
 
     wb.worksheets.forEach((ws) => {
       const sheetMap: Record<string, Record<string, number>> = {};
+      const sheetMerges: Record<string, string> = {};
+
+      const mergesList: string[] = Array.isArray(ws.model?.merges) ? ws.model.merges : [];
+      for (const range of mergesList) {
+        const [startRef, endRef] = range.split(':');
+        const start = parseCellRef(startRef);
+        const end = parseCellRef(endRef || startRef);
+        if (!start || !end) continue;
+        const r1 = Math.min(start.row, end.row);
+        const r2 = Math.max(start.row, end.row);
+        const c1 = Math.min(start.col, end.col);
+        const c2 = Math.max(start.col, end.col);
+        const masterAddr = `${colNumberToLetter(c1)}${r1}`;
+        // Map horizontal (same-row) merged cells to the merge master cell
+        if (r1 === r2 && c2 > c1) {
+          for (let c = c1 + 1; c <= c2; c++) {
+            sheetMerges[`${colNumberToLetter(c)}${r1}`] = masterAddr;
+          }
+        }
+      }
+
       const maxR = Math.min(ws.actualRowCount || 20, 200);
       const maxC = Math.min(ws.actualColumnCount || 10, 40);
       for (let r = 1; r <= maxR; r++) {
@@ -320,9 +343,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
         }
       }
       indexMap[ws.name] = sheetMap;
+      mergeMap[ws.name] = sheetMerges;
     });
 
     setSheetRowsIndex(indexMap);
+    setSheetMergeLookup(mergeMap);
   };
 
   // Parse a sheet into precision Excel/Google Sheets grid with merged cells & real styling
@@ -501,6 +526,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
           setSelectedSheet('');
           setGridRows([]);
           setSheetRowsIndex({});
+          setSheetMergeLookup({});
           setMappings([]);
         }
       } finally {
@@ -688,8 +714,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
     const put = (sheet: string, addr: string, val: string | number | undefined) => {
       if (val === undefined || val === '') return;
+      const resolvedAddr = sheetMergeLookup[sheet]?.[addr] || addr;
       if (!bySheet[sheet]) bySheet[sheet] = {};
-      bySheet[sheet][addr] = val;
+      bySheet[sheet][resolvedAddr] = val;
     };
 
     const resolveStudentRow = (
@@ -709,12 +736,16 @@ export const ExcelMapperModule: React.FC<Props> = ({
     };
 
     mappings.forEach((m) => {
-      const targetSheet = m.sheetName || selectedSheet;
+      const rawTargetSheet = m.sheetName || selectedSheet;
+      const targetSheet =
+        sheetNames.length === 0 || sheetNames.includes(rawTargetSheet)
+          ? rawTargetSheet
+          : selectedSheet;
       if (!targetSheet) return;
       const kind = m.mappingKind;
 
       // 1) Sel Tunggal Spesifik (khusus data mata pelajaran)
-      if (kind === 'single_subject' || (!kind && m.targetCell)) {
+      if (kind === 'single_subject' || (!kind && m.targetCell && !m.excelColumn)) {
         const addr = m.targetCell.trim().toUpperCase();
         if (!/^[A-Z]{1,3}\d+$/.test(addr)) return;
         if (m.dataKey.startsWith('meta:')) {
@@ -740,6 +771,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
         if (m.dataKey === 'series:materi') {
           chapters.forEach((ch, idx) => {
             put(targetSheet, `${colClean}${baseRow + idx}`, stripBabPrefix(ch.title));
+          });
+          return;
+        }
+        if (m.dataKey === 'student:name') {
+          students.forEach((stu, idx) => {
+            put(targetSheet, `${colClean}${baseRow + idx}`, stu.name);
           });
           return;
         }
@@ -849,6 +886,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const colClean = m.excelColumn.trim().toUpperCase();
       if (!/^[A-Z]{1,3}$/.test(colClean)) return;
       const baseRow = Math.max(1, m.startRow ?? startRow);
+      if (m.dataKey === 'student:name') {
+        students.forEach((stu, idx) => {
+          put(targetSheet, `${colClean}${baseRow + idx}`, stu.name);
+        });
+        return;
+      }
       students.forEach((stu, idx) => {
         const targetRow = resolveStudentRow(
           targetSheet,
@@ -871,8 +914,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
   }, [
     mappings,
     selectedSheet,
-    sheetNames.length,
+    sheetNames,
     sheetRowsIndex,
+    sheetMergeLookup,
     startRow,
     matchByColumn,
     chapters,
@@ -887,6 +931,17 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const previewInjections = useMemo(() => {
     return allSheetInjections[selectedSheet] || {};
   }, [allSheetInjections, selectedSheet]);
+
+  const maxPreviewInjectedRow = useMemo(() => {
+    let maxRow = 0;
+    Object.keys(previewInjections).forEach((addr) => {
+      const parsed = parseCellRef(addr);
+      if (parsed && parsed.row > maxRow) {
+        maxRow = parsed.row;
+      }
+    });
+    return Math.min(maxRow, 250);
+  }, [previewInjections]);
 
   const totalInjectedCount = useMemo(() => {
     return Object.values(allSheetInjections).reduce(
@@ -928,6 +983,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
           ? NON_TEST_SOURCE_OPTIONS.find((s) => s.value === nonTestSource)?.label || ''
           : '';
 
+      const isSequentialOnly =
+        colDataKey === 'student:name' ||
+        colDataKey === 'series:tp' ||
+        colDataKey === 'series:materi';
+
       const newItem: ExcelColumnMapping = {
         id: createClientId('map'),
         dataKey: opt.key,
@@ -937,7 +997,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         sheetName: selectedSheet,
         mappingKind: 'col_series',
         startRow: Math.max(1, colStartRow),
-        matchByColumn: colMatchBy.trim().toUpperCase(),
+        matchByColumn: isSequentialOnly ? '' : colMatchBy.trim().toUpperCase(),
       };
       if (colDataKey === 'series:non_test') {
         newItem.nonTestSource = nonTestSource;
@@ -1420,29 +1480,44 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-end gap-2">
-                          <div className="flex-1">
-                            <label className="block text-xs font-medium text-slate-500 mb-1">
-                              Kolom Cocokkan Nama (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={3}
-                              value={colMatchBy}
-                              onChange={(e) => setColMatchBy(e.target.value.toUpperCase())}
-                              placeholder="Kosongkan = urut dari baris"
-                              className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                            />
+                        {colDataKey !== 'student:name' &&
+                        colDataKey !== 'series:tp' &&
+                        colDataKey !== 'series:materi' ? (
+                          <div className="flex items-end gap-2">
+                            <div className="flex-1">
+                              <label className="block text-xs font-medium text-slate-500 mb-1">
+                                Kolom Cocokkan Nama (Opsional)
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={3}
+                                value={colMatchBy}
+                                onChange={(e) => setColMatchBy(e.target.value.toUpperCase())}
+                                placeholder="Kosongkan = urut dari baris"
+                                className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono uppercase rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleAddMapping}
+                              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
+                            >
+                              <Plus className="w-4 h-4" />
+                              Petakan
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handleAddMapping}
-                            className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
-                          >
-                            <Plus className="w-4 h-4" />
-                            Petakan
-                          </button>
-                        </div>
+                        ) : (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={handleAddMapping}
+                              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0"
+                            >
+                              <Plus className="w-4 h-4" />
+                              Petakan
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
 
@@ -1840,13 +1915,17 @@ export const ExcelMapperModule: React.FC<Props> = ({
                         >
                           Mulai {selectedCell.address} ({selectedCell.colLetter} ↓)
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setColMatchBy(selectedCell.colLetter)}
-                          className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
-                        >
-                          Kolom Nama ({selectedCell.colLetter})
-                        </button>
+                        {colDataKey !== 'student:name' &&
+                          colDataKey !== 'series:tp' &&
+                          colDataKey !== 'series:materi' && (
+                            <button
+                              type="button"
+                              onClick={() => setColMatchBy(selectedCell.colLetter)}
+                              className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
+                            >
+                              Kolom Nama ({selectedCell.colLetter})
+                            </button>
+                          )}
                       </>
                     )}
                     {builderKind === 'row_series' && (
@@ -2019,6 +2098,46 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       </tr>
                     );
                   })}
+                  {maxPreviewInjectedRow > gridRows.length &&
+                    Array.from(
+                      { length: maxPreviewInjectedRow - gridRows.length },
+                      (_, extraIdx) => {
+                        const rowNum = gridRows.length + extraIdx + 1;
+                        return (
+                          <tr key={`extra-${rowNum}`} style={{ height: '26px' }}>
+                            <td className="sticky left-0 z-10 w-[42px] min-w-[42px] max-w-[42px] border border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold bg-slate-100 text-slate-600 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]">
+                              {rowNum}
+                            </td>
+                            {colWidths.map((_, cIdx) => {
+                              const colLetter = colNumberToLetter(cIdx + 1);
+                              const address = `${colLetter}${rowNum}`;
+                              const injected = previewInjections[address];
+                              const hasInjection = injected !== undefined;
+                              return (
+                                <td
+                                  key={address}
+                                  style={{
+                                    fontSize: '12px',
+                                    fontWeight: hasInjection ? 700 : 'normal',
+                                    color: hasInjection ? '#065f46' : '#0f172a',
+                                    backgroundColor: hasInjection ? '#d1fae5' : '#ffffff',
+                                    border: '1px solid #e2e8f0',
+                                  }}
+                                  className="px-1.5 py-1 overflow-hidden text-ellipsis whitespace-nowrap"
+                                  title={
+                                    hasInjection
+                                      ? `${address}: [AKAN DIISI] ${injected}`
+                                      : address
+                                  }
+                                >
+                                  {hasInjection ? String(injected) : ''}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      },
+                    )}
                 </tbody>
               </table>
             </div>
