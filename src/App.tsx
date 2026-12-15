@@ -1,0 +1,824 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  CalendarCheck2,
+  ClipboardList,
+  FileSpreadsheet,
+  GraduationCap,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Maximize2,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ShieldCheck,
+  Sun,
+  X,
+} from 'lucide-react';
+import { AdminAccountsPanel } from './components/AdminAccountsPanel';
+import { AttendanceModule } from './components/AttendanceModule';
+import { ClassSubjectManager } from './components/ClassSubjectManager';
+import { CombinedRecapModule } from './components/CombinedRecapModule';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ExcelMapperModule } from './components/ExcelMapperModule';
+import { GradesModule } from './components/GradesModule';
+import { LoginView } from './components/LoginView';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import {
+  listActivities,
+  listAttendanceSessions,
+  listChapters,
+  listClasses,
+  listStudentGrades,
+  listStudents,
+  listSubjects,
+} from './services/academicService';
+import {
+  AttendanceSession,
+  Chapter,
+  CombinedWeights,
+  LearningActivity,
+  SchoolClass,
+  Student,
+  Subject,
+  computeAttendanceSummary,
+  computeAverage,
+} from './types/academic';
+
+type NavTab =
+  | 'overview'
+  | 'classes'
+  | 'grades'
+  | 'attendance'
+  | 'combined'
+  | 'excel'
+  | 'accounts';
+
+function AcademicWorkspace() {
+  const { authReady, authStatus, staffProfile, isAdmin, logout, refreshProfile } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('siakad_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  // Academic Data State
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  const [students, setStudents] = useState<Student[]>([]);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [activities, setActivities] = useState<LearningActivity[]>([]);
+  const [grades, setGrades] = useState<Record<string, Record<string, number | null>>>({});
+  const [sessions, setSessions] = useState<AttendanceSession[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+
+  const [weights, setWeights] = useState<CombinedWeights>({
+    attendance: 10,
+    daily: 40,
+    midSemester: 25,
+    semester: 25,
+  });
+
+  // Theme sync
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      localStorage.setItem('siakad_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
+
+  // Fullscreen listener
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fallback immersive mode toggle if browser/iframe blocks native Fullscreen API
+      setIsFullscreen((prev) => !prev);
+    }
+  };
+
+  // Load classes when authorized
+  const loadClasses = useCallback(async () => {
+    if (authStatus !== 'authorized') return;
+    setLoadingData(true);
+    try {
+      const list = await listClasses(staffProfile);
+      setClasses(list);
+      setSelectedClassId((prev) =>
+        list.some((c) => c.id === prev) ? prev : list[0]?.id || '',
+      );
+    } finally {
+      setLoadingData(false);
+    }
+  }, [authStatus, staffProfile]);
+
+  useEffect(() => {
+    void loadClasses();
+  }, [loadClasses]);
+
+  // Load subjects & students when selectedClassId changes
+  const loadClassChildren = useCallback(async () => {
+    if (authStatus !== 'authorized' || !selectedClassId) {
+      setSubjects([]);
+      setStudents([]);
+      setSelectedSubjectId('');
+      return;
+    }
+    setLoadingData(true);
+    try {
+      const [subList, stuList] = await Promise.all([
+        listSubjects(selectedClassId),
+        listStudents(selectedClassId),
+      ]);
+      setSubjects(subList);
+      setStudents(stuList);
+      setSelectedSubjectId((prev) =>
+        subList.some((s) => s.id === prev) ? prev : subList[0]?.id || '',
+      );
+    } finally {
+      setLoadingData(false);
+    }
+  }, [authStatus, selectedClassId]);
+
+  useEffect(() => {
+    void loadClassChildren();
+  }, [loadClassChildren]);
+
+  // Load subject data (chapters, activities, grades, attendanceSessions)
+  const loadSubjectData = useCallback(async () => {
+    if (authStatus !== 'authorized' || !selectedClassId || !selectedSubjectId) {
+      setChapters([]);
+      setActivities([]);
+      setGrades({});
+      setSessions([]);
+      return;
+    }
+    setLoadingData(true);
+    try {
+      const [chList, actList, gradeMap, sessList] = await Promise.all([
+        listChapters(selectedClassId, selectedSubjectId),
+        listActivities(selectedClassId, selectedSubjectId),
+        listStudentGrades(selectedClassId, selectedSubjectId),
+        listAttendanceSessions(selectedClassId, selectedSubjectId),
+      ]);
+      setChapters(chList);
+      setActivities(actList);
+      setGrades(gradeMap);
+      setSessions(sessList);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [authStatus, selectedClassId, selectedSubjectId]);
+
+  useEffect(() => {
+    void loadSubjectData();
+  }, [loadSubjectData]);
+
+  const selectedClass = classes.find((c) => c.id === selectedClassId) || null;
+  const selectedSubject = subjects.find((s) => s.id === selectedSubjectId) || null;
+  const canCreateClass = isAdmin || Boolean(staffProfile?.canAccessAllClasses);
+
+  const overviewStats = useMemo(() => {
+    const attScores = students
+      .map((s) => computeAttendanceSummary(s.id, sessions).score)
+      .filter((v): v is number => v !== null);
+    const avgAtt = computeAverage(attScores);
+
+    const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
+    const dailyAvgs = students
+      .map((s) => computeAverage(dailyActs.map((a) => grades[s.id]?.[a.id])))
+      .filter((v): v is number => v !== null);
+    const avgDaily = computeAverage(dailyAvgs);
+
+    return {
+      studentCount: students.length,
+      chapterCount: chapters.length,
+      activityCount: activities.length,
+      sessionCount: sessions.length,
+      avgAtt,
+      avgDaily,
+    };
+  }, [students, sessions, activities, grades, chapters]);
+
+  if (!authReady || authStatus === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center animate-pulse">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+            Menyiapkan ruang kerja akademik...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus !== 'authorized') {
+    return <LoginView />;
+  }
+
+  const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+    { id: 'classes', label: 'Kelas & Mapel', icon: Layers },
+    { id: 'grades', label: 'Penilaian', icon: ClipboardList },
+    { id: 'attendance', label: 'Daftar Hadir', icon: CalendarCheck2 },
+    { id: 'combined', label: 'Rekap Gabungan', icon: BookOpen },
+    { id: 'excel', label: 'Ekspor Excel', icon: FileSpreadsheet },
+    ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
+  ];
+
+  const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'classes', label: 'Kelas', icon: Layers },
+    { id: 'grades', label: 'Nilai', icon: ClipboardList },
+    { id: 'attendance', label: 'Hadir', icon: CalendarCheck2 },
+    { id: 'combined', label: 'Gabungan', icon: BookOpen },
+    { id: 'excel', label: 'Excel', icon: FileSpreadsheet },
+  ];
+
+  const renderSubjectRequiredNotice = (targetLabel: string) => (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-xl mx-auto mt-4">
+      <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+      <h3 className="text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+        Pilih Kelas & Mata Pelajaran
+      </h3>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-5">
+        Untuk membuka modul {targetLabel}, pastikan Anda telah membuat Kelas dan memilih Mata Pelajaran di bawah kelas tersebut.
+      </p>
+      <button
+        type="button"
+        onClick={() => setActiveTab('classes')}
+        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl cursor-pointer"
+      >
+        <Layers className="w-4 h-4" />
+        Atur Kelas & Mapel
+      </button>
+    </div>
+  );
+
+  return (
+    <div
+      className={`min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+        isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : ''
+      }`}
+    >
+      {/* Desktop Left Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all duration-200 ${
+          sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
+        }`}
+      >
+        <div className="h-14 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('overview')}
+              className="flex items-center gap-2.5 text-left cursor-pointer"
+            >
+              <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
+                <GraduationCap className="w-4 h-4" />
+              </div>
+              <span className="font-bold font-display text-base tracking-tight whitespace-nowrap">
+                SIAKAD Presisi
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer mx-auto"
+            title={sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                title={sidebarCollapsed ? item.label : undefined}
+                className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-100'
+                } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span>{item.label}</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          {!sidebarCollapsed && staffProfile && (
+            <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
+              <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                {staffProfile.displayName}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {isAdmin ? 'Administrator' : 'Guru Pengampu'}
+              </p>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void logout()}
+            title="Keluar"
+            className={`w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl transition-colors cursor-pointer ${
+              sidebarCollapsed ? 'justify-center px-0' : ''
+            }`}
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>Keluar</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar (Desktop 56px, Mobile <=52px) */}
+        <header className="sticky top-0 z-30 h-13 lg:h-14 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3">
+          {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              aria-label="Menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <span className="lg:hidden font-bold font-display text-sm truncate">
+              {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
+            </span>
+
+            {/* Desktop Class & Subject Contextual Switcher */}
+            <div className="hidden lg:flex items-center gap-2">
+              <select
+                value={selectedClassId}
+                onChange={(e) => setSelectedClassId(e.target.value)}
+                aria-label="Pilih Kelas"
+                className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 max-w-[180px]"
+              >
+                {classes.length === 0 ? (
+                  <option value="">Belum ada kelas</option>
+                ) : (
+                  classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Kelas: {c.name}
+                    </option>
+                  ))
+                )}
+              </select>
+
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+
+              <select
+                value={selectedSubjectId}
+                onChange={(e) => setSelectedSubjectId(e.target.value)}
+                aria-label="Pilih Mata Pelajaran"
+                disabled={subjects.length === 0}
+                className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 max-w-[220px] disabled:opacity-60"
+              >
+                {subjects.length === 0 ? (
+                  <option value="">Belum ada mapel</option>
+                ) : (
+                  subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      Mapel: {sub.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          {/* Right: Theme Toggle + Fullscreen App Toggle */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              title={darkMode ? 'Mode Terang' : 'Mode Gelap'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              title="Mode Layar Penuh"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {isFullscreen ? 'Keluar Fullscreen' : 'Layar Penuh'}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
+        <div className="lg:hidden px-3 pt-3 flex items-center gap-2">
+          <select
+            value={selectedClassId}
+            onChange={(e) => setSelectedClassId(e.target.value)}
+            aria-label="Pilih Kelas Mobile"
+            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+          >
+            {classes.length === 0 ? (
+              <option value="">Belum ada kelas</option>
+            ) : (
+              classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))
+            )}
+          </select>
+          <select
+            value={selectedSubjectId}
+            onChange={(e) => setSelectedSubjectId(e.target.value)}
+            aria-label="Pilih Mapel Mobile"
+            disabled={subjects.length === 0}
+            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-60"
+          >
+            {subjects.length === 0 ? (
+              <option value="">Belum ada mapel</option>
+            ) : (
+              subjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        {/* Workspace Viewport */}
+        <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+          {loadingData && classes.length === 0 ? (
+            <div className="space-y-4">
+              <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
+              <div className="h-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
+            </div>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                        Selamat datang, {staffProfile?.displayName}
+                      </p>
+                      <h1 className="text-2xl sm:text-3xl font-bold font-display tracking-tight mt-1">
+                        {selectedClass && selectedSubject
+                          ? `${selectedClass.name} · ${selectedSubject.name}`
+                          : 'Ringkasan Akademik'}
+                      </h1>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('classes')}
+                      className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer self-start"
+                    >
+                      <Layers className="w-4 h-4" />
+                      Kelola Kelas & Mapel
+                    </button>
+                  </div>
+
+                  {/* KPI Row */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Siswa Terdaftar</p>
+                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                        {overviewStats.studentCount}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {selectedClass ? selectedClass.name : 'Pilih kelas'}
+                      </p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">BAB & Aktivitas</p>
+                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                        {overviewStats.chapterCount} / {overviewStats.activityCount}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Rata harian: {overviewStats.avgDaily ?? '-'}
+                      </p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Pertemuan Hadir</p>
+                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                        {overviewStats.sessionCount}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Skor hadir: {overviewStats.avgAtt !== null ? `${overviewStats.avgAtt}%` : '-'}
+                      </p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Mapel di Kelas Ini</p>
+                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                        {subjects.length}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {classes.length} kelas aktif
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Quick Module Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('grades')}
+                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
+                    >
+                      <ClipboardList className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                      <h3 className="text-base font-bold font-display">Penilaian Harian</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        Tambah kolom BAB, tujuan pembelajaran, aktivitas, dokumentasi foto/teks, UTS & UAS.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('attendance')}
+                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
+                    >
+                      <CalendarCheck2 className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                      <h3 className="text-base font-bold font-display">Daftar Hadir</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        Catat kehadiran per pertemuan dengan koreksi cepat, skor bobot otomatis & predikat.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('combined')}
+                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
+                    >
+                      <BookOpen className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                      <h3 className="text-base font-bold font-display">Rekap Gabungan</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        Lihat gabungan skor kehadiran, rata-rata BAB, UTS, sampai UAS dengan bobot fleksibel.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('excel')}
+                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                      <h3 className="text-base font-bold font-display">Input ke File Excel</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        Deteksi sheet & sel file Excel sekolah Anda, lalu petakan nilai secara manual.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'classes' && (
+                <ClassSubjectManager
+                  classes={classes}
+                  selectedClassId={selectedClassId}
+                  onSelectClass={setSelectedClassId}
+                  subjects={subjects}
+                  selectedSubjectId={selectedSubjectId}
+                  onSelectSubject={setSelectedSubjectId}
+                  students={students}
+                  isAdmin={isAdmin}
+                  canCreateClass={canCreateClass}
+                  currentUserEmail={staffProfile?.email || ''}
+                  currentUserName={staffProfile?.displayName || ''}
+                  onReloadClasses={loadClasses}
+                  onReloadClassChildren={loadClassChildren}
+                />
+              )}
+
+              {activeTab === 'grades' &&
+                (selectedClass && selectedSubject ? (
+                  <GradesModule
+                    classId={selectedClass.id}
+                    subject={selectedSubject}
+                    students={students}
+                    chapters={chapters}
+                    activities={activities}
+                    grades={grades}
+                    onReload={loadSubjectData}
+                  />
+                ) : (
+                  renderSubjectRequiredNotice('Penilaian Pembelajaran')
+                ))}
+
+              {activeTab === 'attendance' &&
+                (selectedClass ? (
+                  <AttendanceModule
+                    classes={classes}
+                    selectedClassId={selectedClass.id}
+                    selectedSubjectId={selectedSubjectId}
+                    onSelectClassAndSubject={(cId, sId) => {
+                      setSelectedClassId(cId);
+                      setSelectedSubjectId(sId);
+                    }}
+                    sessions={sessions}
+                    students={students}
+                    subjects={subjects}
+                    onReload={loadSubjectData}
+                  />
+                ) : (
+                  renderSubjectRequiredNotice('Daftar Hadir')
+                ))}
+
+              {activeTab === 'combined' &&
+                (selectedClass && selectedSubject ? (
+                  <CombinedRecapModule
+                    subject={selectedSubject}
+                    students={students}
+                    chapters={chapters}
+                    activities={activities}
+                    grades={grades}
+                    sessions={sessions}
+                    weights={weights}
+                    onChangeWeights={setWeights}
+                  />
+                ) : (
+                  renderSubjectRequiredNotice('Rekap Gabungan')
+                ))}
+
+              {activeTab === 'excel' &&
+                (selectedClass && selectedSubject ? (
+                  <ExcelMapperModule
+                    schoolClass={selectedClass}
+                    subject={selectedSubject}
+                    students={students}
+                    chapters={chapters}
+                    activities={activities}
+                    grades={grades}
+                    sessions={sessions}
+                    weights={weights}
+                  />
+                ) : (
+                  renderSubjectRequiredNotice('Ekspor ke File Excel')
+                ))}
+
+              {activeTab === 'accounts' && isAdmin && (
+                <AdminAccountsPanel classes={classes} onRefreshAuth={refreshProfile} />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, h-16) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe">
+        <div className="grid grid-cols-5 h-16 items-center">
+          {mobileTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                  active
+                    ? 'text-teal-700 dark:text-teal-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-semibold tracking-tight">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Mobile Drawer Menu */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col justify-between p-4 shadow-2xl">
+            <div>
+              <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center">
+                    <GraduationCap className="w-4 h-4" />
+                  </div>
+                  <span className="font-bold font-display text-base">SIAKAD Presisi</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium cursor-pointer ${
+                        active
+                          ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              {staffProfile && (
+                <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950">
+                  <p className="text-xs font-bold truncate">{staffProfile.displayName}</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {isAdmin ? 'Administrator' : 'Guru Pengampu'} · {staffProfile.email}
+                  </p>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                Keluar Akun
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <AcademicWorkspace />
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}

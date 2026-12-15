@@ -1,0 +1,345 @@
+export type StaffRole = 'admin' | 'guru';
+
+export interface StaffAccount {
+  id: string; // normalized lowercase email
+  email: string;
+  displayName: string;
+  nip: string;
+  role: StaffRole;
+  active: boolean;
+  canAccessAllClasses: boolean;
+  allowedClassIds: string[];
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SchoolClass {
+  id: string;
+  name: string;
+  academicYear: string;
+  homeroomTeacher: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Student {
+  id: string;
+  classId: string;
+  nis: string;
+  name: string;
+  gender: 'L' | 'P';
+  orderIndex: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Subject {
+  id: string;
+  classId: string;
+  name: string;
+  teacherEmail: string;
+  teacherName: string;
+  kkm: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Chapter {
+  id: string;
+  classId: string;
+  subjectId: string;
+  title: string;
+  learningObjective: string;
+  orderIndex: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ActivityCategory = 'chapter_activity' | 'mid_semester' | 'semester';
+
+export type ActivityType =
+  | 'Tugas Individu'
+  | 'Tugas Kelompok'
+  | 'Tanya Jawab'
+  | 'Tugas Praktik'
+  | 'Lain-lain'
+  | 'Mid Semester'
+  | 'Semester';
+
+export const CHAPTER_ACTIVITY_TYPES: ActivityType[] = [
+  'Tugas Individu',
+  'Tugas Kelompok',
+  'Tanya Jawab',
+  'Tugas Praktik',
+  'Lain-lain',
+];
+
+export interface LearningActivity {
+  id: string;
+  classId: string;
+  subjectId: string;
+  chapterId: string;
+  category: ActivityCategory;
+  title: string;
+  date: string; // YYYY-MM-DD
+  dayName: string;
+  activityType: ActivityType;
+  customTypeLabel: string;
+  docText: string;
+  hasPhoto: boolean;
+  orderIndex: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ActivityDocumentation {
+  activityId: string;
+  docText: string;
+  docPhotoDataUrl: string;
+  updatedBy: string;
+}
+
+export interface StudentGradeRecord {
+  studentId: string;
+  scores: Record<string, number | null>;
+  updatedBy: string;
+}
+
+export type AttendanceStatus = 'H' | 'I' | 'S' | 'A' | 'B';
+
+export interface AttendanceSession {
+  id: string;
+  classId: string;
+  subjectId: string;
+  meetingNumber: number;
+  date: string; // YYYY-MM-DD
+  dayName: string;
+  topic: string;
+  records: Record<string, AttendanceStatus>;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type AttendanceLabel =
+  | 'Sangat Rajin'
+  | 'Rajin'
+  | 'Cukup'
+  | 'Malas'
+  | 'Sangat Malas'
+  | 'Belum Ada Data';
+
+export interface AttendanceSummary {
+  hadir: number;
+  izin: number;
+  sakit: number;
+  alpa: number;
+  bolos: number;
+  totalMeetings: number;
+  score: number | null;
+  label: AttendanceLabel;
+}
+
+export interface ExcelColumnMapping {
+  id: string;
+  dataKey: string;
+  label: string;
+  excelColumn: string; // e.g., 'D', 'E' (for table mode)
+  targetCell: string; // e.g., 'G14' (for single_cells mode)
+  studentId?: string; // for single_cells mode
+}
+
+export interface ExcelMappingPreset {
+  id: string;
+  name: string;
+  sheetName: string;
+  mode: 'table' | 'single_cells';
+  startRow: number;
+  matchByColumn: string;
+  mappings: ExcelColumnMapping[];
+  createdBy: string;
+}
+
+export interface CombinedWeights {
+  attendance: number;
+  daily: number;
+  midSemester: number;
+  semester: number;
+}
+
+// Blueprint limits verbatim for client validation sync
+export const FIELD_LIMITS = {
+  emailMax: 128,
+  displayNameMax: 100,
+  nipMax: 40,
+  classNameMax: 80,
+  academicYearMax: 20,
+  studentNameMax: 120,
+  nisMax: 40,
+  subjectNameMax: 100,
+  chapterTitleMax: 120,
+  learningObjectiveMax: 1000,
+  activityTitleMax: 120,
+  customTypeMax: 60,
+  docTextBriefMax: 2000,
+  docTextFullMax: 5000,
+  photoDataUrlMax: 450000,
+  topicMax: 200,
+  presetNameMax: 100,
+};
+
+export function createClientId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  const ts = Date.now().toString(36);
+  return `${prefix}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+const INDONESIAN_DAYS = [
+  'Minggu',
+  'Senin',
+  'Selasa',
+  'Rabu',
+  'Kamis',
+  'Jumat',
+  'Sabtu',
+];
+
+export function getIndonesianDayName(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return 'Senin';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  return INDONESIAN_DAYS[dateObj.getDay()] || 'Senin';
+}
+
+export function formatShortDateId(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Attendance Scoring Formula:
+ * Hadir = 1, Sakit = 0.8, Izin = 0.7, Alpa = 0, Bolos = 0
+ * Skor = ((H*1 + S*0.8 + I*0.7 + A*0 + B*0) / (TotalPertemuan * 1)) * 100
+ */
+export function computeAttendanceSummary(
+  studentId: string,
+  sessions: AttendanceSession[],
+): AttendanceSummary {
+  let hadir = 0;
+  let izin = 0;
+  let sakit = 0;
+  let alpa = 0;
+  let bolos = 0;
+
+  for (const session of sessions) {
+    const status = session.records?.[studentId];
+    if (status === 'H') hadir += 1;
+    else if (status === 'I') izin += 1;
+    else if (status === 'S') sakit += 1;
+    else if (status === 'A') alpa += 1;
+    else if (status === 'B') bolos += 1;
+  }
+
+  const totalMeetings = sessions.length;
+  if (totalMeetings === 0) {
+    return {
+      hadir,
+      izin,
+      sakit,
+      alpa,
+      bolos,
+      totalMeetings: 0,
+      score: null,
+      label: 'Belum Ada Data',
+    };
+  }
+
+  const weightedPoints = hadir * 1 + sakit * 0.8 + izin * 0.7 + alpa * 0 + bolos * 0;
+  const score = Math.round(((weightedPoints / (totalMeetings * 1)) * 100) * 10) / 10;
+
+  let label: AttendanceLabel = 'Sangat Malas';
+  if (score >= 90) label = 'Sangat Rajin';
+  else if (score >= 80) label = 'Rajin';
+  else if (score >= 70) label = 'Cukup';
+  else if (score >= 55) label = 'Malas';
+
+  return {
+    hadir,
+    izin,
+    sakit,
+    alpa,
+    bolos,
+    totalMeetings,
+    score,
+    label,
+  };
+}
+
+export function computeAverage(values: (number | null | undefined)[]): number | null {
+  const valid = values.filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+  if (valid.length === 0) return null;
+  const sum = valid.reduce((acc, n) => acc + n, 0);
+  return Math.round((sum / valid.length) * 10) / 10;
+}
+
+export function getCompletionStatus(score: number | null, threshold = 75): 'Tuntas' | 'Tidak Tuntas' | 'Belum Dinilai' {
+  if (score === null || Number.isNaN(score)) return 'Belum Dinilai';
+  return score >= threshold ? 'Tuntas' : 'Tidak Tuntas';
+}
+
+export async function compressImageToDataUrl(file: File, maxDimension = 840, quality = 0.72): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar tidak valid.'));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas tidak didukung browser.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrl.length > FIELD_LIMITS.photoDataUrlMax) {
+          // Retry with stronger compression
+          const compact = canvas.toDataURL('image/jpeg', 0.48);
+          resolve(compact.slice(0, FIELD_LIMITS.photoDataUrlMax));
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}

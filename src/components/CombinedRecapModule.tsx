@@ -1,0 +1,420 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
+import {
+  AttendanceSession,
+  Chapter,
+  CombinedWeights,
+  LearningActivity,
+  Student,
+  Subject,
+  computeAttendanceSummary,
+  computeAverage,
+  getCompletionStatus,
+} from '../types/academic';
+
+interface Props {
+  subject: Subject;
+  students: Student[];
+  chapters: Chapter[];
+  activities: LearningActivity[];
+  grades: Record<string, Record<string, number | null>>;
+  sessions: AttendanceSession[];
+  weights: CombinedWeights;
+  onChangeWeights: (next: CombinedWeights) => void;
+}
+
+export const CombinedRecapModule: React.FC<Props> = ({
+  subject,
+  students,
+  chapters,
+  activities,
+  grades,
+  sessions,
+  weights,
+  onChangeWeights,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'Tuntas' | 'Tidak Tuntas'>('all');
+  const [showWeights, setShowWeights] = useState(false);
+
+  const kkm = subject.kkm || 75;
+  const totalWeight = weights.attendance + weights.daily + weights.midSemester + weights.semester;
+
+  const midActs = useMemo(
+    () => activities.filter((a) => a.category === 'mid_semester'),
+    [activities],
+  );
+  const semActs = useMemo(
+    () => activities.filter((a) => a.category === 'semester'),
+    [activities],
+  );
+  const dailyActs = useMemo(
+    () => activities.filter((a) => a.category === 'chapter_activity'),
+    [activities],
+  );
+
+  const rows = useMemo(() => {
+    return students.map((stu) => {
+      const att = computeAttendanceSummary(stu.id, sessions);
+      const stuScores = grades[stu.id] || {};
+
+      const chapterAvgs: Record<string, number | null> = {};
+      chapters.forEach((ch) => {
+        const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
+        chapterAvgs[ch.id] = computeAverage(chActs.map((a) => stuScores[a.id]));
+      });
+
+      const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
+      const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
+      const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
+
+      // Weighted Final Score using available components normalized by active weight sum
+      let weightedSum = 0;
+      let activeWeight = 0;
+      if (att.score !== null && weights.attendance > 0) {
+        weightedSum += att.score * weights.attendance;
+        activeWeight += weights.attendance;
+      }
+      if (dailyAvg !== null && weights.daily > 0) {
+        weightedSum += dailyAvg * weights.daily;
+        activeWeight += weights.daily;
+      }
+      if (midAvg !== null && weights.midSemester > 0) {
+        weightedSum += midAvg * weights.midSemester;
+        activeWeight += weights.midSemester;
+      }
+      if (semAvg !== null && weights.semester > 0) {
+        weightedSum += semAvg * weights.semester;
+        activeWeight += weights.semester;
+      }
+
+      const finalScore =
+        activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 10) / 10 : null;
+      const completion = getCompletionStatus(finalScore, kkm);
+
+      return {
+        student: stu,
+        att,
+        chapterAvgs,
+        dailyAvg,
+        midAvg,
+        semAvg,
+        finalScore,
+        completion,
+      };
+    });
+  }, [students, sessions, grades, chapters, dailyActs, midActs, semActs, weights, kkm]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rows.filter((r) => {
+      const matchesQ =
+        !q || r.student.name.toLowerCase().includes(q) || r.student.nis.toLowerCase().includes(q);
+      const matchesStatus = statusFilter === 'all' || r.completion === statusFilter;
+      return matchesQ && matchesStatus;
+    });
+  }, [rows, searchQuery, statusFilter]);
+
+  const kpis = useMemo(() => {
+    const tuntasCount = rows.filter((r) => r.completion === 'Tuntas').length;
+    const avgClassScore = computeAverage(rows.map((r) => r.finalScore));
+    const avgAttScore = computeAverage(rows.map((r) => r.att.score));
+    return {
+      totalStudents: rows.length,
+      tuntasCount,
+      avgClassScore,
+      avgAttScore,
+    };
+  }, [rows]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
+            Rekap Gabungan Kehadiran & Nilai · {subject.name}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Integrasi skor kehadiran, rata-rata harian per BAB, Mid Semester, sampai nilai Semester.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowWeights((s) => !s)}
+          className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold rounded-xl cursor-pointer self-start"
+        >
+          <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+          Atur Bobot Nilai ({totalWeight}%)
+        </button>
+      </div>
+
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Total Siswa</p>
+          <p className="text-2xl font-bold font-mono mt-1 text-slate-900 dark:text-slate-100">
+            {kpis.totalStudents}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Rata-rata Kehadiran</p>
+          <p className="text-2xl font-bold font-mono mt-1 text-teal-700 dark:text-teal-400">
+            {kpis.avgAttScore !== null ? `${kpis.avgAttScore}%` : '-'}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Rata-rata Nilai Akhir</p>
+          <p className="text-2xl font-bold font-mono mt-1 text-slate-900 dark:text-slate-100">
+            {kpis.avgClassScore !== null ? kpis.avgClassScore : '-'}
+          </p>
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Siswa Tuntas (≥ {kkm})</p>
+          <p className="text-2xl font-bold font-mono mt-1 text-emerald-700 dark:text-emerald-400">
+            {kpis.tuntasCount} / {kpis.totalStudents}
+          </p>
+        </div>
+      </div>
+
+      {/* Weight Configurator */}
+      {showWeights && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold font-display">Komposisi Bobot Nilai Akhir</p>
+            <span
+              className={`text-xs font-mono font-semibold ${
+                totalWeight === 100 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-600'
+              }`}
+            >
+              Total Bobot: {totalWeight}%
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                Kehadiran (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={weights.attendance}
+                onChange={(e) =>
+                  onChangeWeights({ ...weights, attendance: Math.max(0, Number(e.target.value)) })
+                }
+                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                Nilai Harian (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={weights.daily}
+                onChange={(e) =>
+                  onChangeWeights({ ...weights, daily: Math.max(0, Number(e.target.value)) })
+                }
+                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                Mid Semester (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={weights.midSemester}
+                onChange={(e) =>
+                  onChangeWeights({ ...weights, midSemester: Math.max(0, Number(e.target.value)) })
+                }
+                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                Semester (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={weights.semester}
+                onChange={(e) =>
+                  onChangeWeights({ ...weights, semester: Math.max(0, Number(e.target.value)) })
+                }
+                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3">
+        <div className="relative flex-1 max-w-xs">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari siswa..."
+            className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+          />
+        </div>
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start">
+          {(['all', 'Tuntas', 'Tidak Tuntas'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setStatusFilter(tab)}
+              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                statusFilter === tab
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {tab === 'all' ? 'Semua' : tab}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Combined Table */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto academic-scroll">
+          <table className="w-full border-collapse text-left text-xs sm:text-sm">
+            <thead>
+              <tr className="bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
+                <th className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10">
+                  No
+                </th>
+                <th className="sticky left-10 z-20 bg-slate-100 dark:bg-slate-800 py-3 px-3 font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[175px]">
+                  Nama Siswa
+                </th>
+                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                  H/I/S/A/B
+                </th>
+                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                  Skor Hadir
+                </th>
+                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                  Predikat Hadir
+                </th>
+                {chapters.map((ch, idx) => (
+                  <th
+                    key={ch.id}
+                    className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap"
+                    title={ch.title}
+                  >
+                    BAB {idx + 1}
+                  </th>
+                ))}
+                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                  Rata Harian
+                </th>
+                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                  UTS
+                </th>
+                <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
+                  UAS
+                </th>
+                <th className="py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50/70 dark:bg-teal-950/30">
+                  Nilai Akhir
+                </th>
+                <th className="py-3 px-3 text-center font-semibold whitespace-nowrap">
+                  Ketuntasan
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={10 + chapters.length}
+                    className="py-10 text-center text-sm text-slate-500"
+                  >
+                    Tidak ada data siswa yang cocok.
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((row, idx) => (
+                  <tr
+                    key={row.student.id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                  >
+                    <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 py-2.5 px-2.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800">
+                      {idx + 1}
+                    </td>
+                    <td className="sticky left-10 z-10 bg-white dark:bg-slate-900 py-2.5 px-3 border-r border-slate-200 dark:border-slate-800">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[190px]">
+                        {row.student.name}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-400">
+                        {row.student.nis || '-'}
+                      </p>
+                    </td>
+                    <td className="py-2 px-2.5 text-center font-mono text-xs text-slate-600 dark:text-slate-300 border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                      {row.att.hadir}/{row.att.izin}/{row.att.sakit}/{row.att.alpa}/{row.att.bolos}
+                    </td>
+                    <td className="py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
+                      {row.att.score !== null ? `${row.att.score.toFixed(1)}%` : '-'}
+                    </td>
+                    <td className="py-2 px-2.5 text-center text-xs font-semibold border-r border-slate-100 dark:border-slate-800 whitespace-nowrap">
+                      {row.att.label}
+                    </td>
+                    {chapters.map((ch) => (
+                      <td
+                        key={ch.id}
+                        className="py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800"
+                      >
+                        {row.chapterAvgs[ch.id] !== null ? row.chapterAvgs[ch.id] : '-'}
+                      </td>
+                    ))}
+                    <td className="py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
+                      {row.dailyAvg !== null ? row.dailyAvg : '-'}
+                    </td>
+                    <td className="py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800">
+                      {row.midAvg !== null ? row.midAvg : '-'}
+                    </td>
+                    <td className="py-2 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800">
+                      {row.semAvg !== null ? row.semAvg : '-'}
+                    </td>
+                    <td className="py-2 px-3 text-center font-mono font-bold text-teal-800 dark:text-teal-300 border-r border-slate-100 dark:border-slate-800 bg-teal-50/40 dark:bg-teal-950/20">
+                      {row.finalScore !== null ? row.finalScore : '-'}
+                    </td>
+                    <td className="py-2 px-3 text-center">
+                      {row.completion === 'Belum Dinilai' ? (
+                        <span className="text-xs text-slate-400">-</span>
+                      ) : row.completion === 'Tuntas' ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Tuntas
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          Tidak Tuntas
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

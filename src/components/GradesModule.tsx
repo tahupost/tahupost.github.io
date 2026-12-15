@@ -1,0 +1,1312 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  Camera,
+  CheckCircle2,
+  Edit3,
+  FileText,
+  FolderPlus,
+  Image as ImageIcon,
+  Plus,
+  Save,
+  Search,
+  Target,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  deleteActivity,
+  deleteChapter,
+  getActivityDocumentation,
+  saveActivity,
+  saveChapter,
+  saveStudentGradesBatch,
+} from '../services/academicService';
+import {
+  ActivityCategory,
+  ActivityDocumentation,
+  ActivityType,
+  CHAPTER_ACTIVITY_TYPES,
+  Chapter,
+  FIELD_LIMITS,
+  LearningActivity,
+  Student,
+  Subject,
+  compressImageToDataUrl,
+  computeAverage,
+  formatShortDateId,
+  getCompletionStatus,
+  getIndonesianDayName,
+  getTodayIsoDate,
+} from '../types/academic';
+
+interface Props {
+  classId: string;
+  subject: Subject;
+  students: Student[];
+  chapters: Chapter[];
+  activities: LearningActivity[];
+  grades: Record<string, Record<string, number | null>>;
+  onReload: () => Promise<void>;
+}
+
+export const GradesModule: React.FC<Props> = ({
+  classId,
+  subject,
+  students,
+  chapters,
+  activities,
+  grades,
+  onReload,
+}) => {
+  const [viewMode, setViewMode] = useState<'table' | 'quick'>('table');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [draftGrades, setDraftGrades] = useState<Record<string, Record<string, number | null>>>({});
+  const [dirtyStudents, setDirtyStudents] = useState<Set<string>>(new Set());
+  const [savingGrades, setSavingGrades] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  // Quick mode active column
+  const [quickActivityId, setQuickActivityId] = useState<string>('');
+
+  // Chapter modal
+  const [chapterModalOpen, setChapterModalOpen] = useState(false);
+  const [editingChapter, setEditingChapter] = useState<Chapter | null>(null);
+  const [chapterTitle, setChapterTitle] = useState('');
+  const [chapterObjective, setChapterObjective] = useState('');
+  const [savingChapter, setSavingChapter] = useState(false);
+
+  // Chapter Objective Viewer Modal
+  const [objectiveViewerChapter, setObjectiveViewerChapter] = useState<Chapter | null>(null);
+
+  // Activity modal
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [editingActivity, setEditingActivity] = useState<LearningActivity | null>(null);
+  const [actCategory, setActCategory] = useState<ActivityCategory>('chapter_activity');
+  const [actChapterId, setActChapterId] = useState('');
+  const [actTitle, setActTitle] = useState('');
+  const [actDate, setActDate] = useState(getTodayIsoDate());
+  const [actType, setActType] = useState<ActivityType>('Tugas Individu');
+  const [actCustomType, setActCustomType] = useState('');
+  const [actDocText, setActDocText] = useState('');
+  const [actPhotoDataUrl, setActPhotoDataUrl] = useState<string>('');
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [savingActivity, setSavingActivity] = useState(false);
+
+  // Documentation viewer modal
+  const [docModalActivity, setDocModalActivity] = useState<LearningActivity | null>(null);
+  const [docDetails, setDocDetails] = useState<ActivityDocumentation | null>(null);
+  const [loadingDoc, setLoadingDoc] = useState(false);
+
+  useEffect(() => {
+    setDraftGrades(grades);
+    setDirtyStudents(new Set());
+  }, [grades, subject.id]);
+
+  useEffect(() => {
+    if (activities.length > 0 && !activities.some((a) => a.id === quickActivityId)) {
+      setQuickActivityId(activities[0].id);
+    }
+  }, [activities, quickActivityId]);
+
+  const kkm = subject.kkm || 75;
+
+  const chapterActivitiesMap = useMemo(() => {
+    const map: Record<string, LearningActivity[]> = {};
+    chapters.forEach((ch) => {
+      map[ch.id] = [];
+    });
+    activities
+      .filter((a) => a.category === 'chapter_activity')
+      .forEach((a) => {
+        if (map[a.chapterId]) {
+          map[a.chapterId].push(a);
+        }
+      });
+    return map;
+  }, [chapters, activities]);
+
+  const midActivities = useMemo(
+    () => activities.filter((a) => a.category === 'mid_semester'),
+    [activities],
+  );
+  const semesterActivities = useMemo(
+    () => activities.filter((a) => a.category === 'semester'),
+    [activities],
+  );
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q),
+    );
+  }, [students, searchQuery]);
+
+  const handleScoreChange = (studentId: string, activityId: string, rawVal: string) => {
+    let parsed: number | null = null;
+    if (rawVal.trim() !== '') {
+      const n = Number(rawVal);
+      if (Number.isNaN(n)) return;
+      parsed = Math.min(100, Math.max(0, n));
+    }
+
+    setDraftGrades((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] || {}),
+        [activityId]: parsed,
+      },
+    }));
+
+    setDirtyStudents((prev) => {
+      const next = new Set(prev);
+      next.add(studentId);
+      return next;
+    });
+    setSaveMessage(null);
+  };
+
+  const handleSaveAllGrades = async () => {
+    if (dirtyStudents.size === 0) return;
+    setSavingGrades(true);
+    try {
+      const updates = Array.from(dirtyStudents).map((studentId) => ({
+        studentId,
+        scores: draftGrades[studentId] || {},
+        exists: Boolean(grades[studentId]),
+      }));
+      await saveStudentGradesBatch(classId, subject.id, updates);
+      setDirtyStudents(new Set());
+      setSaveMessage('Semua perubahan nilai berhasil disimpan.');
+      await onReload();
+    } finally {
+      setSavingGrades(false);
+    }
+  };
+
+  // Chapter Modal Handlers
+  const openAddChapter = () => {
+    setEditingChapter(null);
+    setChapterTitle(`BAB ${chapters.length + 1}: `);
+    setChapterObjective('');
+    setChapterModalOpen(true);
+  };
+
+  const openEditChapter = (ch: Chapter) => {
+    setEditingChapter(ch);
+    setChapterTitle(ch.title);
+    setChapterObjective(ch.learningObjective || '');
+    setChapterModalOpen(true);
+  };
+
+  const handleSaveChapter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chapterTitle.trim()) return;
+    setSavingChapter(true);
+    try {
+      await saveChapter(classId, subject.id, {
+        id: editingChapter?.id,
+        title: chapterTitle,
+        learningObjective: chapterObjective,
+        orderIndex: editingChapter ? editingChapter.orderIndex : chapters.length + 1,
+      });
+      setChapterModalOpen(false);
+      await onReload();
+    } finally {
+      setSavingChapter(false);
+    }
+  };
+
+  const handleDeleteChapter = async (chapterId: string) => {
+    await deleteChapter(classId, subject.id, chapterId);
+    await onReload();
+  };
+
+  // Activity Modal Handlers
+  const openAddActivity = (
+    category: ActivityCategory,
+    defaultChapterId?: string,
+  ) => {
+    setEditingActivity(null);
+    setActCategory(category);
+    setActChapterId(defaultChapterId || chapters[0]?.id || '');
+    setActTitle(
+      category === 'mid_semester'
+        ? `Mid Semester ${midActivities.length + 1}`
+        : category === 'semester'
+          ? `Semester ${semesterActivities.length + 1}`
+          : '',
+    );
+    setActDate(getTodayIsoDate());
+    setActType(
+      category === 'mid_semester'
+        ? 'Mid Semester'
+        : category === 'semester'
+          ? 'Semester'
+          : 'Tugas Individu',
+    );
+    setActCustomType('');
+    setActDocText('');
+    setActPhotoDataUrl('');
+    setActivityModalOpen(true);
+  };
+
+  const openEditActivity = async (act: LearningActivity) => {
+    setEditingActivity(act);
+    setActCategory(act.category);
+    setActChapterId(act.chapterId);
+    setActTitle(act.title);
+    setActDate(act.date);
+    setActType(act.activityType);
+    setActCustomType(act.customTypeLabel || '');
+    setActDocText(act.docText || '');
+    setActPhotoDataUrl('');
+    setActivityModalOpen(true);
+    if (act.hasPhoto) {
+      const docData = await getActivityDocumentation(classId, subject.id, act.id);
+      if (docData?.docPhotoDataUrl) {
+        setActPhotoDataUrl(docData.docPhotoDataUrl);
+      }
+      if (docData?.docText) {
+        setActDocText(docData.docText);
+      }
+    }
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCompressingPhoto(true);
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setActPhotoDataUrl(compressed);
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
+  const handleSaveActivity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actTitle.trim()) return;
+    if (actCategory === 'chapter_activity' && !actChapterId) return;
+
+    setSavingActivity(true);
+    try {
+      const dayName = getIndonesianDayName(actDate);
+      const finalType: ActivityType =
+        actCategory === 'mid_semester'
+          ? 'Mid Semester'
+          : actCategory === 'semester'
+            ? 'Semester'
+            : actType;
+
+      await saveActivity(classId, subject.id, {
+        id: editingActivity?.id,
+        chapterId: actCategory === 'chapter_activity' ? actChapterId : '',
+        category: actCategory,
+        title: actTitle,
+        date: actDate,
+        dayName,
+        activityType: finalType,
+        customTypeLabel: finalType === 'Lain-lain' ? actCustomType : '',
+        docText: actDocText,
+        docPhotoDataUrl: actPhotoDataUrl || undefined,
+        hasPhoto: Boolean(actPhotoDataUrl) || Boolean(editingActivity?.hasPhoto),
+        orderIndex: editingActivity ? editingActivity.orderIndex : activities.length + 1,
+      });
+      setActivityModalOpen(false);
+      await onReload();
+    } finally {
+      setSavingActivity(false);
+    }
+  };
+
+  const handleDeleteActivity = async (activityId: string) => {
+    await deleteActivity(classId, subject.id, activityId);
+    await onReload();
+  };
+
+  const openDocViewer = async (act: LearningActivity) => {
+    setDocModalActivity(act);
+    setDocDetails(null);
+    setLoadingDoc(true);
+    try {
+      const data = await getActivityDocumentation(classId, subject.id, act.id);
+      setDocDetails(data);
+    } finally {
+      setLoadingDoc(false);
+    }
+  };
+
+  const renderKetuntasan = (avg: number | null) => {
+    const status = getCompletionStatus(avg, kkm);
+    if (status === 'Belum Dinilai') {
+      return <span className="text-xs text-slate-400">-</span>;
+    }
+    if (status === 'Tuntas') {
+      return (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          Tuntas
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        Tidak Tuntas
+      </span>
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top Header & Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
+            Penilaian Pembelajaran · {subject.name}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Ketuntasan otomatis KKM {kkm} (≥ {kkm} Tuntas, &lt; {kkm} Tidak Tuntas)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openAddChapter}
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <FolderPlus className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+            Tambah BAB
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddActivity('chapter_activity')}
+            disabled={chapters.length === 0}
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            Tambah Aktivitas
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddActivity('mid_semester')}
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            + Mid Semester
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddActivity('semester')}
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            + Semester
+          </button>
+        </div>
+      </div>
+
+      {/* Chapters & Tujuan Pembelajaran Strip */}
+      {chapters.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+              <Target className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              Struktur BAB & Tujuan Pembelajaran ({chapters.length} BAB)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {chapters.map((ch) => {
+              const count = chapterActivitiesMap[ch.id]?.length || 0;
+              return (
+                <div
+                  key={ch.id}
+                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                        {ch.title}
+                      </p>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditChapter(ch)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                          title="Edit BAB"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteChapter(ch.id)}
+                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          title="Hapus BAB"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">
+                      {ch.learningObjective || 'Tujuan pembelajaran belum diisi.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800 text-xs">
+                    <span className="text-slate-500 font-mono">{count} aktivitas</span>
+                    <button
+                      type="button"
+                      onClick={() => openAddActivity('chapter_activity', ch.id)}
+                      className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                    >
+                      + Tambah Kolom
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Search, View Switch & Save Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama atau NIS siswa..."
+              className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'table'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Tabel Rekap Lengkap
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('quick')}
+              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'quick'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Input Cepat (Mobile)
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {saveMessage && (
+            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              {saveMessage}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={dirtyStudents.size === 0 || savingGrades}
+            onClick={() => void handleSaveAllGrades()}
+            className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+              dirtyStudents.size > 0
+                ? 'bg-teal-700 hover:bg-teal-800 text-white shadow-sm'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+            }`}
+          >
+            <Save className="w-4 h-4" />
+            {savingGrades
+              ? 'Menyimpan...'
+              : dirtyStudents.size > 0
+                ? `Simpan Nilai (${dirtyStudents.size} siswa)`
+                : 'Tersimpan'}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      {students.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
+          <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            Belum ada siswa di kelas ini
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Tambahkan daftar siswa pada menu "Kelas & Mapel" terlebih dahulu untuk mulai menginput nilai.
+          </p>
+        </div>
+      ) : activities.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
+          <FolderPlus className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+            Belum ada kolom penilaian
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+            Mulai dengan menambahkan BAB dan Aktivitas Pembelajaran, atau tambahkan kolom Mid Semester / Semester.
+          </p>
+          <button
+            type="button"
+            onClick={openAddChapter}
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Buat BAB Pertama
+          </button>
+        </div>
+      ) : viewMode === 'quick' ? (
+        /* Mobile-Friendly Quick Grading Mode */
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Pilih Kolom Penilaian
+              </label>
+              <select
+                value={quickActivityId}
+                onChange={(e) => setQuickActivityId(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              >
+                {activities.map((act) => (
+                  <option key={act.id} value={act.id}>
+                    {act.title} · {act.activityType} ({formatShortDateId(act.date)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            {(() => {
+              const activeAct = activities.find((a) => a.id === quickActivityId);
+              if (!activeAct) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => void openDocViewer(activeAct)}
+                  className="min-h-[44px] self-end inline-flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  Cek Dokumentasi
+                </button>
+              );
+            })()}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {filteredStudents.map((stu, idx) => {
+              const score = draftGrades[stu.id]?.[quickActivityId] ?? '';
+              const numScore = typeof score === 'number' ? score : null;
+              return (
+                <div
+                  key={stu.id}
+                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {idx + 1}. {stu.name}
+                    </p>
+                    <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                      <span className="font-mono">{stu.nis || 'Tanpa NIS'}</span>
+                      <span>·</span>
+                      {renderKetuntasan(numScore)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={score === null ? '' : score}
+                      onChange={(e) => handleScoreChange(stu.id, quickActivityId, e.target.value)}
+                      placeholder="0-100"
+                      className="w-20 min-h-[44px] px-2.5 py-2 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        /* Full Grouped Spreadsheet Gradebook Table */
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto academic-scroll">
+            <table className="w-full border-collapse text-left text-xs sm:text-sm">
+              <thead>
+                {/* Row 1: BAB & Exam Groups */}
+                <tr className="bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
+                  <th
+                    rowSpan={2}
+                    className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 py-3 px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-10 text-center"
+                  >
+                    No
+                  </th>
+                  <th
+                    rowSpan={2}
+                    className="sticky left-10 z-20 bg-slate-100 dark:bg-slate-800 py-3 px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 min-w-[180px] max-w-[220px]"
+                  >
+                    Nama Siswa
+                  </th>
+
+                  {chapters.map((ch) => {
+                    const chActs = chapterActivitiesMap[ch.id] || [];
+                    const colSpan = chActs.length + 2; // activities + Rata-rata BAB + Ketuntasan
+                    return (
+                      <th
+                        key={ch.id}
+                        colSpan={colSpan}
+                        className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-teal-50/60 dark:bg-teal-950/30"
+                      >
+                        <div className="flex items-center justify-center gap-2">
+                          <span className="truncate max-w-[240px]">{ch.title}</span>
+                          <button
+                            type="button"
+                            onClick={() => setObjectiveViewerChapter(ch)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-teal-700 dark:text-teal-300 hover:bg-teal-50 cursor-pointer shrink-0"
+                            title="Lihat Tujuan Pembelajaran"
+                          >
+                            <Target className="w-3 h-3" />
+                            TP
+                          </button>
+                        </div>
+                      </th>
+                    );
+                  })}
+
+                  {midActivities.length > 0 && (
+                    <th
+                      colSpan={midActivities.length}
+                      className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-sky-50/70 dark:bg-sky-950/30"
+                    >
+                      Mid Semester (UTS)
+                    </th>
+                  )}
+
+                  {semesterActivities.length > 0 && (
+                    <th
+                      colSpan={semesterActivities.length}
+                      className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-indigo-50/70 dark:bg-indigo-950/30"
+                    >
+                      Semester (UAS)
+                    </th>
+                  )}
+
+                  <th
+                    colSpan={2}
+                    className="py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800"
+                  >
+                    Rekap Nilai Harian
+                  </th>
+                </tr>
+
+                {/* Row 2: Individual Activity Columns */}
+                <tr className="bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+                  {chapters.map((ch) => {
+                    const chActs = chapterActivitiesMap[ch.id] || [];
+                    return (
+                      <React.Fragment key={ch.id}>
+                        {chActs.map((act) => (
+                          <th
+                            key={act.id}
+                            className="py-2 px-2.5 min-w-[130px] border-r border-slate-200 dark:border-slate-700 align-top"
+                          >
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-start justify-between gap-1">
+                                <span className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                                  {act.title}
+                                </span>
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openEditActivity(act)}
+                                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                                    title="Edit Aktivitas"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteActivity(act.id)}
+                                    className="p-1 rounded text-rose-600 hover:bg-rose-100 dark:hover:bg-rose-950/50 cursor-pointer"
+                                    title="Hapus Aktivitas"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+                              <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400">
+                                {act.activityType === 'Lain-lain' && act.customTypeLabel
+                                  ? act.customTypeLabel
+                                  : act.activityType}
+                              </span>
+                              <span className="text-[10px] text-slate-500 font-mono">
+                                {act.dayName}, {formatShortDateId(act.date)}
+                              </span>
+                              {(act.docText || act.hasPhoto) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openDocViewer(act)}
+                                  className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                                >
+                                  {act.hasPhoto ? (
+                                    <ImageIcon className="w-3 h-3" />
+                                  ) : (
+                                    <FileText className="w-3 h-3" />
+                                  )}
+                                  Dokumentasi
+                                </button>
+                              )}
+                            </div>
+                          </th>
+                        ))}
+                        <th className="py-2 px-2.5 min-w-[82px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/60">
+                          Rata BAB
+                        </th>
+                        <th className="py-2 px-2.5 min-w-[105px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-800/60">
+                          Ketuntasan
+                        </th>
+                      </React.Fragment>
+                    );
+                  })}
+
+                  {midActivities.map((act) => (
+                    <th
+                      key={act.id}
+                      className="py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top"
+                    >
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {act.title}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void openEditActivity(act)}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteActivity(act.id)}
+                              className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          {act.dayName}, {formatShortDateId(act.date)}
+                        </span>
+                        {(act.docText || act.hasPhoto) && (
+                          <button
+                            type="button"
+                            onClick={() => void openDocViewer(act)}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                          >
+                            <FileText className="w-3 h-3" />
+                            Dokumentasi
+                          </button>
+                        )}
+                      </div>
+                    </th>
+                  ))}
+
+                  {semesterActivities.map((act) => (
+                    <th
+                      key={act.id}
+                      className="py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top"
+                    >
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">
+                            {act.title}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void openEditActivity(act)}
+                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteActivity(act.id)}
+                              className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          {act.dayName}, {formatShortDateId(act.date)}
+                        </span>
+                        {(act.docText || act.hasPhoto) && (
+                          <button
+                            type="button"
+                            onClick={() => void openDocViewer(act)}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                          >
+                            <FileText className="w-3 h-3" />
+                            Dokumentasi
+                          </button>
+                        )}
+                      </div>
+                    </th>
+                  ))}
+
+                  <th className="py-2 px-2.5 min-w-[90px] text-center font-semibold border-r border-slate-200 dark:border-slate-700">
+                    Rata Harian
+                  </th>
+                  <th className="py-2 px-2.5 min-w-[110px] text-center font-semibold">
+                    Status
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredStudents.map((stu, idx) => {
+                  const stuScores = draftGrades[stu.id] || {};
+                  const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
+                  const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
+
+                  return (
+                    <tr
+                      key={stu.id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                    >
+                      <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 py-2 px-3 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800">
+                        {idx + 1}
+                      </td>
+                      <td className="sticky left-10 z-10 bg-white dark:bg-slate-900 py-2 px-3 border-r border-slate-200 dark:border-slate-800">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[200px]">
+                          {stu.name}
+                        </p>
+                        <p className="text-[11px] text-slate-400 font-mono">
+                          {stu.nis || '-'}
+                        </p>
+                      </td>
+
+                      {chapters.map((ch) => {
+                        const chActs = chapterActivitiesMap[ch.id] || [];
+                        const chAvg = computeAverage(chActs.map((a) => stuScores[a.id]));
+                        return (
+                          <React.Fragment key={ch.id}>
+                            {chActs.map((act) => {
+                              const val = stuScores[act.id];
+                              return (
+                                <td
+                                  key={act.id}
+                                  className="py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center"
+                                >
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="0.5"
+                                    value={val === null || val === undefined ? '' : val}
+                                    onChange={(e) =>
+                                      handleScoreChange(stu.id, act.id, e.target.value)
+                                    }
+                                    placeholder="-"
+                                    className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                                  />
+                                </td>
+                              );
+                            })}
+                            <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
+                              {chAvg !== null ? chAvg : '-'}
+                            </td>
+                            <td className="py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
+                              {renderKetuntasan(chAvg)}
+                            </td>
+                          </React.Fragment>
+                        );
+                      })}
+
+                      {midActivities.map((act) => {
+                        const val = stuScores[act.id];
+                        return (
+                          <td
+                            key={act.id}
+                            className="py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center"
+                          >
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              value={val === null || val === undefined ? '' : val}
+                              onChange={(e) => handleScoreChange(stu.id, act.id, e.target.value)}
+                              placeholder="-"
+                              className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-sky-50/30 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                            />
+                          </td>
+                        );
+                      })}
+
+                      {semesterActivities.map((act) => {
+                        const val = stuScores[act.id];
+                        return (
+                          <td
+                            key={act.id}
+                            className="py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center"
+                          >
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              value={val === null || val === undefined ? '' : val}
+                              onChange={(e) => handleScoreChange(stu.id, act.id, e.target.value)}
+                              placeholder="-"
+                              className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-indigo-50/30 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                            />
+                          </td>
+                        );
+                      })}
+
+                      <td className="py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800">
+                        {dailyAvg !== null ? dailyAvg : '-'}
+                      </td>
+                      <td className="py-2 px-2.5 text-center">
+                        {renderKetuntasan(dailyAvg)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah/Edit BAB */}
+      {chapterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold font-display">
+                {editingChapter ? 'Edit BAB & Tujuan Pembelajaran' : 'Tambah BAB Baru'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setChapterModalOpen(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveChapter} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Nama BAB</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.chapterTitleMax}
+                  value={chapterTitle}
+                  onChange={(e) => setChapterTitle(e.target.value)}
+                  placeholder="Contoh: BAB 1: Aljabar Linear"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Tujuan Pembelajaran BAB
+                </label>
+                <textarea
+                  rows={4}
+                  maxLength={FIELD_LIMITS.learningObjectiveMax}
+                  value={chapterObjective}
+                  onChange={(e) => setChapterObjective(e.target.value)}
+                  placeholder="Tuliskan capaian / tujuan pembelajaran untuk BAB ini..."
+                  className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setChapterModalOpen(false)}
+                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingChapter}
+                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                >
+                  {savingChapter ? 'Menyimpan...' : 'Simpan BAB'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah/Edit Aktivitas */}
+      {activityModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold font-display">
+                {editingActivity
+                  ? 'Edit Kolom Penilaian'
+                  : actCategory === 'mid_semester'
+                    ? 'Tambah Kolom Mid Semester'
+                    : actCategory === 'semester'
+                      ? 'Tambah Kolom Semester'
+                      : 'Tambah Aktivitas Pembelajaran'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActivityModalOpen(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveActivity} className="space-y-4">
+              {actCategory === 'chapter_activity' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">Pilih BAB</label>
+                  <select
+                    required
+                    value={actChapterId}
+                    onChange={(e) => setActChapterId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    {chapters.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Judul Aktivitas / Kolom Nilai
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.activityTitleMax}
+                  value={actTitle}
+                  onChange={(e) => setActTitle(e.target.value)}
+                  placeholder="Misal: Kuis Persamaan, Praktikum Kimia, UTS Ganjil"
+                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">
+                    Tanggal ({getIndonesianDayName(actDate)})
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={actDate}
+                    onChange={(e) => setActDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                  />
+                </div>
+
+                {actCategory === 'chapter_activity' && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">Jenis Aktivitas</label>
+                    <select
+                      value={actType}
+                      onChange={(e) => setActType(e.target.value as ActivityType)}
+                      className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    >
+                      {CHAPTER_ACTIVITY_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {type}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {actCategory === 'chapter_activity' && actType === 'Lain-lain' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">
+                    Keterangan Jenis Aktivitas Lainnya
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.customTypeMax}
+                    value={actCustomType}
+                    onChange={(e) => setActCustomType(e.target.value)}
+                    placeholder="Contoh: Proyek Portofolio, Presentasi"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Dokumentasi Aktivitas (Teks / Catatan)
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={FIELD_LIMITS.docTextBriefMax}
+                  value={actDocText}
+                  onChange={(e) => setActDocText(e.target.value)}
+                  placeholder="Catatan pelaksanaan aktivitas, rubrik singkat, atau deskripsi tugas..."
+                  className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Dokumentasi Foto (Opsional)
+                </label>
+                <div className="flex items-center gap-3">
+                  <label className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                    <Camera className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                    {compressingPhoto ? 'Memproses Foto...' : 'Pilih / Ambil Foto'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoSelect}
+                      className="hidden"
+                    />
+                  </label>
+                  {actPhotoDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setActPhotoDataUrl('')}
+                      className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Hapus Foto
+                    </button>
+                  )}
+                </div>
+                {actPhotoDataUrl && (
+                  <img
+                    src={actPhotoDataUrl}
+                    alt="Pratinjau dokumentasi aktivitas"
+                    className="mt-3 max-h-44 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
+                  />
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setActivityModalOpen(false)}
+                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingActivity || compressingPhoto}
+                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                >
+                  {savingActivity ? 'Menyimpan...' : 'Simpan Kolom'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tujuan Pembelajaran BAB */}
+      {objectiveViewerChapter && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                Tujuan Pembelajaran
+              </span>
+              <button
+                type="button"
+                onClick={() => setObjectiveViewerChapter(null)}
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <h3 className="text-lg font-bold font-display mb-2">
+              {objectiveViewerChapter.title}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+              {objectiveViewerChapter.learningObjective || 'Belum ada tujuan pembelajaran yang dicatat untuk BAB ini.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Dokumentasi Aktivitas */}
+      {docModalActivity && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                  {docModalActivity.activityType === 'Lain-lain' && docModalActivity.customTypeLabel
+                    ? docModalActivity.customTypeLabel
+                    : docModalActivity.activityType}{' '}
+                  · {docModalActivity.dayName}, {formatShortDateId(docModalActivity.date)}
+                </p>
+                <h3 className="text-lg font-bold font-display">{docModalActivity.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDocModalActivity(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {loadingDoc ? (
+              <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+            ) : (
+              <div className="space-y-4">
+                {docDetails?.docPhotoDataUrl && (
+                  <img
+                    src={docDetails.docPhotoDataUrl}
+                    alt={`Dokumentasi ${docModalActivity.title}`}
+                    className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                  />
+                )}
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <p className="text-xs font-semibold text-slate-500 mb-1">
+                    Catatan Dokumentasi
+                  </p>
+                  <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                    {docDetails?.docText || docModalActivity.docText || 'Tidak ada catatan teks.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

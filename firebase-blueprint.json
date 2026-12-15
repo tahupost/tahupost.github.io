@@ -1,0 +1,579 @@
+{
+  "entities": {
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Akun Admin atau Guru Pengampu yang hanya dapat dibuat secara manual oleh Admin.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "nip": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "guru"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "canAccessAllClasses": {
+          "type": "boolean"
+        },
+        "allowedClassIds": {
+          "type": "array",
+          "description": "Daftar ID kelas yang diampu jika akses terbatas."
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "nip",
+        "role",
+        "active",
+        "canAccessAllClasses",
+        "allowedClassIds",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Dokumen penanda hak akses admin berdasarkan UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Data kelas akademik yang membawahi siswa dan mata pelajaran.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "homeroomTeacher": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "academicYear", "homeroomTeacher", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Data siswa terdaftar dalam suatu kelas.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nis": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["L", "P"]
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["classId", "nis", "name", "gender", "orderIndex", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Mata pelajaran yang berada di bawah naungan sebuah kelas.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "teacherEmail": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "kkm": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["classId", "name", "teacherEmail", "teacherName", "kkm", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "BAB pembelajaran beserta tujuan pembelajaran pada mata pelajaran.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "learningObjective": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["classId", "subjectId", "title", "learningObjective", "orderIndex", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LearningActivity": {
+      "title": "LearningActivity",
+      "description": "Kolom penilaian untuk aktivitas pembelajaran per BAB, Mid Semester, atau Semester.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chapterId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "category": {
+          "type": "string",
+          "enum": ["chapter_activity", "mid_semester", "semester"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "dayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "activityType": {
+          "type": "string",
+          "enum": [
+            "Tugas Individu",
+            "Tugas Kelompok",
+            "Tanya Jawab",
+            "Tugas Praktik",
+            "Lain-lain",
+            "Mid Semester",
+            "Semester"
+          ]
+        },
+        "customTypeLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "docText": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "hasPhoto": {
+          "type": "boolean"
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "classId",
+        "subjectId",
+        "chapterId",
+        "category",
+        "title",
+        "date",
+        "dayName",
+        "activityType",
+        "customTypeLabel",
+        "docText",
+        "hasPhoto",
+        "orderIndex",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityDocumentation": {
+      "title": "ActivityDocumentation",
+      "description": "Dokumentasi teks dan foto terkompresi untuk suatu aktivitas pembelajaran.",
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "docText": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "docPhotoDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["activityId", "docText", "docPhotoDataUrl", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "StudentGradeRecord": {
+      "title": "StudentGradeRecord",
+      "description": "Rekap skor nilai siswa pada satu mata pelajaran (map activityId -> nilai).",
+      "type": "object",
+      "properties": {
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scores": {
+          "type": "object"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["studentId", "scores", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Sesi pertemuan daftar hadir kelas dan mapel beserta status H/I/S/A/B tiap siswa.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "meetingNumber": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "dayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "records": {
+          "type": "object"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "classId",
+        "subjectId",
+        "meetingNumber",
+        "date",
+        "dayName",
+        "topic",
+        "records",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExcelMappingPreset": {
+      "title": "ExcelMappingPreset",
+      "description": "Preset pemetaan sel dan sheet file Excel yang disimpan per mata pelajaran.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "sheetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["table", "single_cells"]
+        },
+        "startRow": {
+          "type": "number"
+        },
+        "matchByColumn": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "mappings": {
+          "type": "array"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "sheetName",
+        "mode",
+        "startRow",
+        "matchByColumn",
+        "mappings",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/staffAccounts/{emailId}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Daftar akun admin dan guru pengampu yang didaftarkan manual oleh admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Koleksi kontrol admin berbasis UID."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Daftar kelas akademik."
+    },
+    "/classes/{classId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Daftar siswa di bawah kelas tertentu."
+    },
+    "/classes/{classId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Daftar mata pelajaran di bawah kelas tertentu."
+    },
+    "/classes/{classId}/subjects/{subjectId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/Chapter" },
+      "description": "Daftar BAB dan tujuan pembelajaran pada suatu mata pelajaran."
+    },
+    "/classes/{classId}/subjects/{subjectId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/LearningActivity" },
+      "description": "Kolom aktivitas pembelajaran, mid semester, dan semester."
+    },
+    "/classes/{classId}/subjects/{subjectId}/activityDocs/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityDocumentation" },
+      "description": "Dokumentasi teks dan foto terkompresi aktivitas pembelajaran."
+    },
+    "/classes/{classId}/subjects/{subjectId}/studentGrades/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentGradeRecord" },
+      "description": "Skor nilai tiap siswa pada mata pelajaran."
+    },
+    "/classes/{classId}/subjects/{subjectId}/attendanceSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AttendanceSession" },
+      "description": "Data sesi pertemuan dan status kehadiran siswa."
+    },
+    "/classes/{classId}/subjects/{subjectId}/excelPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/ExcelMappingPreset" },
+      "description": "Preset pemetaan sel dan sheet Excel untuk ekspor nilai."
+    }
+  }
+}

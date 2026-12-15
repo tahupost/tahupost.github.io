@@ -1,0 +1,6 @@
+{
+  "name": "SIAKAD Presisi — Nilai & Daftar Hadir",
+  "description": "Aplikasi pengelolaan penilaian pembelajaran harian, daftar hadir siswa, rekap gabungan, dan pemetaan sel Excel otomatis berbasis Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
