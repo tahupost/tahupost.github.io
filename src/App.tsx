@@ -288,7 +288,7 @@ function AcademicWorkspace() {
   return (
     <div
       className={`min-h-screen w-full flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
-        isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : ''
+        isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden' : ''
       }`}
     >
       {/* Desktop Left Sidebar */}
@@ -377,13 +377,16 @@ function AcademicWorkspace() {
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar (Curved-screen & Fullscreen safe-area aware) */}
-        <header className="sticky top-0 z-30 min-h-[58px] lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/92 dark:bg-slate-900/92 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-4">
+        <header
+          data-fullscreen={isFullscreen ? 'true' : 'false'}
+          className="sticky top-0 z-40 w-full max-w-full overflow-hidden box-border min-h-[58px] lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
+        >
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="lg:hidden shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
@@ -442,11 +445,11 @@ function AcademicWorkspace() {
             <button
               type="button"
               onClick={() => void toggleFullscreen()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="Mode Layar Penuh"
             >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">
                 {isFullscreen ? 'Keluar Fullscreen' : 'Layar Penuh'}
               </span>
             </button>
@@ -483,7 +486,7 @@ function AcademicWorkspace() {
         </div>
 
         {/* Workspace Viewport */}
-        <main className="flex-1 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
           {loadingData && classes.length === 0 ? (
             <div className="space-y-4">
               <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
