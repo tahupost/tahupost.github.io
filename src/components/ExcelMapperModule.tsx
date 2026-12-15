@@ -54,6 +54,7 @@ import {
   createClientId,
   getCompletionStatus,
   getTodayIsoDate,
+  parseLearningObjectives,
   stripBabPrefix,
 } from '../types/academic';
 
@@ -1057,8 +1058,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
         const baseRow = Math.max(1, m.startRow ?? startRow);
 
         if (m.dataKey === 'series:tp') {
-          chapters.forEach((ch, idx) => {
-            put(targetSheet, `${colClean}${baseRow + idx}`, ch.learningObjective || '-');
+          const tpItems = chapters.flatMap((ch) =>
+            parseLearningObjectives(ch.learningObjective),
+          );
+          tpItems.forEach((tp, idx) => {
+            put(targetSheet, `${colClean}${baseRow + idx}`, tp);
           });
           return;
         }
@@ -1121,9 +1125,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
           return;
         }
         if (m.dataKey === 'series:tp') {
-          chapters.forEach((ch, idx) => {
+          const tpItems = chapters.flatMap((ch) =>
+            parseLearningObjectives(ch.learningObjective),
+          );
+          tpItems.forEach((tp, idx) => {
             const colL = colNumberToLetter(startColNum + idx * step);
-            put(targetSheet, `${colL}${targetRow}`, ch.learningObjective || '-');
+            put(targetSheet, `${colL}${targetRow}`, tp);
           });
           return;
         }

@@ -50,6 +50,7 @@ import {
   getCompletionStatus,
   getIndonesianDayName,
   getTodayIsoDate,
+  parseLearningObjectives,
 } from '../types/academic';
 
 interface Props {
@@ -509,9 +510,33 @@ export const GradesModule: React.FC<Props> = ({
                         </button>
                       </div>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">
-                      {ch.learningObjective || 'Tujuan pembelajaran belum diisi.'}
-                    </p>
+                    {(() => {
+                      const tpList = parseLearningObjectives(ch.learningObjective);
+                      if (tpList.length === 0) {
+                        return (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            Tujuan pembelajaran belum diisi.
+                          </p>
+                        );
+                      }
+                      return (
+                        <ol className="mt-1 space-y-0.5 text-xs text-slate-600 dark:text-slate-400">
+                          {tpList.slice(0, 2).map((tp, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5 min-w-0">
+                              <span className="font-mono font-semibold text-teal-700 dark:text-teal-400 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <span className="truncate">{tp}</span>
+                            </li>
+                          ))}
+                          {tpList.length > 2 && (
+                            <li className="text-[11px] text-slate-400 dark:text-slate-500 pl-4">
+                              +{tpList.length - 2} poin TP lainnya
+                            </li>
+                          )}
+                        </ol>
+                      );
+                    })()}
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800 text-xs">
                     <span className="text-slate-500 font-mono">{count} aktivitas</span>
@@ -1141,9 +1166,12 @@ export const GradesModule: React.FC<Props> = ({
                   maxLength={FIELD_LIMITS.learningObjectiveMax}
                   value={chapterObjective}
                   onChange={(e) => setChapterObjective(e.target.value)}
-                  placeholder="Tuliskan capaian / tujuan pembelajaran untuk BAB ini..."
+                  placeholder="Tuliskan tujuan pembelajaran (1 baris = 1 poin TP)..."
                   className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Gunakan baris baru (Enter) untuk menambahkan poin tujuan pembelajaran ke-2 dan seterusnya.
+                </p>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1373,12 +1401,36 @@ export const GradesModule: React.FC<Props> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <h3 className="text-lg font-bold font-display mb-2">
+            <h3 className="text-lg font-bold font-display mb-3">
               {objectiveViewerChapter.title}
             </h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
-              {objectiveViewerChapter.learningObjective || 'Belum ada tujuan pembelajaran yang dicatat untuk BAB ini.'}
-            </p>
+            {(() => {
+              const tpList = parseLearningObjectives(
+                objectiveViewerChapter.learningObjective,
+              );
+              if (tpList.length === 0) {
+                return (
+                  <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Belum ada tujuan pembelajaran yang dicatat untuk BAB ini.
+                  </p>
+                );
+              }
+              return (
+                <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
+                  {tpList.map((tp, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800"
+                    >
+                      <span className="font-mono text-xs font-bold text-teal-700 dark:text-teal-400 shrink-0 min-w-[1.5rem] pt-0.5">
+                        {idx + 1}.
+                      </span>
+                      <span className="leading-relaxed">{tp}</span>
+                    </li>
+                  ))}
+                </ol>
+              );
+            })()}
           </div>
         </div>
       )}

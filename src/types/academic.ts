@@ -179,6 +179,14 @@ export function stripBabPrefix(title: string): string {
   return stripped || trimmed;
 }
 
+export function parseLearningObjectives(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^(?:[-•*]\s+|\d+[.)]\s+)/, '').trim())
+    .filter((line) => line.length > 0);
+}
+
 export interface ExcelMappingPreset {
   id: string;
   name: string;
