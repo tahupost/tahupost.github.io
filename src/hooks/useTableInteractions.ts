@@ -42,7 +42,10 @@ function scrollOuterVertically(tableContainer: HTMLElement, deltaY: number) {
  * inside sticky-header table containers, and prevents scrolling the table when the
  * pointer/touch starts on the sticky `<thead>` (forwarding vertical scroll to the outer page).
  */
-export function useStickyTableScroll(scrollRef: RefObject<HTMLDivElement | null>) {
+export function useStickyTableScroll(
+  scrollRef: RefObject<HTMLDivElement | null>,
+  reattachKey?: unknown,
+) {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -193,7 +196,7 @@ export function useStickyTableScroll(scrollRef: RefObject<HTMLDivElement | null>
       el.removeEventListener('touchcancel', handleTouchEnd);
       el.removeEventListener('scroll', handleScroll);
     };
-  }, [scrollRef]);
+  }, [scrollRef, reattachKey]);
 }
 
 export function useTableCrosshair() {

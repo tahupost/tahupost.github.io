@@ -24,6 +24,12 @@ import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
+  WorkbookFormulaSnapshot,
+  evaluateWorkbookFormulas,
+  extractWorkbookSnapshot,
+  formatWithExcelNumFmt,
+} from '../utils/excelFormulaEngine';
+import {
   AttendanceSession,
   Chapter,
   CombinedWeights,
@@ -152,6 +158,83 @@ function parseCellRef(ref: string): { col: number; row: number } | null {
   return { col: colLetterToNumber(m[1]), row: Number(m[2]) };
 }
 
+const OFFICE_THEME_PALETTE: Record<number, string> = {
+  0: '#FFFFFF',
+  1: '#000000',
+  2: '#E7E6E6',
+  3: '#44546A',
+  4: '#4472C4',
+  5: '#ED7D31',
+  6: '#A5A5A5',
+  7: '#FFC000',
+  8: '#5B9BD5',
+  9: '#70AD47',
+};
+
+const EXCEL_INDEXED_PALETTE: Record<number, string> = {
+  0: '#000000', 1: '#FFFFFF', 2: '#FF0000', 3: '#00FF00', 4: '#0000FF', 5: '#FFFF00', 6: '#FF00FF', 7: '#00FFFF',
+  8: '#000000', 9: '#FFFFFF', 10: '#FF0000', 11: '#00FF00', 12: '#0000FF', 13: '#FFFF00', 14: '#FF00FF', 15: '#00FFFF',
+  16: '#800000', 17: '#008000', 18: '#000080', 19: '#808000', 20: '#800080', 21: '#008080', 22: '#C0C0C0', 23: '#808080',
+  24: '#9999FF', 25: '#993366', 26: '#FFFFCC', 27: '#CCFFFF', 28: '#660066', 29: '#FF8080', 30: '#0066CC', 31: '#CCCCFF',
+  32: '#000080', 33: '#FF00FF', 34: '#FFFF00', 35: '#00FFFF', 36: '#800080', 37: '#800000', 38: '#008080', 39: '#0000FF',
+  40: '#00CCFF', 41: '#CCFFFF', 42: '#CCFFCC', 43: '#FFFF99', 44: '#99CCFF', 45: '#FF99CC', 46: '#CC99FF', 47: '#FFCC99',
+  48: '#3366FF', 49: '#33CCCC', 50: '#99CC00', 51: '#FFCC00', 52: '#FF9900', 53: '#FF6600', 54: '#666699', 55: '#969696',
+  56: '#003366', 57: '#339966', 58: '#003300', 59: '#333300', 60: '#993300', 61: '#993366', 62: '#333399', 63: '#333333',
+};
+
+function applyExcelTint(hex: string, tint?: number): string {
+  if (tint === undefined || tint === 0) return hex;
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  let l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+  }
+
+  l = tint < 0 ? l * (1 + tint) : l * (1 - tint) + tint;
+  l = Math.max(0, Math.min(1, l));
+
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+
+  let rOut = l;
+  let gOut = l;
+  let bOut = l;
+  if (s !== 0) {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    rOut = hue2rgb(p, q, h + 1 / 3);
+    gOut = hue2rgb(p, q, h);
+    bOut = hue2rgb(p, q, h - 1 / 3);
+  }
+
+  const toHex = (n: number) =>
+    Math.round(Math.max(0, Math.min(255, n * 255)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(rOut)}${toHex(gOut)}${toHex(bOut)}`;
+}
+
 function argbToCssHex(argb?: string): string | undefined {
   if (!argb || typeof argb !== 'string') return undefined;
   const clean = argb.replace('#', '').trim();
@@ -164,9 +247,34 @@ function argbToCssHex(argb?: string): string | undefined {
   return undefined;
 }
 
+function resolveExcelColor(
+  colorObj?: Partial<ExcelJS.Color> & { indexed?: number; tint?: number },
+  role: 'fill' | 'font' | 'border' = 'font',
+): string | undefined {
+  if (!colorObj) return undefined;
+  if (colorObj.argb) {
+    const hex = argbToCssHex(colorObj.argb);
+    if (hex) return colorObj.tint ? applyExcelTint(hex, colorObj.tint) : hex;
+  }
+  if (typeof colorObj.theme === 'number') {
+    const base = OFFICE_THEME_PALETTE[colorObj.theme];
+    if (base) return applyExcelTint(base, colorObj.tint);
+  }
+  if (typeof colorObj.indexed === 'number') {
+    if (colorObj.indexed === 64) {
+      return role === 'fill' ? undefined : '#000000';
+    }
+    if (colorObj.indexed === 65) {
+      return role === 'fill' ? '#FFFFFF' : undefined;
+    }
+    return EXCEL_INDEXED_PALETTE[colorObj.indexed];
+  }
+  return undefined;
+}
+
 function borderToCss(borderPart?: Partial<ExcelJS.Border>): string | undefined {
   if (!borderPart || !borderPart.style) return undefined;
-  const color = argbToCssHex(borderPart.color?.argb) || '#475569';
+  const color = resolveExcelColor(borderPart.color, 'border') || '#334155';
   switch (borderPart.style) {
     case 'thick':
       return `2.5px solid ${color}`;
@@ -245,8 +353,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const gridScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(gridScrollRef);
-
   const [fileName, setFileName] = useState<string>('');
   const [rawBuffer, setRawBuffer] = useState<ArrayBuffer | null>(null);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
@@ -255,10 +361,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [colWidths, setColWidths] = useState<number[]>([]);
   const [rowHeights, setRowHeights] = useState<number[]>([]);
   const [selectedCell, setSelectedCell] = useState<DetectedCell | null>(null);
+  const [gridZoom, setGridZoom] = useState<0.85 | 1 | 1.2>(1);
+
+  useStickyTableScroll(gridScrollRef, Boolean(rawBuffer));
 
   // Sheet name-lookup & horizontal merge-master cache for multi-sheet resolution
   const [sheetRowsIndex, setSheetRowsIndex] = useState<Record<string, Record<string, Record<string, number>>>>({});
   const [sheetMergeLookup, setSheetMergeLookup] = useState<Record<string, Record<string, string>>>({});
+  const [workbookSnapshot, setWorkbookSnapshot] = useState<WorkbookFormulaSnapshot>({});
 
   const [builderKind, setBuilderKind] = useState<ExcelMappingKind>('col_series');
   const [startRow, setStartRow] = useState<number>(2);
@@ -347,6 +457,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
     setSheetRowsIndex(indexMap);
     setSheetMergeLookup(mergeMap);
+    setWorkbookSnapshot(extractWorkbookSnapshot(wb));
   };
 
   // Parse a sheet into precision Excel/Google Sheets grid with merged cells & real styling
@@ -357,7 +468,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
     if (!ws) return;
 
     const mergesList: string[] = Array.isArray(ws.model?.merges) ? ws.model.merges : [];
-    const mergeMasterMap = new Map<string, { rowSpan: number; colSpan: number }>();
+    const mergeMasterMap = new Map<string, { rowSpan: number; colSpan: number; r2: number; c2: number }>();
     const coveredSet = new Set<string>();
     let maxMergeRow = 1;
     let maxMergeCol = 1;
@@ -379,6 +490,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
       mergeMasterMap.set(`${r1}:${c1}`, {
         rowSpan: r2 - r1 + 1,
         colSpan: c2 - c1 + 1,
+        r2,
+        c2,
       });
 
       for (let r = r1; r <= r2; r++) {
@@ -399,19 +512,30 @@ export const ExcelMapperModule: React.FC<Props> = ({
       40,
     );
 
+    const defaultColChars = ws.properties?.defaultColWidth || 8.43;
     const widths: number[] = [];
     for (let c = 1; c <= detectedColCount; c++) {
-      const w = ws.getColumn(c).width;
-      widths.push(w ? Math.max(40, Math.min(340, Math.round(w * 7.8))) : 88);
+      const colObj = ws.getColumn(c);
+      if (colObj.hidden || colObj.width === 0) {
+        widths.push(0);
+      } else {
+        const w = colObj.width ?? defaultColChars;
+        widths.push(Math.max(28, Math.min(420, Math.round(w * 7.5 + 8))));
+      }
     }
     setColWidths(widths);
 
+    const defaultRowPt = ws.properties?.defaultRowHeight || 15;
     const heights: number[] = [];
     const rows: DetectedCell[][] = [];
 
     for (let r = 1; r <= detectedRowCount; r++) {
       const rowObj = ws.getRow(r);
-      heights.push(rowObj.height ? Math.max(22, Math.round(rowObj.height * 1.33)) : 26);
+      heights.push(
+        rowObj.hidden
+          ? 0
+          : Math.max(21, Math.round((rowObj.height || defaultRowPt) * 1.3333)),
+      );
 
       const rowCells: DetectedCell[] = [];
       for (let c = 1; c <= detectedColCount; c++) {
@@ -425,19 +549,31 @@ export const ExcelMapperModule: React.FC<Props> = ({
         const font = cell.font || {};
         const fill = cell.fill;
         let bgHex: string | undefined;
-        if (fill && fill.type === 'pattern' && fill.fgColor?.argb) {
-          bgHex = argbToCssHex(fill.fgColor.argb);
+        if (fill && fill.type === 'pattern' && fill.pattern && fill.pattern !== 'none') {
+          bgHex =
+            resolveExcelColor(fill.fgColor, 'fill') ||
+            (fill.pattern !== 'solid' ? resolveExcelColor(fill.bgColor, 'fill') : undefined);
         }
 
         const border = cell.border || {};
+        // For merged cells, Excel stores right/bottom border on the far edge cell of the merge range
+        const rightEdgeBorder = mergeInfo
+          ? ws.getRow(r).getCell(mergeInfo.c2).border?.right
+          : border.right;
+        const bottomEdgeBorder = mergeInfo
+          ? ws.getRow(mergeInfo.r2).getCell(c).border?.bottom
+          : border.bottom;
 
         const style: DetectedCellStyle = {
           textAlign:
-            align.horizontal === 'center' || align.horizontal === 'right' || align.horizontal === 'left'
-              ? align.horizontal
-              : typeof cell.value === 'number'
-                ? 'right'
-                : 'left',
+            align.horizontal === 'center' ||
+            align.horizontal === 'centerContinuous'
+              ? 'center'
+              : align.horizontal === 'right' || align.horizontal === 'left'
+                ? align.horizontal
+                : typeof cell.value === 'number'
+                  ? 'right'
+                  : 'left',
           verticalAlign:
             align.vertical === 'top' || align.vertical === 'bottom' || align.vertical === 'middle'
               ? align.vertical
@@ -446,11 +582,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
           fontWeight: font.bold ? 'bold' : 'normal',
           fontStyle: font.italic ? 'italic' : 'normal',
           fontSize: font.size ? `${Math.max(10, Math.min(18, Math.round(font.size * 1.05)))}px` : '12px',
-          color: argbToCssHex(font.color?.argb),
+          color: resolveExcelColor(font.color, 'font'),
           backgroundColor: bgHex,
           borderTop: borderToCss(border.top),
-          borderRight: borderToCss(border.right),
-          borderBottom: borderToCss(border.bottom),
+          borderRight: borderToCss(rightEdgeBorder),
+          borderBottom: borderToCss(bottomEdgeBorder),
           borderLeft: borderToCss(border.left),
         };
 
@@ -526,6 +662,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
           setGridRows([]);
           setSheetRowsIndex({});
           setSheetMergeLookup({});
+          setWorkbookSnapshot({});
           setMappings([]);
         }
       } finally {
@@ -933,6 +1070,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
     return allSheetInjections[selectedSheet] || {};
   }, [allSheetInjections, selectedSheet]);
 
+  const liveFormulaBySheet = useMemo(() => {
+    return evaluateWorkbookFormulas(workbookSnapshot, allSheetInjections);
+  }, [workbookSnapshot, allSheetInjections]);
+
+  const previewSheetSnapshot = workbookSnapshot[selectedSheet];
+  const previewFormulaValues = liveFormulaBySheet[selectedSheet] || {};
+
   const maxPreviewInjectedRow = useMemo(() => {
     let maxRow = 0;
     Object.keys(previewInjections).forEach((addr) => {
@@ -1149,6 +1293,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(rawBuffer);
 
+      // Force Excel / LibreOffice / Sheets to recalculate all formulas on file open
+      wb.calcProperties = {
+        ...wb.calcProperties,
+        fullCalcOnLoad: true,
+      };
+
       let writtenCells = 0;
       const touchedSheets: string[] = [];
 
@@ -1159,7 +1309,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
         if (entries.length === 0) return;
         entries.forEach(([address, val]) => {
           const cell = ws.getCell(address);
-          cell.value = val;
+          const target = cell.isMerged && cell.master ? cell.master : cell;
+          target.value = val;
           writtenCells += 1;
         });
         touchedSheets.push(sheetTitle);
@@ -1169,6 +1320,66 @@ export const ExcelMapperModule: React.FC<Props> = ({
         throw new Error('Sheet tidak ditemukan di file Excel.');
       }
 
+      // Recalculate all formulas across all worksheets from post-injection values
+      const postInjectSnapshot = extractWorkbookSnapshot(wb);
+      const recalculated = evaluateWorkbookFormulas(postInjectSnapshot, {});
+
+      // Collect formula metadata BEFORE mutating any cell so shared formula translations stay intact
+      interface PendingFormulaUpdate {
+        cell: ExcelJS.Cell;
+        formula: string;
+        isArray: boolean;
+        ref?: string;
+        result?: string | number | boolean;
+      }
+      const formulaUpdates: PendingFormulaUpdate[] = [];
+
+      wb.worksheets.forEach((ws) => {
+        const sheetResults = recalculated[ws.name] || {};
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          row.eachCell({ includeEmpty: false }, (cell) => {
+            if (cell.type !== ExcelJS.ValueType.Formula || !cell.formula) return;
+            const addr = cell.address.toUpperCase();
+            const rawVal =
+              typeof cell.value === 'object' && cell.value !== null
+                ? (cell.value as { shareType?: string; ref?: string })
+                : undefined;
+            const isArray = rawVal?.shareType === 'array';
+            const evalRes = sheetResults[addr];
+            const cleanResult =
+              evalRes !== undefined &&
+              evalRes !== null &&
+              !(typeof evalRes === 'string' && evalRes.startsWith('#'))
+                ? evalRes
+                : undefined;
+
+            formulaUpdates.push({
+              cell,
+              formula: cell.formula,
+              isArray,
+              ref: rawVal?.ref,
+              result: cleanResult,
+            });
+          });
+        });
+      });
+
+      formulaUpdates.forEach(({ cell, formula, isArray, ref, result }) => {
+        if (isArray) {
+          cell.value = {
+            formula,
+            shareType: 'array',
+            ...(ref ? { ref } : {}),
+            ...(result !== undefined ? { result } : {}),
+          } as ExcelJS.CellFormulaValue;
+        } else {
+          cell.value =
+            result !== undefined
+              ? { formula, result }
+              : { formula };
+        }
+      });
+
       const outBuffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([outBuffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1176,14 +1387,28 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const baseName = fileName.replace(/\.xlsx$/i, '') || 'rekap_nilai';
-      a.download = `${baseName}_terisi.xlsx`;
+
+      const sanitizeFilePart = (raw: string, fallback: string) =>
+        (raw.trim() || fallback)
+          .replace(/\//g, '-')
+          .replace(/[\\:*?"<>|]/g, '-');
+
+      const formattedName = [
+        sanitizeFilePart(subject.name || '', 'Mapel'),
+        sanitizeFilePart(schoolClass.name || '', 'Kelas'),
+        sanitizeFilePart(subject.teacherName || '', 'Guru'),
+        sanitizeFilePart(schoolClass.academicYear || '', 'TahunAjaran'),
+      ]
+        .join('_')
+        .replace(/\//g, '-');
+
+      a.download = `${formattedName}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
       setStatusMessage(
         writtenCells > 0
-          ? `Berhasil mengisi ${writtenCells} sel pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')} dan mengunduh file.`
-          : 'File Excel berhasil diunduh.',
+          ? `Berhasil mengisi ${writtenCells} sel pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')}, memperbarui rumus Excel, dan mengunduh "${formattedName}.xlsx".`
+          : `File "${formattedName}.xlsx" berhasil diunduh.`,
       );
     } finally {
       setExporting(false);
@@ -1865,283 +2090,427 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
           {/* Right: Precision Visual Excel / Google Sheets Grid with Real Merged Cells */}
           <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Grid className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                <span className="text-sm font-bold font-display">
+            <div className="p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Grid className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                <span className="text-sm font-bold font-display truncate">
                   Pratinjau Presisi Sheet "{selectedSheet}"
                 </span>
               </div>
-              <span className="text-xs text-slate-500">
-                {isAdmin
-                  ? 'Klik sel untuk memetakan & melihat sorotan siku-siku'
-                  : 'Klik sel untuk melihat sorotan siku-siku · Sel hijau menandakan nilai terisi'}
-              </span>
+
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-mono">
+                {([0.85, 1, 1.2] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setGridZoom(z)}
+                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                      gridZoom === z
+                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                    title={`Zoom ${Math.round(z * 100)}%`}
+                  >
+                    {Math.round(z * 100)}%
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {selectedCell && (
-              <div className="px-4 py-2.5 bg-teal-50/70 dark:bg-teal-950/30 border-b border-teal-200 dark:border-teal-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="font-mono font-bold text-teal-800 dark:text-teal-300">
-                    Sel {selectedCell.address}
-                    {selectedCell.colSpan > 1 || selectedCell.rowSpan > 1
-                      ? ` (Merge ${selectedCell.colSpan}×${selectedCell.rowSpan})`
-                      : ''}
-                  </span>
-                  <span className="text-slate-600 dark:text-slate-300 ml-2">
-                    Isi: {selectedCell.displayValue || '(kosong)'}
-                  </span>
-                </div>
-                {isAdmin && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {builderKind === 'single_subject' && (
-                      <button
-                        type="button"
-                        onClick={() => setSingleTargetCell(selectedCell.address)}
-                        className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Sparkles className="w-3 h-3" />
-                        Gunakan Sel {selectedCell.address}
-                      </button>
-                    )}
-                    {builderKind === 'col_series' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setColLetterInput(selectedCell.colLetter);
-                            setColStartRow(selectedCell.rowNumber);
-                          }}
-                          className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
-                        >
-                          Mulai {selectedCell.address} ({selectedCell.colLetter} ↓)
-                        </button>
-                        {colDataKey !== 'student:name' &&
-                          colDataKey !== 'series:tp' &&
-                          colDataKey !== 'series:materi' && (
-                            <button
-                              type="button"
-                              onClick={() => setColMatchBy(selectedCell.colLetter)}
-                              className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
-                            >
-                              Kolom Nama ({selectedCell.colLetter})
-                            </button>
-                          )}
-                      </>
-                    )}
-                    {builderKind === 'row_series' && (
+            {/* Always-mounted Excel / Google Sheets Name Box & Formula Bar (prevents vertical layout jump on first cell click) */}
+            <div className="min-h-[46px] px-3 sm:px-4 py-2 bg-slate-50/90 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="inline-flex items-center justify-center min-w-[54px] px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold text-teal-800 dark:text-teal-300 shrink-0">
+                  {selectedCell ? selectedCell.address : '—'}
+                </span>
+                <span className="font-mono text-[11px] font-bold text-slate-400 shrink-0">fx</span>
+                <span className="text-slate-600 dark:text-slate-300 truncate">
+                  {selectedCell
+                    ? `${(() => {
+                        if (previewInjections[selectedCell.address] !== undefined) {
+                          return `[Akan Diisi] ${previewInjections[selectedCell.address]}`;
+                        }
+                        const cellFormula = previewSheetSnapshot?.formulas[selectedCell.address];
+                        if (cellFormula) {
+                          const liveVal = previewFormulaValues[selectedCell.address];
+                          const formattedLive =
+                            liveVal !== undefined
+                              ? formatWithExcelNumFmt(
+                                  liveVal,
+                                  previewSheetSnapshot?.numFmts[selectedCell.address],
+                                )
+                              : selectedCell.displayValue || '(menghitung)';
+                          return `=${cellFormula}  →  ${formattedLive}`;
+                        }
+                        return selectedCell.displayValue || '(sel kosong)';
+                      })()}${
+                        selectedCell.colSpan > 1 || selectedCell.rowSpan > 1
+                          ? ` · Merge ${selectedCell.colSpan}×${selectedCell.rowSpan}`
+                          : ''
+                      }`
+                    : isAdmin
+                      ? 'Klik sel pada lembar kerja untuk menentukan target'
+                      : 'Klik sel pada lembar kerja · Sel hijau menandakan nilai terisi'}
+                </span>
+              </div>
+
+              {isAdmin && selectedCell && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {builderKind === 'single_subject' && (
+                    <button
+                      type="button"
+                      onClick={() => setSingleTargetCell(selectedCell.address)}
+                      className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Gunakan Sel {selectedCell.address}
+                    </button>
+                  )}
+                  {builderKind === 'col_series' && (
+                    <>
                       <button
                         type="button"
                         onClick={() => {
-                          setRowStartCol(selectedCell.colLetter);
-                          setRowSeriesRow(selectedCell.rowNumber);
+                          setColLetterInput(selectedCell.colLetter);
+                          setColStartRow(selectedCell.rowNumber);
                         }}
                         className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
                       >
-                        Mulai Baris {selectedCell.address} (→)
+                        Mulai {selectedCell.address} ({selectedCell.colLetter} ↓)
                       </button>
-                    )}
-                    {builderKind === 'combined_bab' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCombinedStartCol(selectedCell.colLetter);
-                            setCombinedHeaderRow(selectedCell.rowNumber);
-                            setCombinedValueStartRow(selectedCell.rowNumber + 1);
-                          }}
-                          className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
-                        >
-                          Sel Awal BAB {selectedCell.address}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCombinedValueStartRow(selectedCell.rowNumber)}
-                          className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg font-semibold text-teal-800 dark:text-teal-300 cursor-pointer"
-                        >
-                          Baris Nilai ({selectedCell.rowNumber})
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                      {colDataKey !== 'student:name' &&
+                        colDataKey !== 'series:tp' &&
+                        colDataKey !== 'series:materi' && (
+                          <button
+                            type="button"
+                            onClick={() => setColMatchBy(selectedCell.colLetter)}
+                            className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
+                          >
+                            Kolom Nama ({selectedCell.colLetter})
+                          </button>
+                        )}
+                    </>
+                  )}
+                  {builderKind === 'row_series' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRowStartCol(selectedCell.colLetter);
+                        setRowSeriesRow(selectedCell.rowNumber);
+                      }}
+                      className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
+                    >
+                      Mulai Baris {selectedCell.address} (→)
+                    </button>
+                  )}
+                  {builderKind === 'combined_bab' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCombinedStartCol(selectedCell.colLetter);
+                          setCombinedHeaderRow(selectedCell.rowNumber);
+                          setCombinedValueStartRow(selectedCell.rowNumber + 1);
+                        }}
+                        className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
+                      >
+                        Sel Awal BAB {selectedCell.address}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCombinedValueStartRow(selectedCell.rowNumber)}
+                        className="px-2.5 py-1 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg font-semibold text-teal-800 dark:text-teal-300 cursor-pointer"
+                      >
+                        Baris Nilai ({selectedCell.rowNumber})
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
 
-            {/* True spreadsheet canvas (white paper with exact colgroup widths, row heights, borders & merges) */}
-            <div
-              ref={gridScrollRef}
-              className="overflow-auto max-h-[580px] academic-scroll bg-white text-slate-900"
-            >
-              <table className="border-collapse table-fixed">
-                <colgroup>
-                  <col style={{ width: '42px' }} />
-                  {colWidths.map((w, idx) => (
-                    <col key={idx} style={{ width: `${w}px` }} />
-                  ))}
-                </colgroup>
-                <thead className="sticky top-0 z-20 bg-slate-100">
-                  <tr className="bg-slate-100">
-                    <th className="sticky left-0 z-30 w-[42px] min-w-[42px] max-w-[42px] bg-slate-200 border border-slate-300 px-1 py-1.5 text-[11px] font-mono text-slate-600 text-center shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]">
-                      #
-                    </th>
-                    {colWidths.map((_, i) => {
-                      const colNum = i + 1;
-                      const colLetter = colNumberToLetter(colNum);
-                      const isColHeaderHighlighted =
-                        selectedCell !== null &&
-                        colNum >= selectedCell.colNumber &&
-                        colNum < selectedCell.colNumber + selectedCell.colSpan;
-                      return (
+            {/* True spreadsheet canvas (border-separate + explicit table width for pixel-accurate colgroup & click hit-boxes) */}
+            {(() => {
+              const rowNumColWidth = Math.round(44 * gridZoom);
+              const scaledWidths = colWidths.map((w) =>
+                w === 0 ? 0 : Math.max(26, Math.round(w * gridZoom)),
+              );
+              const totalTableWidth =
+                rowNumColWidth + scaledWidths.reduce((sum, w) => sum + w, 0);
+
+              return (
+                <div
+                  ref={gridScrollRef}
+                  className="overflow-auto max-h-[580px] academic-scroll bg-white text-slate-900"
+                >
+                  <table
+                    style={{
+                      width: `${totalTableWidth}px`,
+                      minWidth: `${totalTableWidth}px`,
+                      tableLayout: 'fixed',
+                    }}
+                    className="border-separate border-spacing-0 select-none"
+                  >
+                    <colgroup>
+                      <col style={{ width: `${rowNumColWidth}px` }} />
+                      {scaledWidths.map((w, idx) => (
+                        <col key={idx} style={{ width: `${w}px` }} />
+                      ))}
+                    </colgroup>
+                    <thead className="sticky top-0 z-20 bg-[#f8f9fa]">
+                      <tr className="bg-[#f8f9fa]">
                         <th
-                          key={colLetter}
-                          className={`border border-slate-300 px-2 py-1.5 text-center text-[11px] font-mono font-semibold transition-colors ${
-                            isColHeaderHighlighted
-                              ? 'bg-teal-100 text-teal-900'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
+                          style={{
+                            width: `${rowNumColWidth}px`,
+                            minWidth: `${rowNumColWidth}px`,
+                            maxWidth: `${rowNumColWidth}px`,
+                          }}
+                          className="sticky left-0 z-30 bg-[#eef1f4] border-r border-b border-slate-300 px-1 py-1.5 text-[11px] font-mono text-slate-600 text-center shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]"
                         >
-                          {colLetter}
+                          #
                         </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {gridRows.map((row, rIdx) => {
-                    const rowNum = rIdx + 1;
-                    const rowH = rowHeights[rIdx] || 26;
-                    const isRowHeaderHighlighted =
-                      selectedCell !== null &&
-                      rowNum >= selectedCell.rowNumber &&
-                      rowNum < selectedCell.rowNumber + selectedCell.rowSpan;
-
-                    return (
-                      <tr key={rowNum} style={{ height: `${rowH}px` }}>
-                        <td
-                          className={`sticky left-0 z-10 w-[42px] min-w-[42px] max-w-[42px] border border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)] transition-colors ${
-                            isRowHeaderHighlighted
-                              ? 'bg-teal-100 text-teal-900'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {rowNum}
-                        </td>
-                        {row.map((cell) => {
-                          if (cell.isCoveredByMerge) return null;
-
-                          const injected = previewInjections[cell.address];
-                          const hasInjection = injected !== undefined;
-                          const isSelected = selectedCell?.address === cell.address;
-
-                          const isRowLeftCrosshair =
+                        {scaledWidths.map((w, i) => {
+                          if (w === 0) return null;
+                          const colNum = i + 1;
+                          const colLetter = colNumberToLetter(colNum);
+                          const isColHeaderHighlighted =
                             selectedCell !== null &&
-                            !isSelected &&
-                            selectedCell.rowNumber >= cell.rowNumber &&
-                            selectedCell.rowNumber < cell.rowNumber + cell.rowSpan &&
-                            cell.colNumber < selectedCell.colNumber;
-
-                          const isColTopCrosshair =
-                            selectedCell !== null &&
-                            !isSelected &&
-                            selectedCell.colNumber >= cell.colNumber &&
-                            selectedCell.colNumber < cell.colNumber + cell.colSpan &&
-                            cell.rowNumber < selectedCell.rowNumber;
-
-                          const crosshairShadow = isRowLeftCrosshair
-                            ? 'inset 0 1px 0 rgba(13, 148, 136, 0.45), inset 0 -1px 0 rgba(13, 148, 136, 0.45)'
-                            : isColTopCrosshair
-                              ? 'inset 1px 0 0 rgba(13, 148, 136, 0.45), inset -1px 0 0 rgba(13, 148, 136, 0.45)'
-                              : undefined;
-
-                          const bgResolved = hasInjection
-                            ? '#d1fae5'
-                            : isSelected
-                              ? '#99f6e4'
-                              : isRowLeftCrosshair || isColTopCrosshair
-                                ? '#f0fdfa'
-                                : cell.style.backgroundColor || '#ffffff';
-
-                          const cellStyle: React.CSSProperties = {
-                            textAlign: cell.style.textAlign,
-                            verticalAlign: cell.style.verticalAlign,
-                            whiteSpace: cell.style.whiteSpace,
-                            fontWeight: hasInjection ? 700 : cell.style.fontWeight,
-                            fontStyle: cell.style.fontStyle,
-                            fontSize: cell.style.fontSize,
-                            color: hasInjection
-                              ? '#065f46'
-                              : cell.style.color || '#0f172a',
-                            backgroundColor: bgResolved,
-                            boxShadow: crosshairShadow,
-                            borderTop: cell.style.borderTop || '1px solid #e2e8f0',
-                            borderRight: cell.style.borderRight || '1px solid #e2e8f0',
-                            borderBottom: cell.style.borderBottom || '1px solid #e2e8f0',
-                            borderLeft: cell.style.borderLeft || '1px solid #e2e8f0',
-                          };
-
+                            colNum >= selectedCell.colNumber &&
+                            colNum < selectedCell.colNumber + selectedCell.colSpan;
                           return (
-                            <td
-                              key={cell.address}
-                              rowSpan={cell.rowSpan}
-                              colSpan={cell.colSpan}
-                              style={cellStyle}
-                              onClick={() => handleSelectPreviewCell(cell)}
-                              className={`px-1.5 py-1 overflow-hidden text-ellipsis cursor-pointer ${
-                                isSelected ? 'outline-2 -outline-offset-2 outline-teal-700' : ''
+                            <th
+                              key={colLetter}
+                              className={`border-r border-b border-slate-300 px-1 py-1.5 text-center text-[11px] font-mono font-semibold transition-colors ${
+                                isColHeaderHighlighted
+                                  ? 'bg-teal-100 text-teal-900'
+                                  : 'bg-[#f8f9fa] text-slate-700'
                               }`}
-                              title={`${cell.address}: ${hasInjection ? `[AKAN DIISI] ${injected}` : cell.displayValue}`}
                             >
-                              {hasInjection ? String(injected) : cell.displayValue}
-                            </td>
+                              {colLetter}
+                            </th>
                           );
                         })}
                       </tr>
-                    );
-                  })}
-                  {maxPreviewInjectedRow > gridRows.length &&
-                    Array.from(
-                      { length: maxPreviewInjectedRow - gridRows.length },
-                      (_, extraIdx) => {
-                        const rowNum = gridRows.length + extraIdx + 1;
+                    </thead>
+                    <tbody>
+                      {gridRows.map((row, rIdx) => {
+                        const rowNum = rIdx + 1;
+                        const rawH = rowHeights[rIdx];
+                        if (rawH === 0) return null;
+                        const rowH = Math.max(20, Math.round((rawH || 24) * gridZoom));
+                        const isRowHeaderHighlighted =
+                          selectedCell !== null &&
+                          rowNum >= selectedCell.rowNumber &&
+                          rowNum < selectedCell.rowNumber + selectedCell.rowSpan;
+
                         return (
-                          <tr key={`extra-${rowNum}`} style={{ height: '26px' }}>
-                            <td className="sticky left-0 z-10 w-[42px] min-w-[42px] max-w-[42px] border border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold bg-slate-100 text-slate-600 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]">
+                          <tr key={rowNum} style={{ height: `${rowH}px` }}>
+                            <td
+                              style={{
+                                width: `${rowNumColWidth}px`,
+                                minWidth: `${rowNumColWidth}px`,
+                                maxWidth: `${rowNumColWidth}px`,
+                              }}
+                              className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)] transition-colors ${
+                                isRowHeaderHighlighted
+                                  ? 'bg-teal-100 text-teal-900'
+                                  : 'bg-[#f8f9fa] text-slate-600'
+                              }`}
+                            >
                               {rowNum}
                             </td>
-                            {colWidths.map((_, cIdx) => {
-                              const colLetter = colNumberToLetter(cIdx + 1);
-                              const address = `${colLetter}${rowNum}`;
-                              const injected = previewInjections[address];
+                            {row.map((cell) => {
+                              if (cell.isCoveredByMerge) return null;
+                              if (scaledWidths[cell.colNumber - 1] === 0 && cell.colSpan === 1) {
+                                return null;
+                              }
+
+                              const injected = previewInjections[cell.address];
                               const hasInjection = injected !== undefined;
+                              const cellFormula = previewSheetSnapshot?.formulas[cell.address];
+                              const cellNumFmt = previewSheetSnapshot?.numFmts[cell.address];
+                              const liveFormulaVal =
+                                !hasInjection && cellFormula
+                                  ? previewFormulaValues[cell.address]
+                                  : undefined;
+                              const hasLiveFormula =
+                                !hasInjection &&
+                                Boolean(cellFormula) &&
+                                liveFormulaVal !== undefined;
+                              const formattedLiveFormula = hasLiveFormula
+                                ? formatWithExcelNumFmt(liveFormulaVal, cellNumFmt)
+                                : cell.displayValue;
+                              const isFormulaChanged =
+                                hasLiveFormula && formattedLiveFormula !== cell.displayValue;
+
+                              const isSelected = selectedCell?.address === cell.address;
+
+                              const isRowLeftCrosshair =
+                                selectedCell !== null &&
+                                !isSelected &&
+                                selectedCell.rowNumber >= cell.rowNumber &&
+                                selectedCell.rowNumber < cell.rowNumber + cell.rowSpan &&
+                                cell.colNumber < selectedCell.colNumber;
+
+                              const isColTopCrosshair =
+                                selectedCell !== null &&
+                                !isSelected &&
+                                selectedCell.colNumber >= cell.colNumber &&
+                                selectedCell.colNumber < cell.colNumber + cell.colSpan &&
+                                cell.rowNumber < selectedCell.rowNumber;
+
+                              const crosshairShadow = isRowLeftCrosshair
+                                ? 'inset 0 1px 0 rgba(13, 148, 136, 0.45), inset 0 -1px 0 rgba(13, 148, 136, 0.45)'
+                                : isColTopCrosshair
+                                  ? 'inset 1px 0 0 rgba(13, 148, 136, 0.45), inset -1px 0 0 rgba(13, 148, 136, 0.45)'
+                                  : undefined;
+
+                              const bgResolved = hasInjection
+                                ? '#d1fae5'
+                                : isSelected
+                                  ? '#99f6e4'
+                                  : isFormulaChanged
+                                    ? '#ecfeff'
+                                    : isRowLeftCrosshair || isColTopCrosshair
+                                      ? '#f0fdfa'
+                                      : cell.style.backgroundColor || '#ffffff';
+
+                              const baseFontPx = parseInt(cell.style.fontSize || '12', 10) || 12;
+                              const scaledFontSize = `${Math.max(9, Math.round(baseFontPx * gridZoom))}px`;
+
+                              const cellStyle: React.CSSProperties = {
+                                textAlign: cell.style.textAlign,
+                                verticalAlign: cell.style.verticalAlign,
+                                whiteSpace: cell.style.whiteSpace,
+                                fontWeight:
+                                  hasInjection || isFormulaChanged ? 700 : cell.style.fontWeight,
+                                fontStyle: cell.style.fontStyle,
+                                fontSize: scaledFontSize,
+                                color: hasInjection
+                                  ? '#065f46'
+                                  : isFormulaChanged
+                                    ? '#0e7490'
+                                    : cell.style.color || '#0f172a',
+                                backgroundColor: bgResolved,
+                                boxShadow: crosshairShadow,
+                                borderTop: cell.style.borderTop,
+                                borderLeft: cell.style.borderLeft,
+                                borderRight: cell.style.borderRight || '1px solid #e2e8f0',
+                                borderBottom: cell.style.borderBottom || '1px solid #e2e8f0',
+                              };
+
+                              const renderedText = hasInjection
+                                ? String(injected)
+                                : hasLiveFormula
+                                  ? formattedLiveFormula
+                                  : cell.displayValue;
+
+                              const cellTooltip = hasInjection
+                                ? `${cell.address}: [AKAN DIISI] ${injected}`
+                                : cellFormula
+                                  ? `${cell.address}: =${cellFormula} → ${formattedLiveFormula}`
+                                  : `${cell.address}: ${cell.displayValue}`;
+
                               return (
                                 <td
-                                  key={address}
-                                  style={{
-                                    fontSize: '12px',
-                                    fontWeight: hasInjection ? 700 : 'normal',
-                                    color: hasInjection ? '#065f46' : '#0f172a',
-                                    backgroundColor: hasInjection ? '#d1fae5' : '#ffffff',
-                                    border: '1px solid #e2e8f0',
-                                  }}
-                                  className="px-1.5 py-1 overflow-hidden text-ellipsis whitespace-nowrap"
-                                  title={
-                                    hasInjection
-                                      ? `${address}: [AKAN DIISI] ${injected}`
-                                      : address
-                                  }
+                                  key={cell.address}
+                                  rowSpan={cell.rowSpan}
+                                  colSpan={cell.colSpan}
+                                  style={cellStyle}
+                                  onClick={() => handleSelectPreviewCell(cell)}
+                                  className={`px-1.5 py-0.5 overflow-hidden text-ellipsis cursor-pointer hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-teal-500/80 ${
+                                    isSelected ? 'outline-2 -outline-offset-2 outline-teal-700' : ''
+                                  }`}
+                                  title={cellTooltip}
                                 >
-                                  {hasInjection ? String(injected) : ''}
+                                  {renderedText}
                                 </td>
                               );
                             })}
                           </tr>
                         );
-                      },
-                    )}
-                </tbody>
-              </table>
-            </div>
+                      })}
+                      {maxPreviewInjectedRow > gridRows.length &&
+                        Array.from(
+                          { length: maxPreviewInjectedRow - gridRows.length },
+                          (_, extraIdx) => {
+                            const rowNum = gridRows.length + extraIdx + 1;
+                            const rowH = Math.max(20, Math.round(24 * gridZoom));
+                            const isRowHeaderHighlighted =
+                              selectedCell !== null && rowNum === selectedCell.rowNumber;
+                            return (
+                              <tr key={`extra-${rowNum}`} style={{ height: `${rowH}px` }}>
+                                <td
+                                  style={{
+                                    width: `${rowNumColWidth}px`,
+                                    minWidth: `${rowNumColWidth}px`,
+                                    maxWidth: `${rowNumColWidth}px`,
+                                  }}
+                                  className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)] ${
+                                    isRowHeaderHighlighted
+                                      ? 'bg-teal-100 text-teal-900'
+                                      : 'bg-[#f8f9fa] text-slate-600'
+                                  }`}
+                                >
+                                  {rowNum}
+                                </td>
+                                {scaledWidths.map((w, cIdx) => {
+                                  if (w === 0) return null;
+                                  const colNumber = cIdx + 1;
+                                  const colLetter = colNumberToLetter(colNumber);
+                                  const address = `${colLetter}${rowNum}`;
+                                  const injected = previewInjections[address];
+                                  const hasInjection = injected !== undefined;
+                                  const isSelected = selectedCell?.address === address;
+                                  const virtualCell: DetectedCell = {
+                                    address,
+                                    colLetter,
+                                    colNumber,
+                                    rowNumber: rowNum,
+                                    displayValue: '',
+                                    rowSpan: 1,
+                                    colSpan: 1,
+                                    isCoveredByMerge: false,
+                                    style: {},
+                                  };
+                                  return (
+                                    <td
+                                      key={address}
+                                      onClick={() => handleSelectPreviewCell(virtualCell)}
+                                      style={{
+                                        fontSize: `${Math.max(9, Math.round(12 * gridZoom))}px`,
+                                        fontWeight: hasInjection ? 700 : 'normal',
+                                        color: hasInjection ? '#065f46' : '#0f172a',
+                                        backgroundColor: hasInjection
+                                          ? '#d1fae5'
+                                          : isSelected
+                                            ? '#99f6e4'
+                                            : '#ffffff',
+                                        borderRight: '1px solid #e2e8f0',
+                                        borderBottom: '1px solid #e2e8f0',
+                                      }}
+                                      className={`px-1.5 py-0.5 overflow-hidden text-ellipsis whitespace-nowrap cursor-pointer hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-teal-500/80 ${
+                                        isSelected ? 'outline-2 -outline-offset-2 outline-teal-700' : ''
+                                      }`}
+                                      title={
+                                        hasInjection
+                                          ? `${address}: [AKAN DIISI] ${injected}`
+                                          : address
+                                      }
+                                    >
+                                      {hasInjection ? String(injected) : ''}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          },
+                        )}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
