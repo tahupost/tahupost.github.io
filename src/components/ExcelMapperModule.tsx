@@ -103,8 +103,7 @@ const COL_SERIES_OPTIONS: DataOption[] = [
   { key: 'series:materi', label: 'Materi (Judul BAB tanpa "BAB" · Sheet Materi)' },
   { key: 'student:name', label: 'Nama Siswa (otomatis ke bawah)' },
   { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Skor Kehadiran)' },
-  { key: 'midAvg', label: 'Rata-rata Nilai Mid Semester (UTS)' },
-  { key: 'semAvg', label: 'Rata-rata Nilai Semester (UAS)' },
+  { key: 'midSemAvg', label: 'Rata-rata Nilai Mid & Semester (UTS + UAS)' },
 ];
 
 const ROW_SERIES_OPTIONS: DataOption[] = [
@@ -588,6 +587,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
       const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
       const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
+      const midSemAvg = computeAverage([midAvg, semAvg]);
 
       let weightedSum = 0;
       let activeWeight = 0;
@@ -614,6 +614,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       record.dailyAvg = dailyAvg ?? '';
       record.midAvg = midAvg ?? '';
       record.semAvg = semAvg ?? '';
+      record.midSemAvg = midSemAvg ?? '';
       record.finalScore = finalScore ?? '';
       record.completionStatus = getCompletionStatus(finalScore, kkm);
 
