@@ -31,6 +31,7 @@ import {
   FIELD_LIMITS,
   LearningActivity,
   SchoolClass,
+  SchoolExcelFormat,
   StaffAccount,
   Student,
   StudentGradeRecord,
@@ -871,4 +872,84 @@ export async function saveExcelTemplate(
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+// ==================== SCHOOL-WIDE EXCEL PATOKAN FORMATS ====================
+
+export async function listSchoolExcelFormats(
+  isAdminUser: boolean,
+): Promise<SchoolExcelFormat[]> {
+  const path = 'schoolExcelFormats';
+  try {
+    const q = isAdminUser
+      ? query(collection(db, 'schoolExcelFormats'), limit(50))
+      : query(
+          collection(db, 'schoolExcelFormats'),
+          where('publishedForTeachers', '==', true),
+          limit(50),
+        );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<SchoolExcelFormat, 'id'>),
+      }))
+      .sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'id'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveSchoolExcelFormat(
+  input: Omit<SchoolExcelFormat, 'id' | 'createdBy'> & { id?: string },
+): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('schxls');
+  const path = `schoolExcelFormats/${id}`;
+  const ref = doc(db, 'schoolExcelFormats', id);
+
+  try {
+    const existing = input.id ? await getDoc(ref) : null;
+    const payload = {
+      schoolName: (input.schoolName.trim() || 'Format Standar Sekolah').slice(
+        0,
+        FIELD_LIMITS.schoolNameMax,
+      ),
+      fileName: input.fileName.trim().slice(0, FIELD_LIMITS.excelFileNameMax),
+      fileBase64: input.fileBase64.slice(0, FIELD_LIMITS.excelFileBase64Max),
+      sheetName: input.sheetName.trim().slice(0, 100),
+      mode: input.mode,
+      startRow: input.startRow,
+      matchByColumn: input.matchByColumn.trim().slice(0, 10),
+      mappings: sanitizeMappings(input.mappings),
+      publishedForTeachers: Boolean(input.publishedForTeachers),
+    };
+
+    if (existing && existing.exists()) {
+      await updateDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSchoolExcelFormat(formatId: string): Promise<void> {
+  const path = `schoolExcelFormats/${formatId}`;
+  try {
+    await deleteDoc(doc(db, 'schoolExcelFormats', formatId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 

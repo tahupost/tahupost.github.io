@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import {
   BookmarkCheck,
+  Building2,
   Check,
   CheckCircle2,
   CloudUpload,
@@ -17,10 +18,12 @@ import {
 } from 'lucide-react';
 import {
   deleteExcelPreset,
+  deleteSchoolExcelFormat,
   getExcelTemplate,
   listExcelPresets,
+  listSchoolExcelFormats,
   saveExcelPreset,
-  saveExcelTemplate,
+  saveSchoolExcelFormat,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
@@ -42,6 +45,7 @@ import {
   LearningActivity,
   NonTestSourceType,
   SchoolClass,
+  SchoolExcelFormat,
   Student,
   Subject,
   computeAttendanceSummary,
@@ -374,6 +378,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [startRow, setStartRow] = useState<number>(2);
   const [matchByColumn, setMatchByColumn] = useState<string>('');
   const [mappings, setMappings] = useState<ExcelColumnMapping[]>([]);
+  const [schoolFormats, setSchoolFormats] = useState<SchoolExcelFormat[]>([]);
+  const [selectedFormatId, setSelectedFormatId] = useState<string>('');
+  const [schoolNameInput, setSchoolNameInput] = useState<string>('Format Standar Sekolah');
   const [publishedForTeachers, setPublishedForTeachers] = useState<boolean>(false);
   const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
   const [teacherNonTestSource, setTeacherNonTestSource] = useState<'practice_avg' | 'attendance_score'>('practice_avg');
@@ -614,78 +621,152 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setGridRows(rows);
   };
 
-  // Load saved Admin patokan template & presets on mount / subject switch
+  const applySchoolFormat = async (
+    fmt: SchoolExcelFormat,
+    isCancelled?: () => boolean,
+  ) => {
+    const buffer = base64ToArrayBuffer(fmt.fileBase64);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    if (isCancelled?.()) return;
+    const names = wb.worksheets.map((w) => w.name);
+
+    setSelectedFormatId(fmt.id);
+    setSchoolNameInput(fmt.schoolName || 'Format Standar Sekolah');
+    setFileName(fmt.fileName);
+    setRawBuffer(buffer);
+    setSheetNames(names);
+
+    const targetSheet = names.includes(fmt.sheetName) ? fmt.sheetName : names[0] || '';
+    setSelectedSheet(targetSheet);
+    setStartRow(fmt.startRow || 2);
+    setMatchByColumn(fmt.matchByColumn || '');
+    const loadedMappings = fmt.mappings || [];
+    setMappings(loadedMappings);
+    setPublishedForTeachers(Boolean(fmt.publishedForTeachers));
+
+    const nonTestMap = loadedMappings.find((m) => m.dataKey === 'series:non_test');
+    setTeacherNonTestSource(
+      nonTestMap?.nonTestSource === 'attendance_score' ? 'attendance_score' : 'practice_avg',
+    );
+    const firstKind = loadedMappings[0]?.mappingKind;
+    if (firstKind) {
+      setBuilderKind(firstKind);
+    } else {
+      setBuilderKind(fmt.mode === 'single_cells' ? 'single_subject' : 'col_series');
+    }
+    setSelectedCell(null);
+
+    await indexWorkbookSheets(buffer);
+    if (targetSheet && !isCancelled?.()) {
+      await inspectSheet(buffer, targetSheet);
+    }
+  };
+
+  const resetActiveFormatState = () => {
+    setSelectedFormatId('');
+    setFileName('');
+    setRawBuffer(null);
+    setSheetNames([]);
+    setSelectedSheet('');
+    setGridRows([]);
+    setSheetRowsIndex({});
+    setSheetMergeLookup({});
+    setWorkbookSnapshot({});
+    setMappings([]);
+    setPublishedForTeachers(false);
+    setTeacherNonTestSource('practice_avg');
+    setSelectedCell(null);
+  };
+
+  // Load school-wide Excel patokan formats (berlaku untuk semua kelas & mapel)
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
+    const loadFormats = async () => {
       setLoadingTemplate(true);
       setStatusMessage(null);
       setErrorMessage(null);
       setSelectedCell(null);
 
       try {
-        const [tmpl, presetList] = await Promise.all([
-          getExcelTemplate(schoolClass.id, subject.id),
-          listExcelPresets(schoolClass.id, subject.id),
-        ]);
+        const formats = await listSchoolExcelFormats(isAdmin);
         if (cancelled) return;
-        setPresets(presetList);
+        setSchoolFormats(formats);
 
-        if (tmpl && tmpl.fileBase64) {
-          const buffer = base64ToArrayBuffer(tmpl.fileBase64);
-          const wb = new ExcelJS.Workbook();
-          await wb.xlsx.load(buffer);
-          const names = wb.worksheets.map((w) => w.name);
-
-          if (cancelled) return;
-          setFileName(tmpl.fileName);
-          setRawBuffer(buffer);
-          setSheetNames(names);
-
-          const targetSheet = names.includes(tmpl.sheetName) ? tmpl.sheetName : names[0] || '';
-          setSelectedSheet(targetSheet);
-          setStartRow(tmpl.startRow);
-          setMatchByColumn(tmpl.matchByColumn || '');
-          const loadedMappings = tmpl.mappings || [];
-          setMappings(loadedMappings);
-          setPublishedForTeachers(Boolean(tmpl.publishedForTeachers));
-          const nonTestMap = loadedMappings.find((m) => m.dataKey === 'series:non_test');
-          setTeacherNonTestSource(
-            nonTestMap?.nonTestSource === 'attendance_score' ? 'attendance_score' : 'practice_avg',
-          );
-          const firstKind = loadedMappings[0]?.mappingKind;
-          if (firstKind) {
-            setBuilderKind(firstKind);
-          } else {
-            setBuilderKind(tmpl.mode === 'single_cells' ? 'single_subject' : 'col_series');
-          }
-
-          await indexWorkbookSheets(buffer);
-          if (targetSheet) {
-            await inspectSheet(buffer, targetSheet);
+        if (formats.length > 0) {
+          const preferred =
+            formats.find((f) => f.id === selectedFormatId) || formats[0];
+          await applySchoolFormat(preferred, () => cancelled);
+        } else if (schoolClass.id && subject.id) {
+          // Legacy fallback: check per-subject template if no school-wide format exists yet
+          try {
+            const legacy = await getExcelTemplate(schoolClass.id, subject.id);
+            if (cancelled) return;
+            if (legacy && legacy.fileBase64) {
+              await applySchoolFormat(
+                {
+                  id: '',
+                  schoolName: 'Format Standar Sekolah',
+                  fileName: legacy.fileName,
+                  fileBase64: legacy.fileBase64,
+                  sheetName: legacy.sheetName,
+                  mode: legacy.mode,
+                  startRow: legacy.startRow,
+                  matchByColumn: legacy.matchByColumn,
+                  mappings: legacy.mappings || [],
+                  publishedForTeachers: Boolean(legacy.publishedForTeachers),
+                  createdBy: legacy.createdBy,
+                },
+                () => cancelled,
+              );
+            } else {
+              resetActiveFormatState();
+            }
+          } catch {
+            if (!cancelled) resetActiveFormatState();
           }
         } else {
-          setFileName('');
-          setRawBuffer(null);
-          setSheetNames([]);
-          setSelectedSheet('');
-          setGridRows([]);
-          setSheetRowsIndex({});
-          setSheetMergeLookup({});
-          setWorkbookSnapshot({});
-          setMappings([]);
-          setPublishedForTeachers(false);
-          setTeacherNonTestSource('practice_avg');
+          resetActiveFormatState();
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat daftar format Excel sekolah.',
+          );
+          resetActiveFormatState();
         }
       } finally {
         if (!cancelled) setLoadingTemplate(false);
       }
     };
-    void load();
+    void loadFormats();
     return () => {
       cancelled = true;
     };
-  }, [schoolClass.id, subject.id]);
+  }, [isAdmin]);
+
+  // Load optional Admin quick presets when class & subject context changes
+  useEffect(() => {
+    let cancelled = false;
+    if (!isAdmin || !schoolClass.id || !subject.id) {
+      setPresets([]);
+      return;
+    }
+    const loadPresets = async () => {
+      try {
+        const presetList = await listExcelPresets(schoolClass.id, subject.id);
+        if (!cancelled) setPresets(presetList);
+      } catch {
+        if (!cancelled) setPresets([]);
+      }
+    };
+    void loadPresets();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, schoolClass.id, subject.id]);
 
   // Compute student values including non-test practice avg, attendance score, midAvg, semAvg, and per-chapter avg
   const studentComputedMap = useMemo(() => {
@@ -829,7 +910,15 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setPublishedForTeachers(false);
     setSavingTemplate(true);
     try {
-      await saveExcelTemplate(schoolClass.id, subject.id, {
+      const effectiveSchoolName =
+        schoolNameInput.trim() ||
+        file.name.replace(/\.xlsx$/i, '') ||
+        'Format Standar Sekolah';
+      setSchoolNameInput(effectiveSchoolName);
+
+      const savedId = await saveSchoolExcelFormat({
+        id: selectedFormatId || undefined,
+        schoolName: effectiveSchoolName,
         fileName: file.name,
         fileBase64: base64,
         sheetName: initialSheet,
@@ -839,8 +928,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
         mappings,
         publishedForTeachers: false,
       });
+      setSelectedFormatId(savedId);
+      const refreshed = await listSchoolExcelFormats(isAdmin);
+      setSchoolFormats(refreshed);
+
       setStatusMessage(
-        `File Excel "${file.name}" berhasil diunggah dan tersimpan otomatis sebagai draft. Tetapkan pemetaan sel lalu klik tombol penetapan agar dapat digunakan guru pengampu.`,
+        `File Excel "${file.name}" untuk "${effectiveSchoolName}" berhasil diunggah & tersimpan sebagai draft (berpasangan otomatis dengan pemetaannya). Klik tombol penetapan agar dapat digunakan guru pengampu.`,
       );
     } catch (err) {
       setErrorMessage(
@@ -849,6 +942,47 @@ export const ExcelMapperModule: React.FC<Props> = ({
     } finally {
       setSavingTemplate(false);
     }
+  };
+
+  const handleSelectSchoolFormat = async (formatId: string) => {
+    const target = schoolFormats.find((f) => f.id === formatId);
+    if (!target) return;
+    setStatusMessage(null);
+    setErrorMessage(null);
+    await applySchoolFormat(target);
+  };
+
+  const handleCreateNewSchoolFormat = () => {
+    if (!isAdmin) return;
+    resetActiveFormatState();
+    setSchoolNameInput('');
+    setStatusMessage(
+      'Mode tambah format sekolah baru aktif. Isi nama sekolah lalu unggah file Excel patokannya (.xlsx).',
+    );
+    setErrorMessage(null);
+  };
+
+  const handleDeleteCurrentSchoolFormat = () => {
+    if (!isAdmin || !selectedFormatId) return;
+    const target = schoolFormats.find((f) => f.id === selectedFormatId);
+    if (!target) return;
+    requestDelete({
+      key: `school-format:${target.id}`,
+      title: 'Menghapus Format Excel Sekolah',
+      targetLabel: target.schoolName,
+      description: `File ${target.fileName} · ${target.mappings?.length || 0} pemetaan preset pasangannya akan dihapus.`,
+      onConfirm: async () => {
+        await deleteSchoolExcelFormat(target.id);
+        const refreshed = await listSchoolExcelFormats(true);
+        setSchoolFormats(refreshed);
+        if (refreshed.length > 0) {
+          await applySchoolFormat(refreshed[0]);
+        } else {
+          resetActiveFormatState();
+          setSchoolNameInput('Format Standar Sekolah');
+        }
+      },
+    });
   };
 
   const handleSheetChange = async (name: string) => {
@@ -1229,12 +1363,18 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setStatusMessage(null);
     setErrorMessage(null);
     try {
+      const effectiveSchoolName =
+        schoolNameInput.trim() || 'Format Standar Sekolah';
+      setSchoolNameInput(effectiveSchoolName);
+
       const base64 = arrayBufferToBase64(rawBuffer);
       if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
         setErrorMessage('File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud.');
         return;
       }
-      await saveExcelTemplate(schoolClass.id, subject.id, {
+      const savedId = await saveSchoolExcelFormat({
+        id: selectedFormatId || undefined,
+        schoolName: effectiveSchoolName,
         fileName,
         fileBase64: base64,
         sheetName: selectedSheet,
@@ -1244,10 +1384,18 @@ export const ExcelMapperModule: React.FC<Props> = ({
         mappings,
         publishedForTeachers,
       });
+      setSelectedFormatId(savedId);
+      const refreshed = await listSchoolExcelFormats(true);
+      setSchoolFormats(refreshed);
+
       setStatusMessage(
         publishedForTeachers
-          ? 'Perubahan file patokan & pemetaan berhasil disimpan untuk guru pengampu.'
-          : 'Draft file patokan & pemetaan berhasil disimpan. Klik "Tetapkan File & Pemetaan untuk Guru Pengampu" agar guru pengampu dapat menggunakannya.',
+          ? `Format "${effectiveSchoolName}" & preset pemetaannya berhasil diperbarui untuk semua kelas dan mapel.`
+          : `Draft format "${effectiveSchoolName}" & preset pemetaannya berhasil disimpan. Klik "Tetapkan File & Pemetaan untuk Guru Pengampu" agar bisa dipilih dan diekspor guru.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal menyimpan format Excel sekolah.',
       );
     } finally {
       setSavingTemplate(false);
@@ -1264,6 +1412,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
       );
       return;
     }
+    const effectiveSchoolName =
+      schoolNameInput.trim() || 'Format Standar Sekolah';
+    setSchoolNameInput(effectiveSchoolName);
     setPublishingTemplate(true);
     try {
       const base64 = arrayBufferToBase64(rawBuffer);
@@ -1271,7 +1422,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
         setErrorMessage('File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud.');
         return;
       }
-      await saveExcelTemplate(schoolClass.id, subject.id, {
+      const savedId = await saveSchoolExcelFormat({
+        id: selectedFormatId || undefined,
+        schoolName: effectiveSchoolName,
         fileName,
         fileBase64: base64,
         sheetName: selectedSheet,
@@ -1281,15 +1434,19 @@ export const ExcelMapperModule: React.FC<Props> = ({
         mappings,
         publishedForTeachers: publish,
       });
+      setSelectedFormatId(savedId);
       setPublishedForTeachers(publish);
+      const refreshed = await listSchoolExcelFormats(true);
+      setSchoolFormats(refreshed);
+
       setStatusMessage(
         publish
-          ? 'File Excel dan pemetaan sel berhasil ditetapkan. Guru pengampu kini dapat melihat pratinjau dan mengekspor file Excel.'
-          : 'Akses ekspor untuk guru pengampu dinonaktifkan sementara hingga Anda menetapkannya kembali.',
+          ? `Format "${effectiveSchoolName}" dan preset pemetaannya berhasil ditetapkan. Seluruh guru pengampu di semua kelas & mapel kini dapat memilihnya dan mengekspor file Excel.`
+          : `Akses guru pengampu untuk format "${effectiveSchoolName}" dinonaktifkan sementara.`,
       );
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal memperbarui status penetapan file Excel.',
+        err instanceof Error ? err.message : 'Gagal memperbarui status penetapan format sekolah.',
       );
     } finally {
       setPublishingTemplate(false);
@@ -1356,6 +1513,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
   const handleExportFilledExcel = async () => {
     if (!rawBuffer || !selectedSheet) return;
+    if (mappings.length === 0) {
+      setErrorMessage('Pemetaan sel belum tersedia pada format sekolah ini.');
+      return;
+    }
     setExporting(true);
     setStatusMessage(null);
     setErrorMessage(null);
@@ -1391,64 +1552,76 @@ export const ExcelMapperModule: React.FC<Props> = ({
       }
 
       // Recalculate all formulas across all worksheets from post-injection values
-      const postInjectSnapshot = extractWorkbookSnapshot(wb);
-      const recalculated = evaluateWorkbookFormulas(postInjectSnapshot, {});
+      try {
+        const postInjectSnapshot = extractWorkbookSnapshot(wb);
+        const recalculated = evaluateWorkbookFormulas(postInjectSnapshot, {});
 
-      // Collect formula metadata BEFORE mutating any cell so shared formula translations stay intact
-      interface PendingFormulaUpdate {
-        cell: ExcelJS.Cell;
-        formula: string;
-        isArray: boolean;
-        ref?: string;
-        result?: string | number | boolean;
-      }
-      const formulaUpdates: PendingFormulaUpdate[] = [];
+        // Collect formula metadata BEFORE mutating any cell so shared formula translations stay intact
+        interface PendingFormulaUpdate {
+          cell: ExcelJS.Cell;
+          formula: string;
+          isArray: boolean;
+          ref?: string;
+          result?: string | number | boolean;
+        }
+        const formulaUpdates: PendingFormulaUpdate[] = [];
 
-      wb.worksheets.forEach((ws) => {
-        const sheetResults = recalculated[ws.name] || {};
-        ws.eachRow({ includeEmpty: false }, (row) => {
-          row.eachCell({ includeEmpty: false }, (cell) => {
-            if (cell.type !== ExcelJS.ValueType.Formula || !cell.formula) return;
-            const addr = cell.address.toUpperCase();
-            const rawVal =
-              typeof cell.value === 'object' && cell.value !== null
-                ? (cell.value as { shareType?: string; ref?: string })
-                : undefined;
-            const isArray = rawVal?.shareType === 'array';
-            const evalRes = sheetResults[addr];
-            const cleanResult =
-              evalRes !== undefined &&
-              evalRes !== null &&
-              !(typeof evalRes === 'string' && evalRes.startsWith('#'))
-                ? evalRes
-                : undefined;
+        wb.worksheets.forEach((ws) => {
+          const sheetResults = recalculated[ws.name] || {};
+          ws.eachRow({ includeEmpty: false }, (row) => {
+            row.eachCell({ includeEmpty: false }, (cell) => {
+              if (cell.type !== ExcelJS.ValueType.Formula) return;
+              let resolvedFormula = '';
+              try {
+                resolvedFormula = (cell.formula || '').trim().replace(/^=/, '');
+              } catch {
+                resolvedFormula = '';
+              }
+              if (!resolvedFormula) return;
 
-            formulaUpdates.push({
-              cell,
-              formula: cell.formula,
-              isArray,
-              ref: rawVal?.ref,
-              result: cleanResult,
+              const addr = cell.address.toUpperCase();
+              const rawVal =
+                typeof cell.value === 'object' && cell.value !== null
+                  ? (cell.value as { shareType?: string; ref?: string })
+                  : undefined;
+              const isArray = rawVal?.shareType === 'array';
+              const evalRes = sheetResults[addr];
+              const cleanResult =
+                evalRes !== undefined &&
+                evalRes !== null &&
+                !(typeof evalRes === 'string' && evalRes.startsWith('#'))
+                  ? evalRes
+                  : undefined;
+
+              formulaUpdates.push({
+                cell,
+                formula: resolvedFormula,
+                isArray,
+                ref: rawVal?.ref,
+                result: cleanResult,
+              });
             });
           });
         });
-      });
 
-      formulaUpdates.forEach(({ cell, formula, isArray, ref, result }) => {
-        if (isArray) {
-          cell.value = {
-            formula,
-            shareType: 'array',
-            ...(ref ? { ref } : {}),
-            ...(result !== undefined ? { result } : {}),
-          } as ExcelJS.CellFormulaValue;
-        } else {
-          cell.value =
-            result !== undefined
-              ? { formula, result }
-              : { formula };
-        }
-      });
+        formulaUpdates.forEach(({ cell, formula, isArray, ref, result }) => {
+          if (isArray) {
+            cell.value = {
+              formula,
+              shareType: 'array',
+              ...(ref ? { ref } : {}),
+              ...(result !== undefined ? { result } : {}),
+            } as ExcelJS.CellFormulaValue;
+          } else {
+            cell.value =
+              result !== undefined
+                ? { formula, result }
+                : { formula };
+          }
+        });
+      } catch (formulaErr) {
+        console.warn('Formula pre-calculation warning:', formulaErr);
+      }
 
       const outBuffer = await wb.xlsx.writeBuffer();
       const blob = new Blob([outBuffer], {
@@ -1473,12 +1646,22 @@ export const ExcelMapperModule: React.FC<Props> = ({
         .replace(/\//g, '-');
 
       a.download = `${formattedName}.xlsx`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2500);
+
       setStatusMessage(
         writtenCells > 0
           ? `Berhasil mengisi ${writtenCells} sel pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')}, memperbarui rumus Excel, dan mengunduh "${formattedName}.xlsx".`
-          : `File "${formattedName}.xlsx" berhasil diunduh.`,
+          : `File "${formattedName}.xlsx" diunduh (belum ada data siswa/nilai yang terisi pada kolom pemetaan).`,
+      );
+    } catch (err) {
+      console.error('Excel export failed:', err);
+      setErrorMessage(
+        err instanceof Error
+          ? `Gagal memproses file Excel: ${err.message}`
+          : 'Gagal memproses dan mengunduh file Excel.',
       );
     } finally {
       setExporting(false);
@@ -1544,51 +1727,114 @@ export const ExcelMapperModule: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Patokan File Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
-            <FileSpreadsheet className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              {loadingTemplate
-                ? 'Memuat file patokan...'
-                : fileName
-                  ? fileName
-                  : 'Belum ada file Excel patokan'}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {sheetNames.length > 0
-                ? `Sheet aktif: ${selectedSheet} (${sheetNames.length} sheet terdeteksi)`
-                : isAdmin
-                  ? 'Unggah file .xlsx patokan sekolah/madrasah Anda (maks. 600 KB).'
-                  : 'Menunggu Admin mengunggah file Excel patokan dan menentukan sel tujuan.'}
-            </p>
-          </div>
-        </div>
-
+      {/* School Format Selector & Patokan File Bar */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
         {isAdmin ? (
-          <label className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0 whitespace-nowrap">
-            <Upload className="w-4 h-4" />
-            {savingTemplate
-              ? 'Menyimpan File...'
-              : fileName
-                ? 'Ganti File Excel Patokan'
-                : 'Unggah File Excel (.xlsx)'}
-            <input
-              type="file"
-              accept=".xlsx"
-              onChange={handleFileUpload}
-              className="hidden"
-            />
-          </label>
-        ) : (
-          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
-            <Lock className="w-3.5 h-3.5" />
-            File & Sel Diatur Admin
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="md:col-span-5">
+              <label className="block text-xs font-semibold mb-1.5 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                Format Sekolah Tersimpan (Berlaku Semua Kelas & Mapel)
+              </label>
+              <SeamlessSelect
+                ariaLabel="Pilih Format Sekolah"
+                variant="subtle"
+                value={selectedFormatId}
+                onChange={(val) => void handleSelectSchoolFormat(val)}
+                placeholder={
+                  schoolFormats.length === 0
+                    ? 'Belum ada format sekolah tersimpan'
+                    : 'Pilih format sekolah'
+                }
+                options={schoolFormats.map((f) => ({
+                  value: f.id,
+                  label: `${f.schoolName} (${f.publishedForTeachers ? 'Aktif Guru' : 'Draft'})`,
+                }))}
+              />
+            </div>
+
+            <div className="md:col-span-4">
+              <label className="block text-xs font-semibold mb-1.5">
+                Nama Sekolah / Format Patokan
+              </label>
+              <input
+                type="text"
+                maxLength={FIELD_LIMITS.schoolNameMax}
+                value={schoolNameInput}
+                onChange={(e) => setSchoolNameInput(e.target.value)}
+                placeholder="Mis. SMAN 1 Nusantara"
+                className="w-full min-h-[42px] px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              />
+            </div>
+
+            <div className="md:col-span-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCreateNewSchoolFormat}
+                className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Format Baru
+              </button>
+              {selectedFormatId && (
+                <button
+                  type="button"
+                  onClick={handleDeleteCurrentSchoolFormat}
+                  className="min-h-[42px] px-3 py-2 border border-rose-200 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl cursor-pointer shrink-0"
+                  title="Hapus format sekolah ini"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
-        )}
+        ) : null}
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
+              <FileSpreadsheet className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {loadingTemplate
+                  ? 'Memuat format Excel sekolah...'
+                  : fileName
+                    ? `${schoolNameInput || 'Format Sekolah'} · ${fileName}`
+                    : 'Belum ada file Excel patokan'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {sheetNames.length > 0
+                  ? `Sheet aktif: ${selectedSheet} (${sheetNames.length} sheet) · Otomatis berpasangan dengan ${mappings.length} aturan preset`
+                  : isAdmin
+                    ? 'Unggah file .xlsx patokan sekolah Anda (maks. 600 KB) — berlaku untuk semua kelas & mapel.'
+                    : 'Menunggu Admin menetapkan format Excel sekolah.'}
+              </p>
+            </div>
+          </div>
+
+          {isAdmin ? (
+            <label className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0 whitespace-nowrap">
+              <Upload className="w-4 h-4" />
+              {savingTemplate
+                ? 'Menyimpan File...'
+                : fileName
+                  ? 'Ganti File Excel Patokan'
+                  : 'Unggah File Excel (.xlsx)'}
+              <input
+                type="file"
+                accept=".xlsx"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+          ) : (
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
+              <Lock className="w-3.5 h-3.5" />
+              Format & Preset Resmi Sekolah
+            </div>
+          )}
+        </div>
       </div>
 
       {errorMessage && (
@@ -1604,26 +1850,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
         </div>
       )}
 
-      {!loadingTemplate && !rawBuffer && !isAdmin && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
-          <Lock className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            File Excel Patokan Belum Tersedia
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-            Hanya Administrator yang dapat mengunggah file Excel patokan dan mengatur sel tujuan. Hubungi Admin untuk menyiapkan template mata pelajaran ini.
-          </p>
-        </div>
-      )}
-
-      {!loadingTemplate && rawBuffer && !publishedForTeachers && !isAdmin && (
+      {!loadingTemplate && (!rawBuffer || !publishedForTeachers) && !isAdmin && (
         <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-10 text-center">
           <Lock className="w-10 h-10 text-amber-500 mx-auto mb-3" />
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            File Excel & Pemetaan Belum Ditetapkan Admin
+            Belum Ada Format Excel Sekolah yang Ditetapkan Admin
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-            Admin sedang menyiapkan file Excel patokan dan pemetaan sel. Anda dapat melihat pratinjau serta mengekspor file setelah Admin menetapkannya untuk guru pengampu.
+            Admin perlu mengunggah format Excel sekolah, mengatur pemetaan preset pasangannya, lalu menetapkannya agar guru pengampu dapat memilih dan mengekspor nilai.
           </p>
         </div>
       )}
@@ -1635,9 +1869,29 @@ export const ExcelMapperModule: React.FC<Props> = ({
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold font-display">
-                  {isAdmin ? 'Pengaturan Target Sheet & Sel (Admin)' : 'Pengaturan Ekspor Excel (Guru Pengampu)'}
+                  {isAdmin ? 'Pengaturan Target Sheet & Sel (Admin)' : 'Ekspor Excel (Guru Pengampu)'}
                 </h3>
               </div>
+
+              {!isAdmin && schoolFormats.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                    Pilih Format Sekolah
+                  </label>
+                  <SeamlessSelect
+                    ariaLabel="Pilih Format Sekolah"
+                    variant="subtle"
+                    value={selectedFormatId}
+                    onChange={(val) => void handleSelectSchoolFormat(val)}
+                    placeholder="Pilih format sekolah"
+                    options={schoolFormats.map((f) => ({
+                      value: f.id,
+                      label: `${f.schoolName} (${f.fileName})`,
+                    }))}
+                  />
+                </div>
+              )}
 
               {sheetNames.length > 0 && (
                 <div>
@@ -2249,7 +2503,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  disabled={exporting || totalInjectedCount === 0}
+                  disabled={exporting || !rawBuffer || mappings.length === 0}
                   onClick={() => void handleExportFilledExcel()}
                   className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
                 >

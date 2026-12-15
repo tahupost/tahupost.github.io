@@ -592,6 +592,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SchoolExcelFormat": {
+      "title": "SchoolExcelFormat",
+      "description": "Format Excel patokan tingkat sekolah (.xlsx) yang berlaku lintas kelas & mapel dan otomatis berpasangan dengan preset pemetaannya.",
+      "type": "object",
+      "properties": {
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "fileBase64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 850000
+        },
+        "sheetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["table", "single_cells"]
+        },
+        "startRow": {
+          "type": "number"
+        },
+        "matchByColumn": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "mappings": {
+          "type": "array"
+        },
+        "publishedForTeachers": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "schoolName",
+        "fileName",
+        "fileBase64",
+        "sheetName",
+        "mode",
+        "startRow",
+        "matchByColumn",
+        "mappings",
+        "publishedForTeachers",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -642,6 +712,10 @@
     "/classes/{classId}/subjects/{subjectId}/excelTemplates/{templateId}": {
       "schema": { "$ref": "#/entities/ExcelTemplateConfig" },
       "description": "File Excel patokan (.xlsx) beserta aturan pemetaan sel yang dikelola oleh Admin."
+    },
+    "/schoolExcelFormats/{formatId}": {
+      "schema": { "$ref": "#/entities/SchoolExcelFormat" },
+      "description": "Format Excel patokan tingkat sekolah yang berlaku untuk semua kelas dan mapel beserta preset pemetaan pasangannya."
     }
   }
 }

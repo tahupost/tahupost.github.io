@@ -702,6 +702,36 @@ function AcademicWorkspace() {
                     sessions={sessions}
                     weights={weights}
                   />
+                ) : isAdmin ? (
+                  <ExcelMapperModule
+                    isAdmin={true}
+                    schoolClass={
+                      selectedClass || {
+                        id: '',
+                        name: 'Contoh Kelas',
+                        academicYear: '2025/2026',
+                        homeroomTeacher: '-',
+                        createdBy: firebaseUser?.uid || '',
+                      }
+                    }
+                    subject={
+                      selectedSubject || {
+                        id: '',
+                        classId: '',
+                        name: 'Contoh Mata Pelajaran',
+                        teacherEmail: staffProfile?.email || '',
+                        teacherName: staffProfile?.displayName || '-',
+                        kkm: 75,
+                        createdBy: firebaseUser?.uid || '',
+                      }
+                    }
+                    students={students}
+                    chapters={chapters}
+                    activities={activities}
+                    grades={grades}
+                    sessions={sessions}
+                    weights={weights}
+                  />
                 ) : (
                   renderSubjectRequiredNotice('Ekspor ke File Excel')
                 ))}

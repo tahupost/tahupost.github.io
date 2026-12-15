@@ -273,6 +273,29 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidSchoolExcelFormat(data) {
+      return data.keys().hasAll([
+        'schoolName', 'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow',
+        'matchByColumn', 'mappings', 'publishedForTeachers', 'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'schoolName', 'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow',
+        'matchByColumn', 'mappings', 'publishedForTeachers', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120 &&
+      data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 150 &&
+      data.fileBase64 is string && data.fileBase64.size() >= 1 && data.fileBase64.size() <= 850000 &&
+      data.sheetName is string && data.sheetName.size() >= 1 && data.sheetName.size() <= 100 &&
+      data.mode in ['table', 'single_cells'] &&
+      data.startRow is number && data.startRow >= 1 && data.startRow <= 10000 &&
+      data.matchByColumn is string && data.matchByColumn.size() <= 10 &&
+      data.mappings is list && data.mappings.size() <= 100 &&
+      (data.mappings.size() == 0 || data.mappings[0] is map) &&
+      data.publishedForTeachers is bool &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /staffAccounts/{emailId} {
       allow get: if isValidEmailId(emailId) && (
         isAdmin() || (isSignedIn() && request.auth.token.email == emailId)
@@ -577,6 +600,32 @@ service cloud.firestore {
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(templateId) && isAdmin();
         }
       }
+    }
+
+    match /schoolExcelFormats/{formatId} {
+      allow get: if isValidId(formatId) && (
+        isAdmin() || (isActiveStaff() && existing().publishedForTeachers == true)
+      );
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.publishedForTeachers == true);
+      allow create: if isSignedIn() &&
+        isValidId(formatId) &&
+        isValidSchoolExcelFormat(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(formatId) &&
+        isValidSchoolExcelFormat(incoming()) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'fileName', 'fileBase64', 'sheetName', 'mode',
+          'startRow', 'matchByColumn', 'mappings', 'publishedForTeachers', 'updatedAt'
+        ]);
+      allow delete: if isValidId(formatId) && isAdmin();
     }
   }
 }

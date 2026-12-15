@@ -203,6 +203,20 @@ export interface ExcelTemplateConfig {
   createdBy: string;
 }
 
+export interface SchoolExcelFormat {
+  id: string;
+  schoolName: string;
+  fileName: string;
+  fileBase64: string;
+  sheetName: string;
+  mode: 'table' | 'single_cells';
+  startRow: number;
+  matchByColumn: string;
+  mappings: ExcelColumnMapping[];
+  publishedForTeachers: boolean;
+  createdBy: string;
+}
+
 export interface CombinedWeights {
   attendance: number;
   daily: number;
@@ -229,6 +243,7 @@ export const FIELD_LIMITS = {
   photoDataUrlMax: 450000,
   topicMax: 200,
   presetNameMax: 100,
+  schoolNameMax: 120,
   excelFileNameMax: 150,
   excelFileBase64Max: 850000,
 };
