@@ -368,10 +368,10 @@ export const AttendanceModule: React.FC<Props> = ({
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto academic-scroll">
+          <div className="overflow-auto max-h-[calc(100dvh-11.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overscroll-contain academic-scroll">
             <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-              <thead>
-                <tr className="bg-slate-100 dark:bg-slate-800/80">
+              <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
+                <tr className="bg-slate-100 dark:bg-slate-800">
                   <th className="sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px]">
                     No
                   </th>
@@ -416,19 +416,19 @@ export const AttendanceModule: React.FC<Props> = ({
                     </th>
                   ))}
 
-                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-emerald-50/50 dark:bg-emerald-950/20 w-10">
+                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-emerald-50 dark:bg-emerald-950 w-10">
                     H
                   </th>
-                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-sky-50/50 dark:bg-sky-950/20 w-10">
+                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950 w-10">
                     I
                   </th>
-                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-amber-50/50 dark:bg-amber-950/20 w-10">
+                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-amber-50 dark:bg-amber-950 w-10">
                     S
                   </th>
-                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-rose-50/50 dark:bg-rose-950/20 w-10">
+                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-rose-50 dark:bg-rose-950 w-10">
                     A
                   </th>
-                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-fuchsia-50/50 dark:bg-fuchsia-950/20 w-10">
+                  <th className="py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-fuchsia-50 dark:bg-fuchsia-950 w-10">
                     B
                   </th>
                   <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
@@ -451,10 +451,10 @@ export const AttendanceModule: React.FC<Props> = ({
                       key={stu.id}
                       className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                     >
-                      <td className="sticky left-0 z-20 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
+                      <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
                         {idx + 1}
                       </td>
-                      <td className="sticky left-[40px] z-20 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
+                      <td className="sticky left-[40px] z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
                         <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {stu.name}
                         </p>
@@ -518,8 +518,11 @@ export const AttendanceModule: React.FC<Props> = ({
 
       {/* Modal Input / Edit Kehadiran */}
       {formOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-3 sm:p-4"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-bold font-display">
@@ -540,7 +543,11 @@ export const AttendanceModule: React.FC<Props> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveSession} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            <form
+              onSubmit={handleSaveSession}
+              data-popup-scroll="true"
+              className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Kelas</label>

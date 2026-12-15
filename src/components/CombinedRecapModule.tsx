@@ -292,10 +292,10 @@ export const CombinedRecapModule: React.FC<Props> = ({
 
       {/* Combined Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto academic-scroll">
+        <div className="overflow-auto max-h-[calc(100dvh-11.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overscroll-contain academic-scroll">
           <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-            <thead>
-              <tr className="bg-slate-100 dark:bg-slate-800/80">
+            <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
+              <tr className="bg-slate-100 dark:bg-slate-800">
                 <th className="sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px]">
                   No
                 </th>
@@ -329,7 +329,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
                   UAS
                 </th>
-                <th className="py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50/70 dark:bg-teal-950/30">
+                <th className="py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50 dark:bg-teal-950">
                   Nilai Akhir
                 </th>
                 <th className="py-3 px-3 text-center font-semibold whitespace-nowrap">
@@ -353,10 +353,10 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     key={row.student.id}
                     className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                   >
-                    <td className="sticky left-0 z-20 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
+                    <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
                       {idx + 1}
                     </td>
-                    <td className="sticky left-[40px] z-20 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
+                    <td className="sticky left-[40px] z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
                       <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {row.student.name}
                       </p>

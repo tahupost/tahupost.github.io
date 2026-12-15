@@ -172,10 +172,10 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto academic-scroll">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <div className="overflow-auto max-h-[calc(100dvh-11.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overscroll-contain academic-scroll">
+            <table className="w-full text-left border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
+              <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
+                <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                   <th className="py-3 px-4">Nama & NIP</th>
                   <th className="py-3 px-4">Email Google</th>
                   <th className="py-3 px-4">Peran</th>
@@ -263,8 +263,14 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
 
       {/* Create/Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-lg font-bold font-display text-slate-900 dark:text-slate-100">
                 {editingAccount ? 'Edit Akun Pengguna' : 'Daftarkan Akun Manual'}

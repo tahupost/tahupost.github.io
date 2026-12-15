@@ -10,6 +10,7 @@ import {
   LogOut,
   Maximize2,
   Menu,
+  Minimize2,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -287,6 +288,7 @@ function AcademicWorkspace() {
 
   return (
     <div
+      data-fullscreen-scroller={isFullscreen ? 'true' : undefined}
       className={`min-h-screen w-full flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
         isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden' : ''
       }`}
@@ -379,14 +381,14 @@ function AcademicWorkspace() {
         {/* Top Bar (Curved-screen & Fullscreen safe-area aware) */}
         <header
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className="sticky top-0 z-40 w-full max-w-full overflow-hidden box-border min-h-[58px] lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
+          className="sticky top-0 z-40 w-full max-w-full overflow-hidden box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
         >
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="lg:hidden shrink-0 w-9 h-9 sm:w-10 sm:h-10 aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
@@ -436,8 +438,9 @@ function AcademicWorkspace() {
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-9 h-9 sm:w-10 sm:h-10 aspect-square flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               title={darkMode ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label={darkMode ? 'Mode Terang' : 'Mode Gelap'}
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -445,13 +448,15 @@ function AcademicWorkspace() {
             <button
               type="button"
               onClick={() => void toggleFullscreen()}
-              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Mode Layar Penuh"
+              className="w-9 h-9 sm:w-10 sm:h-10 aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+              title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+              aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
             >
-              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden md:inline">
-                {isFullscreen ? 'Keluar Fullscreen' : 'Layar Penuh'}
-              </span>
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <Maximize2 className="w-4 h-4 shrink-0" />
+              )}
             </button>
           </div>
         </header>
@@ -732,12 +737,18 @@ function AcademicWorkspace() {
 
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
+        <div
+          data-popup-overlay="true"
+          className="lg:hidden fixed inset-0 z-50 flex"
+        >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col justify-between p-4 shadow-2xl">
+          <div
+            data-popup-scroll="true"
+            className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col justify-between p-4 shadow-2xl overflow-y-auto overscroll-contain"
+          >
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2.5">

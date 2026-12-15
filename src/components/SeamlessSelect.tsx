@@ -208,6 +208,7 @@ export function SeamlessSelect({
             id={listId}
             role="listbox"
             aria-label={ariaLabel}
+            data-popup-overlay="true"
             style={{
               position: 'fixed',
               top: `${coords.top}px`,
@@ -218,8 +219,9 @@ export function SeamlessSelect({
           >
             <div className="mx-3 border-t border-slate-100 dark:border-slate-800" />
             <div
+              data-popup-scroll="true"
               style={{ maxHeight: `${coords.maxHeight}px` }}
-              className="py-1.5 overflow-y-auto academic-scroll"
+              className="py-1.5 overflow-y-auto overscroll-contain academic-scroll"
             >
               {options.map((opt, idx) => {
                 const isSelected = opt.value === value;

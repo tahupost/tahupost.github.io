@@ -510,10 +510,10 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       </p>
                     </div>
                   ) : (
-                    <div className="overflow-x-auto academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl">
-                      <table className="w-full text-left border-collapse text-sm">
-                        <thead>
-                          <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <div className="overflow-auto max-h-[calc(100dvh-11.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overscroll-contain academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl">
+                      <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
+                        <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
+                          <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
                             <th className="py-2.5 px-3 w-12">No</th>
                             <th className="py-2.5 px-3">NIS</th>
                             <th className="py-2.5 px-3">Nama Lengkap</th>
@@ -572,8 +572,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
       {/* Modal Kelas */}
       {classModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold font-display">
                 {editingClass ? 'Edit Kelas' : 'Tambah Kelas Baru'}
@@ -645,8 +651,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
       {/* Modal Mapel */}
       {subjectModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold font-display">
                 {editingSubject ? 'Edit Mata Pelajaran' : 'Tambah Mata Pelajaran'}
@@ -730,8 +742,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
       {/* Modal Siswa */}
       {studentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold font-display">
                 {editingStudent ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}
@@ -803,8 +821,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
       {/* Modal Bulk Import Siswa */}
       {bulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-xl">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
+          >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-lg font-bold font-display">Impor Banyak Siswa Sekaligus</h3>
               <button
