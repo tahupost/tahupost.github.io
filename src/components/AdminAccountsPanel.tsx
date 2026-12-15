@@ -16,6 +16,7 @@ import {
   upsertStaffAccount,
 } from '../services/academicService';
 import { FIELD_LIMITS, SchoolClass, StaffAccount } from '../types/academic';
+import { SeamlessSelect } from './SeamlessSelect';
 
 interface Props {
   classes: SchoolClass[];
@@ -105,8 +106,8 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
         nip,
         role,
         active,
-        canAccessAllClasses: role === 'admin' ? true : canAccessAllClasses,
-        allowedClassIds: role === 'admin' || canAccessAllClasses ? [] : allowedClassIds,
+        canAccessAllClasses: role === 'admin',
+        allowedClassIds: [],
         isEdit: Boolean(editingAccount),
       });
       setModalOpen(false);
@@ -215,9 +216,7 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
-                        {acc.role === 'admin' || acc.canAccessAllClasses
-                          ? 'Semua Kelas'
-                          : `${acc.allowedClassIds.length} Kelas Terpilih`}
+                        {acc.role === 'admin' ? 'Semua Kelas & Mapel' : 'Kelas & Mapel Sendiri'}
                       </td>
                       <td className="py-3.5 px-4">
                         {acc.active ? (
@@ -337,71 +336,39 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Peran Pengguna
                   </label>
-                  <select
+                  <SeamlessSelect
+                    ariaLabel="Peran Pengguna"
+                    variant="subtle"
                     value={role}
-                    onChange={(e) => setRole(e.target.value as 'admin' | 'guru')}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  >
-                    <option value="guru">Guru Pengampu</option>
-                    <option value="admin">Administrator</option>
-                  </select>
+                    onChange={(val) => setRole(val as 'admin' | 'guru')}
+                    options={[
+                      { value: 'guru', label: 'Guru Pengampu' },
+                      { value: 'admin', label: 'Administrator' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Status Akun
                   </label>
-                  <select
+                  <SeamlessSelect
+                    ariaLabel="Status Akun"
+                    variant="subtle"
                     value={active ? '1' : '0'}
-                    onChange={(e) => setActive(e.target.value === '1')}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                  >
-                    <option value="1">Aktif (Dapat Masuk)</option>
-                    <option value="0">Nonaktif (Dibekukan)</option>
-                  </select>
+                    onChange={(val) => setActive(val === '1')}
+                    options={[
+                      { value: '1', label: 'Aktif (Dapat Masuk)' },
+                      { value: '0', label: 'Nonaktif (Dibekukan)' },
+                    ]}
+                  />
                 </div>
               </div>
 
               {role === 'guru' && (
-                <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
-                  <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={canAccessAllClasses}
-                      onChange={(e) => setCanAccessAllClasses(e.target.checked)}
-                      className="w-4 h-4 rounded text-teal-700 focus:ring-teal-600"
-                    />
-                    Izinkan akses ke seluruh kelas
-                  </label>
-
-                  {!canAccessAllClasses && (
-                    <div>
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                        Pilih kelas yang diampu guru ini:
-                      </p>
-                      {classes.length === 0 ? (
-                        <p className="text-xs text-amber-600 dark:text-amber-400">
-                          Belum ada kelas dibuat. Buat kelas terlebih dahulu atau izinkan akses semua kelas.
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                          {classes.map((cls) => (
-                            <label
-                              key={cls.id}
-                              className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer py-1"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={allowedClassIds.includes(cls.id)}
-                                onChange={() => toggleClassId(cls.id)}
-                                className="w-4 h-4 rounded text-teal-700"
-                              />
-                              <span className="truncate">{cls.name}</span>
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Guru pengampu hanya dapat mengakses dan mengelola kelas serta mata pelajaran yang ditambahkan sendiri.
+                  </p>
                 </div>
               )}
 

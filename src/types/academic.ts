@@ -166,6 +166,18 @@ export interface ExcelMappingPreset {
   createdBy: string;
 }
 
+export interface ExcelTemplateConfig {
+  id: string;
+  fileName: string;
+  fileBase64: string;
+  sheetName: string;
+  mode: 'table' | 'single_cells';
+  startRow: number;
+  matchByColumn: string;
+  mappings: ExcelColumnMapping[];
+  createdBy: string;
+}
+
 export interface CombinedWeights {
   attendance: number;
   daily: number;
@@ -192,6 +204,8 @@ export const FIELD_LIMITS = {
   photoDataUrlMax: 450000,
   topicMax: 200,
   presetNameMax: 100,
+  excelFileNameMax: 150,
+  excelFileBase64Max: 850000,
 };
 
 export function createClientId(prefix: string): string {

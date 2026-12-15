@@ -41,7 +41,40 @@
   background: rgba(100, 116, 139, 0.7);
 }
 
-/* Safe area padding for high-end mobile devices */
+/* Safe-area spacing for curved high-end smartphone displays, notches, and fullscreen */
+.safe-header {
+  padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
+  padding-bottom: 0.625rem;
+  padding-left: max(1.125rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1.125rem, env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 640px) {
+  .safe-header {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+.safe-main {
+  padding-left: max(0.875rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.875rem, env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 640px) {
+  .safe-main {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .safe-main {
+    padding-left: max(2rem, env(safe-area-inset-left, 0px));
+    padding-right: max(2rem, env(safe-area-inset-right, 0px));
+  }
+}
+
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
 }

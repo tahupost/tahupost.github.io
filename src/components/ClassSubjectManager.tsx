@@ -21,6 +21,7 @@ import {
   saveSubject,
 } from '../services/academicService';
 import { FIELD_LIMITS, SchoolClass, Student, Subject } from '../types/academic';
+import { SeamlessSelect } from './SeamlessSelect';
 
 interface Props {
   classes: SchoolClass[];
@@ -32,6 +33,7 @@ interface Props {
   students: Student[];
   isAdmin: boolean;
   canCreateClass: boolean;
+  currentUserUid: string;
   currentUserEmail: string;
   currentUserName: string;
   onReloadClasses: () => Promise<void>;
@@ -48,6 +50,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   students,
   isAdmin,
   canCreateClass,
+  currentUserUid,
   currentUserEmail,
   currentUserName,
   onReloadClasses,
@@ -324,7 +327,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
-                      {isAdmin && (
+                      {(isAdmin || (currentUserUid && cls.createdBy === currentUserUid)) && (
                         <button
                           type="button"
                           onClick={() => void handleDeleteClass(cls.id)}
@@ -767,14 +770,15 @@ export const ClassSubjectManager: React.FC<Props> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Jenis Kelamin</label>
-                <select
+                <SeamlessSelect
+                  ariaLabel="Jenis Kelamin"
                   value={studentGender}
-                  onChange={(e) => setStudentGender(e.target.value as 'L' | 'P')}
-                  className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                >
-                  <option value="L">Laki-laki (L)</option>
-                  <option value="P">Perempuan (P)</option>
-                </select>
+                  onChange={(val) => setStudentGender(val as 'L' | 'P')}
+                  options={[
+                    { value: 'L', label: 'Laki-laki (L)' },
+                    { value: 'P', label: 'Perempuan (P)' },
+                  ]}
+                />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

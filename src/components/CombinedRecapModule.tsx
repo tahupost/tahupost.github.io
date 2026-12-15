@@ -293,13 +293,13 @@ export const CombinedRecapModule: React.FC<Props> = ({
       {/* Combined Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto academic-scroll">
-          <table className="w-full border-collapse text-left text-xs sm:text-sm">
+          <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
             <thead>
-              <tr className="bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700">
-                <th className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10">
+              <tr className="bg-slate-100 dark:bg-slate-800/80">
+                <th className="sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px]">
                   No
                 </th>
-                <th className="sticky left-10 z-20 bg-slate-100 dark:bg-slate-800 py-3 px-3 font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[175px]">
+                <th className="sticky left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
                   Nama Siswa
                 </th>
                 <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap">
@@ -351,16 +351,16 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 filteredRows.map((row, idx) => (
                   <tr
                     key={row.student.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                    className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                   >
-                    <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 py-2.5 px-2.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800">
+                    <td className="sticky left-0 z-20 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px]">
                       {idx + 1}
                     </td>
-                    <td className="sticky left-10 z-10 bg-white dark:bg-slate-900 py-2.5 px-3 border-r border-slate-200 dark:border-slate-800">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[190px]">
+                    <td className="sticky left-[40px] z-20 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)]">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {row.student.name}
                       </p>
-                      <p className="text-[11px] font-mono text-slate-400">
+                      <p className="text-[11px] font-mono text-slate-400 truncate">
                         {row.student.nis || '-'}
                       </p>
                     </td>

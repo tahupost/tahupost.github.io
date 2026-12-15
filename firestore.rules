@@ -53,13 +53,22 @@ service cloud.firestore {
       return isAdmin() || (hasStaffDoc() && staffData().active == true);
     }
 
+    function isClassOwner(classId) {
+      return isActiveStaff() &&
+        get(/databases/$(database)/documents/classes/$(classId)).data.createdBy == request.auth.uid;
+    }
+
     function canAccessClass(classId) {
-      return isAdmin() || (
-        isActiveStaff() && (
-          staffData().canAccessAllClasses == true ||
-          classId in staffData().allowedClassIds
-        )
-      );
+      return isAdmin() || isClassOwner(classId);
+    }
+
+    function isSubjectOwner(classId, subjectId) {
+      return isActiveStaff() &&
+        get(/databases/$(database)/documents/classes/$(classId)/subjects/$(subjectId)).data.createdBy == request.auth.uid;
+    }
+
+    function canAccessSubject(classId, subjectId) {
+      return isAdmin() || (isClassOwner(classId) && isSubjectOwner(classId, subjectId));
     }
 
     function classExists(classId) {
@@ -242,6 +251,27 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidExcelTemplate(data) {
+      return data.keys().hasAll([
+        'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow',
+        'matchByColumn', 'mappings', 'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow',
+        'matchByColumn', 'mappings', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 150 &&
+      data.fileBase64 is string && data.fileBase64.size() >= 1 && data.fileBase64.size() <= 850000 &&
+      data.sheetName is string && data.sheetName.size() >= 1 && data.sheetName.size() <= 100 &&
+      data.mode in ['table', 'single_cells'] &&
+      data.startRow is number && data.startRow >= 1 && data.startRow <= 10000 &&
+      data.matchByColumn is string && data.matchByColumn.size() <= 10 &&
+      data.mappings is list && data.mappings.size() <= 100 &&
+      (data.mappings.size() == 0 || data.mappings[0] is map) &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /staffAccounts/{emailId} {
       allow get: if isValidEmailId(emailId) && (
         isAdmin() || (isSignedIn() && request.auth.token.email == emailId)
@@ -292,20 +322,15 @@ service cloud.firestore {
     }
 
     match /classes/{classId} {
-      allow get: if isValidId(classId) && canAccessClass(classId);
-      allow list: if isAdmin() || (
-        isActiveStaff() && (
-          staffData().canAccessAllClasses == true ||
-          resource.id in staffData().allowedClassIds
-        )
-      );
+      allow get: if isValidId(classId) && (isAdmin() || (isActiveStaff() && existing().createdBy == request.auth.uid));
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.createdBy == request.auth.uid);
       allow create: if isSignedIn() &&
         isValidId(classId) &&
         isValidSchoolClass(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || (isActiveStaff() && staffData().canAccessAllClasses == true));
+        isActiveStaff();
       allow update: if isSignedIn() &&
         isValidId(classId) &&
         isValidSchoolClass(incoming()) &&
@@ -316,7 +341,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'academicYear', 'homeroomTeacher', 'updatedAt'
         ]);
-      allow delete: if isValidId(classId) && isAdmin();
+      allow delete: if isValidId(classId) && canAccessClass(classId);
 
       match /students/{studentId} {
         allow get: if isValidId(classId) && isValidId(studentId) && canAccessClass(classId);
@@ -344,8 +369,12 @@ service cloud.firestore {
       }
 
       match /subjects/{subjectId} {
-        allow get: if isValidId(classId) && isValidId(subjectId) && canAccessClass(classId);
-        allow list: if canAccessClass(classId) && resource.data.classId == classId;
+        allow get: if isValidId(classId) && isValidId(subjectId) && (
+          isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
+        );
+        allow list: if isAdmin() || (
+          isClassOwner(classId) && resource.data.createdBy == request.auth.uid
+        );
         allow create: if isSignedIn() &&
           isValidId(classId) && isValidId(subjectId) &&
           isValidSubject(incoming(), classId) &&
@@ -357,7 +386,7 @@ service cloud.firestore {
         allow update: if isSignedIn() &&
           isValidId(classId) && isValidId(subjectId) &&
           isValidSubject(incoming(), classId) &&
-          canAccessClass(classId) &&
+          (isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)) &&
           incoming().classId == existing().classId &&
           incoming().createdBy == existing().createdBy &&
           incoming().createdAt == existing().createdAt &&
@@ -365,23 +394,25 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'teacherEmail', 'teacherName', 'kkm', 'updatedAt'
           ]);
-        allow delete: if isValidId(classId) && isValidId(subjectId) && canAccessClass(classId);
+        allow delete: if isValidId(classId) && isValidId(subjectId) && (
+          isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
+        );
 
         match /chapters/{chapterId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(chapterId) && canAccessClass(classId);
-          allow list: if canAccessClass(classId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(chapterId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(chapterId) &&
             isValidChapter(incoming(), classId, subjectId) &&
             incoming().createdBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(chapterId) &&
             isValidChapter(incoming(), classId, subjectId) &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             incoming().classId == existing().classId &&
             incoming().subjectId == existing().subjectId &&
             incoming().createdBy == existing().createdBy &&
@@ -390,24 +421,24 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'learningObjective', 'orderIndex', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(chapterId) && canAccessClass(classId);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(chapterId) && canAccessSubject(classId, subjectId);
         }
 
         match /activities/{activityId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessClass(classId);
-          allow list: if canAccessClass(classId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(activityId) &&
             isValidLearningActivity(incoming(), classId, subjectId) &&
             incoming().createdBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(activityId) &&
             isValidLearningActivity(incoming(), classId, subjectId) &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             incoming().classId == existing().classId &&
             incoming().subjectId == existing().subjectId &&
             incoming().createdBy == existing().createdBy &&
@@ -418,24 +449,24 @@ service cloud.firestore {
               'activityType', 'customTypeLabel', 'docText', 'hasPhoto',
               'orderIndex', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessClass(classId);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
         }
 
         match /activityDocs/{activityId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessClass(classId);
-          allow list: if canAccessClass(classId);
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId);
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(activityId) &&
             isValidActivityDoc(incoming(), activityId) &&
             incoming().updatedBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(activityId) &&
             isValidActivityDoc(incoming(), activityId) &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             incoming().activityId == existing().activityId &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedBy == request.auth.uid &&
@@ -443,24 +474,24 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'docText', 'docPhotoDataUrl', 'updatedBy', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessClass(classId);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
         }
 
         match /studentGrades/{studentId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(studentId) && canAccessClass(classId);
-          allow list: if canAccessClass(classId);
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(studentId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId);
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(studentId) &&
             isValidStudentGradeRecord(incoming(), studentId) &&
             incoming().updatedBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(studentId) &&
             isValidStudentGradeRecord(incoming(), studentId) &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             incoming().studentId == existing().studentId &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedBy == request.auth.uid &&
@@ -468,24 +499,24 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'scores', 'updatedBy', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(studentId) && canAccessClass(classId);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(studentId) && canAccessSubject(classId, subjectId);
         }
 
         match /attendanceSessions/{sessionId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) && canAccessClass(classId);
-          allow list: if canAccessClass(classId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) &&
             isValidAttendanceSession(incoming(), classId, subjectId) &&
             incoming().createdBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) &&
             isValidAttendanceSession(incoming(), classId, subjectId) &&
-            canAccessClass(classId) &&
+            canAccessSubject(classId, subjectId) &&
             incoming().classId == existing().classId &&
             incoming().subjectId == existing().subjectId &&
             incoming().createdBy == existing().createdBy &&
@@ -494,31 +525,55 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'meetingNumber', 'date', 'dayName', 'topic', 'records', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) && canAccessClass(classId);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) && canAccessSubject(classId, subjectId);
         }
 
         match /excelPresets/{presetId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(presetId) && canAccessClass(classId);
-          allow list: if canAccessClass(classId);
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(presetId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId);
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(presetId) &&
             isValidExcelPreset(incoming()) &&
             incoming().createdBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            canAccessClass(classId) &&
+            isAdmin() &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(presetId) &&
             isValidExcelPreset(incoming()) &&
-            canAccessClass(classId) &&
+            isAdmin() &&
             incoming().createdBy == existing().createdBy &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(presetId) && canAccessClass(classId);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(presetId) && isAdmin();
+        }
+
+        match /excelTemplates/{templateId} {
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(templateId) && canAccessSubject(classId, subjectId);
+          allow list: if canAccessSubject(classId, subjectId);
+          allow create: if isSignedIn() &&
+            isValidId(classId) && isValidId(subjectId) && isValidId(templateId) &&
+            isValidExcelTemplate(incoming()) &&
+            incoming().createdBy == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            isAdmin() &&
+            subjectExists(classId, subjectId);
+          allow update: if isSignedIn() &&
+            isValidId(classId) && isValidId(subjectId) && isValidId(templateId) &&
+            isValidExcelTemplate(incoming()) &&
+            isAdmin() &&
+            incoming().createdBy == existing().createdBy &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings', 'updatedAt'
+            ]);
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(templateId) && isAdmin();
         }
       }
     }

@@ -528,6 +528,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ExcelTemplateConfig": {
+      "title": "ExcelTemplateConfig",
+      "description": "File Excel patokan (.xlsx) dan pemetaan sel resmi yang hanya dapat diunggah dan diatur oleh Admin.",
+      "type": "object",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "fileBase64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 850000
+        },
+        "sheetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["table", "single_cells"]
+        },
+        "startRow": {
+          "type": "number"
+        },
+        "matchByColumn": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "mappings": {
+          "type": "array"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fileName",
+        "fileBase64",
+        "sheetName",
+        "mode",
+        "startRow",
+        "matchByColumn",
+        "mappings",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -574,6 +634,10 @@
     "/classes/{classId}/subjects/{subjectId}/excelPresets/{presetId}": {
       "schema": { "$ref": "#/entities/ExcelMappingPreset" },
       "description": "Preset pemetaan sel dan sheet Excel untuk ekspor nilai."
+    },
+    "/classes/{classId}/subjects/{subjectId}/excelTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/ExcelTemplateConfig" },
+      "description": "File Excel patokan (.xlsx) beserta aturan pemetaan sel yang dikelola oleh Admin."
     }
   }
 }

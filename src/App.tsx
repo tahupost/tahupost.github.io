@@ -25,6 +25,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
+import { SeamlessSelect } from './components/SeamlessSelect';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   listActivities,
@@ -57,7 +58,7 @@ type NavTab =
   | 'accounts';
 
 function AcademicWorkspace() {
-  const { authReady, authStatus, staffProfile, isAdmin, logout, refreshProfile } = useAuth();
+  const { authReady, authStatus, firebaseUser, staffProfile, isAdmin, logout, refreshProfile } = useAuth();
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -129,7 +130,7 @@ function AcademicWorkspace() {
     if (authStatus !== 'authorized') return;
     setLoadingData(true);
     try {
-      const list = await listClasses(staffProfile);
+      const list = await listClasses(staffProfile, isAdmin);
       setClasses(list);
       setSelectedClassId((prev) =>
         list.some((c) => c.id === prev) ? prev : list[0]?.id || '',
@@ -137,7 +138,7 @@ function AcademicWorkspace() {
     } finally {
       setLoadingData(false);
     }
-  }, [authStatus, staffProfile]);
+  }, [authStatus, staffProfile, isAdmin]);
 
   useEffect(() => {
     void loadClasses();
@@ -154,7 +155,7 @@ function AcademicWorkspace() {
     setLoadingData(true);
     try {
       const [subList, stuList] = await Promise.all([
-        listSubjects(selectedClassId),
+        listSubjects(selectedClassId, isAdmin),
         listStudents(selectedClassId),
       ]);
       setSubjects(subList);
@@ -165,7 +166,7 @@ function AcademicWorkspace() {
     } finally {
       setLoadingData(false);
     }
-  }, [authStatus, selectedClassId]);
+  }, [authStatus, selectedClassId, isAdmin]);
 
   useEffect(() => {
     void loadClassChildren();
@@ -203,7 +204,7 @@ function AcademicWorkspace() {
 
   const selectedClass = classes.find((c) => c.id === selectedClassId) || null;
   const selectedSubject = subjects.find((s) => s.id === selectedSubjectId) || null;
-  const canCreateClass = isAdmin || Boolean(staffProfile?.canAccessAllClasses);
+  const canCreateClass = authStatus === 'authorized';
 
   const overviewStats = useMemo(() => {
     const attScores = students
@@ -286,17 +287,17 @@ function AcademicWorkspace() {
 
   return (
     <div
-      className={`min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+      className={`min-h-screen w-full flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
         isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : ''
       }`}
     >
       {/* Desktop Left Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all duration-200 ${
+        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen flex-col shrink-0 bg-white dark:bg-slate-900 transition-all duration-200 ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
         }`}
       >
-        <div className="h-14 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="h-16 lg:h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           {!sidebarCollapsed && (
             <button
               type="button"
@@ -325,7 +326,7 @@ function AcademicWorkspace() {
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto academic-scroll border-r border-slate-200 dark:border-slate-800">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -348,7 +349,7 @@ function AcademicWorkspace() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="p-3 border-t border-r border-slate-200 dark:border-slate-800 space-y-2">
           {!sidebarCollapsed && staffProfile && (
             <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
               <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -375,8 +376,8 @@ function AcademicWorkspace() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar (Desktop 56px, Mobile <=52px) */}
-        <header className="sticky top-0 z-30 h-13 lg:h-14 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-3">
+        {/* Top Bar (Curved-screen & Fullscreen safe-area aware) */}
+        <header className="sticky top-0 z-30 min-h-[58px] lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/92 dark:bg-slate-900/92 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-4">
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -394,42 +395,36 @@ function AcademicWorkspace() {
 
             {/* Desktop Class & Subject Contextual Switcher */}
             <div className="hidden lg:flex items-center gap-2">
-              <select
+              <SeamlessSelect
+                ariaLabel="Pilih Kelas"
+                size="compact"
+                variant="subtle"
                 value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                aria-label="Pilih Kelas"
-                className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 max-w-[180px]"
-              >
-                {classes.length === 0 ? (
-                  <option value="">Belum ada kelas</option>
-                ) : (
-                  classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      Kelas: {c.name}
-                    </option>
-                  ))
-                )}
-              </select>
+                onChange={setSelectedClassId}
+                placeholder="Belum ada kelas"
+                className="min-w-[168px] max-w-[220px]"
+                options={classes.map((c) => ({
+                  value: c.id,
+                  label: `Kelas: ${c.name}`,
+                }))}
+              />
 
               <span className="text-slate-300 dark:text-slate-700">/</span>
 
-              <select
+              <SeamlessSelect
+                ariaLabel="Pilih Mata Pelajaran"
+                size="compact"
+                variant="subtle"
                 value={selectedSubjectId}
-                onChange={(e) => setSelectedSubjectId(e.target.value)}
-                aria-label="Pilih Mata Pelajaran"
+                onChange={setSelectedSubjectId}
                 disabled={subjects.length === 0}
-                className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 max-w-[220px] disabled:opacity-60"
-              >
-                {subjects.length === 0 ? (
-                  <option value="">Belum ada mapel</option>
-                ) : (
-                  subjects.map((sub) => (
-                    <option key={sub.id} value={sub.id}>
-                      Mapel: {sub.name}
-                    </option>
-                  ))
-                )}
-              </select>
+                placeholder="Belum ada mapel"
+                className="min-w-[188px] max-w-[250px]"
+                options={subjects.map((sub) => ({
+                  value: sub.id,
+                  label: `Mapel: ${sub.name}`,
+                }))}
+              />
             </div>
           </div>
 
@@ -459,44 +454,36 @@ function AcademicWorkspace() {
         </header>
 
         {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
-        <div className="lg:hidden px-3 pt-3 flex items-center gap-2">
-          <select
+        <div className="lg:hidden safe-main pt-3 grid grid-cols-2 gap-2.5">
+          <SeamlessSelect
+            ariaLabel="Pilih Kelas Mobile"
+            size="compact"
             value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
-            aria-label="Pilih Kelas Mobile"
-            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-          >
-            {classes.length === 0 ? (
-              <option value="">Belum ada kelas</option>
-            ) : (
-              classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))
-            )}
-          </select>
-          <select
+            onChange={setSelectedClassId}
+            placeholder="Belum ada kelas"
+            className="min-w-0 [&>button]:min-h-[44px]"
+            options={classes.map((c) => ({
+              value: c.id,
+              label: c.name,
+            }))}
+          />
+          <SeamlessSelect
+            ariaLabel="Pilih Mapel Mobile"
+            size="compact"
             value={selectedSubjectId}
-            onChange={(e) => setSelectedSubjectId(e.target.value)}
-            aria-label="Pilih Mapel Mobile"
+            onChange={setSelectedSubjectId}
             disabled={subjects.length === 0}
-            className="flex-1 min-h-[42px] px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-60"
-          >
-            {subjects.length === 0 ? (
-              <option value="">Belum ada mapel</option>
-            ) : (
-              subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.name}
-                </option>
-              ))
-            )}
-          </select>
+            placeholder="Belum ada mapel"
+            className="min-w-0 [&>button]:min-h-[44px]"
+            options={subjects.map((sub) => ({
+              value: sub.id,
+              label: sub.name,
+            }))}
+          />
         </div>
 
         {/* Workspace Viewport */}
-        <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
           {loadingData && classes.length === 0 ? (
             <div className="space-y-4">
               <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
@@ -631,6 +618,7 @@ function AcademicWorkspace() {
                   students={students}
                   isAdmin={isAdmin}
                   canCreateClass={canCreateClass}
+                  currentUserUid={firebaseUser?.uid || ''}
                   currentUserEmail={staffProfile?.email || ''}
                   currentUserName={staffProfile?.displayName || ''}
                   onReloadClasses={loadClasses}
@@ -656,6 +644,7 @@ function AcademicWorkspace() {
               {activeTab === 'attendance' &&
                 (selectedClass ? (
                   <AttendanceModule
+                    isAdmin={isAdmin}
                     classes={classes}
                     selectedClassId={selectedClass.id}
                     selectedSubjectId={selectedSubjectId}
@@ -691,6 +680,7 @@ function AcademicWorkspace() {
               {activeTab === 'excel' &&
                 (selectedClass && selectedSubject ? (
                   <ExcelMapperModule
+                    isAdmin={isAdmin}
                     schoolClass={selectedClass}
                     subject={selectedSubject}
                     students={students}

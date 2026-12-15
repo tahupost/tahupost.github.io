@@ -2,11 +2,34 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, '.', '');
+  let localFirebaseConfig: Record<string, string> = {};
+  const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(firebaseConfigPath)) {
+    try {
+      localFirebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'));
+    } catch {
+      localFirebaseConfig = {};
+    }
+  }
+
+  const pickFirebase = (envKey: string, jsonKey: string): string =>
+    env[envKey] || process.env[envKey] || localFirebaseConfig[jsonKey] || '';
+
   return {
     base: './',
+    define: {
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(pickFirebase('VITE_FIREBASE_API_KEY', 'apiKey')),
+      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(pickFirebase('VITE_FIREBASE_AUTH_DOMAIN', 'authDomain')),
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_PROJECT_ID', 'projectId')),
+      'import.meta.env.VITE_FIREBASE_STORAGE_BUCKET': JSON.stringify(pickFirebase('VITE_FIREBASE_STORAGE_BUCKET', 'storageBucket')),
+      'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_MESSAGING_SENDER_ID', 'messagingSenderId')),
+      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_APP_ID', 'appId')),
+      'import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_FIRESTORE_DATABASE_ID', 'firestoreDatabaseId')),
+    },
     plugins: [
       react(),
       tailwindcss(),

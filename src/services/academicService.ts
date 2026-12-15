@@ -27,6 +27,7 @@ import {
   AttendanceStatus,
   Chapter,
   ExcelMappingPreset,
+  ExcelTemplateConfig,
   FIELD_LIMITS,
   LearningActivity,
   SchoolClass,
@@ -115,28 +116,28 @@ export async function removeStaffAccount(emailId: string): Promise<void> {
 
 // ==================== CLASSES & SUBJECTS ====================
 
-export async function listClasses(staff: StaffAccount | null): Promise<SchoolClass[]> {
+export async function listClasses(
+  staff: StaffAccount | null,
+  isAdminOverride?: boolean,
+): Promise<SchoolClass[]> {
   const path = 'classes';
   try {
-    const isAdminOrAll =
-      !staff ||
-      staff.role === 'admin' ||
-      staff.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() ||
-      staff.canAccessAllClasses;
+    const isAdminUser =
+      Boolean(isAdminOverride) ||
+      staff?.role === 'admin' ||
+      staff?.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
-    if (isAdminOrAll) {
+    if (isAdminUser) {
       const q = query(collection(db, path), orderBy('name'), limit(100));
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) }));
     }
 
-    const allowedIds = (staff?.allowedClassIds || []).filter(Boolean).slice(0, 30);
-    if (allowedIds.length === 0) return [];
-
+    const uid = requireUid();
     const q = query(
       collection(db, path),
-      where(documentId(), 'in', allowedIds),
-      limit(30),
+      where('createdBy', '==', uid),
+      limit(100),
     );
     const snap = await getDocs(q);
     return snap.docs
@@ -191,14 +192,19 @@ export async function deleteSchoolClass(classId: string): Promise<void> {
   }
 }
 
-export async function listSubjects(classId: string): Promise<Subject[]> {
+export async function listSubjects(
+  classId: string,
+  isAdminUser = false,
+): Promise<Subject[]> {
   const path = `classes/${classId}/subjects`;
   try {
-    const q = query(
-      collection(db, 'classes', classId, 'subjects'),
-      where('classId', '==', classId),
-      limit(100),
-    );
+    const q = isAdminUser
+      ? query(collection(db, 'classes', classId, 'subjects'), limit(100))
+      : query(
+          collection(db, 'classes', classId, 'subjects'),
+          where('createdBy', '==', requireUid()),
+          limit(100),
+        );
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) }))
@@ -793,3 +799,64 @@ export async function deleteExcelPreset(
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+// ==================== ADMIN-MANAGED EXCEL PATOKAN TEMPLATE ====================
+
+export async function getExcelTemplate(
+  classId: string,
+  subjectId: string,
+): Promise<ExcelTemplateConfig | null> {
+  const path = `classes/${classId}/subjects/${subjectId}/excelTemplates/default`;
+  try {
+    const snap = await getDoc(
+      doc(db, 'classes', classId, 'subjects', subjectId, 'excelTemplates', 'default'),
+    );
+    if (!snap.exists()) return null;
+    return {
+      id: snap.id,
+      ...(snap.data() as Omit<ExcelTemplateConfig, 'id'>),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveExcelTemplate(
+  classId: string,
+  subjectId: string,
+  input: Omit<ExcelTemplateConfig, 'id' | 'createdBy'>,
+): Promise<void> {
+  const uid = requireUid();
+  const path = `classes/${classId}/subjects/${subjectId}/excelTemplates/default`;
+  const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'excelTemplates', 'default');
+
+  try {
+    const existing = await getDoc(ref);
+    const payload = {
+      fileName: input.fileName.trim().slice(0, FIELD_LIMITS.excelFileNameMax),
+      fileBase64: input.fileBase64.slice(0, FIELD_LIMITS.excelFileBase64Max),
+      sheetName: input.sheetName.trim().slice(0, 100),
+      mode: input.mode,
+      startRow: input.startRow,
+      matchByColumn: input.matchByColumn.trim().slice(0, 10),
+      mappings: input.mappings.slice(0, 100),
+    };
+
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
