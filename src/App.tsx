@@ -377,11 +377,11 @@ function AcademicWorkspace() {
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className={`flex-1 flex flex-col min-w-0 ${isFullscreen ? 'self-start min-h-full' : ''}`}>
         {/* Top Bar (Curved-screen & Fullscreen safe-area aware) */}
         <header
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className="sticky top-0 z-40 w-full max-w-full overflow-hidden box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
+          className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
         >
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
@@ -462,7 +462,7 @@ function AcademicWorkspace() {
         </header>
 
         {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
-        <div className="lg:hidden safe-main pt-3 grid grid-cols-2 gap-2.5">
+        <div className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
           <SeamlessSelect
             ariaLabel="Pilih Kelas Mobile"
             size="compact"

@@ -510,7 +510,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       </p>
                     </div>
                   ) : (
-                    <div className="overflow-auto max-h-[calc(100dvh-11.5rem)] lg:max-h-[calc(100dvh-8.5rem)] overscroll-contain academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl">
+                    <div className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl">
                       <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                         <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
                           <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
