@@ -52,6 +52,7 @@ import {
 import { SeamlessSelect } from './SeamlessSelect';
 
 interface Props {
+  isAdmin?: boolean;
   masterMajors: MasterMajor[];
   masterSubjects: MasterSubject[];
   masterClasses: MasterClass[];
@@ -70,6 +71,7 @@ const GRADE_LEVEL_OPTIONS: { value: GradeLevel; label: string }[] = [
 ];
 
 export const AdminMasterDataPanel: React.FC<Props> = ({
+  isAdmin = true,
   masterMajors,
   masterSubjects,
   masterClasses,
@@ -144,6 +146,21 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     () => activeMasterClasses.filter((mc) => !isGeneralMajorClass(mc)),
     [activeMasterClasses],
   );
+  const mergeTargetMasterClasses = useMemo(() => {
+    const gradeX = activeMasterClasses.filter((mc) => mc.gradeLevel === 'X');
+    const generalGradeX = gradeX.filter((mc) => isGeneralMajorClass(mc));
+    const base = generalGradeX.length > 0 ? generalGradeX : gradeX;
+    if (
+      editingMergeRule?.targetMasterClassId &&
+      !base.some((mc) => mc.id === editingMergeRule.targetMasterClassId)
+    ) {
+      const existingTarget = activeMasterClasses.find(
+        (mc) => mc.id === editingMergeRule.targetMasterClassId,
+      );
+      if (existingTarget) return [existingTarget, ...base];
+    }
+    return base;
+  }, [activeMasterClasses, editingMergeRule]);
   const activeMasterSubjects = useMemo(
     () => masterSubjects.filter((ms) => ms.active !== false),
     [masterSubjects],
@@ -380,7 +397,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           majorId: resolvedMajorId,
           majorName: resolvedMajorName,
           masterStudents,
-          isAdminUser: true,
+          isAdminUser: isAdmin,
         });
         await onReloadWorkspaceClasses?.();
       }
@@ -555,16 +572,21 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
 
   // ==================== STUDENT MERGE RULE HANDLERS ====================
   const openNewMergeRule = () => {
-    const defaultClass = mergeableMasterClasses[0];
+    const defaultTarget =
+      activeMasterClasses.find((mc) => mc.gradeLevel === 'X' && isGeneralMajorClass(mc)) ||
+      activeMasterClasses.find((mc) => mc.gradeLevel === 'X') ||
+      mergeableMasterClasses[0];
     const defaultSubject = activeMasterSubjects[0];
     setEditingMergeRule(null);
-    setMergeTargetClassId(defaultClass?.id || '');
+    setMergeTargetClassId(defaultTarget?.id || '');
     setMergeSubjectId(defaultSubject?.id || '');
-    if (defaultClass) {
-      const sameGradeIds = mergeableMasterClasses
-        .filter((mc) => mc.gradeLevel === defaultClass.gradeLevel)
-        .map((mc) => mc.id);
-      setMergeSourceClassIds(sameGradeIds.length > 0 ? sameGradeIds : [defaultClass.id]);
+    const gradeXSources = mergeableMasterClasses
+      .filter((mc) => mc.gradeLevel === 'X')
+      .map((mc) => mc.id);
+    if (gradeXSources.length > 0) {
+      setMergeSourceClassIds(gradeXSources);
+    } else if (defaultTarget && !isGeneralMajorClass(defaultTarget)) {
+      setMergeSourceClassIds([defaultTarget.id]);
     } else {
       setMergeSourceClassIds([]);
     }
@@ -632,10 +654,10 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            Dasbor Data Induk Sekolah (Admin)
+            Dasbor Data Induk Sekolah
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Kelola kelas induk (gabungan tingkat &amp; jurusan, mis. X OTO), mata pelajaran, daftar siswa per kelas, serta tentukan kelas &amp; mapel mana saja yang siswanya digabung.
+            Kelola kelas induk, mata pelajaran, daftar siswa, kenaikan kelas, serta aturan penggabungan siswa Kelas X untuk Rekap Gabungan dan Ekspor Excel.
           </p>
         </div>
       </div>
@@ -1110,7 +1132,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               <div className="p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/70 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2.5">
                 <GitMerge className="w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400" />
                 <span>
-                  Tentukan secara spesifik di <strong>Kelas Berjurusan</strong> dan <strong>Mata Pelajaran</strong> mana saja daftar siswa harus <strong>digabung</strong>. Kelas dengan jurusan <strong>Umum</strong> sudah otomatis menggabungkan seluruh siswa dari semua jurusan di tingkatnya sehingga tidak ditampilkan di sini.
+                  Aturan penggabungan siswa Kelas X ini <strong>hanya berlaku pada modul Rekap Gabungan dan Ekspor Excel</strong>. Pada modul <strong>Penilaian</strong> dan <strong>Daftar Hadir</strong>, data siswa tetap terpisah per kelas jurusan masing-masing.
                 </span>
               </div>
 
@@ -1682,11 +1704,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
+          <form
+            onSubmit={handleSaveMergeRule}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="flex items-center justify-between mb-4">
+            <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-lg font-bold font-display">
                 {editingMergeRule ? 'Edit Aturan Penggabungan Siswa' : 'Tentukan Penggabungan Siswa'}
               </h3>
@@ -1698,7 +1720,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveMergeRule} className="space-y-4">
+
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">
                   Pilih Kelas Induk Utama
@@ -1708,13 +1734,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   value={mergeTargetClassId}
                   onChange={(val) => {
                     setMergeTargetClassId(val);
-                    if (!mergeSourceClassIds.includes(val)) {
+                    const targetMc = masterClassMap[val];
+                    if (targetMc && !isGeneralMajorClass(targetMc) && !mergeSourceClassIds.includes(val)) {
                       setMergeSourceClassIds((prev) => [val, ...prev]);
                     }
                   }}
-                  options={mergeableMasterClasses.map((mc) => ({
+                  placeholder="Belum ada Kelas X (Umum)"
+                  options={mergeTargetMasterClasses.map((mc) => ({
                     value: mc.id,
-                    label: `${mc.name}${mc.majorName ? ` · ${mc.majorName}` : ''}`,
+                    label: mc.majorName
+                      ? `${mc.name} · ${mc.majorName}`
+                      : isGeneralMajorClass(mc)
+                        ? `${mc.name} (Umum)`
+                        : mc.name,
                   }))}
                 />
               </div>
@@ -1756,10 +1788,10 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     </button>
                   )}
                 </div>
-                <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 bg-slate-50/70 dark:bg-slate-950/60">
+                <div className="max-h-44 overflow-y-auto overscroll-auto rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 bg-slate-50/70 dark:bg-slate-950/60">
                   {mergeableMasterClasses.length === 0 ? (
                     <p className="text-xs text-slate-500 dark:text-slate-400 py-2 text-center">
-                      Belum ada kelas berjurusan khusus. Kelas dengan jurusan Umum sudah otomatis menggabungkan seluruh siswa di tingkatnya.
+                      Belum ada kelas berjurusan khusus.
                     </p>
                   ) : (
                     mergeableMasterClasses.map((mc) => {
@@ -1798,33 +1830,33 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   className="mt-0.5 w-4 h-4 accent-teal-700"
                 />
                 <span className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Terapkan gabungan siswa ini juga saat guru membuka salah satu kelas sumber di atas untuk mata pelajaran ini.
+                  Terapkan gabungan siswa ini pada Rekap Gabungan &amp; Ekspor Excel saat guru membuka salah satu kelas sumber di atas. Penilaian dan Daftar Hadir tetap terpisah per kelas.
                 </span>
               </label>
+            </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMergeModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    savingMergeRule ||
-                    !mergeTargetClassId ||
-                    !mergeSubjectId ||
-                    mergeSourceClassIds.length === 0
-                  }
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  {savingMergeRule ? 'Menyimpan...' : 'Simpan Aturan'}
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setMergeModalOpen(false)}
+                className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  savingMergeRule ||
+                  !mergeTargetClassId ||
+                  !mergeSubjectId ||
+                  mergeSourceClassIds.length === 0
+                }
+                className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+              >
+                {savingMergeRule ? 'Menyimpan...' : 'Simpan Aturan'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

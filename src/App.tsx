@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Database,
   FileSpreadsheet,
+  FolderKanban,
   GraduationCap,
   History,
   Layers,
@@ -26,6 +27,7 @@ import {
 import { ActivityHistoryPanel } from './components/ActivityHistoryPanel';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
 import { AdminMasterDataPanel } from './components/AdminMasterDataPanel';
+import { AdminTeacherClassesPanel } from './components/AdminTeacherClassesPanel';
 import { AttendanceModule } from './components/AttendanceModule';
 import { ClassSubjectManager } from './components/ClassSubjectManager';
 import { CombinedRecapModule } from './components/CombinedRecapModule';
@@ -34,15 +36,22 @@ import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
-import { AdminViewMode, AuthProvider, useAuth } from './context/AuthContext';
+import {
+  AdminViewMode,
+  AuthProvider,
+  OperatorViewMode,
+  useAuth,
+} from './context/AuthContext';
 import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
 import { isFirestoreOfflineError } from './lib/firebase';
 import {
+  ClassCreatorInfo,
   getUserLastContext,
   listActivities,
   listAttendanceSessions,
   listChapters,
   listClasses,
+  listCreatorDisplayMap,
   listMasterClasses,
   listMasterMajors,
   listMasterMergeRules,
@@ -71,13 +80,14 @@ import {
   formatAcademicYearWithSemester,
   isGeneralMajorClass,
   isGradeXClass,
-  isVocationalB5Subject,
+  stripBabPrefix,
 } from './types/academic';
 
 type NavTab =
   | 'overview'
   | 'master'
   | 'classes'
+  | 'teacherClasses'
   | 'grades'
   | 'attendance'
   | 'combined'
@@ -92,6 +102,14 @@ interface LocalLastContext {
   clientUpdatedAt: number;
 }
 
+interface AggregatedRecapPayload {
+  key: string;
+  chapters: Chapter[];
+  activities: LearningActivity[];
+  grades: Record<string, Record<string, number | null>>;
+  sessions: AttendanceSession[];
+}
+
 function AcademicWorkspace() {
   const {
     authReady,
@@ -100,8 +118,13 @@ function AcademicWorkspace() {
     staffProfile,
     isAdmin,
     isActualAdmin,
+    isOperator,
+    isActualOperator,
+    canManageMasterData,
     adminViewMode,
     setAdminViewMode,
+    operatorViewMode,
+    setOperatorViewMode,
     logout,
     refreshProfile,
   } = useAuth();
@@ -148,12 +171,26 @@ function AcademicWorkspace() {
     semester: 25,
   });
 
+  const [siblingRecapData, setSiblingRecapData] = useState<AggregatedRecapPayload | null>(null);
+  const [creatorDisplayMap, setCreatorDisplayMap] = useState<Record<string, ClassCreatorInfo>>({});
+
   // Per-user last opened/managed class & subject memory (instant localStorage + Firestore cloud sync)
   const lastContextStorageKey = useMemo(() => {
     const userKey = firebaseUser?.uid || staffProfile?.email || 'default';
-    const modeSuffix = isActualAdmin ? `_${adminViewMode}` : '';
+    const modeSuffix = isActualAdmin
+      ? `_${adminViewMode}`
+      : isActualOperator
+        ? `_${operatorViewMode}`
+        : '';
     return `siakad_last_context_${userKey}${modeSuffix}`;
-  }, [firebaseUser?.uid, staffProfile?.email, isActualAdmin, adminViewMode]);
+  }, [
+    firebaseUser?.uid,
+    staffProfile?.email,
+    isActualAdmin,
+    adminViewMode,
+    isActualOperator,
+    operatorViewMode,
+  ]);
 
   const lastContextRef = useRef<LocalLastContext>({
     classId: '',
@@ -195,7 +232,10 @@ function AcademicWorkspace() {
       } catch {
         // ignore storage errors
       }
-      if (syncRemote && firebaseUser?.uid && next.classId && !(isActualAdmin && adminViewMode === 'guru')) {
+      const isSimulatedGuru =
+        (isActualAdmin && adminViewMode === 'guru') ||
+        (isActualOperator && operatorViewMode === 'guru');
+      if (syncRemote && firebaseUser?.uid && next.classId && !isSimulatedGuru) {
         void saveUserLastContext(firebaseUser.uid, {
           lastClassId: next.classId,
           lastSubjectId: next.subjectId,
@@ -204,7 +244,14 @@ function AcademicWorkspace() {
         });
       }
     },
-    [lastContextStorageKey, firebaseUser?.uid, isActualAdmin, adminViewMode],
+    [
+      lastContextStorageKey,
+      firebaseUser?.uid,
+      isActualAdmin,
+      adminViewMode,
+      isActualOperator,
+      operatorViewMode,
+    ],
   );
 
   const handleSelectClass = useCallback(
@@ -283,7 +330,10 @@ function AcademicWorkspace() {
       setActivities([]);
       setGrades({});
       setSessions([]);
-      if (mode === 'guru' && (activeTab === 'master' || activeTab === 'accounts')) {
+      if (
+        mode === 'guru' &&
+        (activeTab === 'master' || activeTab === 'accounts' || activeTab === 'teacherClasses')
+      ) {
         setActiveTab('overview');
       }
       setAdminViewMode(mode);
@@ -291,11 +341,36 @@ function AcademicWorkspace() {
     [isActualAdmin, adminViewMode, activeTab, setAdminViewMode],
   );
 
+  const handleSwitchOperatorViewMode = useCallback(
+    (mode: OperatorViewMode) => {
+      if (!isActualOperator || mode === operatorViewMode) return;
+      selectedClassIdRef.current = '';
+      activeClassLoadRef.current = '';
+      setSelectedClassId('');
+      setSelectedSubjectId('');
+      setClasses([]);
+      setSubjects([]);
+      setLegacyStudents([]);
+      setChapters([]);
+      setActivities([]);
+      setGrades({});
+      setSessions([]);
+      if (mode === 'guru' && activeTab === 'master') {
+        setActiveTab('overview');
+      }
+      setOperatorViewMode(mode);
+    },
+    [isActualOperator, operatorViewMode, activeTab, setOperatorViewMode],
+  );
+
   useEffect(() => {
-    if (!isAdmin && (activeTab === 'master' || activeTab === 'accounts')) {
+    if (!canManageMasterData && activeTab === 'master') {
       setActiveTab('overview');
     }
-  }, [isAdmin, activeTab]);
+    if (!isAdmin && (activeTab === 'accounts' || activeTab === 'teacherClasses')) {
+      setActiveTab('overview');
+    }
+  }, [canManageMasterData, isAdmin, activeTab]);
 
   // Theme sync
   useEffect(() => {
@@ -331,16 +406,16 @@ function AcademicWorkspace() {
     }
   };
 
-  // Load Admin Master Data catalogs & Student Merge Rules
+  // Load Master Data catalogs & Student Merge Rules (Admin & Operator get full list incl. inactive)
   const loadMasterData = useCallback(async () => {
     if (authStatus !== 'authorized') return;
     try {
       const [majors, mSubs, mClasses, mStudents, mMergeRules] = await Promise.all([
-        listMasterMajors(isAdmin),
-        listMasterSubjects(isAdmin),
-        listMasterClasses(isAdmin),
-        listMasterStudents(isAdmin),
-        listMasterMergeRules(isAdmin),
+        listMasterMajors(canManageMasterData),
+        listMasterSubjects(canManageMasterData),
+        listMasterClasses(canManageMasterData),
+        listMasterStudents(canManageMasterData),
+        listMasterMergeRules(canManageMasterData),
       ]);
       setMasterMajors(majors);
       setMasterSubjects(mSubs);
@@ -350,7 +425,7 @@ function AcademicWorkspace() {
     } catch {
       // Master catalogs may be empty initially
     }
-  }, [authStatus, isAdmin]);
+  }, [authStatus, canManageMasterData]);
 
   useEffect(() => {
     void loadMasterData();
@@ -362,7 +437,9 @@ function AcademicWorkspace() {
     setLoadingData(true);
     setDataLoadError(null);
     try {
-      const isTestingGuruMode = isActualAdmin && adminViewMode === 'guru';
+      const isTestingGuruMode =
+        (isActualAdmin && adminViewMode === 'guru') ||
+        (isActualOperator && operatorViewMode === 'guru');
       const [list, remotePref] = await Promise.all([
         listClasses(staffProfile, isAdmin),
         firebaseUser?.uid && !isTestingGuruMode
@@ -394,6 +471,13 @@ function AcademicWorkspace() {
       }
 
       setClasses(list);
+      if (isAdmin) {
+        void listCreatorDisplayMap(list)
+          .then((map) => setCreatorDisplayMap(map))
+          .catch(() => {});
+      } else {
+        setCreatorDisplayMap({});
+      }
       const current = selectedClassIdRef.current;
       let resolvedClassId = '';
       if (current && list.some((c) => c.id === current)) {
@@ -417,7 +501,18 @@ function AcademicWorkspace() {
     } finally {
       setLoadingData(false);
     }
-  }, [authStatus, staffProfile, isAdmin, isActualAdmin, adminViewMode, firebaseUser?.uid, readLastContext, lastContextStorageKey]);
+  }, [
+    authStatus,
+    staffProfile,
+    isAdmin,
+    isActualAdmin,
+    adminViewMode,
+    isActualOperator,
+    operatorViewMode,
+    firebaseUser?.uid,
+    readLastContext,
+    lastContextStorageKey,
+  ]);
 
   useEffect(() => {
     void loadClasses();
@@ -530,14 +625,47 @@ function AcademicWorkspace() {
     void loadSubjectData();
   }, [loadSubjectData]);
 
-  const selectedClass = classes.find((c) => c.id === selectedClassId) || null;
-  const selectedSubject = subjects.find((s) => s.id === selectedSubjectId) || null;
+  // Dynamically resolve class & subject labels from Master Data by stable ID
+  // so Master Class / Major / Subject renames never break or hide workspace links.
+  const resolvedClasses = useMemo(() => {
+    const majorById = Object.fromEntries(masterMajors.map((mj) => [mj.id, mj]));
+    const masterClassById = Object.fromEntries(masterClasses.map((mc) => [mc.id, mc]));
+    return classes.map((c) => {
+      if (!c.masterClassId || c.majorName?.includes(',')) return c;
+      const mc = masterClassById[c.masterClassId];
+      if (!mc) return c;
+      const maj = mc.majorId ? majorById[mc.majorId] : undefined;
+      return {
+        ...c,
+        name: mc.name,
+        gradeLevel: mc.gradeLevel,
+        majorId: mc.majorId,
+        majorName: maj?.name || mc.majorName,
+        homeroomTeacher: mc.homeroomTeacher || c.homeroomTeacher,
+      };
+    });
+  }, [classes, masterClasses, masterMajors]);
+
+  const resolvedSubjects = useMemo(() => {
+    const masterSubjectById = Object.fromEntries(masterSubjects.map((ms) => [ms.id, ms]));
+    return subjects.map((s) => {
+      if (!s.masterSubjectId) return s;
+      const ms = masterSubjectById[s.masterSubjectId];
+      if (!ms) return s;
+      return {
+        ...s,
+        name: ms.name,
+        isVocationalB5: ms.isVocationalB5,
+      };
+    });
+  }, [subjects, masterSubjects]);
+
+  const selectedClass = resolvedClasses.find((c) => c.id === selectedClassId) || null;
+  const selectedSubject = resolvedSubjects.find((s) => s.id === selectedSubjectId) || null;
   const canCreateClass = authStatus === 'authorized';
 
-  // Resolve effective student roster:
-  // 1. Check Admin Student Merge Rules (matching Kelas + Mapel) first.
-  // 2. Otherwise fall back to Grade X auto-combine (non-B5) / B5 per major, or regular master class students.
-  // 3. Legacy classes without masterClassId continue using their own subcollection students.
+  // 1) Separate student roster for Kelas & Mapel, Penilaian, and Daftar Hadir:
+  //    Each class/major keeps its own student list (only merged if a manual Grade X merger was applied).
   const { students, studentRosterInfo } = useMemo(() => {
     if (!selectedClass) {
       return {
@@ -555,33 +683,11 @@ function AcademicWorkspace() {
       };
     }
 
-    const isGradeX = isGradeXClass(selectedClass);
-    const isB5 = isVocationalB5Subject(selectedSubject);
-    const selectedMasterClass =
-      masterClasses.find((mc) => mc.id === selectedClass.masterClassId) || null;
-    const isGeneralMajor = isGeneralMajorClass(selectedMasterClass || selectedClass);
     const subjectMergedClassIds = (selectedSubject?.mergedMasterClassIds || []).filter(Boolean);
-
-    const activeMergeRules = masterMergeRules.filter((r) => r.active !== false);
-    const matchedMergeRule = selectedSubject
-      ? activeMergeRules.find((r) => {
-          const subjectMatch = selectedSubject.masterSubjectId
-            ? r.masterSubjectId === selectedSubject.masterSubjectId
-            : r.masterSubjectName.trim().toLowerCase() === selectedSubject.name.trim().toLowerCase();
-          if (!subjectMatch) return false;
-          if (r.targetMasterClassId === selectedClass.masterClassId) return true;
-          if (
-            r.applyToSourceClasses &&
-            r.sourceMasterClassIds.includes(selectedClass.masterClassId || '')
-          ) {
-            return true;
-          }
-          return false;
-        })
-      : undefined;
-
     let matched: MasterStudent[] = [];
-    let label = `Tersinkronisasi otomatis dari Data Induk (${selectedClass.name})`;
+    let label = selectedClass.majorName
+      ? `Tersinkronisasi dari Data Induk · ${selectedClass.name} (${selectedClass.majorName})`
+      : `Tersinkronisasi otomatis dari Data Induk (${selectedClass.name})`;
     let shouldSortAlphabetically = false;
 
     if (subjectMergedClassIds.length > 0) {
@@ -594,64 +700,10 @@ function AcademicWorkspace() {
         .join(', ');
       label = `Merger Jurusan (${sourceNames || `${subjectMergedClassIds.length} kelas`}) · ${selectedSubject?.name || ''}`;
       shouldSortAlphabetically = true;
-    } else if (matchedMergeRule) {
-      matched = activeMasterStudents.filter((ms) => {
-        if (!matchedMergeRule.sourceMasterClassIds.includes(ms.masterClassId)) return false;
-        if (matchedMergeRule.sourceMajorIds && matchedMergeRule.sourceMajorIds.length > 0) {
-          return matchedMergeRule.sourceMajorIds.includes(ms.majorId);
-        }
-        return true;
-      });
-      const sourceNames = matchedMergeRule.sourceMasterClassIds
-        .map((id) => masterClasses.find((mc) => mc.id === id)?.name)
-        .filter(Boolean)
-        .join(', ');
-      label = `Gabungan Siswa (Aturan Admin) · ${sourceNames || `${matchedMergeRule.sourceMasterClassIds.length} kelas`}`;
-      shouldSortAlphabetically = true;
-    } else if (isGeneralMajor) {
-      const targetGrade =
-        selectedMasterClass?.gradeLevel ||
-        selectedClass.gradeLevel ||
-        (isGradeX ? 'X' : 'Lainnya');
-      if (targetGrade !== 'Lainnya') {
-        matched = activeMasterStudents.filter((ms) => ms.gradeLevel === targetGrade);
-        label = `Kelas ${targetGrade} (Jurusan Umum) · Gabungan otomatis semua jurusan`;
-        shouldSortAlphabetically = true;
-      } else {
-        matched = activeMasterStudents.filter(
-          (ms) => ms.masterClassId === selectedClass.masterClassId,
-        );
-      }
-    } else if (isGradeX) {
-      if (isB5) {
-        const targetMajorId = selectedSubject?.majorId || selectedClass.majorId || '';
-        const targetMajorName = selectedSubject?.majorName || selectedClass.majorName || '';
-        if (targetMajorId) {
-          matched = activeMasterStudents.filter(
-            (ms) =>
-              ms.gradeLevel === 'X' &&
-              (ms.majorId === targetMajorId ||
-                (selectedClass.masterClassId && ms.masterClassId === selectedClass.masterClassId)),
-          );
-          label = `Kelas X · Mapel Pilihan Kejuruan (B5) · Jurusan ${targetMajorName || 'Terpilih'}`;
-        } else {
-          matched = activeMasterStudents.filter(
-            (ms) => ms.masterClassId === selectedClass.masterClassId,
-          );
-          label = `Kelas X · Mapel Pilihan Kejuruan (B5) · ${selectedClass.name}`;
-        }
-      } else {
-        matched = activeMasterStudents.filter((ms) => ms.gradeLevel === 'X');
-        label = 'Kelas X Gabungan (Semua Jurusan) · Otomatis untuk mapel non-B5';
-        shouldSortAlphabetically = true;
-      }
     } else {
       matched = activeMasterStudents.filter(
         (ms) => ms.masterClassId === selectedClass.masterClassId,
       );
-      if (selectedClass.majorName) {
-        label = `Tersinkronisasi dari Data Induk · ${selectedClass.name} (${selectedClass.majorName})`;
-      }
     }
 
     const sorted = [...matched].sort((a, b) =>
@@ -677,7 +729,330 @@ function AcademicWorkspace() {
       students: mapped,
       studentRosterInfo: { source: 'master' as const, label },
     };
-  }, [selectedClass, selectedSubject, masterStudents, masterMergeRules, masterClasses, legacyStudents]);
+  }, [selectedClass, selectedSubject, masterStudents, masterClasses, legacyStudents]);
+
+  // 2) Merged student scope ONLY for Rekap Gabungan & Ekspor Excel
+  const combinedScope = useMemo(() => {
+    if (!selectedClass || !selectedClass.masterClassId) {
+      return {
+        combinedStudents: students,
+        sourceMasterClassIds: [] as string[],
+      };
+    }
+
+    const subjectMergedClassIds = (selectedSubject?.mergedMasterClassIds || []).filter(Boolean);
+    if (subjectMergedClassIds.length > 0) {
+      return {
+        combinedStudents: students,
+        sourceMasterClassIds: [] as string[],
+      };
+    }
+
+    const activeMasterStudents = masterStudents.filter((s) => s.active !== false);
+    const activeMergeRules = masterMergeRules.filter((r) => r.active !== false);
+    const selectedMasterClass =
+      masterClasses.find((mc) => mc.id === selectedClass.masterClassId) || null;
+    const isGeneralMajor = isGeneralMajorClass(selectedMasterClass || selectedClass);
+    const isGradeX = isGradeXClass(selectedClass);
+
+    const matchedMergeRule = selectedSubject
+      ? activeMergeRules.find((r) => {
+          const subjectMatch = selectedSubject.masterSubjectId
+            ? r.masterSubjectId === selectedSubject.masterSubjectId
+            : r.masterSubjectName.trim().toLowerCase() === selectedSubject.name.trim().toLowerCase();
+          if (!subjectMatch) return false;
+          if (r.targetMasterClassId === selectedClass.masterClassId) return true;
+          if (
+            r.applyToSourceClasses &&
+            r.sourceMasterClassIds.includes(selectedClass.masterClassId || '')
+          ) {
+            return true;
+          }
+          return false;
+        })
+      : undefined;
+
+    let matched: MasterStudent[] = [];
+    let sourceMasterClassIds: string[] = [];
+
+    if (matchedMergeRule) {
+      sourceMasterClassIds = [...matchedMergeRule.sourceMasterClassIds];
+      matched = activeMasterStudents.filter((ms) => {
+        if (!sourceMasterClassIds.includes(ms.masterClassId)) return false;
+        if (matchedMergeRule.sourceMajorIds && matchedMergeRule.sourceMajorIds.length > 0) {
+          return matchedMergeRule.sourceMajorIds.includes(ms.majorId);
+        }
+        return true;
+      });
+    } else if (isGeneralMajor) {
+      const targetGrade =
+        selectedMasterClass?.gradeLevel ||
+        selectedClass.gradeLevel ||
+        (isGradeX ? 'X' : 'Lainnya');
+      if (targetGrade !== 'Lainnya') {
+        sourceMasterClassIds = masterClasses
+          .filter((mc) => mc.gradeLevel === targetGrade)
+          .map((mc) => mc.id);
+        matched = activeMasterStudents.filter((ms) => ms.gradeLevel === targetGrade);
+      }
+    }
+
+    if (matched.length === 0) {
+      return {
+        combinedStudents: students,
+        sourceMasterClassIds: [] as string[],
+      };
+    }
+
+    const sorted = [...matched].sort(
+      (a, b) => a.name.localeCompare(b.name, 'id') || a.nis.localeCompare(b.nis, 'id'),
+    );
+
+    const mapped: Student[] = sorted.map((ms, idx) => ({
+      id: ms.id,
+      classId: selectedClass.id,
+      nis: ms.nis,
+      name: ms.name,
+      gender: ms.gender,
+      orderIndex: idx + 1,
+      className: masterClasses.find((mc) => mc.id === ms.masterClassId)?.name || '',
+      majorId: ms.majorId,
+      majorName: ms.majorName,
+      createdBy: ms.createdBy,
+    }));
+
+    return {
+      combinedStudents: mapped,
+      sourceMasterClassIds,
+    };
+  }, [
+    selectedClass,
+    selectedSubject,
+    students,
+    masterStudents,
+    masterMergeRules,
+    masterClasses,
+  ]);
+
+  const combinedScopeKey = useMemo(() => {
+    if (
+      (activeTab !== 'combined' && activeTab !== 'excel') ||
+      !selectedClass ||
+      !selectedSubject ||
+      combinedScope.sourceMasterClassIds.length === 0
+    ) {
+      return '';
+    }
+    return [
+      selectedClass.id,
+      selectedSubject.id,
+      [...combinedScope.sourceMasterClassIds].sort().join(','),
+      chapters.length,
+      activities.length,
+      sessions.length,
+    ].join('|');
+  }, [
+    activeTab,
+    selectedClass,
+    selectedSubject,
+    combinedScope.sourceMasterClassIds,
+    chapters.length,
+    activities.length,
+    sessions.length,
+  ]);
+
+  useEffect(() => {
+    if (!combinedScopeKey || !selectedClass || !selectedSubject) {
+      setSiblingRecapData(null);
+      return;
+    }
+    let cancelled = false;
+
+    const loadSiblingRecapData = async () => {
+      const targetYear = selectedClass.academicYear;
+      const targetSemester = selectedClass.semester || 'Ganjil';
+      const sourceSet = new Set(combinedScope.sourceMasterClassIds);
+
+      const siblingClasses = resolvedClasses.filter(
+        (c) =>
+          c.id !== selectedClass.id &&
+          c.masterClassId &&
+          sourceSet.has(c.masterClassId) &&
+          c.academicYear === targetYear &&
+          (c.semester || 'Ganjil') === targetSemester &&
+          (!selectedClass.createdBy || c.createdBy === selectedClass.createdBy),
+      );
+
+      if (siblingClasses.length === 0) {
+        if (!cancelled) setSiblingRecapData(null);
+        return;
+      }
+
+      try {
+        const siblingPayloads = await Promise.all(
+          siblingClasses.map(async (sibClass) => {
+            const sibSubjects = await listSubjects(sibClass.id, isAdmin);
+            const matchedSibSubject = sibSubjects.find((sub) => {
+              if (selectedSubject.masterSubjectId && sub.masterSubjectId) {
+                return sub.masterSubjectId === selectedSubject.masterSubjectId;
+              }
+              return (
+                sub.name.trim().toLowerCase() === selectedSubject.name.trim().toLowerCase()
+              );
+            });
+            if (!matchedSibSubject) return null;
+            const [sibChapters, sibActivities, sibGrades, sibSessions] = await Promise.all([
+              listChapters(sibClass.id, matchedSibSubject.id),
+              listActivities(sibClass.id, matchedSibSubject.id),
+              listStudentGrades(sibClass.id, matchedSibSubject.id),
+              listAttendanceSessions(sibClass.id, matchedSibSubject.id),
+            ]);
+            return { sibChapters, sibActivities, sibGrades, sibSessions };
+          }),
+        );
+
+        if (cancelled) return;
+
+        const mergedChapters: Chapter[] = chapters.map((c) => ({ ...c }));
+        const mergedActivities: LearningActivity[] = activities.map((a) => ({ ...a }));
+        const mergedGrades: Record<string, Record<string, number | null>> = {};
+        Object.entries(grades).forEach(([stuId, scoreMap]) => {
+          mergedGrades[stuId] = { ...scoreMap };
+        });
+        const mergedSessions: AttendanceSession[] = sessions.map((s) => ({
+          ...s,
+          records: { ...(s.records || {}) },
+        }));
+
+        const normChTitle = (title: string) =>
+          (stripBabPrefix(title) || title).trim().toLowerCase();
+
+        for (const payload of siblingPayloads) {
+          if (!payload) continue;
+
+          const chapterMap: Record<string, string> = {};
+          payload.sibChapters.forEach((sibCh, idx) => {
+            const targetKey = normChTitle(sibCh.title);
+            const foundByTitle = mergedChapters.find((mc) => normChTitle(mc.title) === targetKey);
+            if (foundByTitle) {
+              chapterMap[sibCh.id] = foundByTitle.id;
+            } else if (mergedChapters[idx]) {
+              chapterMap[sibCh.id] = mergedChapters[idx].id;
+            } else {
+              mergedChapters.push({ ...sibCh });
+              chapterMap[sibCh.id] = sibCh.id;
+            }
+          });
+
+          const activityMap: Record<string, string> = {};
+          payload.sibActivities.forEach((sibAct) => {
+            const mappedChId = sibAct.chapterId ? chapterMap[sibAct.chapterId] || sibAct.chapterId : undefined;
+            const normActTitle = sibAct.title.trim().toLowerCase();
+
+            let matchedAct = mergedActivities.find((ma) => {
+              if (ma.category !== sibAct.category) return false;
+              if (sibAct.category === 'chapter_activity') {
+                return ma.chapterId === mappedChId && ma.title.trim().toLowerCase() === normActTitle;
+              }
+              return true;
+            });
+
+            if (!matchedAct && sibAct.category === 'chapter_activity') {
+              const sibSameChapterActs = payload.sibActivities.filter(
+                (a) => a.category === 'chapter_activity' && a.chapterId === sibAct.chapterId,
+              );
+              const sibIdx = sibSameChapterActs.findIndex((a) => a.id === sibAct.id);
+              const targetSameChapterActs = mergedActivities.filter(
+                (a) => a.category === 'chapter_activity' && a.chapterId === mappedChId,
+              );
+              if (sibIdx >= 0 && targetSameChapterActs[sibIdx]) {
+                matchedAct = targetSameChapterActs[sibIdx];
+              }
+            }
+
+            if (matchedAct) {
+              activityMap[sibAct.id] = matchedAct.id;
+            } else {
+              mergedActivities.push({
+                ...sibAct,
+                chapterId: mappedChId ?? sibAct.chapterId,
+              });
+              activityMap[sibAct.id] = sibAct.id;
+            }
+          });
+
+          Object.entries(payload.sibGrades).forEach(([stuId, scoreMap]) => {
+            if (!mergedGrades[stuId]) mergedGrades[stuId] = {};
+            Object.entries(scoreMap || {}).forEach(([oldActId, val]) => {
+              if (typeof val === 'number' && !Number.isNaN(val)) {
+                const targetActId = activityMap[oldActId] || oldActId;
+                if (
+                  mergedGrades[stuId][targetActId] === undefined ||
+                  mergedGrades[stuId][targetActId] === null
+                ) {
+                  mergedGrades[stuId][targetActId] = val;
+                }
+              }
+            });
+          });
+
+          payload.sibSessions.forEach((sibSess) => {
+            const matchedSess = mergedSessions.find(
+              (ms) => ms.meetingNumber === sibSess.meetingNumber,
+            );
+            if (matchedSess) {
+              matchedSess.records = {
+                ...(sibSess.records || {}),
+                ...(matchedSess.records || {}),
+              };
+            } else {
+              mergedSessions.push({
+                ...sibSess,
+                records: { ...(sibSess.records || {}) },
+              });
+            }
+          });
+        }
+
+        mergedSessions.sort(
+          (a, b) => a.meetingNumber - b.meetingNumber || a.date.localeCompare(b.date),
+        );
+
+        if (!cancelled) {
+          setSiblingRecapData({
+            key: combinedScopeKey,
+            chapters: mergedChapters,
+            activities: mergedActivities,
+            grades: mergedGrades,
+            sessions: mergedSessions,
+          });
+        }
+      } catch {
+        if (!cancelled) setSiblingRecapData(null);
+      }
+    };
+
+    void loadSiblingRecapData();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    combinedScopeKey,
+    selectedClass,
+    selectedSubject,
+    combinedScope.sourceMasterClassIds,
+    resolvedClasses,
+    isAdmin,
+    chapters,
+    activities,
+    grades,
+    sessions,
+  ]);
+
+  const effectiveCombinedRecap =
+    siblingRecapData && siblingRecapData.key === combinedScopeKey
+      ? siblingRecapData
+      : { chapters, activities, grades, sessions };
 
   const overviewStats = useMemo(() => {
     const attScores = students
@@ -722,8 +1097,9 @@ function AcademicWorkspace() {
 
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
-    ...(isAdmin ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
+    ...(canManageMasterData ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
     { id: 'classes', label: 'Kelas & Mapel', icon: Layers },
+    ...(isAdmin ? [{ id: 'teacherClasses' as NavTab, label: 'Data Kelas Guru', icon: FolderKanban }] : []),
     { id: 'grades', label: 'Penilaian', icon: ClipboardList },
     { id: 'attendance', label: 'Daftar Hadir', icon: CalendarCheck2 },
     { id: 'combined', label: 'Rekap Gabungan', icon: BookOpen },
@@ -835,9 +1211,11 @@ function AcademicWorkspace() {
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {isAdmin
                     ? 'Administrator'
-                    : isActualAdmin
-                      ? 'Guru Pengampu (Mode Uji)'
-                      : 'Guru Pengampu'}
+                    : isOperator
+                      ? 'Operator Data Induk'
+                      : isActualAdmin || isActualOperator
+                        ? 'Guru Pengampu (Mode Uji)'
+                        : 'Guru Pengampu'}
                 </p>
               </div>
               {isActualAdmin && (
@@ -858,6 +1236,32 @@ function AcademicWorkspace() {
                     onClick={() => handleSwitchAdminViewMode('guru')}
                     className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
                       adminViewMode === 'guru'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Guru
+                  </button>
+                </div>
+              )}
+              {isActualOperator && (
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchOperatorViewMode('operator')}
+                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      operatorViewMode === 'operator'
+                        ? 'bg-indigo-700 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Operator
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchOperatorViewMode('guru')}
+                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      operatorViewMode === 'guru'
                         ? 'bg-amber-600 text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
@@ -887,6 +1291,32 @@ function AcademicWorkspace() {
             >
               {adminViewMode === 'admin' ? (
                 <ShieldCheck className="w-4 h-4 shrink-0" />
+              ) : (
+                <UserCheck className="w-4 h-4 shrink-0" />
+              )}
+            </button>
+          )}
+          {sidebarCollapsed && isActualOperator && (
+            <button
+              type="button"
+              onClick={() =>
+                handleSwitchOperatorViewMode(
+                  operatorViewMode === 'operator' ? 'guru' : 'operator',
+                )
+              }
+              title={
+                operatorViewMode === 'operator'
+                  ? 'Mode Operator Data Induk · Klik untuk Uji Mode Guru Pengampu'
+                  : 'Mode Guru Pengampu · Klik untuk Kembali ke Mode Operator'
+              }
+              className={`w-full min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                operatorViewMode === 'operator'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {operatorViewMode === 'operator' ? (
+                <Database className="w-4 h-4 shrink-0" />
               ) : (
                 <UserCheck className="w-4 h-4 shrink-0" />
               )}
@@ -938,7 +1368,7 @@ function AcademicWorkspace() {
                 onChange={handleSelectClass}
                 placeholder="Belum ada kelas"
                 className="min-w-[180px] max-w-[270px]"
-                options={classes.map((c) => ({
+                options={resolvedClasses.map((c) => ({
                   value: c.id,
                   label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
                 }))}
@@ -952,10 +1382,10 @@ function AcademicWorkspace() {
                 variant="subtle"
                 value={selectedSubjectId}
                 onChange={handleSelectSubject}
-                disabled={subjects.length === 0}
+                disabled={resolvedSubjects.length === 0}
                 placeholder="Belum ada mapel"
                 className="min-w-[188px] max-w-[250px]"
-                options={subjects.map((sub) => ({
+                options={resolvedSubjects.map((sub) => ({
                   value: sub.id,
                   label: `Mapel: ${sub.name}`,
                 }))}
@@ -963,7 +1393,7 @@ function AcademicWorkspace() {
             </div>
           </div>
 
-          {/* Right: Admin/Guru Mode Switcher + Theme Toggle + Fullscreen App Toggle */}
+          {/* Right: Admin/Operator/Guru Mode Switcher + Theme Toggle + Fullscreen App Toggle */}
           <div className="flex items-center gap-1.5 shrink-0">
             {isActualAdmin && (
               <div
@@ -990,6 +1420,40 @@ function AcademicWorkspace() {
                   title="Tampilan & Akses Guru Pengampu (Inspeksi & Pengujian)"
                   className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     adminViewMode === 'guru'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span>Guru</span>
+                </button>
+              </div>
+            )}
+            {isActualOperator && (
+              <div
+                role="group"
+                aria-label="Pengalih Mode Operator dan Guru Pengampu"
+                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSwitchOperatorViewMode('operator')}
+                  title="Tampilan & Akses Operator Data Induk"
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    operatorViewMode === 'operator'
+                      ? 'bg-indigo-700 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span>Operator</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchOperatorViewMode('guru')}
+                  title="Tampilan & Akses Guru Pengampu"
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    operatorViewMode === 'guru'
                       ? 'bg-amber-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
@@ -1037,7 +1501,7 @@ function AcademicWorkspace() {
             onChange={handleSelectClass}
             placeholder="Belum ada kelas"
             className="min-w-0 [&>button]:min-h-[44px]"
-            options={classes.map((c) => ({
+            options={resolvedClasses.map((c) => ({
               value: c.id,
               label: `${c.name} · ${c.academicYear} (${c.semester || 'Ganjil'})`,
             }))}
@@ -1047,10 +1511,10 @@ function AcademicWorkspace() {
             size="compact"
             value={selectedSubjectId}
             onChange={handleSelectSubject}
-            disabled={subjects.length === 0}
+            disabled={resolvedSubjects.length === 0}
             placeholder="Belum ada mapel"
             className="min-w-0 [&>button]:min-h-[44px]"
-            options={subjects.map((sub) => ({
+            options={resolvedSubjects.map((sub) => ({
               value: sub.id,
               label: sub.name,
             }))}
@@ -1115,7 +1579,7 @@ function AcademicWorkspace() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 self-start">
-                      {isAdmin && (
+                      {canManageMasterData && (
                         <button
                           type="button"
                           onClick={() => setActiveTab('master')}
@@ -1150,7 +1614,7 @@ function AcademicWorkspace() {
                       </p>
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">BAB & Aktivitas</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Bab & Aktivitas</p>
                       <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
                         {overviewStats.chapterCount} / {overviewStats.activityCount}
                       </p>
@@ -1170,10 +1634,10 @@ function AcademicWorkspace() {
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Mapel di Kelas Ini</p>
                       <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
-                        {subjects.length}
+                        {resolvedSubjects.length}
                       </p>
                       <p className="text-xs text-slate-500 mt-1">
-                        {classes.length} kelas dikelola
+                        {resolvedClasses.length} kelas dikelola
                       </p>
                     </div>
                   </div>
@@ -1186,9 +1650,9 @@ function AcademicWorkspace() {
                       className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
                     >
                       <ClipboardList className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                      <h3 className="text-base font-bold font-display">Penilaian Terproteksi</h3>
+                      <h3 className="text-base font-bold font-display">Penilaian Akademik</h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Kelola BAB, poin TP bernomor, dokumentasi, UTS & UAS dengan tabel rekap terkunci dan ruang edit nilai khusus agar aman dari salah sentuh.
+                        Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, dan UAS dengan tampilan tabel adaptif dan kontrol riwayat perubahan.
                       </p>
                     </button>
 
@@ -1200,7 +1664,7 @@ function AcademicWorkspace() {
                       <CalendarCheck2 className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
                       <h3 className="text-base font-bold font-display">Daftar Hadir & Grafik</h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Catat kehadiran per pertemuan menggunakan daftar siswa otomatis dari Data Induk, lengkap dengan skor bobot dan predikat.
+                        Catat kehadiran per pertemuan terpisah per kelas dengan daftar siswa tersinkronisasi dari Data Induk, lengkap dengan ringkasan skor dan predikat.
                       </p>
                     </button>
 
@@ -1212,7 +1676,7 @@ function AcademicWorkspace() {
                       <BookOpen className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
                       <h3 className="text-base font-bold font-display">Rekap Gabungan</h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Gabungkan skor kehadiran, rata-rata BAB, UTS, dan UAS dengan bobot fleksibel serta status ketuntasan per siswa.
+                        Gabungkan skor kehadiran, rata-rata Bab, UTS, dan UAS dengan bobot fleksibel serta dukungan penggabungan siswa lintas kelas sesuai aturan Data Induk.
                       </p>
                     </button>
 
@@ -1224,15 +1688,16 @@ function AcademicWorkspace() {
                       <FileSpreadsheet className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
                       <h3 className="text-base font-bold font-display">Ekspor Format Excel</h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Gunakan format Excel sekolah dari Admin, pilih sumber nilai non-tes yang tersedia, lalu unduh duplikat utuh tanpa merusak rumus.
+                        Pilih format Excel resmi sekolah, sesuaikan sumber nilai dan cakupan gabungan siswa, lalu unduh salinan utuh tanpa merusak rumus asli.
                       </p>
                     </button>
                   </div>
                 </div>
               )}
 
-              {activeTab === 'master' && isAdmin && (
+              {activeTab === 'master' && canManageMasterData && (
                 <AdminMasterDataPanel
+                  isAdmin={isAdmin}
                   masterMajors={masterMajors}
                   masterSubjects={masterSubjects}
                   masterClasses={masterClasses}
@@ -1246,10 +1711,10 @@ function AcademicWorkspace() {
 
               {activeTab === 'classes' && (
                 <ClassSubjectManager
-                  classes={classes}
+                  classes={resolvedClasses}
                   selectedClassId={selectedClassId}
                   onSelectClass={handleSelectClass}
-                  subjects={subjects}
+                  subjects={resolvedSubjects}
                   selectedSubjectId={selectedSubjectId}
                   onSelectSubject={handleSelectSubject}
                   students={students}
@@ -1259,7 +1724,9 @@ function AcademicWorkspace() {
                   masterClasses={masterClasses}
                   masterStudents={masterStudents}
                   isAdmin={isAdmin}
+                  canManageMasterData={canManageMasterData}
                   canCreateClass={canCreateClass}
+                  creatorDisplayMap={creatorDisplayMap}
                   currentUserUid={firebaseUser?.uid || ''}
                   currentUserEmail={staffProfile?.email || ''}
                   currentUserName={staffProfile?.displayName || ''}
@@ -1270,6 +1737,28 @@ function AcademicWorkspace() {
                   onOpenMasterDashboard={(tab) => {
                     if (tab) setMasterInitialTab(tab);
                     setActiveTab('master');
+                  }}
+                  onOpenAllTeacherClasses={
+                    isAdmin ? () => setActiveTab('teacherClasses') : undefined
+                  }
+                />
+              )}
+
+              {activeTab === 'teacherClasses' && isAdmin && (
+                <AdminTeacherClassesPanel
+                  classes={resolvedClasses}
+                  creatorDisplayMap={creatorDisplayMap}
+                  currentUserUid={firebaseUser?.uid || ''}
+                  currentUserName={staffProfile?.displayName || ''}
+                  currentUserEmail={staffProfile?.email || ''}
+                  onReloadClasses={loadClasses}
+                  onOpenWorkspaceClass={(clsId, subId, targetTab = 'classes') => {
+                    if (subId) {
+                      handleSelectClassAndSubject(clsId, subId);
+                    } else {
+                      handleSelectClass(clsId);
+                    }
+                    setActiveTab(targetTab);
                   }}
                 />
               )}
@@ -1293,13 +1782,13 @@ function AcademicWorkspace() {
                 (selectedClass ? (
                   <AttendanceModule
                     isAdmin={isAdmin}
-                    classes={classes}
+                    classes={resolvedClasses}
                     selectedClassId={selectedClass.id}
                     selectedSubjectId={selectedSubjectId}
                     onSelectClassAndSubject={handleSelectClassAndSubject}
                     sessions={sessions}
                     students={students}
-                    subjects={subjects}
+                    subjects={resolvedSubjects}
                     onReload={loadSubjectData}
                   />
                 ) : (
@@ -1310,11 +1799,11 @@ function AcademicWorkspace() {
                 (selectedClass && selectedSubject ? (
                   <CombinedRecapModule
                     subject={selectedSubject}
-                    students={students}
-                    chapters={chapters}
-                    activities={activities}
-                    grades={grades}
-                    sessions={sessions}
+                    students={combinedScope.combinedStudents}
+                    chapters={effectiveCombinedRecap.chapters}
+                    activities={effectiveCombinedRecap.activities}
+                    grades={effectiveCombinedRecap.grades}
+                    sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
                     onChangeWeights={setWeights}
                   />
@@ -1328,11 +1817,11 @@ function AcademicWorkspace() {
                     isAdmin={isAdmin}
                     schoolClass={selectedClass}
                     subject={selectedSubject}
-                    students={students}
-                    chapters={chapters}
-                    activities={activities}
-                    grades={grades}
-                    sessions={sessions}
+                    students={combinedScope.combinedStudents}
+                    chapters={effectiveCombinedRecap.chapters}
+                    activities={effectiveCombinedRecap.activities}
+                    grades={effectiveCombinedRecap.grades}
+                    sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
                   />
                 ) : isAdmin ? (
@@ -1358,11 +1847,11 @@ function AcademicWorkspace() {
                         createdBy: firebaseUser?.uid || '',
                       }
                     }
-                    students={students}
-                    chapters={chapters}
-                    activities={activities}
-                    grades={grades}
-                    sessions={sessions}
+                    students={combinedScope.combinedStudents}
+                    chapters={effectiveCombinedRecap.chapters}
+                    activities={effectiveCombinedRecap.activities}
+                    grades={effectiveCombinedRecap.grades}
+                    sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
                   />
                 ) : (
@@ -1384,7 +1873,7 @@ function AcademicWorkspace() {
               )}
 
               {activeTab === 'accounts' && isAdmin && (
-                <AdminAccountsPanel classes={classes} onRefreshAuth={refreshProfile} />
+                <AdminAccountsPanel classes={resolvedClasses} onRefreshAuth={refreshProfile} />
               )}
             </>
           )}
@@ -1481,9 +1970,11 @@ function AcademicWorkspace() {
                     <p className="text-[11px] text-slate-500 truncate">
                       {isAdmin
                         ? 'Administrator'
-                        : isActualAdmin
-                          ? 'Guru Pengampu (Mode Uji)'
-                          : 'Guru Pengampu'}{' '}
+                        : isOperator
+                          ? 'Operator Data Induk'
+                          : isActualAdmin || isActualOperator
+                            ? 'Guru Pengampu (Mode Uji)'
+                            : 'Guru Pengampu'}{' '}
                       · {staffProfile.email}
                     </p>
                   </div>
@@ -1512,6 +2003,40 @@ function AcademicWorkspace() {
                         }}
                         className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
                           adminViewMode === 'guru'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Mode Guru
+                      </button>
+                    </div>
+                  )}
+                  {isActualOperator && (
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSwitchOperatorViewMode('operator');
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          operatorViewMode === 'operator'
+                            ? 'bg-indigo-700 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <Database className="w-3.5 h-3.5" />
+                        Mode Operator
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSwitchOperatorViewMode('guru');
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          operatorViewMode === 'guru'
                             ? 'bg-amber-600 text-white shadow-xs'
                             : 'text-slate-600 dark:text-slate-300'
                         }`}

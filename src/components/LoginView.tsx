@@ -143,7 +143,7 @@ export const LoginView: React.FC = () => {
                 Manajemen Penilaian, Daftar Hadir & Ekspor Format Excel Sekolah
               </h1>
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed mb-8 max-w-xl">
-                Ruang kerja akademik terpadu berbasis data induk sekolah: kelas, jurusan, mata pelajaran, dan daftar siswa tersinkronisasi otomatis untuk penilaian aman per BAB, kehadiran, hingga ekspor ke format Excel resmi sekolah.
+                Ruang kerja akademik terpadu berbasis Data Induk sekolah: kelas, jurusan, mata pelajaran, dan daftar siswa tersinkronisasi otomatis melalui ID stabil untuk penilaian per Bab, daftar hadir, kenaikan kelas, riwayat perubahan dengan undo, hingga ekspor format Excel resmi sekolah.
               </p>
 
               <div className="space-y-4 mb-8 border-t border-slate-100 dark:border-slate-800 pt-6">
@@ -151,10 +151,10 @@ export const LoginView: React.FC = () => {
                   <BookOpenCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Penilaian Per BAB, TP Bertingkat, UTS & UAS Terproteksi
+                      Penilaian Per Bab, TP Bertingkat, UTS & UAS Terstruktur
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Tabel rekap terkunci agar aman dari salah sentuh layar atau keyboard, dilengkapi ruang edit khusus, tujuan pembelajaran bernomor otomatis, serta dokumentasi aktivitas.
+                      Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, dan UAS pada tabel adaptif dengan kontrol edit kolom maupun siswa.
                     </p>
                   </div>
                 </div>
@@ -162,10 +162,10 @@ export const LoginView: React.FC = () => {
                   <UserCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Data Induk Terpusat & Daftar Hadir Otomatis
+                      Data Induk Terpusat, Daftar Hadir & Rekap Gabungan
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Daftar siswa, kelas, semester Ganjil/Genap, jurusan, dan aturan gabungan Kelas X serta Mapel Pilihan Kejuruan (B5) dikelola Admin sehingga guru tinggal memilih.
+                      Data induk kelas, jurusan, mapel, kenaikan kelas siswa, dan aturan penggabungan dikelola Admin atau Operator Data Induk; daftar hadir tetap terpisah per kelas dan tergabung otomatis saat rekap serta ekspor.
                     </p>
                   </div>
                 </div>
@@ -173,10 +173,10 @@ export const LoginView: React.FC = () => {
                   <FileSpreadsheet className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Ekspor Duplikat Format Excel Resmi Sekolah
+                      Ekspor Format Excel Sekolah & Riwayat Perubahan
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Pilih format sekolah dari Admin, sesuaikan sumber nilai non-tes (praktik, lain-lain, atau kehadiran), dan unduh salinan Excel utuh tanpa mengubah file patokan maupun rumus aslinya.
+                      Pilih format Excel resmi sekolah, atur sumber nilai non-tes, unduh salinan utuh tanpa merusak rumus asli, serta pantau riwayat login dan undo perubahan data kapan saja.
                     </p>
                   </div>
                 </div>
@@ -212,7 +212,7 @@ export const LoginView: React.FC = () => {
               </button>
 
               <p className="mt-3 text-xs text-slate-500 dark:text-slate-400 text-center">
-                Akses terbatas untuk Administrator dan Guru Pengampu yang telah didaftarkan manual oleh Admin.
+                Akses terbatas untuk Administrator, Operator Data Induk, dan Guru Pengampu yang terdaftar di sistem.
               </p>
             </div>
           </div>

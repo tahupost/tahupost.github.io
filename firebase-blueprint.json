@@ -22,7 +22,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "guru"]
+          "enum": ["admin", "guru", "operator"]
         },
         "active": {
           "type": "boolean"
@@ -1032,7 +1032,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "guru"]
+          "enum": ["admin", "guru", "operator"]
         },
         "provider": {
           "type": "string",
@@ -1077,7 +1077,7 @@
         },
         "actorRole": {
           "type": "string",
-          "enum": ["admin", "guru"]
+          "enum": ["admin", "guru", "operator"]
         },
         "action": {
           "type": "string",

@@ -15,7 +15,7 @@ import {
   removeStaffAccount,
   upsertStaffAccount,
 } from '../services/academicService';
-import { FIELD_LIMITS, SchoolClass, StaffAccount } from '../types/academic';
+import { FIELD_LIMITS, SchoolClass, StaffAccount, StaffRole } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
@@ -39,7 +39,7 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [nip, setNip] = useState('');
-  const [role, setRole] = useState<'admin' | 'guru'>('guru');
+  const [role, setRole] = useState<StaffRole>('guru');
   const [active, setActive] = useState(true);
   const [canAccessAllClasses, setCanAccessAllClasses] = useState(true);
   const [allowedClassIds, setAllowedClassIds] = useState<string[]>([]);
@@ -127,25 +127,31 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
 
   const handleDelete = (acc: StaffAccount) => {
     if (acc.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) return;
-    requestDelete({
-      key: `account:${acc.id}`,
-      title: 'Menghapus Akun Pengguna',
-      targetLabel: `${acc.displayName} (${acc.email})`,
-      description: `Peran: ${acc.role === 'admin' ? 'Administrator' : 'Guru Pengampu'}. Akses masuk akun ini akan dicabut.`,
-      onConfirm: async () => {
-        await removeStaffAccount(acc.id);
-        await loadAccounts();
-      },
-    });
-  };
+      const roleLabel =
+        acc.role === 'admin'
+          ? 'Administrator'
+          : acc.role === 'operator'
+            ? 'Operator Data Induk'
+            : 'Guru Pengampu';
+      requestDelete({
+        key: `account:${acc.id}`,
+        title: 'Menghapus Akun Pengguna',
+        targetLabel: `${acc.displayName} (${acc.email})`,
+        description: `Peran: ${roleLabel}. Akses masuk akun ini akan dicabut.`,
+        onConfirm: async () => {
+          await removeStaffAccount(acc.id);
+          await loadAccounts();
+        },
+      });
+    };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            Manajemen Akun Admin & Guru Pengampu
-          </h2>
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
+              Manajemen Akun Admin, Operator & Guru Pengampu
+            </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Hanya akun Google yang didaftarkan di sini yang dapat masuk ke sistem penilaian dan daftar hadir.
           </p>
@@ -225,14 +231,24 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                             className={`w-3.5 h-3.5 ${
                               acc.role === 'admin'
                                 ? 'text-teal-600 dark:text-teal-400'
-                                : 'text-sky-600 dark:text-sky-400'
+                                : acc.role === 'operator'
+                                  ? 'text-indigo-600 dark:text-indigo-400'
+                                  : 'text-sky-600 dark:text-sky-400'
                             }`}
                           />
-                          {acc.role === 'admin' ? 'Administrator' : 'Guru Pengampu'}
+                          {acc.role === 'admin'
+                            ? 'Administrator'
+                            : acc.role === 'operator'
+                              ? 'Operator Data Induk'
+                              : 'Guru Pengampu'}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
-                        {acc.role === 'admin' ? 'Semua Kelas & Mapel' : 'Kelas & Mapel Sendiri'}
+                        {acc.role === 'admin'
+                          ? 'Semua Kelas & Mapel'
+                          : acc.role === 'operator'
+                            ? 'Data Induk + Kelas Sendiri'
+                            : 'Kelas & Mapel Sendiri'}
                       </td>
                       <td className="py-3.5 px-4">
                         {acc.active ? (
@@ -362,9 +378,10 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                     ariaLabel="Peran Pengguna"
                     variant="subtle"
                     value={role}
-                    onChange={(val) => setRole(val as 'admin' | 'guru')}
+                    onChange={(val) => setRole(val as StaffRole)}
                     options={[
                       { value: 'guru', label: 'Guru Pengampu' },
+                      { value: 'operator', label: 'Operator Data Induk' },
                       { value: 'admin', label: 'Administrator' },
                     ]}
                   />
@@ -390,6 +407,14 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                 <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Guru pengampu hanya dapat mengakses dan mengelola kelas serta mata pelajaran yang ditambahkan sendiri.
+                  </p>
+                </div>
+              )}
+
+              {role === 'operator' && (
+                <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+                  <p className="text-xs text-indigo-700 dark:text-indigo-300 leading-relaxed">
+                    Operator hanya khusus mengelola Data Induk sekolah (kelas induk, mata pelajaran, daftar siswa, naik kelas, dan aturan gabung siswa), serta ruang kerja kelas &amp; mapel miliknya sendiri. Menu khusus Admin tidak dapat diakses.
                   </p>
                 </div>
               )}

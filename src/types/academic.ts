@@ -1,4 +1,4 @@
-export type StaffRole = 'admin' | 'guru';
+export type StaffRole = 'admin' | 'guru' | 'operator';
 
 export interface StaffAccount {
   id: string; // normalized lowercase email
@@ -508,6 +508,52 @@ export function createClientId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   const ts = Date.now().toString(36);
   return `${prefix}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function normalizeCompositeSegment(val?: string | null): string {
+  return (val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function toAsciiSlug(val?: string | null, maxLen = 28): string {
+  const cleaned = (val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned.slice(0, maxLen).replace(/-+$/g, '');
+}
+
+/**
+ * Generates a deterministic, Firestore-safe document ID (<= 128 chars, [a-zA-Z0-9_-])
+ * from normalized composite keys using two independent 32-bit FNV-1a hashes (64-bit hex).
+ */
+export function buildDeterministicDocId(
+  prefix: string,
+  parts: Array<string | null | undefined>,
+  labelHint?: string,
+): string {
+  const canonical = parts.map((p) => normalizeCompositeSegment(p)).join('::');
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < canonical.length; i += 1) {
+    const ch = canonical.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex1 = (h1 >>> 0).toString(36).padStart(7, '0');
+  const hex2 = (h2 >>> 0).toString(36).padStart(7, '0');
+  const safePrefix = toAsciiSlug(prefix, 12) || 'doc';
+  const hintSlug = toAsciiSlug(labelHint, 24);
+  const raw = hintSlug
+    ? `${safePrefix}_${hintSlug}_${hex1}${hex2}`
+    : `${safePrefix}_${hex1}${hex2}`;
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
 }
 
 const INDONESIAN_DAYS = [

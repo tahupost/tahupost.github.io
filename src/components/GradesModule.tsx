@@ -8,7 +8,6 @@ import {
   FileText,
   FolderPlus,
   Info,
-  Lock,
   Plus,
   Save,
   Search,
@@ -80,7 +79,7 @@ export const GradesModule: React.FC<Props> = ({
   const tableScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(tableScrollRef);
   const adaptiveNameTier = useAdaptiveNameTier();
-  const { activeCell, selectCell } = useTableCrosshair();
+  const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
   const [viewMode, setViewMode] = useState<'table' | 'quick'>('table');
   const [searchQuery, setSearchQuery] = useState('');
   const [draftGrades, setDraftGrades] = useState<Record<string, Record<string, number | null>>>({});
@@ -131,6 +130,17 @@ export const GradesModule: React.FC<Props> = ({
   const [modalScoresDraft, setModalScoresDraft] = useState<Record<string, string>>({});
   const [modalSearch, setModalSearch] = useState('');
   const [savingModalScores, setSavingModalScores] = useState(false);
+  const [cellActionPopupOpen, setCellActionPopupOpen] = useState(false);
+
+  const handleSelectTableCell = (row: number, col: number) => {
+    selectCell(row, col, false);
+    setCellActionPopupOpen(true);
+  };
+
+  const closeCellActionPopup = () => {
+    setCellActionPopupOpen(false);
+    setActiveCell(null);
+  };
 
   useEffect(() => {
     setDraftGrades(grades);
@@ -364,7 +374,7 @@ export const GradesModule: React.FC<Props> = ({
   // Chapter Modal Handlers
   const openAddChapter = () => {
     setEditingChapter(null);
-    setChapterTitle(`BAB ${chapters.length + 1}: `);
+    setChapterTitle(`Bab ${chapters.length + 1}: `);
     setChapterObjective('');
     setChapterModalOpen(true);
   };
@@ -400,9 +410,9 @@ export const GradesModule: React.FC<Props> = ({
     const actCount = chapterActivitiesMap[ch.id]?.length || 0;
     requestDelete({
       key: `chapter:${targetClassId}:${targetSubjectId}:${ch.id}`,
-      title: 'Menghapus BAB Pembelajaran',
+      title: 'Menghapus Bab Pembelajaran',
       targetLabel: ch.title,
-      description: `Mata Pelajaran ${subject.name} · ${actCount} aktivitas penilaian di dalam BAB ini ikut terhapus.`,
+      description: `Mata Pelajaran ${subject.name} · ${actCount} aktivitas penilaian di dalam Bab ini ikut terhapus.`,
       onConfirm: async () => {
         await deleteChapter(targetClassId, targetSubjectId, ch.id);
         await onReload();
@@ -597,7 +607,7 @@ export const GradesModule: React.FC<Props> = ({
             className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
           >
             <FolderPlus className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-            Tambah BAB
+            Tambah Bab
           </button>
 
           <button
@@ -634,7 +644,7 @@ export const GradesModule: React.FC<Props> = ({
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
               <Target className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              Struktur BAB & Tujuan Pembelajaran ({chapters.length} BAB)
+              Struktur Bab & Tujuan Pembelajaran ({chapters.length} Bab)
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -655,7 +665,7 @@ export const GradesModule: React.FC<Props> = ({
                           type="button"
                           onClick={() => openEditChapter(ch)}
                           className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                          title="Edit BAB"
+                          title="Edit Bab"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -663,7 +673,7 @@ export const GradesModule: React.FC<Props> = ({
                           type="button"
                           onClick={() => handleDeleteChapter(ch)}
                           className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          title="Hapus BAB"
+                          title="Hapus Bab"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -810,7 +820,7 @@ export const GradesModule: React.FC<Props> = ({
             Belum ada kolom penilaian
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
-            Mulai dengan menambahkan BAB dan Aktivitas Pembelajaran, atau tambahkan kolom Mid Semester / Semester.
+            Mulai dengan menambahkan Bab dan Aktivitas Pembelajaran, atau tambahkan kolom Mid Semester / Semester.
           </p>
           <button
             type="button"
@@ -818,7 +828,7 @@ export const GradesModule: React.FC<Props> = ({
             className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Buat BAB Pertama
+            Buat Bab Pertama
           </button>
         </div>
       ) : viewMode === 'quick' ? (
@@ -897,58 +907,9 @@ export const GradesModule: React.FC<Props> = ({
       ) : (
         /* Full Grouped Spreadsheet Gradebook Table (Read-Only Protected) */
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 min-w-0">
-              <Lock className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-              {selectedTableContext ? (
-                <span className="truncate">
-                  Terpilih: <strong className="text-slate-900 dark:text-slate-100">{selectedTableContext.student.name}</strong>
-                  {selectedTableContext.activity ? (
-                    <>
-                      {' · '}
-                      <span className="text-teal-700 dark:text-teal-400 font-semibold">
-                        {selectedTableContext.activity.title}
-                      </span>
-                      {' ('}
-                      <span className="font-mono font-bold">
-                        {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
-                      </span>
-                      {')'}
-                    </>
-                  ) : null}
-                </span>
-              ) : (
-                <span>
-                  Tabel rekap terkunci agar aman dari salah sentuh. Klik sel atau tombol <strong>Edit Nilai</strong> pada kolom untuk mengubah nilai.
-                </span>
-              )}
-            </div>
-            {selectedTableContext && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {selectedTableContext.activity && (
-                  <button
-                    type="button"
-                    onClick={() => openActivityScoreEditor(selectedTableContext.activity!)}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Edit Nilai Kolom Ini
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => openStudentScoreEditor(selectedTableContext.student)}
-                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-                  Edit Semua Nilai Siswa
-                </button>
-              </div>
-            )}
-          </div>
           <div
             ref={tableScrollRef}
-            className="overflow-auto max-h-[max(16rem,calc(100dvh-8.5rem))] lg:max-h-[max(18rem,calc(100dvh-5.5rem))] academic-scroll"
+            className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
           >
             <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -1072,7 +1033,7 @@ export const GradesModule: React.FC<Props> = ({
                         <th
                           className={`py-2 px-2.5 min-w-[82px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + chActs.length))}`}
                         >
-                          Rata BAB
+                          Rata Bab
                         </th>
                         <th
                           className={`py-2 px-2.5 min-w-[105px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + chActs.length + 1))}`}
@@ -1194,13 +1155,13 @@ export const GradesModule: React.FC<Props> = ({
                       className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                     >
                       <td
-                        onClick={() => selectCell(idx, 0, true)}
+                        onClick={() => handleSelectTableCell(idx, 0)}
                         className={`hidden sm:table-cell sticky left-0 z-10 py-2 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
                       >
                         {idx + 1}
                       </td>
                       <td
-                        onClick={() => selectCell(idx, 1, true)}
+                        onClick={() => handleSelectTableCell(idx, 1)}
                         className={`sticky left-0 sm:left-[40px] z-10 py-2 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
                       >
                         <p
@@ -1226,7 +1187,7 @@ export const GradesModule: React.FC<Props> = ({
                               return (
                                 <td
                                   key={act.id}
-                                  onClick={() => selectCell(idx, colIdx, true)}
+                                  onClick={() => handleSelectTableCell(idx, colIdx)}
                                   className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
                                   <span
@@ -1244,13 +1205,13 @@ export const GradesModule: React.FC<Props> = ({
                               );
                             })}
                             <td
-                              onClick={() => selectCell(idx, chStart + chActs.length, true)}
+                              onClick={() => handleSelectTableCell(idx, chStart + chActs.length)}
                               className={`py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length))}`}
                             >
                               {chAvg !== null ? chAvg : '-'}
                             </td>
                             <td
-                              onClick={() => selectCell(idx, chStart + chActs.length + 1, true)}
+                              onClick={() => handleSelectTableCell(idx, chStart + chActs.length + 1)}
                               className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length + 1))}`}
                             >
                               {renderKetuntasan(chAvg)}
@@ -1265,7 +1226,7 @@ export const GradesModule: React.FC<Props> = ({
                         return (
                           <td
                             key={act.id}
-                            onClick={() => selectCell(idx, colIdx, true)}
+                            onClick={() => handleSelectTableCell(idx, colIdx)}
                             className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-sky-50/20 dark:bg-sky-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
                             <span
@@ -1289,7 +1250,7 @@ export const GradesModule: React.FC<Props> = ({
                         return (
                           <td
                             key={act.id}
-                            onClick={() => selectCell(idx, colIdx, true)}
+                            onClick={() => handleSelectTableCell(idx, colIdx)}
                             className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-indigo-50/20 dark:bg-indigo-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
                             <span
@@ -1308,13 +1269,13 @@ export const GradesModule: React.FC<Props> = ({
                       })}
 
                       <td
-                        onClick={() => selectCell(idx, colRanges.recapStart, true)}
+                        onClick={() => handleSelectTableCell(idx, colRanges.recapStart)}
                         className={`py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.recapStart))}`}
                       >
                         {dailyAvg !== null ? dailyAvg : '-'}
                       </td>
                       <td
-                        onClick={() => selectCell(idx, colRanges.recapStart + 1, true)}
+                        onClick={() => handleSelectTableCell(idx, colRanges.recapStart + 1)}
                         className={`py-2 px-2.5 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.recapStart + 1))}`}
                       >
                         {renderKetuntasan(dailyAvg)}
@@ -1340,7 +1301,7 @@ export const GradesModule: React.FC<Props> = ({
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold font-display">
-                {editingChapter ? 'Edit BAB & Tujuan Pembelajaran' : 'Tambah BAB Baru'}
+                {editingChapter ? 'Edit Bab & Tujuan Pembelajaran' : 'Tambah Bab Baru'}
               </h3>
               <button
                 type="button"
@@ -1352,20 +1313,20 @@ export const GradesModule: React.FC<Props> = ({
             </div>
             <form onSubmit={handleSaveChapter} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold mb-1.5">Nama BAB</label>
+                <label className="block text-xs font-semibold mb-1.5">Nama Bab</label>
                 <input
                   type="text"
                   required
                   maxLength={FIELD_LIMITS.chapterTitleMax}
                   value={chapterTitle}
                   onChange={(e) => setChapterTitle(e.target.value)}
-                  placeholder="Contoh: BAB 1: Aljabar Linear"
+                  placeholder="Contoh: Bab 1: Aljabar Linear"
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1.5">
-                  Tujuan Pembelajaran BAB
+                  Tujuan Pembelajaran Bab
                 </label>
                 <textarea
                   rows={4}
@@ -1392,7 +1353,7 @@ export const GradesModule: React.FC<Props> = ({
                   disabled={savingChapter}
                   className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
                 >
-                  {savingChapter ? 'Menyimpan...' : 'Simpan BAB'}
+                  {savingChapter ? 'Menyimpan...' : 'Simpan Bab'}
                 </button>
               </div>
             </form>
@@ -1431,12 +1392,12 @@ export const GradesModule: React.FC<Props> = ({
             <form onSubmit={handleSaveActivity} className="space-y-4">
               {actCategory === 'chapter_activity' && (
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">Pilih BAB</label>
+                  <label className="block text-xs font-semibold mb-1.5">Pilih Bab</label>
                   <SeamlessSelect
-                    ariaLabel="Pilih BAB"
+                    ariaLabel="Pilih Bab"
                     value={actChapterId}
                     onChange={setActChapterId}
-                    placeholder="Pilih BAB"
+                    placeholder="Pilih Bab"
                     options={chapters.map((ch) => ({
                       value: ch.id,
                       label: ch.title,
@@ -1617,7 +1578,7 @@ export const GradesModule: React.FC<Props> = ({
               if (tpList.length === 0) {
                 return (
                   <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Belum ada tujuan pembelajaran yang dicatat untuk BAB ini.
+                    Belum ada tujuan pembelajaran yang dicatat untuk Bab ini.
                   </p>
                 );
               }
@@ -1712,7 +1673,7 @@ export const GradesModule: React.FC<Props> = ({
             ? 'Mid Semester (UTS)'
             : detailModalActivity.category === 'semester'
               ? 'Semester (UAS)'
-              : 'Aktivitas Pembelajaran BAB';
+              : 'Aktivitas Pembelajaran Bab';
 
         return (
           <div
@@ -1775,7 +1736,7 @@ export const GradesModule: React.FC<Props> = ({
                       </ol>
                     ) : (
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Tujuan pembelajaran BAB belum diisi.
+                        Tujuan pembelajaran Bab belum diisi.
                       </p>
                     )}
                   </div>
@@ -1885,7 +1846,7 @@ export const GradesModule: React.FC<Props> = ({
                     type="text"
                     value={modalSearch}
                     onChange={(e) => setModalSearch(e.target.value)}
-                    placeholder="Cari siswa di dalam ruang edit..."
+                    placeholder="Cari nama atau NIS siswa..."
                     className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                   />
                 </div>
@@ -2130,6 +2091,122 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Info & Aksi Sel Nilai Terpilih */}
+      {cellActionPopupOpen && selectedTableContext && (
+        <div
+          data-popup-overlay="true"
+          onClick={closeCellActionPopup}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center shrink-0">
+                  <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                    Informasi Sel Penilaian
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {subject.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeCellActionPopup}
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                aria-label="Tutup informasi sel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
+                <div className="text-right min-w-0">
+                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {selectedTableContext.student.name}
+                  </p>
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    NIS: {selectedTableContext.student.nis || '-'}
+                  </p>
+                </div>
+              </div>
+
+              {selectedTableContext.activity ? (
+                <>
+                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                    <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
+                    <div className="text-right min-w-0">
+                      <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
+                        {selectedTableContext.activity.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {selectedTableContext.activity.category === 'mid_semester'
+                          ? 'Mid Semester (UTS)'
+                          : selectedTableContext.activity.category === 'semester'
+                            ? 'Semester (UAS)'
+                            : selectedTableContext.activity.activityType === 'Lain-lain' &&
+                                selectedTableContext.activity.customTypeLabel
+                              ? selectedTableContext.activity.customTypeLabel
+                              : selectedTableContext.activity.activityType}{' '}
+                        · {formatShortDateId(selectedTableContext.activity.date)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
+                    <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
+                      {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
+                  Sel ringkasan atau identitas siswa dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:justify-end gap-2 pt-1">
+              {selectedTableContext.activity && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetAct = selectedTableContext.activity!;
+                    closeCellActionPopup();
+                    openActivityScoreEditor(targetAct);
+                  }}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <Edit3 className="w-4 h-4" />
+                  Edit Nilai Kolom Ini
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const targetStudent = selectedTableContext.student;
+                  closeCellActionPopup();
+                  openStudentScoreEditor(targetStudent);
+                }}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                Edit Semua Nilai Siswa
+              </button>
+            </div>
           </div>
         </div>
       )}

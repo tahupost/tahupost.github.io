@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ClassCreatorInfo,
   GradeXMergeEntry,
   bulkImportStudents,
   deleteSchoolClass,
@@ -39,6 +40,7 @@ import {
   formatAcademicYearWithSemester,
   formatAdaptiveStudentName,
   getDefaultAcademicPeriod,
+  isGeneralMajorClass,
   isGradeXClass,
 } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
@@ -67,7 +69,9 @@ interface Props {
   masterClasses: MasterClass[];
   masterStudents: MasterStudent[];
   isAdmin: boolean;
+  canManageMasterData?: boolean;
   canCreateClass: boolean;
+  creatorDisplayMap?: Record<string, ClassCreatorInfo>;
   currentUserUid: string;
   currentUserEmail: string;
   currentUserName: string;
@@ -78,6 +82,7 @@ interface Props {
   onOpenMasterDashboard?: (
     tab?: 'classes' | 'subjects' | 'students' | 'merge',
   ) => void;
+  onOpenAllTeacherClasses?: () => void;
 }
 
 interface MergeCandidateGroup {
@@ -114,7 +119,9 @@ export const ClassSubjectManager: React.FC<Props> = ({
   masterClasses,
   masterStudents,
   isAdmin,
+  canManageMasterData,
   canCreateClass,
+  creatorDisplayMap,
   currentUserUid,
   currentUserEmail,
   currentUserName,
@@ -123,6 +130,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   onSelectClassAndSubject,
   onReloadSubjectData,
   onOpenMasterDashboard,
+  onOpenAllTeacherClasses,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -190,7 +198,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
     return map;
   }, [masterClasses]);
   const activeMasterClasses = useMemo(
-    () => masterClasses.filter((mc) => mc.active !== false),
+    () => masterClasses.filter((mc) => mc.active !== false && !isGeneralMajorClass(mc)),
     [masterClasses],
   );
   const activeMasterMajors = useMemo(
@@ -209,6 +217,50 @@ export const ClassSubjectManager: React.FC<Props> = ({
     });
     return map;
   }, [masterMajors]);
+
+  const getClassCreatorLabel = (cls: SchoolClass): string => {
+    const info = cls.createdBy ? creatorDisplayMap?.[cls.createdBy] : undefined;
+    if (info?.name) return info.name;
+    if (currentUserUid && cls.createdBy === currentUserUid) {
+      return currentUserName || currentUserEmail || 'Anda';
+    }
+    if (cls.id === selectedClassId) {
+      const matchedSub = subjects.find(
+        (sub) => sub.createdBy === cls.createdBy && (sub.teacherName || sub.teacherEmail),
+      );
+      if (matchedSub) return matchedSub.teacherName || matchedSub.teacherEmail;
+    }
+    return cls.createdBy ? `Pengguna (${cls.createdBy.slice(0, 6)}...)` : '';
+  };
+
+  const getClassTimestampMs = (ts: unknown): number => {
+    if (!ts) return 0;
+    try {
+      if (typeof ts === 'object' && ts !== null && 'toMillis' in ts) {
+        return (ts as { toMillis: () => number }).toMillis();
+      }
+      if (typeof ts === 'object' && ts !== null && 'toDate' in ts) {
+        return (ts as { toDate: () => Date }).toDate().getTime();
+      }
+      if (ts instanceof Date) return ts.getTime();
+      if (typeof ts === 'number') return ts;
+    } catch {
+      return 0;
+    }
+    return 0;
+  };
+
+  const displayedClasses = useMemo(() => {
+    if (!isAdmin) return classes;
+    return [...classes]
+      .sort((a, b) => {
+        const ta = getClassTimestampMs(a.createdAt) || getClassTimestampMs(a.updatedAt);
+        const tb = getClassTimestampMs(b.createdAt) || getClassTimestampMs(b.updatedAt);
+        if (tb !== ta) return tb - ta;
+        return a.name.localeCompare(b.name, 'id');
+      })
+      .slice(0, 5);
+  }, [classes, isAdmin]);
 
   // ==================== WORKSPACE CLASS HANDLERS ====================
   const applyMasterClassSelection = (mcId: string) => {
@@ -644,7 +696,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
       setMergeModalOpen(false);
       setMergeSuccessMsg(
-        `Berhasil menyatukan ${checkedEntries.length} jurusan ke "${mergeTargetClassName.trim() || targetEntry.classObj.name}" (${result.mergedChapters} BAB, ${result.mergedActivities} aktivitas, ${result.mergedGradeRecords} data nilai siswa, ${result.mergedAttendanceSessions} pertemuan hadir).`,
+        `Berhasil menyatukan ${checkedEntries.length} jurusan ke "${mergeTargetClassName.trim() || targetEntry.classObj.name}" (${result.mergedChapters} Bab, ${result.mergedActivities} aktivitas, ${result.mergedGradeRecords} data nilai siswa, ${result.mergedAttendanceSessions} pertemuan hadir).`,
       );
       await onReloadClasses();
       onSelectClassAndSubject?.(result.targetClassId, result.targetSubjectId);
@@ -694,7 +746,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
             </button>
           )}
 
-          {isAdmin && onOpenMasterDashboard && (
+          {(canManageMasterData ?? isAdmin) && onOpenMasterDashboard && (
             <button
               type="button"
               onClick={() => onOpenMasterDashboard('classes')}
@@ -738,12 +790,23 @@ export const ClassSubjectManager: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Class Directory */}
           <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-            <div className="flex items-center justify-between px-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2 px-2 pb-3 border-b border-slate-100 dark:border-slate-800">
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Daftar Kelas ({classes.length})
+                {isAdmin
+                  ? `Kelas Terbaru (${displayedClasses.length}/${classes.length})`
+                  : `Daftar Kelas (${classes.length})`}
               </span>
+              {isAdmin && onOpenAllTeacherClasses && (
+                <button
+                  type="button"
+                  onClick={onOpenAllTeacherClasses}
+                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
+                >
+                  Lihat Semua
+                </button>
+              )}
             </div>
-            {classes.length === 0 ? (
+            {displayedClasses.length === 0 ? (
               <div className="py-10 px-4 text-center">
                 <Layers className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -757,7 +820,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
               </div>
             ) : (
               <div className="mt-3 space-y-1.5">
-                {classes.map((cls) => {
+                {displayedClasses.map((cls) => {
                   const isSelected = cls.id === selectedClassId;
                   return (
                     <div
@@ -786,6 +849,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
                           {formatAcademicYearWithSemester(cls.academicYear, cls.semester)}
                           {cls.majorName ? ` · ${cls.majorName}` : ''}
                         </p>
+                        {isAdmin && (
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                            Ditambahkan oleh:{' '}
+                            <span className="font-semibold text-teal-700 dark:text-teal-400">
+                              {getClassCreatorLabel(cls)}
+                            </span>
+                          </p>
+                        )}
                       </button>
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
@@ -834,6 +905,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     <h3 className="text-lg font-bold font-display text-slate-900 dark:text-slate-100">
                       {selectedClass.name}
                     </h3>
+                    {isAdmin && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Ditambahkan oleh:{' '}
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          {getClassCreatorLabel(selectedClass)}
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   {/* Segmented Control */}
@@ -956,7 +1035,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       </div>
 
                       {studentRosterInfo.source === 'master' ? (
-                        isAdmin && onOpenMasterDashboard && (
+                        (canManageMasterData ?? isAdmin) && onOpenMasterDashboard && (
                           <button
                             type="button"
                             onClick={() => onOpenMasterDashboard('students')}
@@ -1003,7 +1082,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     ) : (
                       <div
                         ref={tableScrollRef}
-                        className="overflow-auto max-h-[max(16rem,calc(100dvh-8.5rem))] lg:max-h-[max(18rem,calc(100dvh-5.5rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
+                        className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
                       >
                         <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                           <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
@@ -1600,7 +1679,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
             </div>
 
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
-              Satukan siswa, seluruh BAB, aktivitas penilaian, nilai siswa, dan daftar hadir dari 2 atau lebih jurusan Kelas X yang diampu oleh guru dan mata pelajaran yang sama.
+              Satukan siswa, seluruh Bab, aktivitas penilaian, nilai siswa, dan daftar hadir dari 2 atau lebih jurusan Kelas X yang diampu oleh guru dan mata pelajaran yang sama.
             </p>
 
             {loadingMergeCandidates ? (

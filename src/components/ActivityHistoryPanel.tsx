@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   History,
   LogIn,
@@ -56,7 +58,7 @@ const ENTITY_LABELS: Record<DataChangeEntityType, string> = {
   schoolClass: 'Kelas',
   subject: 'Mata Pelajaran',
   student: 'Siswa Kelas',
-  chapter: 'BAB / TP',
+  chapter: 'Bab / TP',
   activity: 'Aktivitas Nilai',
   studentGrades: 'Nilai Siswa',
   attendanceSession: 'Kehadiran',
@@ -86,6 +88,10 @@ function formatTimestampId(ts: unknown): string {
   }
 }
 
+const HISTORY_ITEMS_PER_PAGE = 10;
+const MAX_CHANGE_LOGS = 50;
+const MAX_LOGIN_LOGS = 10;
+
 export const ActivityHistoryPanel: React.FC<Props> = ({
   isAdmin,
   onReloadAfterUndo,
@@ -98,6 +104,8 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
   const [feedback, setFeedback] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFilter, setActionFilter] = useState<'all' | DataChangeAction>('all');
+  const [changePage, setChangePage] = useState(1);
+  const [loginPage, setLoginPage] = useState(1);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [confirmUndoLog, setConfirmUndoLog] = useState<DataChangeLog | null>(null);
 
@@ -106,11 +114,11 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
     setError('');
     try {
       const [changes, logins] = await Promise.all([
-        listChangeLogs(isAdmin, 160),
-        listLoginLogs(isAdmin, 160),
+        listChangeLogs(isAdmin, MAX_CHANGE_LOGS),
+        listLoginLogs(isAdmin, MAX_LOGIN_LOGS),
       ]);
-      setChangeLogs(changes);
-      setLoginLogs(logins);
+      setChangeLogs(changes.slice(0, MAX_CHANGE_LOGS));
+      setLoginLogs(logins.slice(0, MAX_LOGIN_LOGS));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Gagal memuat riwayat aktivitas.',
@@ -150,6 +158,31 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
         log.role.toLowerCase().includes(q),
     );
   }, [loginLogs, searchQuery]);
+
+  useEffect(() => {
+    setChangePage(1);
+    setLoginPage(1);
+  }, [searchQuery, actionFilter]);
+
+  const changeTotalPages = Math.max(
+    1,
+    Math.ceil(filteredChangeLogs.length / HISTORY_ITEMS_PER_PAGE),
+  );
+  const safeChangePage = Math.min(changePage, changeTotalPages);
+  const paginatedChangeLogs = useMemo(() => {
+    const start = (safeChangePage - 1) * HISTORY_ITEMS_PER_PAGE;
+    return filteredChangeLogs.slice(start, start + HISTORY_ITEMS_PER_PAGE);
+  }, [filteredChangeLogs, safeChangePage]);
+
+  const loginTotalPages = Math.max(
+    1,
+    Math.ceil(filteredLoginLogs.length / HISTORY_ITEMS_PER_PAGE),
+  );
+  const safeLoginPage = Math.min(loginPage, loginTotalPages);
+  const paginatedLoginLogs = useMemo(() => {
+    const start = (safeLoginPage - 1) * HISTORY_ITEMS_PER_PAGE;
+    return filteredLoginLogs.slice(start, start + HISTORY_ITEMS_PER_PAGE);
+  }, [filteredLoginLogs, safeLoginPage]);
 
   const handleConfirmUndo = async () => {
     if (!confirmUndoLog) return;
@@ -292,84 +325,131 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredChangeLogs.map((log) => {
-                const actionMeta = ACTION_LABELS[log.action] || ACTION_LABELS.update;
-                const entityLabel = ENTITY_LABELS[log.entityType] || log.entityType;
-                const isBusy = undoingId === log.id;
-                return (
-                  <div
-                    key={log.id}
-                    className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                      log.undone
-                        ? 'bg-slate-50/70 dark:bg-slate-950/40 opacity-75'
-                        : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
-                    }`}
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border ${actionMeta.badge}`}
-                        >
-                          {actionMeta.label}
-                        </span>
-                        <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                          {entityLabel}
-                        </span>
-                        {log.undone && (
-                          <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
-                            Sudah Di-undo
+            <>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {paginatedChangeLogs.map((log) => {
+                  const actionMeta = ACTION_LABELS[log.action] || ACTION_LABELS.update;
+                  const entityLabel = ENTITY_LABELS[log.entityType] || log.entityType;
+                  const isBusy = undoingId === log.id;
+                  return (
+                    <div
+                      key={log.id}
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                        log.undone
+                          ? 'bg-slate-50/70 dark:bg-slate-950/40 opacity-75'
+                          : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border ${actionMeta.badge}`}
+                          >
+                            {actionMeta.label}
                           </span>
-                        )}
-                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {log.entityLabel}
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {log.summary}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {formatTimestampId(log.createdAt)}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          {log.actorRole === 'admin' ? (
-                            <Shield className="w-3 h-3 text-teal-600" />
-                          ) : (
-                            <User className="w-3 h-3" />
+                          <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                            {entityLabel}
+                          </span>
+                          {log.undone && (
+                            <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                              Sudah Di-undo
+                            </span>
                           )}
-                          {log.actorName} ({log.actorEmail})
-                        </span>
-                        {log.batchItems.length > 0 && (
-                          <span className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-                            {log.batchItems.length} item terdampak
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {log.entityLabel}
                           </span>
-                        )}
+                        </div>
+
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {log.summary}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {formatTimestampId(log.createdAt)}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            {log.actorRole === 'admin' ? (
+                              <Shield className="w-3 h-3 text-teal-600" />
+                            ) : (
+                              <User className="w-3 h-3" />
+                            )}
+                            {log.actorName} ({log.actorEmail})
+                          </span>
+                          {log.batchItems.length > 0 && (
+                            <span className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+                              {log.batchItems.length} item terdampak
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={log.undone || Boolean(undoingId)}
+                          onClick={() => setConfirmUndoLog(log)}
+                          className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                            log.undone
+                              ? 'border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
+                              : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer'
+                          }`}
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                          {log.undone ? 'Sudah Di-undo' : isBusy ? 'Memulihkan...' : 'Undo'}
+                        </button>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <div className="shrink-0 flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={log.undone || Boolean(undoingId)}
-                        onClick={() => setConfirmUndoLog(log)}
-                        className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                          log.undone
-                            ? 'border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
-                            : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer'
-                        }`}
-                      >
-                        <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
-                        {log.undone ? 'Sudah Di-undo' : isBusy ? 'Memulihkan...' : 'Undo'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                  {(safeChangePage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
+                  {Math.min(safeChangePage * HISTORY_ITEMS_PER_PAGE, filteredChangeLogs.length)} dari{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {filteredChangeLogs.length}
+                  </strong>{' '}
+                  riwayat (maks. {MAX_CHANGE_LOGS})
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safeChangePage <= 1}
+                    onClick={() => setChangePage((p) => Math.max(1, p - 1))}
+                    aria-label="Halaman sebelumnya"
+                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  {Array.from({ length: changeTotalPages }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setChangePage(pageNum)}
+                      className={`min-h-[30px] min-w-[30px] px-2 inline-flex items-center justify-center rounded-lg text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        pageNum === safeChangePage
+                          ? 'bg-teal-700 text-white shadow-xs'
+                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safeChangePage >= changeTotalPages}
+                    onClick={() => setChangePage((p) => Math.min(changeTotalPages, p + 1))}
+                    aria-label="Halaman berikutnya"
+                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       ) : (
@@ -386,49 +466,102 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th className="py-3 px-4 font-semibold">Waktu Login</th>
-                    <th className="py-3 px-4 font-semibold">Pengguna</th>
-                    <th className="py-3 px-4 font-semibold">Peran</th>
-                    <th className="py-3 px-4 font-semibold">Perangkat / Browser</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredLoginLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                      <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
-                        {formatTimestampId(log.createdAt)}
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-semibold text-slate-900 dark:text-slate-100">
-                          {log.displayName}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {log.email}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                            log.role === 'admin'
-                              ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                          }`}
-                        >
-                          {log.role === 'admin' ? 'Admin' : 'Guru Pengampu'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                        {log.deviceInfo || '-'}
-                      </td>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-3 px-4 font-semibold">Waktu Login</th>
+                      <th className="py-3 px-4 font-semibold">Pengguna</th>
+                      <th className="py-3 px-4 font-semibold">Peran</th>
+                      <th className="py-3 px-4 font-semibold">Perangkat / Browser</th>
                     </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {paginatedLoginLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                        <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
+                          {formatTimestampId(log.createdAt)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-slate-900 dark:text-slate-100">
+                            {log.displayName}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {log.email}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                              log.role === 'admin'
+                                ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                                : log.role === 'operator'
+                                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {log.role === 'admin'
+                              ? 'Admin'
+                              : log.role === 'operator'
+                                ? 'Operator'
+                                : 'Guru Pengampu'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                          {log.deviceInfo || '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                  {(safeLoginPage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
+                  {Math.min(safeLoginPage * HISTORY_ITEMS_PER_PAGE, filteredLoginLogs.length)} dari{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {filteredLoginLogs.length}
+                  </strong>{' '}
+                  login terbaru (maks. {MAX_LOGIN_LOGS})
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safeLoginPage <= 1}
+                    onClick={() => setLoginPage((p) => Math.max(1, p - 1))}
+                    aria-label="Halaman sebelumnya"
+                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  {Array.from({ length: loginTotalPages }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setLoginPage(pageNum)}
+                      className={`min-h-[30px] min-w-[30px] px-2 inline-flex items-center justify-center rounded-lg text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        pageNum === safeLoginPage
+                          ? 'bg-teal-700 text-white shadow-xs'
+                          : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                  <button
+                    type="button"
+                    disabled={safeLoginPage >= loginTotalPages}
+                    onClick={() => setLoginPage((p) => Math.min(loginTotalPages, p + 1))}
+                    aria-label="Halaman berikutnya"
+                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       )}

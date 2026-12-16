@@ -23,4 +23,5 @@
 11. **Immutable Field Tampering**: Staff updates `/classes/c1` attempting to overwrite `createdBy` or `createdAt`.
 12. **Oversized Payload / Type Poisoning**: Staff writes `/classes/c1/subjects/sub1/chapters/ch1` with `title` > 120 chars or `orderIndex: "not-a-number"`.
 13. **Audit & Login Log Integrity**: Staff can only create `/loginLogs/{logId}` and `/changeLogs/{logId}` attributed to their own `request.auth.uid`. Non-admin staff can only read their own logs and only flip `undone` from `false` to `true` (never forging actor fields or re-opening undone logs).
+14. **Operator Master-Data Isolation**: Active staff with `role == 'operator'` can manage Master Data (`masterMajors`, `masterSubjects`, `masterClasses`, `masterStudents`, `masterStudentMergeRules`) and their own classes/subjects, but CANNOT read/write `staffAccounts` lists, `admins`, `schoolExcelFormats`, `excelPresets`, `excelTemplates`, or other teachers' classes, logs, and login history.
 

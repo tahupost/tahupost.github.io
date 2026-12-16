@@ -121,4 +121,20 @@ export const DIRTY_DOZEN_CASES = [
     path: 'loginLogs/log_admin',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 15,
+    name: 'Operator listing staffAccounts or writing admin-only schoolExcelFormats',
+    auth: { uid: 'op1', email: 'operator@gmail.com', email_verified: true },
+    operation: 'create',
+    path: 'schoolExcelFormats/fmt_1',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 16,
+    name: 'Operator reading another teacher class workspace',
+    auth: { uid: 'op1', email: 'operator@gmail.com', email_verified: true },
+    operation: 'get',
+    path: 'classes/guru_class_1',
+    expected: 'PERMISSION_DENIED',
+  },
 ];

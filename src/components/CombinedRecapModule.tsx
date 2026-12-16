@@ -155,7 +155,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
             Rekap Gabungan Kehadiran & Nilai · {subject.name}
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Integrasi skor kehadiran, rata-rata harian per BAB, Mid Semester, sampai nilai Semester.
+            Integrasi skor kehadiran, rata-rata harian per Bab, Mid Semester, sampai nilai Semester.
           </p>
         </div>
 
@@ -309,7 +309,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div
           ref={tableScrollRef}
-          className="overflow-auto max-h-[max(16rem,calc(100dvh-8.5rem))] lg:max-h-[max(18rem,calc(100dvh-5.5rem))] academic-scroll"
+          className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
         >
           <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
             <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -345,7 +345,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5 + idx))}`}
                     title={ch.title}
                   >
-                    BAB {idx + 1}
+                    Bab {idx + 1}
                   </th>
                 ))}
                 <th

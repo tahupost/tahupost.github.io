@@ -33,6 +33,7 @@ export type AuthStatus =
   | 'connection_error'
   | 'authorized';
 export type AdminViewMode = 'admin' | 'guru';
+export type OperatorViewMode = 'operator' | 'guru';
 
 interface AuthContextValue {
   authReady: boolean;
@@ -41,8 +42,13 @@ interface AuthContextValue {
   staffProfile: StaffAccount | null;
   isAdmin: boolean;
   isActualAdmin: boolean;
+  isOperator: boolean;
+  isActualOperator: boolean;
+  canManageMasterData: boolean;
   adminViewMode: AdminViewMode;
   setAdminViewMode: (mode: AdminViewMode) => void;
+  operatorViewMode: OperatorViewMode;
+  setOperatorViewMode: (mode: OperatorViewMode) => void;
   isConfigured: boolean;
   configError: string | null;
   loginError: string | null;
@@ -57,6 +63,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 function getAdminViewModeStorageKey(email?: string | null): string {
   const norm = (email || 'default').trim().toLowerCase();
   return `siakad_admin_view_mode_${norm}`;
+}
+
+function getOperatorViewModeStorageKey(email?: string | null): string {
+  const norm = (email || 'default').trim().toLowerCase();
+  return `siakad_operator_view_mode_${norm}`;
 }
 
 async function fetchStaffDocResilient(emailLower: string) {
@@ -97,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [adminViewMode, setAdminViewModeState] = useState<AdminViewMode>('admin');
+  const [operatorViewMode, setOperatorViewModeState] = useState<OperatorViewMode>('operator');
 
   const isConfigured = isFirebaseConfigured && !firebaseInitError && Boolean(auth && db);
 
@@ -117,6 +129,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAdminViewModeState(savedMode === 'guru' ? 'guru' : 'admin');
     } catch {
       setAdminViewModeState('admin');
+    }
+    try {
+      const savedOpMode = localStorage.getItem(getOperatorViewModeStorageKey(emailLower));
+      setOperatorViewModeState(savedOpMode === 'guru' ? 'guru' : 'operator');
+    } catch {
+      setOperatorViewModeState('operator');
     }
 
     setConnectionError(null);
@@ -296,6 +314,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isActualAdmin =
     staffProfile?.role === 'admin' ||
     firebaseUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const isActualOperator = !isActualAdmin && staffProfile?.role === 'operator';
 
   const setAdminViewMode = (mode: AdminViewMode) => {
     if (!isActualAdmin) return;
@@ -308,7 +327,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const setOperatorViewMode = (mode: OperatorViewMode) => {
+    if (!isActualOperator) return;
+    setOperatorViewModeState(mode);
+    try {
+      const key = getOperatorViewModeStorageKey(staffProfile?.email || firebaseUser?.email);
+      localStorage.setItem(key, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const isAdmin = isActualAdmin && adminViewMode === 'admin';
+  const isOperator = isActualOperator && operatorViewMode === 'operator';
+  const canManageMasterData = isAdmin || isOperator;
 
   return (
     <AuthContext.Provider
@@ -319,8 +351,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         staffProfile,
         isAdmin,
         isActualAdmin,
+        isOperator,
+        isActualOperator,
+        canManageMasterData,
         adminViewMode,
         setAdminViewMode,
+        operatorViewMode,
+        setOperatorViewMode,
         isConfigured,
         configError: firebaseInitError,
         loginError,

@@ -51,6 +51,7 @@ import {
   Subject,
   UserLastContext,
   UserLoginLog,
+  buildDeterministicDocId,
   createClientId,
   parseLearningObjectives,
   stripBabPrefix,
@@ -261,22 +262,24 @@ export async function listLoginLogs(isAdminView: boolean, maxRows = 150): Promis
     // Fallback without orderBy if composite index isn't created yet
     try {
       const qFallback = isAdminView
-        ? query(collection(db, path), limit(maxRows))
-        : query(collection(db, path), where('userId', '==', requireUid()), limit(maxRows));
+        ? query(collection(db, path), limit(Math.max(maxRows, 100)))
+        : query(collection(db, path), where('userId', '==', requireUid()), limit(Math.max(maxRows, 100)));
       const snap = await getDocs(qFallback);
       const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
-      return rows.sort((a, b) => {
-        const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-        const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-        return tb - ta;
-      });
+      return rows
+        .sort((a, b) => {
+          const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          return tb - ta;
+        })
+        .slice(0, maxRows);
     } catch {
       handleFirestoreError(err, OperationType.LIST, path);
     }
   }
 }
 
-export async function listChangeLogs(isAdminView: boolean, maxRows = 150): Promise<DataChangeLog[]> {
+export async function listChangeLogs(isAdminView: boolean, maxRows = 50): Promise<DataChangeLog[]> {
   const path = 'changeLogs';
   try {
     const q = isAdminView
@@ -292,15 +295,17 @@ export async function listChangeLogs(isAdminView: boolean, maxRows = 150): Promi
   } catch (err) {
     try {
       const qFallback = isAdminView
-        ? query(collection(db, path), limit(maxRows))
-        : query(collection(db, path), where('actorUid', '==', requireUid()), limit(maxRows));
+        ? query(collection(db, path), limit(Math.max(maxRows, 100)))
+        : query(collection(db, path), where('actorUid', '==', requireUid()), limit(Math.max(maxRows, 100)));
       const snap = await getDocs(qFallback);
       const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
-      return rows.sort((a, b) => {
-        const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-        const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-        return tb - ta;
-      });
+      return rows
+        .sort((a, b) => {
+          const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          return tb - ta;
+        })
+        .slice(0, maxRows);
     } catch {
       handleFirestoreError(err, OperationType.LIST, path);
     }
@@ -326,7 +331,7 @@ export async function upsertStaffAccount(input: {
   email: string;
   displayName: string;
   nip: string;
-  role: 'admin' | 'guru';
+  role: StaffRole;
   active: boolean;
   canAccessAllClasses: boolean;
   allowedClassIds: string[];
@@ -427,14 +432,24 @@ export async function saveSchoolClass(
   skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
-  const id = input.id || createClientId('cls');
+  const normSemester: AcademicSemester = input.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const classIdentityKey =
+    (input.masterClassId || '').trim() ||
+    `${input.name.trim().toLowerCase()}|${(input.majorId || input.majorName || '').trim().toLowerCase()}`;
+  const id =
+    input.id ||
+    buildDeterministicDocId(
+      'cls',
+      [uid, classIdentityKey, input.academicYear, normSemester],
+      input.name,
+    );
   const path = `classes/${id}`;
   const ref = doc(db, 'classes', id);
 
   const payload = {
     name: input.name.trim().slice(0, FIELD_LIMITS.classNameMax),
     academicYear: input.academicYear.trim().slice(0, FIELD_LIMITS.academicYearMax),
-    semester: (input.semester === 'Genap' ? 'Genap' : 'Ganjil') as AcademicSemester,
+    semester: normSemester,
     gradeLevel: (input.gradeLevel || 'Lainnya') as GradeLevel,
     majorId: (input.majorId || '').trim().slice(0, 128),
     majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
@@ -444,11 +459,25 @@ export async function saveSchoolClass(
 
   try {
     let beforeSnapData: Record<string, unknown> | null = null;
+    let shouldUpdateExisting = Boolean(input.id);
+
     if (input.id) {
       if (!skipAudit) {
         const snap = await getDoc(ref);
         beforeSnapData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
+    } else {
+      const ownClassesSnap = await getDocs(
+        query(collection(db, 'classes'), where('createdBy', '==', uid), limit(100)),
+      );
+      const matchedExisting = ownClassesSnap.docs.find((d) => d.id === id);
+      if (matchedExisting) {
+        shouldUpdateExisting = true;
+        beforeSnapData = matchedExisting.data() as Record<string, unknown>;
+      }
+    }
+
+    if (shouldUpdateExisting) {
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
@@ -463,10 +492,10 @@ export async function saveSchoolClass(
     }
     if (!skipAudit) {
       await recordDataChange({
-        action: input.id ? 'update' : 'create',
+        action: shouldUpdateExisting ? 'update' : 'create',
         entityType: 'schoolClass',
         entityLabel: `Kelas ${payload.name}`,
-        summary: input.id
+        summary: shouldUpdateExisting
           ? `Memperbarui kelas ${payload.name} (${payload.academicYear})`
           : `Menambahkan kelas ${payload.name} (${payload.academicYear})`,
         targetCollectionPath: 'classes',
@@ -547,7 +576,17 @@ export async function saveSubject(
   skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
-  const id = input.id || createClientId('sub');
+  const subjectIdentityKey =
+    (input.masterSubjectId || '').trim() || input.name.trim().toLowerCase();
+  const teacherIdentityKey =
+    input.teacherEmail.trim().toLowerCase() || uid;
+  const id =
+    input.id ||
+    buildDeterministicDocId(
+      'sub',
+      [uid, teacherIdentityKey, classId, subjectIdentityKey],
+      input.name,
+    );
   const path = `classes/${classId}/subjects/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', id);
 
@@ -574,11 +613,29 @@ export async function saveSubject(
 
   try {
     let beforeData: Record<string, unknown> | null = null;
+    let shouldUpdateExisting = Boolean(input.id);
+
     if (input.id) {
       if (!skipAudit) {
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
+    } else {
+      const ownSubjectsSnap = await getDocs(
+        query(
+          collection(db, 'classes', classId, 'subjects'),
+          where('createdBy', '==', uid),
+          limit(100),
+        ),
+      );
+      const matchedExisting = ownSubjectsSnap.docs.find((d) => d.id === id);
+      if (matchedExisting) {
+        shouldUpdateExisting = true;
+        beforeData = matchedExisting.data() as Record<string, unknown>;
+      }
+    }
+
+    if (shouldUpdateExisting) {
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
@@ -594,10 +651,10 @@ export async function saveSubject(
     }
     if (!skipAudit) {
       await recordDataChange({
-        action: input.id ? 'update' : 'create',
+        action: shouldUpdateExisting ? 'update' : 'create',
         entityType: 'subject',
         entityLabel: `Mapel ${payload.name}`,
-        summary: input.id
+        summary: shouldUpdateExisting
           ? `Memperbarui mapel ${payload.name} (KKM ${payload.kkm})`
           : `Menambahkan mapel ${payload.name} (KKM ${payload.kkm})`,
         targetCollectionPath: `classes/${classId}/subjects`,
@@ -864,10 +921,10 @@ export async function saveChapter(
       await recordDataChange({
         action: input.id ? 'update' : 'create',
         entityType: 'chapter',
-        entityLabel: `BAB ${payload.title}`,
+        entityLabel: `Bab ${payload.title}`,
         summary: input.id
-          ? `Memperbarui BAB "${payload.title}"`
-          : `Menambahkan BAB "${payload.title}"`,
+          ? `Memperbarui Bab "${payload.title}"`
+          : `Menambahkan Bab "${payload.title}"`,
         targetCollectionPath: `classes/${classId}/subjects/${subjectId}/chapters`,
         targetDocId: id,
         beforeData,
@@ -899,8 +956,8 @@ export async function deleteChapter(
       await recordDataChange({
         action: 'delete',
         entityType: 'chapter',
-        entityLabel: `BAB ${String(beforeData.title || chapterId)}`,
-        summary: `Menghapus BAB "${String(beforeData.title || chapterId)}"`,
+        entityLabel: `Bab ${String(beforeData.title || chapterId)}`,
+        summary: `Menghapus Bab "${String(beforeData.title || chapterId)}"`,
         targetCollectionPath: `classes/${classId}/subjects/${subjectId}/chapters`,
         targetDocId: chapterId,
         beforeData,
@@ -1583,7 +1640,9 @@ export async function saveMasterMajor(
   skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
-  const id = input.id || createClientId('maj');
+  const id =
+    input.id ||
+    buildDeterministicDocId('maj', [input.code || input.name, input.name], input.code || input.name);
   const path = `masterMajors/${id}`;
   const ref = doc(db, 'masterMajors', id);
 
@@ -1595,11 +1654,10 @@ export async function saveMasterMajor(
 
   try {
     let beforeData: Record<string, unknown> | null = null;
-    if (input.id) {
-      if (!skipAudit) {
-        const snap = await getDoc(ref);
-        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
-      }
+    const snap = await getDoc(ref);
+    const shouldUpdate = Boolean(input.id) || snap.exists();
+    if (shouldUpdate && snap.exists()) {
+      beforeData = snap.data() as Record<string, unknown>;
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1682,7 +1740,7 @@ export async function saveMasterSubject(
   skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
-  const id = input.id || createClientId('msub');
+  const id = input.id || buildDeterministicDocId('msub', [input.name], input.name);
   const path = `masterSubjects/${id}`;
   const ref = doc(db, 'masterSubjects', id);
 
@@ -1695,11 +1753,10 @@ export async function saveMasterSubject(
 
   try {
     let beforeData: Record<string, unknown> | null = null;
-    if (input.id) {
-      if (!skipAudit) {
-        const snap = await getDoc(ref);
-        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
-      }
+    const snap = await getDoc(ref);
+    const shouldUpdate = Boolean(input.id) || snap.exists();
+    if (shouldUpdate && snap.exists()) {
+      beforeData = snap.data() as Record<string, unknown>;
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1789,7 +1846,13 @@ export async function saveMasterClass(
   skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
-  const id = input.id || createClientId('mcls');
+  const id =
+    input.id ||
+    buildDeterministicDocId(
+      'mcls',
+      [input.gradeLevel, input.majorId || input.majorName || 'umum', input.name],
+      input.name,
+    );
   const path = `masterClasses/${id}`;
   const ref = doc(db, 'masterClasses', id);
 
@@ -1804,11 +1867,10 @@ export async function saveMasterClass(
 
   try {
     let beforeData: Record<string, unknown> | null = null;
-    if (input.id) {
-      if (!skipAudit) {
-        const snap = await getDoc(ref);
-        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
-      }
+    const snap = await getDoc(ref);
+    const shouldUpdate = Boolean(input.id) || snap.exists();
+    if (shouldUpdate && snap.exists()) {
+      beforeData = snap.data() as Record<string, unknown>;
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -2900,6 +2962,128 @@ export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
   });
 }
 
+export interface ClassCreatorInfo {
+  name: string;
+  email?: string;
+  role?: StaffRole;
+}
 
+export async function listCreatorDisplayMap(
+  classList?: SchoolClass[],
+): Promise<Record<string, ClassCreatorInfo>> {
+  const uidMap: Record<string, ClassCreatorInfo> = {};
+  const emailToStaff: Record<string, { displayName: string; role: StaffRole }> = {};
 
+  const [staffRes, adminsRes, loginRes, changeRes] = await Promise.allSettled([
+    getDocs(query(collection(db, 'staffAccounts'), limit(100))),
+    getDocs(query(collection(db, 'admins'), limit(50))),
+    getDocs(query(collection(db, 'loginLogs'), limit(200))),
+    getDocs(query(collection(db, 'changeLogs'), limit(200))),
+  ]);
 
+  if (staffRes.status === 'fulfilled') {
+    staffRes.value.docs.forEach((d) => {
+      const data = d.data() as Partial<StaffAccount>;
+      const emailKey = (data.email || d.id || '').trim().toLowerCase();
+      if (emailKey && data.displayName) {
+        emailToStaff[emailKey] = {
+          displayName: data.displayName,
+          role: (data.role as StaffRole) || 'guru',
+        };
+      }
+    });
+  }
+
+  const registerUid = (uid: string, name?: string, email?: string, role?: StaffRole) => {
+    const cleanUid = (uid || '').trim();
+    if (!cleanUid) return;
+    const emailNorm = (email || '').trim().toLowerCase();
+    const staffInfo = emailNorm ? emailToStaff[emailNorm] : undefined;
+    const resolvedName = (staffInfo?.displayName || name || emailNorm || '').trim();
+    const resolvedRole = staffInfo?.role || role;
+    if (!uidMap[cleanUid] && (resolvedName || emailNorm)) {
+      uidMap[cleanUid] = {
+        name: resolvedName || emailNorm,
+        email: emailNorm || undefined,
+        role: resolvedRole,
+      };
+    } else if (uidMap[cleanUid] && staffInfo && uidMap[cleanUid].name !== staffInfo.displayName) {
+      uidMap[cleanUid] = {
+        name: staffInfo.displayName,
+        email: emailNorm || uidMap[cleanUid].email,
+        role: staffInfo.role,
+      };
+    }
+  };
+
+  if (adminsRes.status === 'fulfilled') {
+    adminsRes.value.docs.forEach((d) => {
+      const data = d.data() as { displayName?: string; email?: string };
+      registerUid(d.id, data.displayName, data.email, 'admin');
+    });
+  }
+
+  if (loginRes.status === 'fulfilled') {
+    loginRes.value.docs.forEach((d) => {
+      const data = d.data() as Partial<UserLoginLog>;
+      registerUid(data.userId || '', data.displayName, data.email, data.role);
+    });
+  }
+
+  if (changeRes.status === 'fulfilled') {
+    changeRes.value.docs.forEach((d) => {
+      const data = d.data() as Partial<DataChangeLog>;
+      registerUid(data.actorUid || '', data.actorName, data.actorEmail, data.actorRole);
+    });
+  }
+
+  if (classList && classList.length > 0) {
+    const missingClasses = classList
+      .filter((c) => c.createdBy && !uidMap[c.createdBy])
+      .slice(0, 15);
+    if (missingClasses.length > 0) {
+      await Promise.allSettled(
+        missingClasses.map(async (cls) => {
+          const subSnap = await getDocs(
+            query(collection(db, 'classes', cls.id, 'subjects'), limit(20)),
+          );
+          const creatorSub =
+            subSnap.docs
+              .map((d) => d.data() as Partial<Subject>)
+              .find((s) => s.createdBy === cls.createdBy && (s.teacherName || s.teacherEmail)) ||
+            subSnap.docs
+              .map((d) => d.data() as Partial<Subject>)
+              .find((s) => s.teacherName || s.teacherEmail);
+          if (creatorSub) {
+            registerUid(cls.createdBy, creatorSub.teacherName, creatorSub.teacherEmail);
+          }
+        }),
+      );
+    }
+  }
+
+  return uidMap;
+}
+
+export async function listAllClassesSubjectsMap(
+  classIds: string[],
+  isAdminUser = true,
+): Promise<Record<string, Subject[]>> {
+  const result: Record<string, Subject[]> = {};
+  const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
+  for (let i = 0; i < uniqueIds.length; i += 10) {
+    const chunk = uniqueIds.slice(i, i + 10);
+    const settled = await Promise.allSettled(
+      chunk.map(async (clsId) => ({
+        clsId,
+        subs: await listSubjects(clsId, isAdminUser),
+      })),
+    );
+    settled.forEach((res) => {
+      if (res.status === 'fulfilled') {
+        result[res.value.clsId] = res.value.subs;
+      }
+    });
+  }
+  return result;
+}

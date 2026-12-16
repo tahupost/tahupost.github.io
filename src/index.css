@@ -54,9 +54,13 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
   touch-action: none;
 }
 
-[data-popup-scroll="true"],
-[data-popup-overlay="true"] .overflow-y-auto {
+[data-popup-scroll="true"] {
   overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+[data-popup-overlay="true"] .overflow-y-auto:not([data-popup-scroll="true"]) {
+  overscroll-behavior: auto;
   touch-action: pan-y;
 }
 

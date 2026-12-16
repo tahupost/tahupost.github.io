@@ -644,18 +644,18 @@ export const AttendanceModule: React.FC<Props> = ({
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
           <div
             ref={tableScrollRef}
-            className="overflow-auto max-h-[max(16rem,calc(100dvh-8.5rem))] lg:max-h-[max(18rem,calc(100dvh-5.5rem))] academic-scroll"
+            className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
           >
             <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
                 <tr className="bg-slate-100 dark:bg-slate-800">
                   <th
-                    className={`hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
+                    className={`hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-2 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
                   >
                     No
                   </th>
                   <th
-                    className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+                    className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-2 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
                   >
                     Nama Siswa
                   </th>
@@ -665,34 +665,34 @@ export const AttendanceModule: React.FC<Props> = ({
                     return (
                       <th
                         key={sess.id}
-                        className={`py-2 px-2.5 min-w-[110px] border-r border-slate-200 dark:border-slate-700 text-center align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colIdx))}`}
+                        className={`py-1.5 px-1.5 min-w-[78px] border-r border-slate-200 dark:border-slate-700 text-center align-middle transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colIdx))}`}
                       >
-                        <div className="flex flex-col items-center gap-1">
-                          <div className="flex items-center gap-1">
-                            <span className="font-bold text-slate-900 dark:text-slate-100">
+                        <div className="flex flex-col items-center gap-0.5 leading-tight">
+                          <div className="flex items-center justify-center gap-0.5">
+                            <span className="text-[11px] font-bold text-slate-900 dark:text-slate-100 leading-none">
                               P{sess.meetingNumber}
                             </span>
                             <button
                               type="button"
                               onClick={() => openEditAttendanceForm(sess)}
-                              className="p-1 rounded-md text-teal-700 dark:text-teal-400 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 cursor-pointer"
+                              className="p-0.5 rounded text-teal-700 dark:text-teal-400 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 cursor-pointer"
                               title={`Edit Pertemuan ${sess.meetingNumber}`}
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <Edit3 className="w-3 h-3" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteSession(sess)}
-                              className="p-1 rounded-md text-rose-600 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 cursor-pointer"
+                              className="p-0.5 rounded text-rose-600 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 cursor-pointer"
                               title={`Hapus Pertemuan ${sess.meetingNumber}`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3 h-3" />
                             </button>
                           </div>
-                          <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                          <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300 leading-tight whitespace-nowrap">
                             {sess.dayName}
                           </span>
-                          <span className="text-[10px] font-mono text-slate-500">
+                          <span className="text-[9.5px] font-mono text-slate-500 dark:text-slate-400 leading-none whitespace-nowrap">
                             {formatShortDateId(sess.date)}
                           </span>
                         </div>
@@ -701,32 +701,32 @@ export const AttendanceModule: React.FC<Props> = ({
                   })}
 
                   <th
-                    className={`py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-emerald-50 dark:bg-emerald-950 w-10 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2 + sortedSessions.length))}`}
+                    className={`py-2 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-emerald-50 dark:bg-emerald-950 w-9 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2 + sortedSessions.length))}`}
                   >
                     H
                   </th>
                   <th
-                    className={`py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950 w-10 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3 + sortedSessions.length))}`}
+                    className={`py-2 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950 w-9 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3 + sortedSessions.length))}`}
                   >
                     I
                   </th>
                   <th
-                    className={`py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-amber-50 dark:bg-amber-950 w-10 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4 + sortedSessions.length))}`}
+                    className={`py-2 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-amber-50 dark:bg-amber-950 w-9 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4 + sortedSessions.length))}`}
                   >
                     S
                   </th>
                   <th
-                    className={`py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-rose-50 dark:bg-rose-950 w-10 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5 + sortedSessions.length))}`}
+                    className={`py-2 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-rose-50 dark:bg-rose-950 w-9 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5 + sortedSessions.length))}`}
                   >
                     A
                   </th>
                   <th
-                    className={`py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-fuchsia-50 dark:bg-fuchsia-950 w-10 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 6 + sortedSessions.length))}`}
+                    className={`py-2 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-fuchsia-50 dark:bg-fuchsia-950 w-9 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 6 + sortedSessions.length))}`}
                   >
                     B
                   </th>
                   <th
-                    className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 7 + sortedSessions.length))}`}
+                    className={`py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 7 + sortedSessions.length))}`}
                   >
                     Total
                   </th>

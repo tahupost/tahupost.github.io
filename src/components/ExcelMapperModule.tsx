@@ -115,14 +115,14 @@ const SINGLE_SUBJECT_OPTIONS: DataOption[] = [
 
 const COL_SERIES_OPTIONS: DataOption[] = [
   { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · Sheet Materi)' },
-  { key: 'series:materi', label: 'Materi (Judul BAB tanpa "BAB" · Sheet Materi)' },
+  { key: 'series:materi', label: 'Materi (Judul Bab tanpa kata "Bab" · Sheet Materi)' },
   { key: 'student:name', label: 'Nama Siswa (otomatis ke bawah)' },
   { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Lain-lain / Skor Kehadiran)' },
   { key: 'midSemAvg', label: 'Rata-rata Nilai Mid & Semester (UTS + UAS)' },
 ];
 
 const ROW_SERIES_OPTIONS: DataOption[] = [
-  { key: 'series:bab_titles', label: 'Judul BAB (tanpa "BAB" · kiri → kanan)' },
+  { key: 'series:bab_titles', label: 'Judul Bab (tanpa kata "Bab" · kiri → kanan)' },
   { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · kiri → kanan)' },
   { key: 'series:activity_titles', label: 'Judul Aktivitas Pembelajaran (kiri → kanan)' },
   { key: 'student:name', label: 'Nama Siswa (kiri → kanan)' },
@@ -139,7 +139,7 @@ const MODE_LABELS: { value: ExcelMappingKind; label: string }[] = [
   { value: 'single_subject', label: 'Sel Tunggal (Mapel)' },
   { value: 'col_series', label: 'Deret Kolom (Atas → Bawah)' },
   { value: 'row_series', label: 'Deret Baris (Kiri → Kanan)' },
-  { value: 'combined_bab', label: 'Gabungan (BAB + Nilai)' },
+  { value: 'combined_bab', label: 'Gabungan (Bab + Nilai)' },
 ];
 
 function colNumberToLetter(colNum: number): string {
@@ -1385,7 +1385,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       {
         id: createClientId('map'),
         dataKey: 'combined:bab_with_avgs',
-        label: 'Gabungan BAB (Kiri→Kanan) + Rata-rata BAB (Atas→Bawah)',
+        label: 'Gabungan Bab (Kiri→Kanan) + Rata-rata Bab (Atas→Bawah)',
         excelColumn: colClean,
         targetCell: `${colClean}${hRow}`,
         sheetName: selectedSheet,
@@ -1666,7 +1666,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const hRow = m.headerRow ?? 7;
       const vRow = m.valueStartRow ?? hRow + 1;
       const stepNote = m.colStep && m.colStep > 1 ? ` · langkah ${m.colStep}` : '';
-      return `${sheetTag}BAB di ${m.excelColumn}${hRow}→ · nilai di baris ${vRow}↓${stepNote}`;
+      return `${sheetTag}Bab di ${m.excelColumn}${hRow}→ · nilai di baris ${vRow}↓${stepNote}`;
     }
     return `${sheetTag}Kolom ${m.excelColumn} (mulai baris ${m.startRow ?? startRow})`;
   };
@@ -2118,13 +2118,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     {builderKind === 'combined_bab' && (
                       <>
                         <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800/70 rounded-xl px-3 py-2">
-                          Judul tiap BAB (tanpa kata "BAB") diisi mendatar kiri→kanan pada baris BAB, dan tiap kolom di bawahnya otomatis terisi rata-rata nilai BAB siswa secara sinkron.
+                          Judul tiap Bab (tanpa kata "Bab") diisi mendatar kiri→kanan pada baris Bab, dan tiap kolom di bawahnya otomatis terisi rata-rata nilai Bab siswa secara sinkron.
                         </p>
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-xs font-medium text-slate-500 mb-1">
-                              Kolom Mulai BAB
+                              Kolom Mulai Bab
                             </label>
                             <input
                               type="text"
@@ -2136,7 +2136,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           </div>
                           <div>
                             <label className="block text-xs font-medium text-slate-500 mb-1">
-                              Baris Judul BAB
+                              Baris Judul Bab
                             </label>
                             <input
                               type="number"
@@ -2173,7 +2173,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           </div>
                           <div>
                             <label className="block text-xs font-medium text-slate-500 mb-1">
-                              Jarak Kolom per BAB
+                              Jarak Kolom per Bab
                             </label>
                             <input
                               type="number"
@@ -2622,7 +2622,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                         }}
                         className="px-2.5 py-1 bg-teal-700 text-white rounded-lg font-semibold cursor-pointer"
                       >
-                        Sel Awal BAB {selectedCell.address}
+                        Sel Awal Bab {selectedCell.address}
                       </button>
                       <button
                         type="button"

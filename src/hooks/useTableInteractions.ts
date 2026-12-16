@@ -35,11 +35,17 @@ function getOuterRemainingDown(scroller: HTMLElement | null): number {
   return Math.max(0, scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight));
 }
 
+const TABLE_HEADER_CLEARANCE_PX = 16;
+
 function getDashboardHeaderBottom(): number {
   const header = document.querySelector('header');
   if (!header) return 0;
+  const style = window.getComputedStyle(header);
+  if (style.display === 'none' || style.visibility === 'hidden') {
+    return 0;
+  }
   const rect = header.getBoundingClientRect();
-  if (rect.height <= 0 || header.getAttribute('data-fullscreen') === 'true') {
+  if (rect.height <= 0 || rect.bottom <= 0) {
     return 0;
   }
   return Math.max(0, rect.bottom);
@@ -62,11 +68,11 @@ function scrollOuterVertically(tableContainer: HTMLElement, deltaY: number) {
 /**
  * Enforces two-phase sticky scrolling and strictly orthogonal (X or Y, never diagonal)
  * table scrolling:
- * 1) Before the table header (`<thead>`) docks directly below the main dashboard `<header>`,
- *    any vertical wheel or touch gesture anywhere on the table (header or body) scrolls the
- *    outer container so the entire table + header moves together.
- * 2) Once `<thead>` reaches directly below the main dashboard `<header>`, the table body
- *    scrolls vertically. Scrolling back up past `scrollTop === 0` hands control back to outer.
+ * 1) Before the table header (`<thead>`) docks with a comfortable clearance gap below the main
+ *    dashboard `<header>`, vertical wheel or touch gestures anywhere on the table scroll the
+ *    outer container smoothly and clamp right at the clearance line without overlapping `<header>`.
+ * 2) Once `<thead>` reaches the clearance gap below `<header>`, the table body scrolls vertically.
+ *    Scrolling back up past `scrollTop === 0` hands control back to the outer container.
  */
 export function useStickyTableScroll(
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -84,15 +90,21 @@ export function useStickyTableScroll(
       return Boolean(target.closest('thead'));
     };
 
-    const isTableHeaderDocked = (): boolean => {
+    const getDockMetrics = () => {
       const thead = el.querySelector('thead');
-      const dockTop = getDashboardHeaderBottom();
+      const targetDockTop = getDashboardHeaderBottom() + TABLE_HEADER_CLEARANCE_PX;
       const anchorTop = (thead || el).getBoundingClientRect().top;
-      if (anchorTop <= dockTop + 3) {
-        return true;
-      }
+      const distanceToDock = anchorTop - targetDockTop;
       const outer = findOuterVerticalScroller(el);
       const remainingDown = getOuterRemainingDown(outer);
+      return { distanceToDock, remainingDown };
+    };
+
+    const isTableHeaderDocked = (): boolean => {
+      const { distanceToDock, remainingDown } = getDockMetrics();
+      if (distanceToDock <= 2) {
+        return true;
+      }
       return remainingDown <= 2;
     };
 
@@ -135,14 +147,19 @@ export function useStickyTableScroll(
         return;
       }
 
-      // Vertical axis locked
-      const docked = isTableHeaderDocked();
-
-      // Phase 1: before header docks below dashboard header, scroll outer container first
-      if (dy > 0 && !docked) {
-        e.preventDefault();
-        scrollOuterVertically(el, dy);
-        return;
+      // Phase 1: before header docks at clearance gap below dashboard header, scroll outer container and clamp
+      if (dy > 0) {
+        const { distanceToDock, remainingDown } = getDockMetrics();
+        if (distanceToDock > 2 && remainingDown > 2) {
+          e.preventDefault();
+          const outerStep = Math.min(dy, distanceToDock);
+          scrollOuterVertically(el, outerStep);
+          const leftover = dy - outerStep;
+          if (leftover > 0 && el.scrollHeight > el.clientHeight) {
+            el.scrollTop += leftover;
+          }
+          return;
+        }
       }
 
       const canScrollUp = dy < 0 && el.scrollTop > 0;
@@ -215,13 +232,19 @@ export function useStickyTableScroll(
         return;
       }
 
-      const docked = isTableHeaderDocked();
+      const { distanceToDock, remainingDown } = getDockMetrics();
+      const docked = distanceToDock <= 2 || remainingDown <= 2;
 
-      // Phase 1: not yet docked below dashboard header -> always move entire table + header via outer scroll
+      // Phase 1: not yet docked below dashboard header -> move entire table + header and clamp at clearance gap
       if (stepY > 0 && !docked) {
         touchState.scrollOuterLock = true;
         if (e.cancelable) e.preventDefault();
-        scrollOuterVertically(el, stepY);
+        const outerStep = Math.min(stepY, Math.max(0, distanceToDock));
+        scrollOuterVertically(el, outerStep);
+        const leftover = stepY - outerStep;
+        if (leftover > 0 && el.scrollHeight > el.clientHeight) {
+          el.scrollTop += leftover;
+        }
         return;
       }
 
@@ -233,10 +256,11 @@ export function useStickyTableScroll(
         return;
       }
 
-      // If this gesture already committed to outer scroll and hasn't docked yet, stay on outer scroll
+      // If this gesture already committed to outer scroll and hasn't docked yet, clamp to clearance gap
       if (touchState.scrollOuterLock && !docked) {
         if (e.cancelable) e.preventDefault();
-        scrollOuterVertically(el, stepY);
+        const outerStep = stepY > 0 ? Math.min(stepY, Math.max(0, distanceToDock)) : stepY;
+        scrollOuterVertically(el, outerStep);
       }
     };
 
@@ -250,9 +274,10 @@ export function useStickyTableScroll(
     // Safety guard for native touch/trackpad momentum that bypasses touchmove.preventDefault
     const handleInnerScroll = () => {
       if (el.scrollTop > 0 && !isTableHeaderDocked()) {
+        const { distanceToDock } = getDockMetrics();
         const overflowDelta = el.scrollTop;
         el.scrollTop = 0;
-        scrollOuterVertically(el, overflowDelta);
+        scrollOuterVertically(el, Math.min(overflowDelta, Math.max(0, distanceToDock)));
       }
     };
 
