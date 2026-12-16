@@ -23,6 +23,7 @@ import {
   saveMasterMergeRule,
   saveMasterStudent,
   saveMasterSubject,
+  syncMasterClassDependents,
 } from '../services/academicService';
 import {
   FIELD_LIMITS,
@@ -52,6 +53,7 @@ interface Props {
   masterStudents: MasterStudent[];
   masterMergeRules: MasterStudentMergeRule[];
   onReloadMasterData: () => Promise<void>;
+  onReloadWorkspaceClasses?: () => Promise<void>;
   initialTab?: 'classes' | 'subjects' | 'students' | 'merge';
 }
 
@@ -69,6 +71,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
   masterStudents,
   masterMergeRules,
   onReloadMasterData,
+  onReloadWorkspaceClasses,
   initialTab = 'classes',
 }) => {
   const { requestDelete } = useDeleteConfirm();
@@ -333,7 +336,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
 
       if (!finalClassName) return;
 
-      await saveMasterClass({
+      const savedMasterId = await saveMasterClass({
         id: editingMClass?.id,
         name: finalClassName,
         gradeLevel: mClassGradeLevel,
@@ -342,6 +345,21 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
         homeroomTeacher: mClassHomeroom,
         active: true,
       });
+
+      if (editingMClass) {
+        await syncMasterClassDependents({
+          masterClassId: savedMasterId,
+          name: finalClassName,
+          previousName: editingMClass.name,
+          gradeLevel: mClassGradeLevel,
+          majorId: resolvedMajorId,
+          majorName: resolvedMajorName,
+          masterStudents,
+          isAdminUser: true,
+        });
+        await onReloadWorkspaceClasses?.();
+      }
+
       setMClassModalOpen(false);
       await onReloadMasterData();
     } finally {

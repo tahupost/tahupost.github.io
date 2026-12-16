@@ -15,8 +15,10 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  RotateCcw,
   ShieldCheck,
   Sun,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
@@ -29,9 +31,10 @@ import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AdminViewMode, AuthProvider, useAuth } from './context/AuthContext';
 import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
 import {
+  findAutoMatchedStudentId,
   getUserLastContext,
   listActivities,
   listAttendanceSessions,
@@ -86,7 +89,18 @@ interface LocalLastContext {
 }
 
 function AcademicWorkspace() {
-  const { authReady, authStatus, firebaseUser, staffProfile, isAdmin, logout, refreshProfile } = useAuth();
+  const {
+    authReady,
+    authStatus,
+    firebaseUser,
+    staffProfile,
+    isAdmin,
+    isActualAdmin,
+    adminViewMode,
+    setAdminViewMode,
+    logout,
+    refreshProfile,
+  } = useAuth();
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -121,6 +135,7 @@ function AcademicWorkspace() {
   const [masterInitialTab, setMasterInitialTab] = useState<
     'classes' | 'subjects' | 'students' | 'merge'
   >('classes');
+  const [openRecoverySignal, setOpenRecoverySignal] = useState(0);
 
   const [weights, setWeights] = useState<CombinedWeights>({
     attendance: 10,
@@ -132,8 +147,9 @@ function AcademicWorkspace() {
   // Per-user last opened/managed class & subject memory (instant localStorage + Firestore cloud sync)
   const lastContextStorageKey = useMemo(() => {
     const userKey = firebaseUser?.uid || staffProfile?.email || 'default';
-    return `siakad_last_context_${userKey}`;
-  }, [firebaseUser?.uid, staffProfile?.email]);
+    const modeSuffix = isActualAdmin ? `_${adminViewMode}` : '';
+    return `siakad_last_context_${userKey}${modeSuffix}`;
+  }, [firebaseUser?.uid, staffProfile?.email, isActualAdmin, adminViewMode]);
 
   const lastContextRef = useRef<LocalLastContext>({
     classId: '',
@@ -175,7 +191,7 @@ function AcademicWorkspace() {
       } catch {
         // ignore storage errors
       }
-      if (syncRemote && firebaseUser?.uid && next.classId) {
+      if (syncRemote && firebaseUser?.uid && next.classId && !(isActualAdmin && adminViewMode === 'guru')) {
         void saveUserLastContext(firebaseUser.uid, {
           lastClassId: next.classId,
           lastSubjectId: next.subjectId,
@@ -184,7 +200,7 @@ function AcademicWorkspace() {
         });
       }
     },
-    [lastContextStorageKey, firebaseUser?.uid],
+    [lastContextStorageKey, firebaseUser?.uid, isActualAdmin, adminViewMode],
   );
 
   const handleSelectClass = useCallback(
@@ -248,6 +264,34 @@ function AcademicWorkspace() {
     },
     [persistLastContext],
   );
+
+  const handleSwitchAdminViewMode = useCallback(
+    (mode: AdminViewMode) => {
+      if (!isActualAdmin || mode === adminViewMode) return;
+      selectedClassIdRef.current = '';
+      activeClassLoadRef.current = '';
+      setSelectedClassId('');
+      setSelectedSubjectId('');
+      setClasses([]);
+      setSubjects([]);
+      setLegacyStudents([]);
+      setChapters([]);
+      setActivities([]);
+      setGrades({});
+      setSessions([]);
+      if (mode === 'guru' && (activeTab === 'master' || activeTab === 'accounts')) {
+        setActiveTab('overview');
+      }
+      setAdminViewMode(mode);
+    },
+    [isActualAdmin, adminViewMode, activeTab, setAdminViewMode],
+  );
+
+  useEffect(() => {
+    if (!isAdmin && (activeTab === 'master' || activeTab === 'accounts')) {
+      setActiveTab('overview');
+    }
+  }, [isAdmin, activeTab]);
 
   // Theme sync
   useEffect(() => {
@@ -313,9 +357,12 @@ function AcademicWorkspace() {
     if (authStatus !== 'authorized') return;
     setLoadingData(true);
     try {
+      const isTestingGuruMode = isActualAdmin && adminViewMode === 'guru';
       const [list, remotePref] = await Promise.all([
         listClasses(staffProfile, isAdmin),
-        firebaseUser?.uid ? getUserLastContext(firebaseUser.uid) : Promise.resolve(null),
+        firebaseUser?.uid && !isTestingGuruMode
+          ? getUserLastContext(firebaseUser.uid)
+          : Promise.resolve(null),
       ]);
 
       const localPref = readLastContext();
@@ -348,6 +395,8 @@ function AcademicWorkspace() {
         resolvedClassId = current;
       } else if (mergedContext.classId && list.some((c) => c.id === mergedContext.classId)) {
         resolvedClassId = mergedContext.classId;
+      } else if (localPref.classId && list.some((c) => c.id === localPref.classId)) {
+        resolvedClassId = localPref.classId;
       } else {
         resolvedClassId = list[0]?.id || '';
       }
@@ -357,7 +406,7 @@ function AcademicWorkspace() {
     } finally {
       setLoadingData(false);
     }
-  }, [authStatus, staffProfile, isAdmin, firebaseUser?.uid, readLastContext, lastContextStorageKey]);
+  }, [authStatus, staffProfile, isAdmin, isActualAdmin, adminViewMode, firebaseUser?.uid, readLastContext, lastContextStorageKey]);
 
   useEffect(() => {
     void loadClasses();
@@ -554,7 +603,10 @@ function AcademicWorkspace() {
         const targetMajorName = selectedSubject?.majorName || selectedClass.majorName || '';
         if (targetMajorId) {
           matched = activeMasterStudents.filter(
-            (ms) => ms.gradeLevel === 'X' && ms.majorId === targetMajorId,
+            (ms) =>
+              ms.gradeLevel === 'X' &&
+              (ms.majorId === targetMajorId ||
+                (selectedClass.masterClassId && ms.masterClassId === selectedClass.masterClassId)),
           );
           label = `Kelas X · Mapel Pilihan Kejuruan (B5) · Jurusan ${targetMajorName || 'Terpilih'}`;
         } else {
@@ -602,15 +654,138 @@ function AcademicWorkspace() {
     };
   }, [selectedClass, selectedSubject, masterStudents, masterMergeRules, masterClasses, legacyStudents]);
 
+  // Live bridge for orphaned grade/attendance keys caused by editing class/master-class linkage
+  const { effectiveGrades, effectiveSessions, orphanedRecoverySummary } = useMemo(() => {
+    const currentIdSet = new Set(students.map((s) => s.id));
+    const metaById = new Map<string, { id: string; nis: string; name: string }>();
+    masterStudents.forEach((ms) => {
+      metaById.set(ms.id, { id: ms.id, nis: ms.nis || '', name: ms.name || '' });
+    });
+    legacyStudents.forEach((ls) => {
+      metaById.set(ls.id, { id: ls.id, nis: ls.nis || '', name: ls.name || '' });
+    });
+
+    const orphanedIds = new Set<string>();
+    Object.entries(grades).forEach(([stuId, scores]) => {
+      if (currentIdSet.has(stuId)) return;
+      if (Object.values(scores || {}).some((v) => typeof v === 'number' && !Number.isNaN(v))) {
+        orphanedIds.add(stuId);
+      }
+    });
+    sessions.forEach((sess) => {
+      Object.keys(sess.records || {}).forEach((stuId) => {
+        if (!currentIdSet.has(stuId) && sess.records[stuId]) {
+          orphanedIds.add(stuId);
+        }
+      });
+    });
+
+    if (orphanedIds.size === 0 || students.length === 0) {
+      return {
+        effectiveGrades: grades,
+        effectiveSessions: sessions,
+        orphanedRecoverySummary: {
+          totalOrphanedIds: orphanedIds.size,
+          autoMatchedCount: 0,
+          unmappedCount: orphanedIds.size,
+        },
+      };
+    }
+
+    const oldToNewMap = new Map<string, string>();
+    let autoMatchedCount = 0;
+    let unmappedCount = 0;
+    let pendingRecoveryCount = 0;
+
+    orphanedIds.forEach((oldId) => {
+      const targetId = findAutoMatchedStudentId(metaById.get(oldId), students);
+      if (!targetId) {
+        unmappedCount += 1;
+        pendingRecoveryCount += 1;
+        return;
+      }
+      oldToNewMap.set(oldId, targetId);
+
+      const oldScores = grades[oldId] || {};
+      const targetScores = grades[targetId] || {};
+      const hasMissingScore = Object.entries(oldScores).some(
+        ([actId, val]) =>
+          typeof val === 'number' &&
+          !Number.isNaN(val) &&
+          (targetScores[actId] === undefined || targetScores[actId] === null),
+      );
+      const hasMissingAtt = sessions.some(
+        (sess) => Boolean(sess.records?.[oldId]) && !sess.records?.[targetId],
+      );
+      if (hasMissingScore || hasMissingAtt) {
+        autoMatchedCount += 1;
+        pendingRecoveryCount += 1;
+      }
+    });
+
+    if (oldToNewMap.size === 0) {
+      return {
+        effectiveGrades: grades,
+        effectiveSessions: sessions,
+        orphanedRecoverySummary: {
+          totalOrphanedIds: pendingRecoveryCount,
+          autoMatchedCount,
+          unmappedCount,
+        },
+      };
+    }
+
+    const bridgedGrades: Record<string, Record<string, number | null>> = {};
+    Object.entries(grades).forEach(([stuId, scores]) => {
+      bridgedGrades[stuId] = { ...scores };
+    });
+    oldToNewMap.forEach((targetId, oldId) => {
+      const oldScores = grades[oldId];
+      if (!oldScores) return;
+      if (!bridgedGrades[targetId]) bridgedGrades[targetId] = {};
+      Object.entries(oldScores).forEach(([actId, val]) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) {
+          if (bridgedGrades[targetId][actId] === undefined || bridgedGrades[targetId][actId] === null) {
+            bridgedGrades[targetId][actId] = val;
+          }
+        }
+      });
+    });
+
+    const bridgedSessions: AttendanceSession[] = sessions.map((sess) => {
+      const nextRecords = { ...(sess.records || {}) };
+      oldToNewMap.forEach((targetId, oldId) => {
+        const st = nextRecords[oldId];
+        if (st && !nextRecords[targetId]) {
+          nextRecords[targetId] = st;
+        }
+      });
+      return {
+        ...sess,
+        records: nextRecords,
+      };
+    });
+
+    return {
+      effectiveGrades: bridgedGrades,
+      effectiveSessions: bridgedSessions,
+      orphanedRecoverySummary: {
+        totalOrphanedIds: pendingRecoveryCount,
+        autoMatchedCount,
+        unmappedCount,
+      },
+    };
+  }, [students, masterStudents, legacyStudents, grades, sessions]);
+
   const overviewStats = useMemo(() => {
     const attScores = students
-      .map((s) => computeAttendanceSummary(s.id, sessions).score)
+      .map((s) => computeAttendanceSummary(s.id, effectiveSessions).score)
       .filter((v): v is number => v !== null);
     const avgAtt = computeAverage(attScores);
 
     const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
     const dailyAvgs = students
-      .map((s) => computeAverage(dailyActs.map((a) => grades[s.id]?.[a.id])))
+      .map((s) => computeAverage(dailyActs.map((a) => effectiveGrades[s.id]?.[a.id])))
       .filter((v): v is number => v !== null);
     const avgDaily = computeAverage(dailyAvgs);
 
@@ -618,11 +793,11 @@ function AcademicWorkspace() {
       studentCount: students.length,
       chapterCount: chapters.length,
       activityCount: activities.length,
-      sessionCount: sessions.length,
+      sessionCount: effectiveSessions.length,
       avgAtt,
       avgDaily,
     };
-  }, [students, sessions, activities, grades, chapters]);
+  }, [students, effectiveSessions, activities, effectiveGrades, chapters]);
 
   if (!authReady || authStatus === 'loading') {
     return (
@@ -749,14 +924,70 @@ function AcademicWorkspace() {
 
         <div className="p-3 border-t border-r border-slate-200 dark:border-slate-800 space-y-2">
           {!sidebarCollapsed && staffProfile && (
-            <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800">
-              <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                {staffProfile.displayName}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {isAdmin ? 'Administrator' : 'Guru Pengampu'}
-              </p>
+            <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
+              <div>
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {staffProfile.displayName}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {isAdmin
+                    ? 'Administrator'
+                    : isActualAdmin
+                      ? 'Guru Pengampu (Mode Uji)'
+                      : 'Guru Pengampu'}
+                </p>
+              </div>
+              {isActualAdmin && (
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchAdminViewMode('admin')}
+                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      adminViewMode === 'admin'
+                        ? 'bg-teal-700 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Admin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchAdminViewMode('guru')}
+                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      adminViewMode === 'guru'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Guru
+                  </button>
+                </div>
+              )}
             </div>
+          )}
+          {sidebarCollapsed && isActualAdmin && (
+            <button
+              type="button"
+              onClick={() =>
+                handleSwitchAdminViewMode(adminViewMode === 'admin' ? 'guru' : 'admin')
+              }
+              title={
+                adminViewMode === 'admin'
+                  ? 'Mode Admin · Klik untuk Uji Mode Guru Pengampu'
+                  : 'Mode Guru Pengampu · Klik untuk Kembali ke Mode Admin'
+              }
+              className={`w-full min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                adminViewMode === 'admin'
+                  ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {adminViewMode === 'admin' ? (
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+              ) : (
+                <UserCheck className="w-4 h-4 shrink-0" />
+              )}
+            </button>
           )}
           <button
             type="button"
@@ -829,8 +1060,42 @@ function AcademicWorkspace() {
             </div>
           </div>
 
-          {/* Right: Theme Toggle + Fullscreen App Toggle */}
+          {/* Right: Admin/Guru Mode Switcher + Theme Toggle + Fullscreen App Toggle */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {isActualAdmin && (
+              <div
+                role="group"
+                aria-label="Pengalih Mode Admin dan Guru Pengampu"
+                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSwitchAdminViewMode('admin')}
+                  title="Tampilan & Akses Administrator"
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    adminViewMode === 'admin'
+                      ? 'bg-teal-700 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span>Admin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchAdminViewMode('guru')}
+                  title="Tampilan & Akses Guru Pengampu (Inspeksi & Pengujian)"
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    adminViewMode === 'guru'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <span>Guru</span>
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -898,6 +1163,39 @@ function AcademicWorkspace() {
             </div>
           ) : (
             <>
+              {selectedClass &&
+                orphanedRecoverySummary.totalOrphanedIds > 0 &&
+                activeTab !== 'master' &&
+                activeTab !== 'accounts' && (
+                  <div className="mb-4 p-3.5 sm:p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-100">
+                      <RotateCcw className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold">
+                          Ditemukan {orphanedRecoverySummary.totalOrphanedIds} data nilai/kehadiran siswa lama pada kelas {selectedClass.name}
+                        </p>
+                        <p className="text-amber-800 dark:text-amber-200/90 mt-0.5">
+                          {orphanedRecoverySummary.autoMatchedCount > 0
+                            ? `${orphanedRecoverySummary.autoMatchedCount} siswa otomatis dicocokkan dan ditampilkan sementara. `
+                            : ''}
+                          Simpan pemulihan secara permanen ke database agar seluruh nilai & daftar hadir tersinkron penuh.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('classes');
+                        setOpenRecoverySignal((n) => n + 1);
+                      }}
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Pulihkan Permanen Sekarang
+                    </button>
+                  </div>
+                )}
+
               {activeTab === 'overview' && (
                 <div className="space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -1048,6 +1346,7 @@ function AcademicWorkspace() {
                   masterStudents={masterStudents}
                   masterMergeRules={masterMergeRules}
                   onReloadMasterData={loadMasterData}
+                  onReloadWorkspaceClasses={loadClasses}
                   initialTab={masterInitialTab}
                 />
               )}
@@ -1065,6 +1364,7 @@ function AcademicWorkspace() {
                   masterMajors={masterMajors}
                   masterSubjects={masterSubjects}
                   masterClasses={masterClasses}
+                  masterStudents={masterStudents}
                   isAdmin={isAdmin}
                   canCreateClass={canCreateClass}
                   currentUserUid={firebaseUser?.uid || ''}
@@ -1074,6 +1374,7 @@ function AcademicWorkspace() {
                   onReloadClassChildren={loadClassChildren}
                   onSelectClassAndSubject={handleSelectClassAndSubject}
                   onReloadSubjectData={loadSubjectData}
+                  openRecoverySignal={openRecoverySignal}
                   onOpenMasterDashboard={(tab) => {
                     if (tab) setMasterInitialTab(tab);
                     setActiveTab('master');
@@ -1089,7 +1390,7 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={grades}
+                    grades={effectiveGrades}
                     onReload={loadSubjectData}
                   />
                 ) : (
@@ -1104,7 +1405,7 @@ function AcademicWorkspace() {
                     selectedClassId={selectedClass.id}
                     selectedSubjectId={selectedSubjectId}
                     onSelectClassAndSubject={handleSelectClassAndSubject}
-                    sessions={sessions}
+                    sessions={effectiveSessions}
                     students={students}
                     subjects={subjects}
                     onReload={loadSubjectData}
@@ -1120,8 +1421,8 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={grades}
-                    sessions={sessions}
+                    grades={effectiveGrades}
+                    sessions={effectiveSessions}
                     weights={weights}
                     onChangeWeights={setWeights}
                   />
@@ -1138,8 +1439,8 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={grades}
-                    sessions={sessions}
+                    grades={effectiveGrades}
+                    sessions={effectiveSessions}
                     weights={weights}
                   />
                 ) : isAdmin ? (
@@ -1168,8 +1469,8 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={grades}
-                    sessions={sessions}
+                    grades={effectiveGrades}
+                    sessions={effectiveSessions}
                     weights={weights}
                   />
                 ) : (
@@ -1268,11 +1569,52 @@ function AcademicWorkspace() {
 
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
               {staffProfile && (
-                <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950">
-                  <p className="text-xs font-bold truncate">{staffProfile.displayName}</p>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {isAdmin ? 'Administrator' : 'Guru Pengampu'} · {staffProfile.email}
-                  </p>
+                <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 space-y-2">
+                  <div>
+                    <p className="text-xs font-bold truncate">{staffProfile.displayName}</p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {isAdmin
+                        ? 'Administrator'
+                        : isActualAdmin
+                          ? 'Guru Pengampu (Mode Uji)'
+                          : 'Guru Pengampu'}{' '}
+                      · {staffProfile.email}
+                    </p>
+                  </div>
+                  {isActualAdmin && (
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSwitchAdminViewMode('admin');
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          adminViewMode === 'admin'
+                            ? 'bg-teal-700 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Mode Admin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSwitchAdminViewMode('guru');
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          adminViewMode === 'guru'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Mode Guru
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
               <button

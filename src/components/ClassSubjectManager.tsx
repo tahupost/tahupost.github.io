@@ -7,6 +7,7 @@ import {
   GitMerge,
   Layers,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
   UserPlus,
@@ -14,16 +15,21 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ClassRecoveryScanResult,
   GradeXMergeEntry,
+  applyOrphanedRecoveryMapping,
+  autoRemapClassStudentRecords,
   bulkImportStudents,
   deleteSchoolClass,
   deleteStudent,
   deleteSubject,
+  importClassSubjectsFromSourceClass,
   listSubjects,
   mergeGradeXMajorSubjects,
   saveSchoolClass,
   saveStudent,
   saveSubject,
+  scanClassRecoveryData,
 } from '../services/academicService';
 import {
   AcademicSemester,
@@ -31,6 +37,7 @@ import {
   GradeLevel,
   MasterClass,
   MasterMajor,
+  MasterStudent,
   MasterSubject,
   SchoolClass,
   Student,
@@ -62,6 +69,7 @@ interface Props {
   masterMajors: MasterMajor[];
   masterSubjects: MasterSubject[];
   masterClasses: MasterClass[];
+  masterStudents: MasterStudent[];
   isAdmin: boolean;
   canCreateClass: boolean;
   currentUserUid: string;
@@ -71,6 +79,7 @@ interface Props {
   onReloadClassChildren: () => Promise<void>;
   onSelectClassAndSubject?: (classId: string, subjectId: string) => void;
   onReloadSubjectData?: () => Promise<void>;
+  openRecoverySignal?: number;
   onOpenMasterDashboard?: (
     tab?: 'classes' | 'subjects' | 'students' | 'merge',
   ) => void;
@@ -108,6 +117,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   masterMajors,
   masterSubjects,
   masterClasses,
+  masterStudents,
   isAdmin,
   canCreateClass,
   currentUserUid,
@@ -117,6 +127,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   onReloadClassChildren,
   onSelectClassAndSubject,
   onReloadSubjectData,
+  openRecoverySignal,
   onOpenMasterDashboard,
 }) => {
   const { requestDelete } = useDeleteConfirm();
@@ -174,6 +185,17 @@ export const ClassSubjectManager: React.FC<Props> = ({
   const [mergingMajors, setMergingMajors] = useState(false);
   const [mergeError, setMergeError] = useState('');
   const [mergeSuccessMsg, setMergeSuccessMsg] = useState('');
+
+  // ==================== RECOVERY MODAL STATE ====================
+  const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
+  const [recoveryTab, setRecoveryTab] = useState<'orphaned' | 'cross_class'>('orphaned');
+  const [scanningRecovery, setScanningRecovery] = useState(false);
+  const [recoveryScan, setRecoveryScan] = useState<ClassRecoveryScanResult | null>(null);
+  const [recoveryMappings, setRecoveryMappings] = useState<Record<string, string>>({});
+  const [applyingRecovery, setApplyingRecovery] = useState(false);
+  const [importingSourceClassId, setImportingSourceClassId] = useState('');
+  const [recoveryError, setRecoveryError] = useState('');
+  const [recoverySuccessMsg, setRecoverySuccessMsg] = useState('');
 
   const selectedClass = classes.find((c) => c.id === selectedClassId) || null;
   const gradeXClasses = useMemo(() => classes.filter((c) => isGradeXClass(c)), [classes]);
@@ -258,15 +280,11 @@ export const ClassSubjectManager: React.FC<Props> = ({
     const finalSemester: AcademicSemester = semester === 'Genap' ? 'Genap' : 'Ganjil';
     const finalGrade: GradeLevel =
       chosenMaster && !isAdmin ? chosenMaster.gradeLevel : gradeLevel;
-    const finalMajorId =
-      finalGrade === 'X'
-        ? classMajorId
-        : chosenMaster
-          ? chosenMaster.majorId
-          : classMajorId;
+    const finalMajorId = chosenMaster ? chosenMaster.majorId : classMajorId;
     const finalMajorName = finalMajorId ? masterMajorMap[finalMajorId]?.name || '' : '';
     const finalHomeroom =
       chosenMaster && !isAdmin ? chosenMaster.homeroomTeacher || '' : homeroomTeacher;
+    const nextMasterClassId = selectedMasterClassId || editingClass?.masterClassId || '';
 
     if (!finalName || !finalYear) return;
 
@@ -280,12 +298,46 @@ export const ClassSubjectManager: React.FC<Props> = ({
         gradeLevel: finalGrade,
         majorId: finalMajorId,
         majorName: finalMajorName,
-        masterClassId: selectedMasterClassId || editingClass?.masterClassId || '',
+        masterClassId: nextMasterClassId,
         homeroomTeacher: finalHomeroom,
       });
+
+      if (
+        editingClass &&
+        nextMasterClassId &&
+        nextMasterClassId !== (editingClass.masterClassId || '')
+      ) {
+        const activeMs = masterStudents.filter((ms) => ms.active !== false);
+        const matchingMasterStudents = activeMs
+          .filter((ms) =>
+            finalGrade === 'X' && (!finalMajorId || /^umum$/i.test(finalMajorName))
+              ? ms.gradeLevel === 'X'
+              : ms.masterClassId === nextMasterClassId,
+          )
+          .map((ms, idx) => ({
+            id: ms.id,
+            classId: savedId,
+            nis: ms.nis,
+            name: ms.name,
+            gender: ms.gender,
+            orderIndex: idx + 1,
+            createdBy: ms.createdBy,
+          }));
+        if (matchingMasterStudents.length > 0) {
+          await autoRemapClassStudentRecords({
+            classId: savedId,
+            targetStudents: matchingMasterStudents,
+            isAdminUser: isAdmin,
+            allMasterStudents: masterStudents,
+          });
+        }
+      }
+
       setClassModalOpen(false);
       await onReloadClasses();
       onSelectClass(savedId);
+      await onReloadClassChildren();
+      await onReloadSubjectData?.();
     } finally {
       setSavingClass(false);
     }
@@ -647,6 +699,139 @@ export const ClassSubjectManager: React.FC<Props> = ({
     }
   };
 
+  const openRecoveryModal = async () => {
+    if (!selectedClass) return;
+    setRecoveryModalOpen(true);
+    setRecoveryError('');
+    setRecoverySuccessMsg('');
+    setScanningRecovery(true);
+    try {
+      const result = await scanClassRecoveryData({
+        classId: selectedClass.id,
+        currentStudents: students,
+        isAdminUser: isAdmin,
+        allMasterStudents: masterStudents,
+        allClasses: classes,
+      });
+      setRecoveryScan(result);
+      const initialMap: Record<string, string> = {};
+      result.orphanedItems.forEach((item) => {
+        if (item.suggestedTargetStudentId) {
+          initialMap[`${item.subjectId}::${item.oldStudentId}`] = item.suggestedTargetStudentId;
+        }
+      });
+      setRecoveryMappings(initialMap);
+      if (result.orphanedItems.length === 0 && result.crossClassCandidates.length > 0) {
+        setRecoveryTab('cross_class');
+      } else {
+        setRecoveryTab('orphaned');
+      }
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error ? err.message : 'Gagal memindai data nilai & kehadiran lama.',
+      );
+    } finally {
+      setScanningRecovery(false);
+    }
+  };
+
+  React.useEffect(() => {
+    if (openRecoverySignal && openRecoverySignal > 0 && selectedClass) {
+      void openRecoveryModal();
+    }
+  }, [openRecoverySignal]);
+
+  const handleAutoMatchByOrder = () => {
+    if (!recoveryScan) return;
+    const nextMap = { ...recoveryMappings };
+    const bySubjectIndex: Record<string, number> = {};
+    recoveryScan.orphanedItems.forEach((item) => {
+      const key = `${item.subjectId}::${item.oldStudentId}`;
+      if (nextMap[key]) return;
+      if (item.knownOrderIndex && students[item.knownOrderIndex - 1]) {
+        nextMap[key] = students[item.knownOrderIndex - 1].id;
+        return;
+      }
+      const seqIdx = bySubjectIndex[item.subjectId] || 0;
+      if (students[seqIdx]) {
+        nextMap[key] = students[seqIdx].id;
+        bySubjectIndex[item.subjectId] = seqIdx + 1;
+      }
+    });
+    setRecoveryMappings(nextMap);
+  };
+
+  const handleApplyOrphanedRecovery = async () => {
+    if (!selectedClass || !recoveryScan) return;
+    const mappingsToApply = recoveryScan.orphanedItems
+      .map((item) => ({
+        subjectId: item.subjectId,
+        oldStudentId: item.oldStudentId,
+        targetStudentId: recoveryMappings[`${item.subjectId}::${item.oldStudentId}`] || '',
+      }))
+      .filter((m) => Boolean(m.targetStudentId));
+
+    if (mappingsToApply.length === 0) {
+      setRecoveryError('Pilih minimal 1 siswa tujuan untuk memulihkan data.');
+      return;
+    }
+
+    setApplyingRecovery(true);
+    setRecoveryError('');
+    try {
+      const res = await applyOrphanedRecoveryMapping({
+        classId: selectedClass.id,
+        mappings: mappingsToApply,
+        cleanOldAttendanceKeys: true,
+      });
+      await onReloadClassChildren();
+      await onReloadSubjectData?.();
+      setRecoverySuccessMsg(
+        `Berhasil memulihkan ${res.restoredGradeScores} nilai (${res.restoredGradeStudents} siswa) dan ${res.restoredAttendanceMarks} catatan hadir (${res.restoredAttendanceSessions} pertemuan) ke kelas ${selectedClass.name}.`,
+      );
+      const rescanned = await scanClassRecoveryData({
+        classId: selectedClass.id,
+        currentStudents: students,
+        isAdminUser: isAdmin,
+        allMasterStudents: masterStudents,
+        allClasses: classes,
+      });
+      setRecoveryScan(rescanned);
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error ? err.message : 'Gagal memulihkan data ke database.',
+      );
+    } finally {
+      setApplyingRecovery(false);
+    }
+  };
+
+  const handleImportFromCrossClass = async (sourceClassId: string) => {
+    if (!selectedClass) return;
+    setImportingSourceClassId(sourceClassId);
+    setRecoveryError('');
+    try {
+      const res = await importClassSubjectsFromSourceClass({
+        sourceClassId,
+        targetClassId: selectedClass.id,
+        targetStudents: students,
+        allMasterStudents: masterStudents,
+        isAdminUser: isAdmin,
+      });
+      await onReloadClassChildren();
+      await onReloadSubjectData?.();
+      setRecoverySuccessMsg(
+        `Berhasil mengimpor ${res.importedSubjects} mapel baru, ${res.importedChapters} BAB, ${res.importedActivities} aktivitas, ${res.importedGradeStudents} data nilai siswa, dan ${res.importedAttendanceSessions} sesi hadir ke ${selectedClass.name}.`,
+      );
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error ? err.message : 'Gagal mengimpor data dari kelas sumber.',
+      );
+    } finally {
+      setImportingSourceClassId('');
+    }
+  };
+
   const selectedMasterClassPreview = activeMasterClasses.find(
     (mc) => mc.id === selectedMasterClassId,
   );
@@ -670,6 +855,17 @@ export const ClassSubjectManager: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {selectedClass && (
+            <button
+              type="button"
+              onClick={() => void openRecoveryModal()}
+              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 hover:bg-amber-100/80 dark:hover:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Pulihkan Nilai & Hadir
+            </button>
+          )}
+
           {gradeXClasses.length >= 2 && (
             <button
               type="button"
@@ -1748,6 +1944,234 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   </button>
                 </div>
               </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL PEMULIHAN DATA NILAI & KEHADIRAN ==================== */}
+      {recoveryModalOpen && selectedClass && (
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold font-display">
+                    Pulihkan Nilai & Kehadiran · {selectedClass.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Memindai data nilai & kehadiran siswa lama yang terputus akibat perubahan data kelas.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecoveryModalOpen(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-fit">
+              <button
+                type="button"
+                onClick={() => setRecoveryTab('orphaned')}
+                className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  recoveryTab === 'orphaned'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Data Terputus di Kelas Ini ({recoveryScan?.orphanedItems.length ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecoveryTab('cross_class')}
+                className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  recoveryTab === 'cross_class'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Ambil dari Kelas Lain ({recoveryScan?.crossClassCandidates.length ?? 0})
+              </button>
+            </div>
+
+            {recoverySuccessMsg && (
+              <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs text-teal-800 dark:text-teal-200">
+                {recoverySuccessMsg}
+              </div>
+            )}
+
+            {recoveryError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {recoveryError}
+              </div>
+            )}
+
+            {scanningRecovery ? (
+              <div className="py-10 text-center text-sm text-slate-500">
+                Memindai catatan nilai, kehadiran, dan daftar siswa lama...
+              </div>
+            ) : recoveryTab === 'orphaned' ? (
+              recoveryScan && recoveryScan.orphanedItems.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-100">
+                    <span>
+                      Ditemukan <strong>{recoveryScan.orphanedItems.length}</strong> entri nilai/kehadiran siswa lama pada {recoveryScan.scannedSubjectsCount} mapel.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAutoMatchByOrder}
+                      className="min-h-[32px] px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-semibold hover:bg-amber-100/60 cursor-pointer"
+                    >
+                      Cocokkan Sisa via Urutan Absen
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5 max-h-[45dvh] overflow-y-auto pr-1">
+                    {recoveryScan.orphanedItems.map((item) => {
+                      const mapKey = `${item.subjectId}::${item.oldStudentId}`;
+                      const selectedTarget = recoveryMappings[mapKey] || '';
+                      return (
+                        <div
+                          key={mapKey}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                {item.knownName || `ID: ${item.oldStudentId}`}
+                                {item.knownNis ? ` · NIS ${item.knownNis}` : ''}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Mapel: <strong>{item.subjectName}</strong> · {item.sourceLabel}
+                              </p>
+                            </div>
+                            <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
+                              {item.scoreCount} nilai · {item.attendanceCount} hadir
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-400 space-y-0.5">
+                            <p className="truncate">Nilai: {item.gradePreview}</p>
+                            <p className="truncate">Kehadiran: {item.attendancePreview}</p>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              Pasangkan ke Siswa Aktif di {selectedClass.name}:
+                            </label>
+                            <SeamlessSelect
+                              ariaLabel="Pilih Siswa Tujuan"
+                              size="compact"
+                              value={selectedTarget}
+                              onChange={(val) =>
+                                setRecoveryMappings((prev) => ({
+                                  ...prev,
+                                  [mapKey]: val,
+                                }))
+                              }
+                              placeholder="-- Pilih siswa tujuan --"
+                              options={students.map((s) => ({
+                                value: s.id,
+                                label: `${s.orderIndex}. ${s.name}${s.nis ? ` (${s.nis})` : ''}${s.className ? ` · ${s.className}` : ''}`,
+                              }))}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setRecoveryModalOpen(false)}
+                      className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                    <button
+                      type="button"
+                      disabled={applyingRecovery}
+                      onClick={() => void handleApplyOrphanedRecovery()}
+                      className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {applyingRecovery ? 'Memulihkan...' : 'Pulihkan Permanen ke Database'}
+                    </button>
+                  </div>
+                </div>
+              ) : recoverySuccessMsg ? (
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setRecoveryModalOpen(false)}
+                    className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                  >
+                    Selesai &amp; Tutup
+                  </button>
+                </div>
+              ) : (
+                <div className="p-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-center space-y-2">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    Tidak ada ID siswa terputus di dalam kelas {selectedClass.name}.
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Jika Anda membuat kelas {selectedClass.name} baru setelah mengubah Data Induk, periksa tab <strong>"Ambil dari Kelas Lain"</strong> untuk menyalin nilai & kehadiran dari kelas lama.
+                  </p>
+                </div>
+              )
+            ) : recoveryScan && recoveryScan.crossClassCandidates.length > 0 ? (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Pilih kelas lama yang menyimpan data mapel, nilai, dan kehadiran untuk dipulihkan ke <strong>{selectedClass.name}</strong> (pencocokan siswa otomatis berdasarkan NIS / Nama).
+                </p>
+                <div className="space-y-2 max-h-[45dvh] overflow-y-auto pr-1">
+                  {recoveryScan.crossClassCandidates.map((cand) => (
+                    <div
+                      key={cand.classId}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {cand.className} · {formatAcademicYearWithSemester(cand.academicYear, cand.semester)}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {cand.subjectCount} mapel ({cand.subjectNames.join(', ')})
+                        </p>
+                        <p className="text-[11px] font-mono text-teal-700 dark:text-teal-400 mt-0.5">
+                          {cand.gradeRecordCount} data nilai siswa · {cand.attendanceSessionCount} sesi kehadiran
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(importingSourceClassId)}
+                        onClick={() => void handleImportFromCrossClass(cand.classId)}
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        {importingSourceClassId === cand.classId
+                          ? 'Memulihkan...'
+                          : 'Pulihkan ke Kelas Ini'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="p-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
+                Tidak ada kelas lain yang memiliki data mapel/nilai untuk diimpor.
+              </div>
             )}
           </div>
         </div>

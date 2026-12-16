@@ -24,6 +24,7 @@ import {
 import { StaffAccount } from '../types/academic';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'unauthorized' | 'authorized';
+export type AdminViewMode = 'admin' | 'guru';
 
 interface AuthContextValue {
   authReady: boolean;
@@ -31,6 +32,9 @@ interface AuthContextValue {
   firebaseUser: User | null;
   staffProfile: StaffAccount | null;
   isAdmin: boolean;
+  isActualAdmin: boolean;
+  adminViewMode: AdminViewMode;
+  setAdminViewMode: (mode: AdminViewMode) => void;
   isConfigured: boolean;
   configError: string | null;
   loginError: string | null;
@@ -41,12 +45,18 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function getAdminViewModeStorageKey(email?: string | null): string {
+  const norm = (email || 'default').trim().toLowerCase();
+  return `siakad_admin_view_mode_${norm}`;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [staffProfile, setStaffProfile] = useState<StaffAccount | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [adminViewMode, setAdminViewModeState] = useState<AdminViewMode>('admin');
 
   const isConfigured = isFirebaseConfigured && !firebaseInitError && Boolean(auth && db);
 
@@ -60,6 +70,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const emailLower = user.email.trim().toLowerCase();
     const isRootAdmin = emailLower === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+    try {
+      const savedMode = localStorage.getItem(getAdminViewModeStorageKey(emailLower));
+      setAdminViewModeState(savedMode === 'guru' ? 'guru' : 'admin');
+    } catch {
+      setAdminViewModeState('admin');
+    }
 
     try {
       const staffRef = doc(db, 'staffAccounts', emailLower);
@@ -166,9 +183,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const isAdmin =
+  const isActualAdmin =
     staffProfile?.role === 'admin' ||
     firebaseUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+  const setAdminViewMode = (mode: AdminViewMode) => {
+    if (!isActualAdmin) return;
+    setAdminViewModeState(mode);
+    try {
+      const key = getAdminViewModeStorageKey(staffProfile?.email || firebaseUser?.email);
+      localStorage.setItem(key, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const isAdmin = isActualAdmin && adminViewMode === 'admin';
 
   return (
     <AuthContext.Provider
@@ -178,6 +208,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         staffProfile,
         isAdmin,
+        isActualAdmin,
+        adminViewMode,
+        setAdminViewMode,
         isConfigured,
         configError: firebaseInitError,
         loginError,

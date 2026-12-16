@@ -134,9 +134,10 @@ export async function listClasses(
   const path = 'classes';
   try {
     const isAdminUser =
-      Boolean(isAdminOverride) ||
-      staff?.role === 'admin' ||
-      staff?.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+      typeof isAdminOverride === 'boolean'
+        ? isAdminOverride
+        : staff?.role === 'admin' ||
+          staff?.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
     if (isAdminUser) {
       const q = query(collection(db, path), orderBy('name'), limit(100));
@@ -1811,6 +1812,766 @@ export async function mergeGradeXMajorSubjects(params: {
     mergedAttendanceSessions: sortedSessions.length,
   };
 }
+
+// ==================== CLASS CHANGE SYNC & DATA RECOVERY ====================
+
+function normalizeRecoveryText(val?: string | null): string {
+  return (val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeRecoveryAlphaNum(val?: string | null): string {
+  return normalizeRecoveryText(val)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export interface RecoveryStudentMeta {
+  id: string;
+  nis: string;
+  name: string;
+  gender?: 'L' | 'P';
+  orderIndex?: number;
+  sourceLabel: string;
+}
+
+export function findAutoMatchedStudentId(
+  meta: Pick<RecoveryStudentMeta, 'id' | 'nis' | 'name'> | undefined,
+  currentStudents: Student[],
+): string {
+  if (!meta) return '';
+  if (currentStudents.some((s) => s.id === meta.id)) return meta.id;
+
+  const normNis = normalizeRecoveryText(meta.nis);
+  if (normNis) {
+    const byNis = currentStudents.find((s) => normalizeRecoveryText(s.nis) === normNis);
+    if (byNis) return byNis.id;
+  }
+
+  const normName = normalizeRecoveryText(meta.name);
+  if (normName) {
+    const byName = currentStudents.find((s) => normalizeRecoveryText(s.name) === normName);
+    if (byName) return byName.id;
+  }
+
+  const alphaName = normalizeRecoveryAlphaNum(meta.name);
+  if (alphaName) {
+    const byAlpha = currentStudents.find(
+      (s) => normalizeRecoveryAlphaNum(s.name) === alphaName,
+    );
+    if (byAlpha) return byAlpha.id;
+  }
+
+  return '';
+}
+
+export async function syncMasterClassDependents(params: {
+  masterClassId: string;
+  name: string;
+  previousName?: string;
+  gradeLevel: GradeLevel;
+  majorId: string;
+  majorName: string;
+  masterStudents: MasterStudent[];
+  isAdminUser: boolean;
+}): Promise<{ updatedStudents: number; updatedClasses: number }> {
+  const {
+    masterClassId,
+    name,
+    previousName,
+    gradeLevel,
+    majorId,
+    majorName,
+    masterStudents,
+    isAdminUser,
+  } = params;
+
+  const affectedStudents = masterStudents.filter((ms) => ms.masterClassId === masterClassId);
+  let updatedStudents = 0;
+
+  for (let i = 0; i < affectedStudents.length; i += 400) {
+    const chunk = affectedStudents.slice(i, i + 400);
+    const batch = writeBatch(db);
+    let chunkWrites = 0;
+    chunk.forEach((stu) => {
+      if (
+        stu.gradeLevel !== gradeLevel ||
+        (stu.majorId || '') !== (majorId || '') ||
+        (stu.majorName || '') !== (majorName || '')
+      ) {
+        batch.update(doc(db, 'masterStudents', stu.id), {
+          gradeLevel,
+          majorId: (majorId || '').trim().slice(0, 128),
+          majorName: (majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+          updatedAt: serverTimestamp(),
+        });
+        chunkWrites += 1;
+        updatedStudents += 1;
+      }
+    });
+    if (chunkWrites > 0) {
+      await batch.commit();
+    }
+  }
+
+  const allWorkspaceClasses = await listClasses(null, isAdminUser);
+  const affectedClasses = allWorkspaceClasses.filter((c) => c.masterClassId === masterClassId);
+  let updatedClasses = 0;
+
+  for (let i = 0; i < affectedClasses.length; i += 400) {
+    const chunk = affectedClasses.slice(i, i + 400);
+    const batch = writeBatch(db);
+    let chunkWrites = 0;
+    chunk.forEach((cls) => {
+      const shouldSyncName =
+        previousName && normalizeRecoveryText(cls.name) === normalizeRecoveryText(previousName);
+      const nextName = shouldSyncName ? name.trim().slice(0, FIELD_LIMITS.classNameMax) : cls.name;
+      if (
+        cls.name !== nextName ||
+        cls.gradeLevel !== gradeLevel ||
+        (cls.majorId || '') !== (majorId || '') ||
+        (cls.majorName || '') !== (majorName || '')
+      ) {
+        batch.update(doc(db, 'classes', cls.id), {
+          name: nextName,
+          gradeLevel,
+          majorId: (majorId || '').trim().slice(0, 128),
+          majorName: (majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+          updatedAt: serverTimestamp(),
+        });
+        chunkWrites += 1;
+        updatedClasses += 1;
+      }
+    });
+    if (chunkWrites > 0) {
+      await batch.commit();
+    }
+  }
+
+  return { updatedStudents, updatedClasses };
+}
+
+export interface OrphanedStudentRecoveryItem {
+  subjectId: string;
+  subjectName: string;
+  oldStudentId: string;
+  knownNis: string;
+  knownName: string;
+  knownOrderIndex: number | null;
+  sourceLabel: string;
+  scoreCount: number;
+  gradePreview: string;
+  attendanceCount: number;
+  attendancePreview: string;
+  suggestedTargetStudentId: string;
+}
+
+export interface CrossClassRecoveryCandidate {
+  classId: string;
+  className: string;
+  academicYear: string;
+  semester?: AcademicSemester;
+  masterClassId?: string;
+  subjectCount: number;
+  subjectNames: string[];
+  gradeRecordCount: number;
+  attendanceSessionCount: number;
+}
+
+export interface ClassRecoveryScanResult {
+  legacyStudentsCount: number;
+  scannedSubjectsCount: number;
+  orphanedItems: OrphanedStudentRecoveryItem[];
+  crossClassCandidates: CrossClassRecoveryCandidate[];
+}
+
+export async function scanClassRecoveryData(params: {
+  classId: string;
+  currentStudents: Student[];
+  isAdminUser: boolean;
+  allMasterStudents: MasterStudent[];
+  allClasses: SchoolClass[];
+}): Promise<ClassRecoveryScanResult> {
+  const { classId, currentStudents, isAdminUser, allMasterStudents, allClasses } = params;
+  const currentIdSet = new Set(currentStudents.map((s) => s.id));
+
+  const [legacyStudents, classSubjects] = await Promise.all([
+    listStudents(classId),
+    listSubjects(classId, isAdminUser),
+  ]);
+
+  const metaById = new Map<string, RecoveryStudentMeta>();
+  allMasterStudents.forEach((ms) => {
+    metaById.set(ms.id, {
+      id: ms.id,
+      nis: ms.nis || '',
+      name: ms.name || '',
+      gender: ms.gender,
+      orderIndex: ms.orderIndex,
+      sourceLabel: ms.active === false ? 'Data Induk (Nonaktif)' : 'Data Induk',
+    });
+  });
+  legacyStudents.forEach((ls) => {
+    metaById.set(ls.id, {
+      id: ls.id,
+      nis: ls.nis || '',
+      name: ls.name || '',
+      gender: ls.gender,
+      orderIndex: ls.orderIndex,
+      sourceLabel: 'Daftar Siswa Lama Kelas',
+    });
+  });
+
+  const orphanedItems: OrphanedStudentRecoveryItem[] = [];
+
+  for (const sub of classSubjects) {
+    const [activities, grades, sessions] = await Promise.all([
+      listActivities(classId, sub.id),
+      listStudentGrades(classId, sub.id),
+      listAttendanceSessions(classId, sub.id),
+    ]);
+
+    const activityTitleMap: Record<string, string> = {};
+    activities.forEach((act) => {
+      activityTitleMap[act.id] = act.title;
+    });
+
+    const orphanedIds = new Set<string>();
+    Object.entries(grades).forEach(([stuId, scores]) => {
+      if (currentIdSet.has(stuId)) return;
+      const hasAnyScore = Object.values(scores || {}).some(
+        (v) => typeof v === 'number' && !Number.isNaN(v),
+      );
+      if (hasAnyScore) orphanedIds.add(stuId);
+    });
+    sessions.forEach((sess) => {
+      Object.keys(sess.records || {}).forEach((stuId) => {
+        if (!currentIdSet.has(stuId) && sess.records[stuId]) {
+          orphanedIds.add(stuId);
+        }
+      });
+    });
+
+    orphanedIds.forEach((oldStuId) => {
+      const stuScores = grades[oldStuId] || {};
+      const validScoreEntries = Object.entries(stuScores).filter(
+        ([, val]) => typeof val === 'number' && !Number.isNaN(val),
+      );
+      const gradePreview = validScoreEntries
+        .slice(0, 4)
+        .map(([actId, val]) => `${activityTitleMap[actId] || 'Aktivitas'}: ${val}`)
+        .join(', ');
+
+      let h = 0;
+      let iCount = 0;
+      let sCount = 0;
+      let aCount = 0;
+      let bCount = 0;
+      sessions.forEach((sess) => {
+        const st = sess.records?.[oldStuId];
+        if (st === 'H') h += 1;
+        else if (st === 'I') iCount += 1;
+        else if (st === 'S') sCount += 1;
+        else if (st === 'A') aCount += 1;
+        else if (st === 'B') bCount += 1;
+      });
+      const attendanceCount = h + iCount + sCount + aCount + bCount;
+      const attendancePreview =
+        attendanceCount > 0
+          ? `${attendanceCount} pertemuan (H:${h}, S:${sCount}, I:${iCount}, A:${aCount}${bCount ? `, B:${bCount}` : ''})`
+          : '-';
+
+      const meta = metaById.get(oldStuId);
+      const suggestedTargetStudentId = findAutoMatchedStudentId(meta, currentStudents);
+
+      orphanedItems.push({
+        subjectId: sub.id,
+        subjectName: sub.name,
+        oldStudentId: oldStuId,
+        knownNis: meta?.nis || '',
+        knownName: meta?.name || '',
+        knownOrderIndex: typeof meta?.orderIndex === 'number' ? meta.orderIndex : null,
+        sourceLabel: meta?.sourceLabel || 'ID Lama Terputus',
+        scoreCount: validScoreEntries.length,
+        gradePreview: gradePreview || '-',
+        attendanceCount,
+        attendancePreview,
+        suggestedTargetStudentId,
+      });
+    });
+  }
+
+  orphanedItems.sort(
+    (a, b) =>
+      a.subjectName.localeCompare(b.subjectName, 'id') ||
+      (a.knownOrderIndex ?? 9999) - (b.knownOrderIndex ?? 9999) ||
+      (a.knownName || a.oldStudentId).localeCompare(b.knownName || b.oldStudentId, 'id'),
+  );
+
+  // Scan other classes in workspace for potential duplicate/older X OTO classes
+  const otherClasses = allClasses.filter((c) => c.id !== classId);
+  const crossClassCandidates: CrossClassRecoveryCandidate[] = [];
+
+  for (const other of otherClasses.slice(0, 20)) {
+    try {
+      const otherSubs = await listSubjects(other.id, isAdminUser);
+      if (otherSubs.length === 0) continue;
+      let gradeRecordCount = 0;
+      let attendanceSessionCount = 0;
+      for (const s of otherSubs.slice(0, 12)) {
+        const [g, sess] = await Promise.all([
+          listStudentGrades(other.id, s.id),
+          listAttendanceSessions(other.id, s.id),
+        ]);
+        gradeRecordCount += Object.keys(g).length;
+        attendanceSessionCount += sess.length;
+      }
+      if (gradeRecordCount > 0 || attendanceSessionCount > 0 || otherSubs.length > 0) {
+        crossClassCandidates.push({
+          classId: other.id,
+          className: other.name,
+          academicYear: other.academicYear,
+          semester: other.semester,
+          masterClassId: other.masterClassId,
+          subjectCount: otherSubs.length,
+          subjectNames: otherSubs.map((s) => s.name),
+          gradeRecordCount,
+          attendanceSessionCount,
+        });
+      }
+    } catch {
+      // skip inaccessible classes
+    }
+  }
+
+  return {
+    legacyStudentsCount: legacyStudents.length,
+    scannedSubjectsCount: classSubjects.length,
+    orphanedItems,
+    crossClassCandidates,
+  };
+}
+
+export async function applyOrphanedRecoveryMapping(params: {
+  classId: string;
+  mappings: Array<{
+    subjectId: string;
+    oldStudentId: string;
+    targetStudentId: string;
+  }>;
+  cleanOldAttendanceKeys?: boolean;
+}): Promise<{
+  restoredGradeStudents: number;
+  restoredGradeScores: number;
+  restoredAttendanceSessions: number;
+  restoredAttendanceMarks: number;
+}> {
+  const { classId, mappings, cleanOldAttendanceKeys = true } = params;
+  const validMappings = mappings.filter(
+    (m) => m.subjectId && m.oldStudentId && m.targetStudentId && m.oldStudentId !== m.targetStudentId,
+  );
+
+  if (validMappings.length === 0) {
+    return {
+      restoredGradeStudents: 0,
+      restoredGradeScores: 0,
+      restoredAttendanceSessions: 0,
+      restoredAttendanceMarks: 0,
+    };
+  }
+
+  const bySubject = new Map<string, Array<{ oldStudentId: string; targetStudentId: string }>>();
+  validMappings.forEach((m) => {
+    const arr = bySubject.get(m.subjectId) || [];
+    arr.push({ oldStudentId: m.oldStudentId, targetStudentId: m.targetStudentId });
+    bySubject.set(m.subjectId, arr);
+  });
+
+  let restoredGradeStudents = 0;
+  let restoredGradeScores = 0;
+  let restoredAttendanceSessions = 0;
+  let restoredAttendanceMarks = 0;
+
+  for (const [subjectId, items] of bySubject.entries()) {
+    const [grades, sessions] = await Promise.all([
+      listStudentGrades(classId, subjectId),
+      listAttendanceSessions(classId, subjectId),
+    ]);
+
+    const existingGradeIds = new Set(Object.keys(grades));
+    const updatedTargetMap: Record<string, Record<string, number | null>> = {};
+    const oldGradeIdsToDelete = new Set<string>();
+
+    items.forEach(({ oldStudentId, targetStudentId }) => {
+      const oldScores = grades[oldStudentId];
+      if (!oldScores) return;
+      const base = updatedTargetMap[targetStudentId] || { ...(grades[targetStudentId] || {}) };
+      let addedAny = false;
+      Object.entries(oldScores).forEach(([actId, val]) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) {
+          if (base[actId] === undefined || base[actId] === null) {
+            base[actId] = val;
+            restoredGradeScores += 1;
+            addedAny = true;
+          }
+        }
+      });
+      if (addedAny) {
+        updatedTargetMap[targetStudentId] = base;
+      }
+      oldGradeIdsToDelete.add(oldStudentId);
+    });
+
+    const gradeUpdates = Object.entries(updatedTargetMap).map(([studentId, scores]) => {
+      restoredGradeStudents += 1;
+      return {
+        studentId,
+        scores,
+        exists: existingGradeIds.has(studentId),
+      };
+    });
+    if (gradeUpdates.length > 0) {
+      await saveStudentGradesBatch(classId, subjectId, gradeUpdates);
+    }
+
+    const deleteIds = Array.from(oldGradeIdsToDelete);
+    for (let i = 0; i < deleteIds.length; i += 400) {
+      const chunk = deleteIds.slice(i, i + 400);
+      const batch = writeBatch(db);
+      chunk.forEach((oldStuId) => {
+        batch.delete(doc(db, 'classes', classId, 'subjects', subjectId, 'studentGrades', oldStuId));
+      });
+      await batch.commit();
+    }
+
+    for (const sess of sessions) {
+      const nextRecords = { ...(sess.records || {}) };
+      let sessDirty = false;
+      items.forEach(({ oldStudentId, targetStudentId }) => {
+        const oldStatus = nextRecords[oldStudentId];
+        if (!oldStatus) return;
+        if (!nextRecords[targetStudentId]) {
+          nextRecords[targetStudentId] = oldStatus;
+          restoredAttendanceMarks += 1;
+          sessDirty = true;
+        }
+        if (cleanOldAttendanceKeys && nextRecords[oldStudentId]) {
+          delete nextRecords[oldStudentId];
+          sessDirty = true;
+        }
+      });
+
+      if (sessDirty) {
+        await saveAttendanceSession(classId, subjectId, {
+          id: sess.id,
+          meetingNumber: sess.meetingNumber,
+          date: sess.date,
+          dayName: sess.dayName,
+          topic: sess.topic,
+          records: nextRecords,
+        });
+        restoredAttendanceSessions += 1;
+      }
+    }
+  }
+
+  return {
+    restoredGradeStudents,
+    restoredGradeScores,
+    restoredAttendanceSessions,
+    restoredAttendanceMarks,
+  };
+}
+
+export async function autoRemapClassStudentRecords(params: {
+  classId: string;
+  targetStudents: Student[];
+  isAdminUser: boolean;
+  allMasterStudents: MasterStudent[];
+}): Promise<{
+  restoredGradeStudents: number;
+  restoredGradeScores: number;
+  restoredAttendanceSessions: number;
+  restoredAttendanceMarks: number;
+}> {
+  const { classId, targetStudents, isAdminUser, allMasterStudents } = params;
+  if (targetStudents.length === 0) {
+    return {
+      restoredGradeStudents: 0,
+      restoredGradeScores: 0,
+      restoredAttendanceSessions: 0,
+      restoredAttendanceMarks: 0,
+    };
+  }
+
+  const scan = await scanClassRecoveryData({
+    classId,
+    currentStudents: targetStudents,
+    isAdminUser,
+    allMasterStudents,
+    allClasses: [],
+  });
+
+  const autoMappings = scan.orphanedItems
+    .filter((item) => Boolean(item.suggestedTargetStudentId))
+    .map((item) => ({
+      subjectId: item.subjectId,
+      oldStudentId: item.oldStudentId,
+      targetStudentId: item.suggestedTargetStudentId,
+    }));
+
+  if (autoMappings.length === 0) {
+    return {
+      restoredGradeStudents: 0,
+      restoredGradeScores: 0,
+      restoredAttendanceSessions: 0,
+      restoredAttendanceMarks: 0,
+    };
+  }
+
+  return applyOrphanedRecoveryMapping({
+    classId,
+    mappings: autoMappings,
+    cleanOldAttendanceKeys: true,
+  });
+}
+
+export async function importClassSubjectsFromSourceClass(params: {
+  sourceClassId: string;
+  targetClassId: string;
+  targetStudents: Student[];
+  allMasterStudents: MasterStudent[];
+  isAdminUser: boolean;
+}): Promise<{
+  importedSubjects: number;
+  importedChapters: number;
+  importedActivities: number;
+  importedGradeStudents: number;
+  importedAttendanceSessions: number;
+}> {
+  const { sourceClassId, targetClassId, targetStudents, allMasterStudents, isAdminUser } = params;
+  if (sourceClassId === targetClassId) {
+    throw new Error('Kelas sumber dan kelas tujuan tidak boleh sama.');
+  }
+
+  const [sourceLegacyStudents, sourceSubjects, targetSubjects] = await Promise.all([
+    listStudents(sourceClassId),
+    listSubjects(sourceClassId, isAdminUser),
+    listSubjects(targetClassId, isAdminUser),
+  ]);
+
+  const sourceMetaMap = new Map<string, RecoveryStudentMeta>();
+  allMasterStudents.forEach((ms) => {
+    sourceMetaMap.set(ms.id, {
+      id: ms.id,
+      nis: ms.nis || '',
+      name: ms.name || '',
+      gender: ms.gender,
+      orderIndex: ms.orderIndex,
+      sourceLabel: 'Data Induk',
+    });
+  });
+  sourceLegacyStudents.forEach((ls) => {
+    sourceMetaMap.set(ls.id, {
+      id: ls.id,
+      nis: ls.nis || '',
+      name: ls.name || '',
+      gender: ls.gender,
+      orderIndex: ls.orderIndex,
+      sourceLabel: 'Siswa Kelas Sumber',
+    });
+  });
+
+  let importedSubjects = 0;
+  let importedChapters = 0;
+  let importedActivities = 0;
+  let importedGradeStudents = 0;
+  let importedAttendanceSessions = 0;
+
+  for (const srcSub of sourceSubjects) {
+    let destSub = targetSubjects.find((ts) =>
+      srcSub.masterSubjectId && ts.masterSubjectId
+        ? ts.masterSubjectId === srcSub.masterSubjectId
+        : normalizeRecoveryText(ts.name) === normalizeRecoveryText(srcSub.name),
+    );
+
+    if (!destSub) {
+      const newSubId = await saveSubject(targetClassId, {
+        name: srcSub.name,
+        teacherEmail: srcSub.teacherEmail,
+        teacherName: srcSub.teacherName,
+        kkm: srcSub.kkm,
+        masterSubjectId: srcSub.masterSubjectId,
+        isVocationalB5: srcSub.isVocationalB5,
+        majorId: srcSub.majorId,
+        majorName: srcSub.majorName,
+        mergedMasterClassIds: srcSub.mergedMasterClassIds,
+      });
+      destSub = {
+        ...srcSub,
+        id: newSubId,
+        classId: targetClassId,
+      };
+      targetSubjects.push(destSub);
+      importedSubjects += 1;
+    }
+
+    const [srcChapters, srcActivities, srcGrades, srcSessions, destChapters, destActivities, destGrades, destSessions] =
+      await Promise.all([
+        listChapters(sourceClassId, srcSub.id),
+        listActivities(sourceClassId, srcSub.id),
+        listStudentGrades(sourceClassId, srcSub.id),
+        listAttendanceSessions(sourceClassId, srcSub.id),
+        listChapters(targetClassId, destSub.id),
+        listActivities(targetClassId, destSub.id),
+        listStudentGrades(targetClassId, destSub.id),
+        listAttendanceSessions(targetClassId, destSub.id),
+      ]);
+
+    const chapterIdMap: Record<string, string> = {};
+    let nextChapOrder = destChapters.reduce((m, c) => Math.max(m, c.orderIndex || 0), 0) + 1;
+    for (const sc of srcChapters) {
+      const normTitle = normalizeRecoveryText(stripBabPrefix(sc.title) || sc.title);
+      const existing = destChapters.find(
+        (dc) => normalizeRecoveryText(stripBabPrefix(dc.title) || dc.title) === normTitle,
+      );
+      if (existing) {
+        chapterIdMap[sc.id] = existing.id;
+      } else {
+        const newChId = await saveChapter(targetClassId, destSub.id, {
+          title: sc.title,
+          learningObjective: sc.learningObjective,
+          orderIndex: nextChapOrder++,
+        });
+        chapterIdMap[sc.id] = newChId;
+        destChapters.push({ ...sc, id: newChId, classId: targetClassId, subjectId: destSub.id });
+        importedChapters += 1;
+      }
+    }
+
+    const activityIdMap: Record<string, string> = {};
+    let nextActOrder = destActivities.reduce((m, a) => Math.max(m, a.orderIndex || 0), 0) + 1;
+    for (const sa of srcActivities) {
+      const mappedChId =
+        sa.category === 'chapter_activity' && sa.chapterId ? chapterIdMap[sa.chapterId] || '' : '';
+      const existing = destActivities.find(
+        (da) =>
+          da.category === sa.category &&
+          normalizeRecoveryText(da.title) === normalizeRecoveryText(sa.title) &&
+          da.date === sa.date &&
+          da.activityType === sa.activityType &&
+          (da.category !== 'chapter_activity' || da.chapterId === mappedChId),
+      );
+      if (existing) {
+        activityIdMap[sa.id] = existing.id;
+      } else {
+        const docData =
+          sa.hasPhoto || sa.docText
+            ? await getActivityDocumentation(sourceClassId, srcSub.id, sa.id)
+            : null;
+        const newActId = await saveActivity(targetClassId, destSub.id, {
+          chapterId: mappedChId,
+          category: sa.category,
+          title: sa.title,
+          date: sa.date,
+          dayName: sa.dayName,
+          activityType: sa.activityType,
+          customTypeLabel: sa.customTypeLabel,
+          docText: docData?.docText || sa.docText,
+          docPhotoDataUrl: docData?.docPhotoDataUrl,
+          hasPhoto: sa.hasPhoto,
+          orderIndex: nextActOrder++,
+        });
+        activityIdMap[sa.id] = newActId;
+        destActivities.push({
+          ...sa,
+          id: newActId,
+          classId: targetClassId,
+          subjectId: destSub.id,
+          chapterId: mappedChId,
+        });
+        importedActivities += 1;
+      }
+    }
+
+    // Remap student grades
+    const existingDestGradeIds = new Set(Object.keys(destGrades));
+    const gradeUpdatesMap: Record<string, Record<string, number | null>> = {};
+    Object.entries(srcGrades).forEach(([srcStuId, scores]) => {
+      const meta = sourceMetaMap.get(srcStuId);
+      const targetStuId = findAutoMatchedStudentId(meta, targetStudents) || srcStuId;
+      const base = gradeUpdatesMap[targetStuId] || { ...(destGrades[targetStuId] || {}) };
+      let added = false;
+      Object.entries(scores || {}).forEach(([oldActId, val]) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) {
+          const newActId = activityIdMap[oldActId] || oldActId;
+          if (base[newActId] === undefined || base[newActId] === null) {
+            base[newActId] = val;
+            added = true;
+          }
+        }
+      });
+      if (added) gradeUpdatesMap[targetStuId] = base;
+    });
+
+    const gradeBatch = Object.entries(gradeUpdatesMap).map(([studentId, scores]) => {
+      importedGradeStudents += 1;
+      return { studentId, scores, exists: existingDestGradeIds.has(studentId) };
+    });
+    if (gradeBatch.length > 0) {
+      await saveStudentGradesBatch(targetClassId, destSub.id, gradeBatch);
+    }
+
+    // Remap attendance sessions
+    let nextMeeting = destSessions.reduce((m, s) => Math.max(m, s.meetingNumber || 0), 0) + 1;
+    for (const ss of srcSessions) {
+      const mappedRecords: Record<string, AttendanceStatus> = {};
+      Object.entries(ss.records || {}).forEach(([srcStuId, status]) => {
+        const meta = sourceMetaMap.get(srcStuId);
+        const targetStuId = findAutoMatchedStudentId(meta, targetStudents) || srcStuId;
+        if (targetStuId && status) {
+          mappedRecords[targetStuId] = status;
+        }
+      });
+
+      const existingSess = destSessions.find(
+        (ds) =>
+          ds.date === ss.date &&
+          (ds.meetingNumber === ss.meetingNumber ||
+            normalizeRecoveryText(ds.topic) === normalizeRecoveryText(ss.topic)),
+      );
+      if (existingSess) {
+        const mergedRecords = { ...mappedRecords, ...(existingSess.records || {}) };
+        await saveAttendanceSession(targetClassId, destSub.id, {
+          id: existingSess.id,
+          meetingNumber: existingSess.meetingNumber,
+          date: existingSess.date,
+          dayName: existingSess.dayName,
+          topic: existingSess.topic || ss.topic,
+          records: mergedRecords,
+        });
+      } else {
+        await saveAttendanceSession(targetClassId, destSub.id, {
+          meetingNumber: nextMeeting++,
+          date: ss.date,
+          dayName: ss.dayName,
+          topic: ss.topic,
+          records: mappedRecords,
+        });
+        importedAttendanceSessions += 1;
+      }
+    }
+  }
+
+  return {
+    importedSubjects,
+    importedChapters,
+    importedActivities,
+    importedGradeStudents,
+    importedAttendanceSessions,
+  };
+}
+
 
 
 
