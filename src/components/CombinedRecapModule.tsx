@@ -25,6 +25,7 @@ import {
   computeAttendanceSummary,
   computeAverage,
   formatAdaptiveStudentName,
+  formatBabText,
   getCompletionStatus,
 } from '../types/academic';
 
@@ -343,7 +344,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   <th
                     key={ch.id}
                     className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5 + idx))}`}
-                    title={ch.title}
+                    title={formatBabText(ch.title)}
                   >
                     Bab {idx + 1}
                   </th>

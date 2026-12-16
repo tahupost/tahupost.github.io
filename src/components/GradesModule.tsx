@@ -49,6 +49,7 @@ import {
   compressImageToDataUrl,
   computeAverage,
   formatAdaptiveStudentName,
+  formatBabText,
   formatShortDateId,
   getCompletionStatus,
   getIndonesianDayName,
@@ -381,7 +382,7 @@ export const GradesModule: React.FC<Props> = ({
 
   const openEditChapter = (ch: Chapter) => {
     setEditingChapter(ch);
-    setChapterTitle(ch.title);
+    setChapterTitle(formatBabText(ch.title));
     setChapterObjective(ch.learningObjective || '');
     setChapterModalOpen(true);
   };
@@ -393,7 +394,7 @@ export const GradesModule: React.FC<Props> = ({
     try {
       await saveChapter(classId, subject.id, {
         id: editingChapter?.id,
-        title: chapterTitle,
+        title: formatBabText(chapterTitle),
         learningObjective: chapterObjective,
         orderIndex: editingChapter ? editingChapter.orderIndex : chapters.length + 1,
       });
@@ -411,7 +412,7 @@ export const GradesModule: React.FC<Props> = ({
     requestDelete({
       key: `chapter:${targetClassId}:${targetSubjectId}:${ch.id}`,
       title: 'Menghapus Bab Pembelajaran',
-      targetLabel: ch.title,
+      targetLabel: formatBabText(ch.title),
       description: `Mata Pelajaran ${subject.name} · ${actCount} aktivitas penilaian di dalam Bab ini ikut terhapus.`,
       onConfirm: async () => {
         await deleteChapter(targetClassId, targetSubjectId, ch.id);
@@ -658,7 +659,7 @@ export const GradesModule: React.FC<Props> = ({
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                        {ch.title}
+                        {formatBabText(ch.title)}
                       </p>
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
@@ -913,7 +914,7 @@ export const GradesModule: React.FC<Props> = ({
           >
             <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-                {/* Row 1: BAB & Exam Groups */}
+                {/* Row 1: Bab & Exam Groups */}
                 <tr className="bg-slate-100 dark:bg-slate-800">
                   <th
                     rowSpan={2}
@@ -930,7 +931,7 @@ export const GradesModule: React.FC<Props> = ({
 
                   {chapters.map((ch) => {
                     const chActs = chapterActivitiesMap[ch.id] || [];
-                    const colSpan = chActs.length + 2; // activities + Rata-rata BAB + Ketuntasan
+                    const colSpan = chActs.length + 2; // activities + Rata-rata Bab + Ketuntasan
                     const range = colRanges.chapterRanges[ch.id];
                     return (
                       <th
@@ -939,7 +940,7 @@ export const GradesModule: React.FC<Props> = ({
                         className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-teal-50 dark:bg-teal-950 transition-colors ${getHeaderCrosshairClass(range ? isColumnInCrosshair(activeCell, range.start, range.end) : false)}`}
                       >
                         <div className="flex items-center justify-center gap-2">
-                          <span className="truncate max-w-[240px]">{ch.title}</span>
+                          <span className="truncate max-w-[240px]">{formatBabText(ch.title)}</span>
                           <button
                             type="button"
                             onClick={() => setObjectiveViewerChapter(ch)}
@@ -1289,7 +1290,7 @@ export const GradesModule: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Modal Tambah/Edit BAB */}
+      {/* Modal Tambah/Edit Bab */}
       {chapterModalOpen && (
         <div
           data-popup-overlay="true"
@@ -1400,7 +1401,7 @@ export const GradesModule: React.FC<Props> = ({
                     placeholder="Pilih Bab"
                     options={chapters.map((ch) => ({
                       value: ch.id,
-                      label: ch.title,
+                      label: formatBabText(ch.title),
                     }))}
                   />
                 </div>
@@ -1546,7 +1547,7 @@ export const GradesModule: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Modal Tujuan Pembelajaran BAB */}
+      {/* Modal Tujuan Pembelajaran Bab */}
       {objectiveViewerChapter && (
         <div
           data-popup-overlay="true"
@@ -1569,7 +1570,7 @@ export const GradesModule: React.FC<Props> = ({
               </button>
             </div>
             <h3 className="text-lg font-bold font-display mb-3">
-              {objectiveViewerChapter.title}
+              {formatBabText(objectiveViewerChapter.title)}
             </h3>
             {(() => {
               const tpList = parseLearningObjectives(
@@ -1721,7 +1722,7 @@ export const GradesModule: React.FC<Props> = ({
                 {parentChapter && (
                   <div className="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-800/60 space-y-2">
                     <p className="text-xs font-bold text-teal-900 dark:text-teal-200">
-                      {parentChapter.title}
+                      {formatBabText(parentChapter.title)}
                     </p>
                     {tpList.length > 0 ? (
                       <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
@@ -1957,8 +1958,8 @@ export const GradesModule: React.FC<Props> = ({
                   if (chActs.length === 0) return null;
                   return (
                     <div key={ch.id} className="space-y-2">
-                      <p className="text-xs font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wide">
-                        {ch.title}
+                      <p className="text-xs font-bold text-teal-800 dark:text-teal-300 tracking-wide">
+                        {formatBabText(ch.title)}
                       </p>
                       <div className="space-y-2">
                         {chActs.map((act) => (

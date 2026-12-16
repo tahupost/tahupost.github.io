@@ -53,6 +53,7 @@ import {
   UserLoginLog,
   buildDeterministicDocId,
   createClientId,
+  formatBabText,
   parseLearningObjectives,
   stripBabPrefix,
 } from '../types/academic';
@@ -891,7 +892,7 @@ export async function saveChapter(
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'chapters', id);
 
   const payload = {
-    title: input.title.trim().slice(0, FIELD_LIMITS.chapterTitleMax),
+    title: formatBabText(input.title).trim().slice(0, FIELD_LIMITS.chapterTitleMax),
     learningObjective: input.learningObjective.trim().slice(0, FIELD_LIMITS.learningObjectiveMax),
     orderIndex: input.orderIndex,
   };

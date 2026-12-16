@@ -53,6 +53,7 @@ import {
   computeAverage,
   createClientId,
   formatAcademicYearWithSemester,
+  formatBabText,
   getCompletionStatus,
   getTodayIsoDate,
   parseLearningObjectives,
@@ -1099,7 +1100,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         }
         if (m.dataKey === 'series:materi') {
           chapters.forEach((ch, idx) => {
-            put(targetSheet, `${colClean}${baseRow + idx}`, stripBabPrefix(ch.title));
+            put(targetSheet, `${colClean}${baseRow + idx}`, formatBabText(stripBabPrefix(ch.title)));
           });
           return;
         }
@@ -1153,7 +1154,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         if (m.dataKey === 'series:bab_titles') {
           chapters.forEach((ch, idx) => {
             const colL = colNumberToLetter(startColNum + idx * step);
-            put(targetSheet, `${colL}${targetRow}`, stripBabPrefix(ch.title));
+            put(targetSheet, `${colL}${targetRow}`, formatBabText(stripBabPrefix(ch.title)));
           });
           return;
         }
@@ -1170,7 +1171,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         if (m.dataKey === 'series:activity_titles') {
           activities.forEach((act, idx) => {
             const colL = colNumberToLetter(startColNum + idx * step);
-            put(targetSheet, `${colL}${targetRow}`, act.title);
+            put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
           });
           return;
         }
@@ -1184,7 +1185,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         return;
       }
 
-      // 4) Gabungan: Deret Baris BAB (kiri -> kanan tanpa kata "BAB") + Deret Kolom Nilai Rata-rata Sinkron
+      // 4) Gabungan: Deret Baris Bab (kiri -> kanan tanpa kata "Bab") + Deret Kolom Nilai Rata-rata Sinkron
       if (kind === 'combined_bab') {
         const startColNum = colLetterToNumber(m.excelColumn);
         if (startColNum <= 0) return;
@@ -1195,10 +1196,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
         chapters.forEach((ch, chIdx) => {
           const colL = colNumberToLetter(startColNum + chIdx * step);
-          // Header row: BAB title without "BAB"
-          put(targetSheet, `${colL}${babRow}`, stripBabPrefix(ch.title));
+          // Header row: Bab title without "Bab"
+          put(targetSheet, `${colL}${babRow}`, formatBabText(stripBabPrefix(ch.title)));
 
-          // Synchronized student averages downward below the BAB row
+          // Synchronized student averages downward below the Bab row
           students.forEach((stu, sIdx) => {
             const targetRow = resolveStudentRow(
               targetSheet,

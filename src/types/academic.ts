@@ -269,12 +269,16 @@ export interface ExcelColumnMapping {
   matchByColumn?: string;
 }
 
+export function formatBabText(text: string): string {
+  return (text || '').replace(/\bBAB(?=\s|\d|:|\.|–|—|-|$)/g, 'Bab');
+}
+
 export function stripBabPrefix(title: string): string {
-  const trimmed = title.trim();
+  const trimmed = formatBabText(title.trim());
   const stripped = trimmed
     .replace(/^bab\s*(?:[ivxlcdm]+|\d+)?\s*[:.\-–—]?\s*/i, '')
     .trim();
-  return stripped || trimmed;
+  return formatBabText(stripped || trimmed);
 }
 
 export function parseLearningObjectives(raw?: string): string[] {
