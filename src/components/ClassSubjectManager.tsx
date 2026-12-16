@@ -1,11 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Building2,
   Database,
   Edit3,
   FolderPlus,
-  Info,
+  GitMerge,
   Layers,
   Plus,
   Trash2,
@@ -15,19 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import {
-  bulkImportMasterStudents,
+  GradeXMergeEntry,
   bulkImportStudents,
-  deleteMasterClass,
-  deleteMasterMajor,
-  deleteMasterStudent,
-  deleteMasterSubject,
   deleteSchoolClass,
   deleteStudent,
   deleteSubject,
-  saveMasterClass,
-  saveMasterMajor,
-  saveMasterStudent,
-  saveMasterSubject,
+  listSubjects,
+  mergeGradeXMajorSubjects,
   saveSchoolClass,
   saveStudent,
   saveSubject,
@@ -38,12 +31,12 @@ import {
   GradeLevel,
   MasterClass,
   MasterMajor,
-  MasterStudent,
   MasterSubject,
   SchoolClass,
   Student,
   Subject,
   formatAcademicYearWithSemester,
+  getDefaultAcademicPeriod,
   isGradeXClass,
 } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
@@ -69,7 +62,6 @@ interface Props {
   masterMajors: MasterMajor[];
   masterSubjects: MasterSubject[];
   masterClasses: MasterClass[];
-  masterStudents: MasterStudent[];
   isAdmin: boolean;
   canCreateClass: boolean;
   currentUserUid: string;
@@ -77,7 +69,19 @@ interface Props {
   currentUserName: string;
   onReloadClasses: () => Promise<void>;
   onReloadClassChildren: () => Promise<void>;
-  onReloadMasterData: () => Promise<void>;
+  onSelectClassAndSubject?: (classId: string, subjectId: string) => void;
+  onReloadSubjectData?: () => Promise<void>;
+  onOpenMasterDashboard?: (
+    tab?: 'classes' | 'subjects' | 'students' | 'merge',
+  ) => void;
+}
+
+interface MergeCandidateGroup {
+  key: string;
+  subjectName: string;
+  teacherName: string;
+  teacherEmail: string;
+  entries: GradeXMergeEntry[];
 }
 
 const GRADE_LEVEL_OPTIONS: { value: GradeLevel; label: string }[] = [
@@ -104,7 +108,6 @@ export const ClassSubjectManager: React.FC<Props> = ({
   masterMajors,
   masterSubjects,
   masterClasses,
-  masterStudents,
   isAdmin,
   canCreateClass,
   currentUserUid,
@@ -112,18 +115,15 @@ export const ClassSubjectManager: React.FC<Props> = ({
   currentUserName,
   onReloadClasses,
   onReloadClassChildren,
-  onReloadMasterData,
+  onSelectClassAndSubject,
+  onReloadSubjectData,
+  onOpenMasterDashboard,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  const masterStudentsScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(tableScrollRef);
-  useStickyTableScroll(masterStudentsScrollRef);
   const { activeCell, selectCell } = useTableCrosshair();
-  const { activeCell: masterActiveCell, selectCell: selectMasterCell } = useTableCrosshair();
 
-  const [sectionMode, setSectionMode] = useState<'workspace' | 'master'>('workspace');
-  const [masterTab, setMasterTab] = useState<'majors' | 'classes' | 'subjects' | 'students'>('classes');
   const [activeTab, setActiveTab] = useState<'subjects' | 'students'>('subjects');
 
   // ==================== WORKSPACE CLASS MODAL STATE ====================
@@ -131,8 +131,8 @@ export const ClassSubjectManager: React.FC<Props> = ({
   const [editingClass, setEditingClass] = useState<SchoolClass | null>(null);
   const [selectedMasterClassId, setSelectedMasterClassId] = useState('');
   const [className, setClassName] = useState('');
-  const [academicYear, setAcademicYear] = useState('2026/2027');
-  const [semester, setSemester] = useState<AcademicSemester>('Ganjil');
+  const [academicYear, setAcademicYear] = useState(() => getDefaultAcademicPeriod().academicYear);
+  const [semester, setSemester] = useState<AcademicSemester>(() => getDefaultAcademicPeriod().semester);
   const [gradeLevel, setGradeLevel] = useState<GradeLevel>('X');
   const [classMajorId, setClassMajorId] = useState('');
   const [homeroomTeacher, setHomeroomTeacher] = useState('');
@@ -161,51 +161,29 @@ export const ClassSubjectManager: React.FC<Props> = ({
   const [bulkText, setBulkText] = useState('');
   const [importingBulk, setImportingBulk] = useState(false);
 
-  // ==================== ADMIN MASTER DATA MODALS ====================
-  // Master Major
-  const [majorModalOpen, setMajorModalOpen] = useState(false);
-  const [editingMajor, setEditingMajor] = useState<MasterMajor | null>(null);
-  const [majorNameInput, setMajorNameInput] = useState('');
-  const [majorCodeInput, setMajorCodeInput] = useState('');
-  const [savingMajor, setSavingMajor] = useState(false);
-
-  // Master Class
-  const [mClassModalOpen, setMClassModalOpen] = useState(false);
-  const [editingMClass, setEditingMClass] = useState<MasterClass | null>(null);
-  const [mClassName, setMClassName] = useState('');
-  const [mClassGradeLevel, setMClassGradeLevel] = useState<GradeLevel>('X');
-  const [mClassMajorId, setMClassMajorId] = useState('');
-  const [mClassYear, setMClassYear] = useState('2026/2027');
-  const [mClassSemester, setMClassSemester] = useState<AcademicSemester>('Ganjil');
-  const [mClassHomeroom, setMClassHomeroom] = useState('');
-  const [savingMClass, setSavingMClass] = useState(false);
-
-  // Master Subject
-  const [mSubModalOpen, setMSubModalOpen] = useState(false);
-  const [editingMSub, setEditingMSub] = useState<MasterSubject | null>(null);
-  const [mSubName, setMSubName] = useState('');
-  const [mSubIsB5, setMSubIsB5] = useState(false);
-  const [mSubKkm, setMSubKkm] = useState(75);
-  const [savingMSub, setSavingMSub] = useState(false);
-
-  // Master Student
-  const [filterMasterClassId, setFilterMasterClassId] = useState<string>('');
-  const [filterMasterMajorId, setFilterMasterMajorId] = useState<string>('');
-  const [mStudentModalOpen, setMStudentModalOpen] = useState(false);
-  const [editingMStudent, setEditingMStudent] = useState<MasterStudent | null>(null);
-  const [mStuClassId, setMStuClassId] = useState('');
-  const [mStuMajorId, setMStuMajorId] = useState('');
-  const [mStuNis, setMStuNis] = useState('');
-  const [mStuName, setMStuName] = useState('');
-  const [mStuGender, setMStuGender] = useState<'L' | 'P'>('L');
-  const [savingMStudent, setSavingMStudent] = useState(false);
-  const [mBulkOpen, setMBulkOpen] = useState(false);
-  const [mBulkClassId, setMBulkClassId] = useState('');
-  const [mBulkMajorId, setMBulkMajorId] = useState('');
-  const [mBulkText, setMBulkText] = useState('');
-  const [importingMBulk, setImportingMBulk] = useState(false);
+  // ==================== GRADE X MAJOR MERGE MODAL STATE ====================
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
+  const [loadingMergeCandidates, setLoadingMergeCandidates] = useState(false);
+  const [mergeGroups, setMergeGroups] = useState<MergeCandidateGroup[]>([]);
+  const [selectedMergeGroupKey, setSelectedMergeGroupKey] = useState('');
+  const [mergeCheckedClassIds, setMergeCheckedClassIds] = useState<string[]>([]);
+  const [mergeTargetClassId, setMergeTargetClassId] = useState('');
+  const [mergeTargetClassName, setMergeTargetClassName] = useState('');
+  const [mergeClassNameManual, setMergeClassNameManual] = useState(false);
+  const [mergeRemoveSources, setMergeRemoveSources] = useState(true);
+  const [mergingMajors, setMergingMajors] = useState(false);
+  const [mergeError, setMergeError] = useState('');
+  const [mergeSuccessMsg, setMergeSuccessMsg] = useState('');
 
   const selectedClass = classes.find((c) => c.id === selectedClassId) || null;
+  const gradeXClasses = useMemo(() => classes.filter((c) => isGradeXClass(c)), [classes]);
+  const masterClassMap = useMemo(() => {
+    const map: Record<string, MasterClass> = {};
+    masterClasses.forEach((mc) => {
+      map[mc.id] = mc;
+    });
+    return map;
+  }, [masterClasses]);
   const activeMasterClasses = useMemo(
     () => masterClasses.filter((mc) => mc.active !== false),
     [masterClasses],
@@ -218,22 +196,6 @@ export const ClassSubjectManager: React.FC<Props> = ({
     () => masterSubjects.filter((ms) => ms.active !== false),
     [masterSubjects],
   );
-
-  const filteredMasterStudents = useMemo(() => {
-    return masterStudents.filter((stu) => {
-      if (filterMasterClassId && stu.masterClassId !== filterMasterClassId) return false;
-      if (filterMasterMajorId && stu.majorId !== filterMasterMajorId) return false;
-      return true;
-    });
-  }, [masterStudents, filterMasterClassId, filterMasterMajorId]);
-
-  const masterClassMap = useMemo(() => {
-    const map: Record<string, MasterClass> = {};
-    masterClasses.forEach((mc) => {
-      map[mc.id] = mc;
-    });
-    return map;
-  }, [masterClasses]);
 
   const masterMajorMap = useMemo(() => {
     const map: Record<string, MasterMajor> = {};
@@ -249,22 +211,21 @@ export const ClassSubjectManager: React.FC<Props> = ({
     const mc = activeMasterClasses.find((item) => item.id === mcId);
     if (!mc) return;
     setClassName(mc.name);
-    setAcademicYear(mc.academicYear);
-    setSemester(mc.semester || 'Ganjil');
     setGradeLevel(mc.gradeLevel || 'Lainnya');
     setClassMajorId(mc.majorId || '');
     setHomeroomTeacher(mc.homeroomTeacher || '');
   };
 
   const openNewClass = () => {
+    const defaultPeriod = getDefaultAcademicPeriod(new Date());
     setEditingClass(null);
+    setAcademicYear(defaultPeriod.academicYear);
+    setSemester(defaultPeriod.semester);
     if (activeMasterClasses.length > 0) {
       applyMasterClassSelection(activeMasterClasses[0].id);
     } else {
       setSelectedMasterClassId('');
       setClassName('');
-      setAcademicYear('2026/2027');
-      setSemester('Ganjil');
       setGradeLevel('X');
       setClassMajorId('');
       setHomeroomTeacher('');
@@ -273,11 +234,12 @@ export const ClassSubjectManager: React.FC<Props> = ({
   };
 
   const openEditClass = (cls: SchoolClass) => {
+    const fallbackPeriod = getDefaultAcademicPeriod(new Date());
     setEditingClass(cls);
     setSelectedMasterClassId(cls.masterClassId || '');
     setClassName(cls.name);
-    setAcademicYear(cls.academicYear);
-    setSemester(cls.semester || 'Ganjil');
+    setAcademicYear(cls.academicYear || fallbackPeriod.academicYear);
+    setSemester(cls.semester || fallbackPeriod.semester);
     setGradeLevel(cls.gradeLevel || 'Lainnya');
     setClassMajorId(cls.majorId || '');
     setHomeroomTeacher(cls.homeroomTeacher || '');
@@ -292,9 +254,8 @@ export const ClassSubjectManager: React.FC<Props> = ({
     if (!isAdmin && !editingClass && !chosenMaster) return;
 
     const finalName = chosenMaster && !isAdmin ? chosenMaster.name : className.trim();
-    const finalYear = chosenMaster && !isAdmin ? chosenMaster.academicYear : academicYear.trim();
-    const finalSemester: AcademicSemester =
-      chosenMaster && !isAdmin ? chosenMaster.semester || 'Ganjil' : semester;
+    const finalYear = academicYear.trim();
+    const finalSemester: AcademicSemester = semester === 'Genap' ? 'Genap' : 'Ganjil';
     const finalGrade: GradeLevel =
       chosenMaster && !isAdmin ? chosenMaster.gradeLevel : gradeLevel;
     const finalMajorId =
@@ -396,13 +357,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
     const finalName = chosenMaster && !isAdmin ? chosenMaster.name : subjectName.trim();
     const finalIsB5 = chosenMaster && !isAdmin ? Boolean(chosenMaster.isVocationalB5) : subjectIsVocationalB5;
-    const isClassX = isGradeXClass(selectedClass);
-    const needsB5Major = isClassX && finalIsB5;
-    const finalMajorId = needsB5Major ? subjectMajorId : selectedClass?.majorId || '';
-    const finalMajorName = finalMajorId ? masterMajorMap[finalMajorId]?.name || selectedClass?.majorName || '' : '';
+    const hasMergedClasses = Boolean(editingSubject?.mergedMasterClassIds?.length);
+    const finalMajorId = hasMergedClasses ? '' : selectedClass?.majorId || '';
+    const finalMajorName = hasMergedClasses
+      ? editingSubject?.majorName || selectedClass?.majorName || ''
+      : selectedClass?.majorName || '';
 
     if (!finalName) return;
-    if (needsB5Major && activeMasterMajors.length > 0 && !finalMajorId) return;
 
     setSavingSubject(true);
     try {
@@ -416,6 +377,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
         isVocationalB5: finalIsB5,
         majorId: finalMajorId,
         majorName: finalMajorName,
+        mergedMasterClassIds: editingSubject?.mergedMasterClassIds,
       });
       setSubjectModalOpen(false);
       await onReloadClassChildren();
@@ -522,264 +484,167 @@ export const ClassSubjectManager: React.FC<Props> = ({
     });
   };
 
-  // ==================== ADMIN MASTER DATA HANDLERS ====================
-  const openNewMajor = () => {
-    setEditingMajor(null);
-    setMajorNameInput('');
-    setMajorCodeInput('');
-    setMajorModalOpen(true);
+  const buildMergedGradeXClassName = (entries: GradeXMergeEntry[]) => {
+    const tokens = Array.from(
+      new Set(
+        entries
+          .map((e) => {
+            const cleaned = e.classObj.name.replace(/^(?:kelas\s+)?(?:x|10)\s*/i, '').trim();
+            return cleaned || e.classObj.majorName || e.classObj.name;
+          })
+          .filter(Boolean),
+      ),
+    );
+    if (tokens.length === 0) return 'X Gabungan';
+    if (tokens.length === 1) return `X ${tokens[0]}`;
+    return `X (${tokens.join(' + ')})`.slice(0, FIELD_LIMITS.classNameMax);
   };
 
-  const openEditMajor = (maj: MasterMajor) => {
-    setEditingMajor(maj);
-    setMajorNameInput(maj.name);
-    setMajorCodeInput(maj.code || '');
-    setMajorModalOpen(true);
-  };
-
-  const handleSaveMajor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!majorNameInput.trim()) return;
-    setSavingMajor(true);
-    try {
-      await saveMasterMajor({
-        id: editingMajor?.id,
-        name: majorNameInput,
-        code: majorCodeInput,
-        active: true,
-      });
-      setMajorModalOpen(false);
-      await onReloadMasterData();
-    } finally {
-      setSavingMajor(false);
+  const applyMergeGroupSelection = (
+    group: MergeCandidateGroup | undefined,
+    preferredClassId?: string,
+  ) => {
+    if (!group) {
+      setMergeCheckedClassIds([]);
+      setMergeTargetClassId('');
+      setMergeTargetClassName('');
+      return;
     }
+    const allClassIds = group.entries.map((e) => e.classObj.id);
+    const defaultTargetId =
+      preferredClassId && allClassIds.includes(preferredClassId)
+        ? preferredClassId
+        : allClassIds[0] || '';
+    setMergeCheckedClassIds(allClassIds);
+    setMergeTargetClassId(defaultTargetId);
+    setMergeTargetClassName(buildMergedGradeXClassName(group.entries));
+    setMergeClassNameManual(false);
   };
 
-  const handleDeleteMajor = (maj: MasterMajor) => {
-    requestDelete({
-      key: `masterMajor:${maj.id}`,
-      title: 'Menghapus Jurusan Induk',
-      targetLabel: maj.name,
-      description: `Kode: ${maj.code || '-'}. Pastikan tidak ada kelas aktif yang bergantung pada jurusan ini.`,
-      onConfirm: async () => {
-        await deleteMasterMajor(maj.id);
-        await onReloadMasterData();
-      },
-    });
-  };
-
-  const openNewMasterClass = () => {
-    setEditingMClass(null);
-    setMClassName('');
-    setMClassGradeLevel('X');
-    setMClassMajorId('');
-    setMClassYear('2026/2027');
-    setMClassSemester('Ganjil');
-    setMClassHomeroom('');
-    setMClassModalOpen(true);
-  };
-
-  const openEditMasterClass = (mc: MasterClass) => {
-    setEditingMClass(mc);
-    setMClassName(mc.name);
-    setMClassGradeLevel(mc.gradeLevel);
-    setMClassMajorId(mc.majorId || '');
-    setMClassYear(mc.academicYear);
-    setMClassSemester(mc.semester || 'Ganjil');
-    setMClassHomeroom(mc.homeroomTeacher || '');
-    setMClassModalOpen(true);
-  };
-
-  const handleSaveMasterClass = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mClassName.trim() || !mClassYear.trim()) return;
-    setSavingMClass(true);
+  const openGradeXMergeModal = async () => {
+    setMergeModalOpen(true);
+    setMergeError('');
+    setLoadingMergeCandidates(true);
     try {
-      const majorName = mClassMajorId ? masterMajorMap[mClassMajorId]?.name || '' : '';
-      await saveMasterClass({
-        id: editingMClass?.id,
-        name: mClassName,
-        gradeLevel: mClassGradeLevel,
-        majorId: mClassMajorId,
-        majorName,
-        academicYear: mClassYear,
-        semester: mClassSemester,
-        homeroomTeacher: mClassHomeroom,
-        active: true,
-      });
-      setMClassModalOpen(false);
-      await onReloadMasterData();
-    } finally {
-      setSavingMClass(false);
-    }
-  };
-
-  const handleDeleteMasterClass = (mc: MasterClass) => {
-    requestDelete({
-      key: `masterClass:${mc.id}`,
-      title: 'Menghapus Kelas Induk',
-      targetLabel: mc.name,
-      description: `Tingkat ${mc.gradeLevel} · ${formatAcademicYearWithSemester(mc.academicYear, mc.semester)}${mc.majorName ? ` · Jurusan ${mc.majorName}` : ''}.`,
-      onConfirm: async () => {
-        await deleteMasterClass(mc.id);
-        await onReloadMasterData();
-      },
-    });
-  };
-
-  const openNewMasterSubject = () => {
-    setEditingMSub(null);
-    setMSubName('');
-    setMSubIsB5(false);
-    setMSubKkm(75);
-    setMSubModalOpen(true);
-  };
-
-  const openEditMasterSubject = (ms: MasterSubject) => {
-    setEditingMSub(ms);
-    setMSubName(ms.name);
-    setMSubIsB5(Boolean(ms.isVocationalB5));
-    setMSubKkm(ms.defaultKkm || 75);
-    setMSubModalOpen(true);
-  };
-
-  const handleSaveMasterSubject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mSubName.trim()) return;
-    setSavingMSub(true);
-    try {
-      await saveMasterSubject({
-        id: editingMSub?.id,
-        name: mSubName,
-        isVocationalB5: mSubIsB5,
-        defaultKkm: mSubKkm,
-        active: true,
-      });
-      setMSubModalOpen(false);
-      await onReloadMasterData();
-    } finally {
-      setSavingMSub(false);
-    }
-  };
-
-  const handleDeleteMasterSubject = (ms: MasterSubject) => {
-    requestDelete({
-      key: `masterSubject:${ms.id}`,
-      title: 'Menghapus Mata Pelajaran Induk',
-      targetLabel: ms.name,
-      description: `${ms.isVocationalB5 ? 'Mapel Pilihan Kejuruan (B5) · ' : ''}KKM Standar ${ms.defaultKkm}.`,
-      onConfirm: async () => {
-        await deleteMasterSubject(ms.id);
-        await onReloadMasterData();
-      },
-    });
-  };
-
-  const openNewMasterStudent = () => {
-    const defaultClassId = filterMasterClassId || activeMasterClasses[0]?.id || '';
-    const mc = masterClassMap[defaultClassId];
-    setEditingMStudent(null);
-    setMStuClassId(defaultClassId);
-    setMStuMajorId(filterMasterMajorId || mc?.majorId || '');
-    setMStuNis('');
-    setMStuName('');
-    setMStuGender('L');
-    setMStudentModalOpen(true);
-  };
-
-  const openEditMasterStudent = (stu: MasterStudent) => {
-    setEditingMStudent(stu);
-    setMStuClassId(stu.masterClassId);
-    setMStuMajorId(stu.majorId || '');
-    setMStuNis(stu.nis || '');
-    setMStuName(stu.name);
-    setMStuGender(stu.gender);
-    setMStudentModalOpen(true);
-  };
-
-  const handleSaveMasterStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mStuClassId || !mStuName.trim()) return;
-    const mc = masterClassMap[mStuClassId];
-    if (!mc) return;
-    const finalMajorId = mStuMajorId || mc.majorId || '';
-    const finalMajorName = finalMajorId ? masterMajorMap[finalMajorId]?.name || mc.majorName || '' : '';
-    const existingInClass = masterStudents.filter((s) => s.masterClassId === mStuClassId);
-
-    setSavingMStudent(true);
-    try {
-      await saveMasterStudent({
-        id: editingMStudent?.id,
-        masterClassId: mStuClassId,
-        gradeLevel: mc.gradeLevel,
-        majorId: finalMajorId,
-        majorName: finalMajorName,
-        nis: mStuNis,
-        name: mStuName,
-        gender: mStuGender,
-        orderIndex: editingMStudent ? editingMStudent.orderIndex : existingInClass.length + 1,
-        active: true,
-      });
-      setMStudentModalOpen(false);
-      await onReloadMasterData();
-    } finally {
-      setSavingMStudent(false);
-    }
-  };
-
-  const openMasterBulkImport = () => {
-    const defaultClassId = filterMasterClassId || activeMasterClasses[0]?.id || '';
-    const mc = masterClassMap[defaultClassId];
-    setMBulkClassId(defaultClassId);
-    setMBulkMajorId(filterMasterMajorId || mc?.majorId || '');
-    setMBulkText('');
-    setMBulkOpen(true);
-  };
-
-  const handleMasterBulkImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mBulkClassId || !mBulkText.trim()) return;
-    const mc = masterClassMap[mBulkClassId];
-    if (!mc) return;
-    const parsed = parseBulkRows(mBulkText);
-    if (parsed.length === 0) return;
-
-    const finalMajorId = mBulkMajorId || mc.majorId || '';
-    const finalMajorName = finalMajorId ? masterMajorMap[finalMajorId]?.name || mc.majorName || '' : '';
-    const existingInClass = masterStudents.filter((s) => s.masterClassId === mBulkClassId);
-
-    setImportingMBulk(true);
-    try {
-      await bulkImportMasterStudents(
-        {
-          masterClassId: mBulkClassId,
-          gradeLevel: mc.gradeLevel,
-          majorId: finalMajorId,
-          majorName: finalMajorName,
-        },
-        parsed,
-        existingInClass.length + 1,
+      const perClassSubjects = await Promise.all(
+        gradeXClasses.map(async (cls) => ({
+          classObj: cls,
+          subs: await listSubjects(cls.id, isAdmin),
+        })),
       );
-      setMBulkText('');
-      setMBulkOpen(false);
-      await onReloadMasterData();
+
+      const groupMap = new Map<string, MergeCandidateGroup>();
+      perClassSubjects.forEach(({ classObj, subs }) => {
+        subs.forEach((sub) => {
+          const subjectKey = sub.masterSubjectId
+            ? `id:${sub.masterSubjectId}`
+            : `name:${sub.name.trim().toLowerCase()}`;
+          const teacherEmailNorm = sub.teacherEmail.trim().toLowerCase();
+          const teacherNameNorm = sub.teacherName.trim().toLowerCase();
+          const teacherKey = teacherEmailNorm || teacherNameNorm || sub.createdBy;
+          const fullKey = `${subjectKey}::${teacherKey}`;
+
+          const existing = groupMap.get(fullKey);
+          if (existing) {
+            if (!existing.entries.some((e) => e.classObj.id === classObj.id)) {
+              existing.entries.push({ classObj, subject: sub });
+            }
+          } else {
+            groupMap.set(fullKey, {
+              key: fullKey,
+              subjectName: sub.name,
+              teacherName: sub.teacherName || currentUserName || 'Guru Pengampu',
+              teacherEmail: sub.teacherEmail || '',
+              entries: [{ classObj, subject: sub }],
+            });
+          }
+        });
+      });
+
+      const eligible = Array.from(groupMap.values()).filter((g) => g.entries.length >= 2);
+      setMergeGroups(eligible);
+
+      const currentMatch = eligible.find((g) =>
+        g.entries.some(
+          (e) => e.classObj.id === selectedClassId && e.subject.id === selectedSubjectId,
+        ),
+      );
+      const chosenGroup = currentMatch || eligible[0];
+      setSelectedMergeGroupKey(chosenGroup?.key || '');
+      applyMergeGroupSelection(chosenGroup, selectedClassId);
+    } catch (err) {
+      setMergeError(err instanceof Error ? err.message : 'Gagal memuat kandidat merger kelas X.');
     } finally {
-      setImportingMBulk(false);
+      setLoadingMergeCandidates(false);
     }
   };
 
-  const handleDeleteMasterStudent = (stu: MasterStudent) => {
-    const mc = masterClassMap[stu.masterClassId];
-    requestDelete({
-      key: `masterStudent:${stu.id}`,
-      title: 'Menghapus Siswa Induk',
-      targetLabel: stu.name,
-      description: `NIS: ${stu.nis || '-'} · Kelas ${mc?.name || '-'} ${stu.majorName ? `· Jurusan ${stu.majorName}` : ''}.`,
-      onConfirm: async () => {
-        await deleteMasterStudent(stu.id);
-        await onReloadMasterData();
-      },
-    });
+  const activeMergeGroup = useMemo(
+    () => mergeGroups.find((g) => g.key === selectedMergeGroupKey) || null,
+    [mergeGroups, selectedMergeGroupKey],
+  );
+
+  const toggleMergeCheckedClass = (classId: string) => {
+    if (!activeMergeGroup) return;
+    const nextIds = mergeCheckedClassIds.includes(classId)
+      ? mergeCheckedClassIds.filter((id) => id !== classId)
+      : [...mergeCheckedClassIds, classId];
+    setMergeCheckedClassIds(nextIds);
+    if (!nextIds.includes(mergeTargetClassId)) {
+      setMergeTargetClassId(nextIds[0] || '');
+    }
+    if (!mergeClassNameManual) {
+      const checkedEntries = activeMergeGroup.entries.filter((e) =>
+        nextIds.includes(e.classObj.id),
+      );
+      setMergeTargetClassName(buildMergedGradeXClassName(checkedEntries));
+    }
+  };
+
+  const handleExecuteGradeXMerge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMergeGroup) return;
+    const checkedEntries = activeMergeGroup.entries.filter((item) =>
+      mergeCheckedClassIds.includes(item.classObj.id),
+    );
+    if (checkedEntries.length < 2) {
+      setMergeError('Pilih minimal 2 kelas jurusan berbeda untuk digabungkan.');
+      return;
+    }
+    const targetEntry =
+      checkedEntries.find((item) => item.classObj.id === mergeTargetClassId) || checkedEntries[0];
+    const sourceEntries = checkedEntries.filter(
+      (item) => item.classObj.id !== targetEntry.classObj.id,
+    );
+    if (sourceEntries.length === 0) return;
+
+    setMergingMajors(true);
+    setMergeError('');
+    try {
+      const result = await mergeGradeXMajorSubjects({
+        target: targetEntry,
+        sources: sourceEntries,
+        targetClassName: mergeTargetClassName.trim() || targetEntry.classObj.name,
+        removeSourceSubjects: mergeRemoveSources,
+        isAdminUser: isAdmin,
+        masterClassMap,
+      });
+
+      setMergeModalOpen(false);
+      setMergeSuccessMsg(
+        `Berhasil menyatukan ${checkedEntries.length} jurusan ke "${mergeTargetClassName.trim() || targetEntry.classObj.name}" (${result.mergedChapters} BAB, ${result.mergedActivities} aktivitas, ${result.mergedGradeRecords} data nilai siswa, ${result.mergedAttendanceSessions} pertemuan hadir).`,
+      );
+      await onReloadClasses();
+      onSelectClassAndSubject?.(result.targetClassId, result.targetSubjectId);
+      await onReloadClassChildren();
+      await onReloadSubjectData?.();
+    } catch (err) {
+      setMergeError(
+        err instanceof Error ? err.message : 'Gagal menyatukan data nilai dan kehadiran.',
+      );
+    } finally {
+      setMergingMajors(false);
+    }
   };
 
   const selectedMasterClassPreview = activeMasterClasses.find(
@@ -795,50 +660,39 @@ export const ClassSubjectManager: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            {isAdmin && sectionMode === 'master'
-              ? 'Data Induk Sekolah (Admin)'
-              : 'Kelas, Mata Pelajaran & Siswa'}
+            Kelas, Mata Pelajaran & Siswa
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {isAdmin && sectionMode === 'master'
-              ? 'Kelola daftar jurusan, kelas per semester, mata pelajaran (termasuk Pilihan Kejuruan B5), dan daftar siswa induk sekolah.'
-              : isAdmin
-                ? 'Kelola ruang kerja kelas & mapel aktif atau beralih ke Data Induk Sekolah untuk mengatur master kelas, jurusan, mapel, dan siswa.'
-                : 'Pilih kelas, jurusan, dan mata pelajaran yang telah disiapkan Admin. Daftar siswa tersinkronisasi otomatis tanpa input manual.'}
+            {isAdmin
+              ? 'Kelola kelas kerja dan mata pelajaran aktif. Penambahan kelas induk, mapel induk, siswa, dan aturan gabung siswa tersedia di dasbor Data Induk.'
+              : 'Pilih kelas dari Admin, lalu tentukan Tahun Ajaran, Semester, dan Mata Pelajaran yang Anda ampu. Satu kelas dasar dapat dibuat untuk beberapa tahun ajaran atau mapel.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {isAdmin && (
-            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setSectionMode('workspace')}
-                className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
-                  sectionMode === 'workspace'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                Ruang Kerja
-              </button>
-              <button
-                type="button"
-                onClick={() => setSectionMode('master')}
-                className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
-                  sectionMode === 'master'
-                    ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                <Database className="w-3.5 h-3.5" />
-                Data Induk Admin
-              </button>
-            </div>
+          {gradeXClasses.length >= 2 && (
+            <button
+              type="button"
+              onClick={openGradeXMergeModal}
+              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <GitMerge className="w-4 h-4" />
+              Merger Jurusan Kelas X
+            </button>
           )}
 
-          {sectionMode === 'workspace' && canCreateClass && (
+          {isAdmin && onOpenMasterDashboard && (
+            <button
+              type="button"
+              onClick={() => onOpenMasterDashboard('classes')}
+              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Database className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              Buka Dasbor Data Induk
+            </button>
+          )}
+
+          {canCreateClass && (
             <button
               type="button"
               onClick={openNewClass}
@@ -851,438 +705,24 @@ export const ClassSubjectManager: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* ==================== ADMIN MASTER DATA PANEL ==================== */}
-      {isAdmin && sectionMode === 'master' ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setMasterTab('majors')}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                  masterTab === 'majors'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Jurusan ({masterMajors.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMasterTab('classes')}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                  masterTab === 'classes'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Kelas ({masterClasses.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMasterTab('subjects')}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                  masterTab === 'subjects'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Mata Pelajaran ({masterSubjects.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMasterTab('students')}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                  masterTab === 'students'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                Daftar Siswa Induk ({masterStudents.length})
-              </button>
-            </div>
-
-            {masterTab === 'majors' && (
-              <button
-                type="button"
-                onClick={openNewMajor}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Tambah Jurusan
-              </button>
-            )}
-            {masterTab === 'classes' && (
-              <button
-                type="button"
-                onClick={openNewMasterClass}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Tambah Kelas Induk
-              </button>
-            )}
-            {masterTab === 'subjects' && (
-              <button
-                type="button"
-                onClick={openNewMasterSubject}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Tambah Mapel Induk
-              </button>
-            )}
-            {masterTab === 'students' && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openMasterBulkImport}
-                  disabled={activeMasterClasses.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Impor Banyak Siswa
-                </button>
-                <button
-                  type="button"
-                  onClick={openNewMasterStudent}
-                  disabled={activeMasterClasses.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  Tambah Siswa Induk
-                </button>
-              </div>
-            )}
+      {mergeSuccessMsg && (
+        <div className="p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <GitMerge className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+            <span>{mergeSuccessMsg}</span>
           </div>
-
-          <div className="p-4 sm:p-5">
-            {masterTab === 'majors' && (
-              masterMajors.length === 0 ? (
-                <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
-                  <Building2 className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Belum ada jurusan terdaftar
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Tambahkan jurusan (misal: TKJ, RPL, IPA, IPS, Akuntansi) agar bisa dipilih pada kelas dan siswa.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {masterMajors.map((maj) => (
-                    <div
-                      key={maj.id}
-                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {maj.name}
-                        </p>
-                        <p className="text-xs font-mono text-teal-700 dark:text-teal-400 mt-0.5">
-                          {maj.code || 'Tanpa Kode'}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditMajor(maj)}
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          title="Edit Jurusan"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMajor(maj)}
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          title="Hapus Jurusan"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
-
-            {masterTab === 'classes' && (
-              masterClasses.length === 0 ? (
-                <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
-                  <Layers className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Belum ada kelas induk terdaftar
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Tambahkan kelas per tingkat (X, XI, XII), jurusan, dan semester Ganjil/Genap agar Guru Pengampu tinggal memilih.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {masterClasses.map((mc) => {
-                    const stuCount = masterStudents.filter(
-                      (s) => s.active !== false && s.masterClassId === mc.id,
-                    ).length;
-                    return (
-                      <div
-                        key={mc.id}
-                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
-                              {mc.gradeLevel}
-                            </span>
-                            <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                              {mc.name}
-                            </p>
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">
-                            {formatAcademicYearWithSemester(mc.academicYear, mc.semester)}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                            {mc.majorName ? `Jurusan: ${mc.majorName}` : 'Umum / Gabungan Kelas X'} ·{' '}
-                            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                              {stuCount} siswa
-                            </span>
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditMasterClass(mc)}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                            title="Edit Kelas Induk"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMasterClass(mc)}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                            title="Hapus Kelas Induk"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )
-            )}
-
-            {masterTab === 'subjects' && (
-              masterSubjects.length === 0 ? (
-                <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
-                  <BookOpen className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Belum ada mata pelajaran induk terdaftar
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Tambahkan daftar mata pelajaran sekolah dan tandai Mata Pelajaran Pilihan Kejuruan (B5) bila berlaku.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {masterSubjects.map((ms) => (
-                    <div
-                      key={ms.id}
-                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {ms.name}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
-                          KKM Standar: {ms.defaultKkm}
-                        </p>
-                        {ms.isVocationalB5 && (
-                          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-1">
-                            Pilihan Kejuruan (B5) · Per Jurusan di Kelas X
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditMasterSubject(ms)}
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          title="Edit Mapel Induk"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMasterSubject(ms)}
-                          className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          title="Hapus Mapel Induk"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )
-            )}
-
-            {masterTab === 'students' && (
-              <div className="space-y-4">
-                <div className="p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/70 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2.5">
-                  <Info className="w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400" />
-                  <span>
-                    Input daftar siswa berdasarkan Kelas dan Jurusan di sini. Untuk <strong>Kelas X (10)</strong>, sistem otomatis menggabungkan seluruh siswa Kelas X pada semua mata pelajaran umum, dan memfilter sesuai jurusan khusus untuk <strong>Mata Pelajaran Pilihan Kejuruan (B5)</strong>.
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Filter Kelas Induk
-                    </label>
-                    <SeamlessSelect
-                      ariaLabel="Filter Kelas Induk"
-                      variant="subtle"
-                      value={filterMasterClassId}
-                      onChange={setFilterMasterClassId}
-                      options={[
-                        { value: '', label: `Semua Kelas (${masterStudents.length} siswa)` },
-                        ...masterClasses.map((mc) => ({
-                          value: mc.id,
-                          label: `${mc.name} · ${formatAcademicYearWithSemester(mc.academicYear, mc.semester)}`,
-                        })),
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Filter Jurusan
-                    </label>
-                    <SeamlessSelect
-                      ariaLabel="Filter Jurusan"
-                      variant="subtle"
-                      value={filterMasterMajorId}
-                      onChange={setFilterMasterMajorId}
-                      options={[
-                        { value: '', label: 'Semua Jurusan' },
-                        ...masterMajors.map((mm) => ({
-                          value: mm.id,
-                          label: mm.code ? `${mm.name} (${mm.code})` : mm.name,
-                        })),
-                      ]}
-                    />
-                  </div>
-                </div>
-
-                {filteredMasterStudents.length === 0 ? (
-                  <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
-                    <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                      Belum ada siswa pada filter ini
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      {activeMasterClasses.length === 0
-                        ? 'Buat Kelas Induk terlebih dahulu sebelum menambahkan siswa.'
-                        : 'Tambahkan siswa satu per satu atau impor daftar siswa sekaligus.'}
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    ref={masterStudentsScrollRef}
-                    className="overflow-auto max-h-[max(15rem,calc(100dvh-14rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
-                  >
-                    <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                      <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
-                        <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                          <th className={`py-2.5 px-3 w-12 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 0))}`}>No</th>
-                          <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 1))}`}>NIS</th>
-                          <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 2))}`}>Nama Lengkap</th>
-                          <th className={`py-2.5 px-3 w-14 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 3))}`}>L/P</th>
-                          <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 4))}`}>Kelas</th>
-                          <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 5))}`}>Jurusan</th>
-                          <th className={`py-2.5 px-3 text-right w-24 ${getHeaderCrosshairClass(isColumnInCrosshair(masterActiveCell, 6))}`}>Aksi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {filteredMasterStudents.map((stu, idx) => {
-                          const mc = masterClassMap[stu.masterClassId];
-                          return (
-                            <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                              <td
-                                onClick={() => selectMasterCell(idx, 0, true)}
-                                className={`py-2.5 px-3 font-mono text-xs text-slate-500 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 0))}`}
-                              >
-                                {idx + 1}
-                              </td>
-                              <td
-                                onClick={() => selectMasterCell(idx, 1, true)}
-                                className={`py-2.5 px-3 font-mono text-xs text-slate-600 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 1))}`}
-                              >
-                                {stu.nis || '-'}
-                              </td>
-                              <td
-                                onClick={() => selectMasterCell(idx, 2, true)}
-                                className={`py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 2))}`}
-                              >
-                                {stu.name}
-                              </td>
-                              <td
-                                onClick={() => selectMasterCell(idx, 3, true)}
-                                className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 3))}`}
-                              >
-                                {stu.gender}
-                              </td>
-                              <td
-                                onClick={() => selectMasterCell(idx, 4, true)}
-                                className={`py-2.5 px-3 text-xs text-slate-700 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 4))}`}
-                              >
-                                {mc?.name || '-'}
-                              </td>
-                              <td
-                                onClick={() => selectMasterCell(idx, 5, true)}
-                                className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 5))}`}
-                              >
-                                {stu.majorName || '-'}
-                              </td>
-                              <td
-                                onClick={() => selectMasterCell(idx, 6, true)}
-                                className={`py-2.5 px-3 text-right cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(masterActiveCell, idx, 6))}`}
-                              >
-                                <div className="inline-flex items-center gap-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditMasterStudent(stu)}
-                                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                                    title="Edit Siswa"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteMasterStudent(stu)}
-                                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                                    title="Hapus Siswa"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setMergeSuccessMsg('')}
+            className="text-teal-700 dark:text-teal-400 hover:opacity-70 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      ) : (
-        /* ==================== WORKSPACE CLASSES & SUBJECTS ==================== */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      )}
+
+      {/* ==================== WORKSPACE CLASSES & SUBJECTS ==================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Class Directory */}
           <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
             <div className="flex items-center justify-between px-2 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -1503,14 +943,10 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       </div>
 
                       {studentRosterInfo.source === 'master' ? (
-                        isAdmin && (
+                        isAdmin && onOpenMasterDashboard && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setFilterMasterClassId(selectedClass.masterClassId || '');
-                              setMasterTab('students');
-                              setSectionMode('master');
-                            }}
+                            onClick={() => onOpenMasterDashboard('students')}
                             className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 border border-teal-300 dark:border-teal-800 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer whitespace-nowrap"
                           >
                             <Database className="w-3.5 h-3.5" />
@@ -1573,7 +1009,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                               </th>
                               {studentRosterInfo.source === 'master' ? (
                                 <th className={`py-2.5 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
-                                  Jurusan
+                                  Kelas
                                 </th>
                               ) : (
                                 <th className={`py-2.5 px-3 text-right w-24 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
@@ -1617,7 +1053,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                     onClick={() => selectCell(idx, 4, true)}
                                     className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
                                   >
-                                    {stu.majorName || '-'}
+                                    {stu.className || stu.majorName || selectedClass.name}
                                   </td>
                                 ) : (
                                   <td
@@ -1654,7 +1090,6 @@ export const ClassSubjectManager: React.FC<Props> = ({
             )}
           </div>
         </div>
-      )}
 
       {/* ==================== MODAL WORKSPACE KELAS ==================== */}
       {classModalOpen && (
@@ -1708,38 +1143,61 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       placeholder="Pilih kelas..."
                       options={activeMasterClasses.map((mc) => ({
                         value: mc.id,
-                        label: `${mc.name} · ${formatAcademicYearWithSemester(mc.academicYear, mc.semester)}${mc.majorName ? ` · ${mc.majorName}` : ''}`,
+                        label: `${mc.name}${mc.majorName ? ` · ${mc.majorName}` : ''}`,
                       }))}
                     />
                   </div>
                 )}
 
                 {!isAdmin && selectedMasterClassPreview ? (
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
-                    <p className="font-semibold text-slate-800 dark:text-slate-200">
-                      Detail Kelas Terpilih
-                    </p>
-                    <p className="text-slate-600 dark:text-slate-400">
-                      Tingkat: <strong className="text-slate-900 dark:text-slate-100">{selectedMasterClassPreview.gradeLevel}</strong> ·{' '}
-                      {formatAcademicYearWithSemester(
-                        selectedMasterClassPreview.academicYear,
-                        selectedMasterClassPreview.semester,
-                      )}
-                    </p>
-                    <p className="text-slate-600 dark:text-slate-400">
-                      Jurusan: <strong className="text-slate-900 dark:text-slate-100">{selectedMasterClassPreview.majorName || 'Umum / Gabungan Kelas X'}</strong>
-                    </p>
-                    {selectedMasterClassPreview.homeroomTeacher && (
+                  <>
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                      <p className="font-semibold text-slate-800 dark:text-slate-200">
+                        Detail Kelas Dasar Terpilih
+                      </p>
                       <p className="text-slate-600 dark:text-slate-400">
-                        Wali Kelas: <strong className="text-slate-900 dark:text-slate-100">{selectedMasterClassPreview.homeroomTeacher}</strong>
+                        Tingkat: <strong className="text-slate-900 dark:text-slate-100">{selectedMasterClassPreview.gradeLevel}</strong> · Kelas:{' '}
+                        <strong className="text-slate-900 dark:text-slate-100">{selectedMasterClassPreview.name}</strong>
                       </p>
-                    )}
-                    {selectedMasterClassPreview.gradeLevel === 'X' && (
-                      <p className="text-[11px] text-teal-700 dark:text-teal-400 pt-1">
-                        Khusus Kelas X: semua siswa Kelas X digabung otomatis untuk mapel umum, dan dipisah per jurusan untuk Mapel Pilihan Kejuruan (B5).
-                      </p>
-                    )}
-                  </div>
+                      {selectedMasterClassPreview.homeroomTeacher && (
+                        <p className="text-slate-600 dark:text-slate-400">
+                          Wali Kelas: <strong className="text-slate-900 dark:text-slate-100">{selectedMasterClassPreview.homeroomTeacher}</strong>
+                        </p>
+                      )}
+                      {selectedMasterClassPreview.gradeLevel === 'X' && (
+                        <p className="text-[11px] text-teal-700 dark:text-teal-400 pt-1">
+                          Khusus Kelas X: semua siswa Kelas X digabung otomatis untuk mapel umum, dan khusus siswa kelas ini untuk Mapel Pilihan Kejuruan (B5).
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold mb-1.5">Tahun Ajaran</label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={FIELD_LIMITS.academicYearMax}
+                          value={academicYear}
+                          onChange={(e) => setAcademicYear(e.target.value)}
+                          placeholder="2026/2027"
+                          className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold mb-1.5">Semester</label>
+                        <SeamlessSelect
+                          ariaLabel="Semester"
+                          value={semester}
+                          onChange={(val) => setSemester(val as AcademicSemester)}
+                          options={SEMESTER_OPTIONS}
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-2">
+                      Terisi otomatis sesuai tanggal saat ini (masih dapat diedit manual). Anda dapat membuat kelas kerja berbeda dari kelas dasar yang sama untuk tahun ajaran atau mapel lain.
+                    </p>
+                  </>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1760,7 +1218,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                           maxLength={FIELD_LIMITS.classNameMax}
                           value={className}
                           onChange={(e) => setClassName(e.target.value)}
-                          placeholder="Contoh: X-1 atau XI TKJ 1"
+                          placeholder="Contoh: X OTO atau XI TKJ 1"
                           className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                         />
                       </div>
@@ -1789,26 +1247,6 @@ export const ClassSubjectManager: React.FC<Props> = ({
                         />
                       </div>
                     </div>
-
-                    {activeMasterMajors.length > 0 && (
-                      <div>
-                        <label className="block text-xs font-semibold mb-1.5">
-                          Jurusan {gradeLevel === 'X' ? '(Opsional untuk Kelas X)' : ''}
-                        </label>
-                        <SeamlessSelect
-                          ariaLabel="Jurusan Kelas"
-                          value={classMajorId}
-                          onChange={setClassMajorId}
-                          options={[
-                            { value: '', label: 'Umum / Gabungan' },
-                            ...activeMasterMajors.map((mm) => ({
-                              value: mm.id,
-                              label: mm.code ? `${mm.name} (${mm.code})` : mm.name,
-                            })),
-                          ]}
-                        />
-                      </div>
-                    )}
 
                     <div>
                       <label className="block text-xs font-semibold mb-1.5">Wali Kelas (Opsional)</label>
@@ -1886,6 +1324,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
               </div>
             ) : (
               <form onSubmit={handleSaveSubject} className="space-y-4">
+                {selectedClass && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                    Kelas: <strong className="text-slate-900 dark:text-slate-100">{selectedClass.name}</strong> ·{' '}
+                    <span className="font-mono text-teal-700 dark:text-teal-400">
+                      {formatAcademicYearWithSemester(selectedClass.academicYear, selectedClass.semester)}
+                    </span>
+                  </div>
+                )}
                 {activeMasterSubjects.length > 0 && (
                   <div>
                     <label className="block text-xs font-semibold mb-1.5">
@@ -1923,30 +1369,15 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
                 {isSelectedWorkspaceClassX &&
                   (selectedMasterSubjectPreview?.isVocationalB5 || subjectIsVocationalB5) && (
-                    <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-amber-800 dark:text-amber-300">
-                        Pilih Jurusan (Khusus Mapel Pilihan Kejuruan - B5 Kelas X)
-                      </label>
-                      <SeamlessSelect
-                        ariaLabel="Pilih Jurusan B5"
-                        value={subjectMajorId}
-                        onChange={setSubjectMajorId}
-                        placeholder="Pilih jurusan..."
-                        options={activeMasterMajors.map((mm) => ({
-                          value: mm.id,
-                          label: mm.code ? `${mm.name} (${mm.code})` : mm.name,
-                        }))}
-                      />
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                        Hanya siswa Kelas X pada jurusan ini yang dimuat untuk mata pelajaran pilihan kejuruan (B5).
-                      </p>
+                    <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300">
+                      Khusus Mapel Pilihan Kejuruan (B5) di Kelas X: hanya siswa dari kelas <strong>{selectedClass?.name}</strong> yang dimuat (tidak digabung lintas kelas).
                     </div>
                   )}
 
                 {isSelectedWorkspaceClassX &&
                   !(selectedMasterSubjectPreview?.isVocationalB5 || subjectIsVocationalB5) && (
                     <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/70 dark:border-teal-800/60 text-xs text-teal-800 dark:text-teal-200">
-                      Seluruh siswa Kelas X dari semua jurusan akan digabung otomatis pada mata pelajaran ini.
+                      Seluruh siswa Kelas X akan digabung otomatis pada mata pelajaran ini (kecuali ada aturan khusus dari Admin).
                     </div>
                   )}
 
@@ -2138,384 +1569,8 @@ export const ClassSubjectManager: React.FC<Props> = ({
         </div>
       )}
 
-      {/* ==================== ADMIN MASTER MODALS ==================== */}
-      {majorModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMajor ? 'Edit Jurusan' : 'Tambah Jurusan Baru'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setMajorModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveMajor} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Nama Jurusan</label>
-                <input
-                  type="text"
-                  required
-                  maxLength={FIELD_LIMITS.majorNameMax}
-                  value={majorNameInput}
-                  onChange={(e) => setMajorNameInput(e.target.value)}
-                  placeholder="Contoh: Teknik Komputer dan Jaringan"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Kode Singkat (Opsional)</label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.majorCodeMax}
-                  value={majorCodeInput}
-                  onChange={(e) => setMajorCodeInput(e.target.value)}
-                  placeholder="Contoh: TKJ"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono uppercase"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMajorModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingMajor}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  {savingMajor ? 'Menyimpan...' : 'Simpan Jurusan'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {mClassModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMClass ? 'Edit Kelas Induk' : 'Tambah Kelas Induk'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setMClassModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveMasterClass} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1.5">Tingkat</label>
-                  <SeamlessSelect
-                    ariaLabel="Tingkat Kelas Induk"
-                    value={mClassGradeLevel}
-                    onChange={(val) => setMClassGradeLevel(val as GradeLevel)}
-                    options={GRADE_LEVEL_OPTIONS}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold mb-1.5">Nama Kelas</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={FIELD_LIMITS.classNameMax}
-                    value={mClassName}
-                    onChange={(e) => setMClassName(e.target.value)}
-                    placeholder="Contoh: X-1 atau XI TKJ 1"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1.5">Tahun Ajaran</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={FIELD_LIMITS.academicYearMax}
-                    value={mClassYear}
-                    onChange={(e) => setMClassYear(e.target.value)}
-                    placeholder="2026/2027"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1.5">Semester</label>
-                  <SeamlessSelect
-                    ariaLabel="Semester Kelas Induk"
-                    value={mClassSemester}
-                    onChange={(val) => setMClassSemester(val as AcademicSemester)}
-                    options={SEMESTER_OPTIONS}
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Jurusan {mClassGradeLevel === 'X' ? '(Opsional untuk Kelas X)' : ''}
-                </label>
-                <SeamlessSelect
-                  ariaLabel="Jurusan Kelas Induk"
-                  value={mClassMajorId}
-                  onChange={setMClassMajorId}
-                  options={[
-                    { value: '', label: 'Umum / Gabungan Kelas X' },
-                    ...activeMasterMajors.map((mm) => ({
-                      value: mm.id,
-                      label: mm.code ? `${mm.name} (${mm.code})` : mm.name,
-                    })),
-                  ]}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Wali Kelas (Opsional)</label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.displayNameMax}
-                  value={mClassHomeroom}
-                  onChange={(e) => setMClassHomeroom(e.target.value)}
-                  placeholder="Nama wali kelas"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMClassModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingMClass}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  {savingMClass ? 'Menyimpan...' : 'Simpan Kelas Induk'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {mSubModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMSub ? 'Edit Mapel Induk' : 'Tambah Mapel Induk'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setMSubModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveMasterSubject} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Nama Mata Pelajaran</label>
-                <input
-                  type="text"
-                  required
-                  maxLength={FIELD_LIMITS.subjectNameMax}
-                  value={mSubName}
-                  onChange={(e) => setMSubName(e.target.value)}
-                  placeholder="Contoh: Matematika, Informatika, atau Mapel Pilihan Kejuruan"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">KKM Standar</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={mSubKkm}
-                  onChange={(e) => setMSubKkm(Number(e.target.value))}
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                />
-              </div>
-              <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={mSubIsB5}
-                  onChange={(e) => setMSubIsB5(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-teal-700"
-                />
-                <span className="text-xs leading-relaxed">
-                  <strong className="block text-slate-900 dark:text-slate-100">
-                    Mata Pelajaran Pilihan Kejuruan (B5)
-                  </strong>
-                  <span className="text-slate-500 dark:text-slate-400">
-                    Jika dicentang, pada Kelas X hanya siswa dari jurusan terpilih yang dimuat (tidak digabung semua siswa Kelas X).
-                  </span>
-                </span>
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMSubModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingMSub}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  {savingMSub ? 'Menyimpan...' : 'Simpan Mapel Induk'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {mStudentModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMStudent ? 'Edit Siswa Induk' : 'Tambah Siswa Induk'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setMStudentModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveMasterStudent} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Kelas Induk</label>
-                <SeamlessSelect
-                  ariaLabel="Kelas Induk Siswa"
-                  value={mStuClassId}
-                  onChange={(val) => {
-                    setMStuClassId(val);
-                    const mc = masterClassMap[val];
-                    if (mc?.majorId) setMStuMajorId(mc.majorId);
-                  }}
-                  options={activeMasterClasses.map((mc) => ({
-                    value: mc.id,
-                    label: `${mc.name} · ${formatAcademicYearWithSemester(mc.academicYear, mc.semester)}`,
-                  }))}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Jurusan Siswa (Penting untuk B5 Kelas X & Jurusan XI/XII)
-                </label>
-                <SeamlessSelect
-                  ariaLabel="Jurusan Siswa Induk"
-                  value={mStuMajorId}
-                  onChange={setMStuMajorId}
-                  options={[
-                    { value: '', label: 'Belum Ditentukan / Umum' },
-                    ...activeMasterMajors.map((mm) => ({
-                      value: mm.id,
-                      label: mm.code ? `${mm.name} (${mm.code})` : mm.name,
-                    })),
-                  ]}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">NIS / Nomor Induk</label>
-                <input
-                  type="text"
-                  maxLength={FIELD_LIMITS.nisMax}
-                  value={mStuNis}
-                  onChange={(e) => setMStuNis(e.target.value)}
-                  placeholder="Contoh: 2026001"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Nama Lengkap Siswa</label>
-                <input
-                  type="text"
-                  required
-                  maxLength={FIELD_LIMITS.studentNameMax}
-                  value={mStuName}
-                  onChange={(e) => setMStuName(e.target.value)}
-                  placeholder="Nama lengkap siswa"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">Jenis Kelamin</label>
-                <SeamlessSelect
-                  ariaLabel="Jenis Kelamin Siswa Induk"
-                  value={mStuGender}
-                  onChange={(val) => setMStuGender(val as 'L' | 'P')}
-                  options={[
-                    { value: 'L', label: 'Laki-laki (L)' },
-                    { value: 'P', label: 'Perempuan (P)' },
-                  ]}
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMStudentModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingMStudent || !mStuClassId}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  {savingMStudent ? 'Menyimpan...' : 'Simpan Siswa'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {mBulkOpen && (
+      {/* ==================== MODAL MERGER JURUSAN KELAS X ==================== */}
+      {mergeModalOpen && (
         <div
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
@@ -2525,77 +1580,175 @@ export const ClassSubjectManager: React.FC<Props> = ({
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
           >
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-bold font-display">Impor Siswa Induk Sekaligus</h3>
+              <div className="flex items-center gap-2">
+                <GitMerge className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                <h3 className="text-lg font-bold font-display">Merger Jurusan Kelas X</h3>
+              </div>
               <button
                 type="button"
-                onClick={() => setMBulkOpen(false)}
+                onClick={() => setMergeModalOpen(false)}
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleMasterBulkImport} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
+              Satukan siswa, seluruh BAB, aktivitas penilaian, nilai siswa, dan daftar hadir dari 2 atau lebih jurusan Kelas X yang diampu oleh guru dan mata pelajaran yang sama.
+            </p>
+
+            {loadingMergeCandidates ? (
+              <div className="py-10 text-center text-xs text-slate-500">
+                Memeriksa kelas jurusan Kelas X yang memiliki mapel &amp; guru pengampu sama...
+              </div>
+            ) : mergeGroups.length === 0 ? (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                  Belum ditemukan 2 atau lebih kelas jurusan berbeda di Kelas X yang memiliki <strong>mata pelajaran</strong> dan <strong>guru pengampu</strong> yang sama. Pastikan Anda sudah menambahkan minimal 2 kelas jurusan Kelas X dengan mata pelajaran dan pengampu yang sama terlebih dahulu.
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setMergeModalOpen(false)}
+                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleExecuteGradeXMerge} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">Kelas Target</label>
+                  <label className="block text-xs font-semibold mb-1.5">
+                    Mata Pelajaran &amp; Guru Pengampu
+                  </label>
                   <SeamlessSelect
-                    ariaLabel="Kelas Target Impor"
-                    value={mBulkClassId}
+                    ariaLabel="Pilih Grup Merger Kelas X"
+                    value={selectedMergeGroupKey}
                     onChange={(val) => {
-                      setMBulkClassId(val);
-                      const mc = masterClassMap[val];
-                      if (mc?.majorId) setMBulkMajorId(mc.majorId);
+                      setSelectedMergeGroupKey(val);
+                      const grp = mergeGroups.find((g) => g.key === val);
+                      applyMergeGroupSelection(grp, selectedClassId);
                     }}
-                    options={activeMasterClasses.map((mc) => ({
-                      value: mc.id,
-                      label: `${mc.name} (${mc.semester || 'Ganjil'})`,
+                    options={mergeGroups.map((grp) => ({
+                      value: grp.key,
+                      label: `${grp.subjectName} — ${grp.teacherName} (${grp.entries.length} jurusan)`,
                     }))}
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1.5">Jurusan Target</label>
-                  <SeamlessSelect
-                    ariaLabel="Jurusan Target Impor"
-                    value={mBulkMajorId}
-                    onChange={setMBulkMajorId}
-                    options={[
-                      { value: '', label: 'Umum / Tanpa Jurusan' },
-                      ...activeMasterMajors.map((mm) => ({
-                        value: mm.id,
-                        label: mm.code ? `${mm.name} (${mm.code})` : mm.name,
-                      })),
-                    ]}
-                  />
+
+                {activeMergeGroup && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1.5">
+                        Pilih Kelas Jurusan Kelas X yang Ingin Dimerger ({mergeCheckedClassIds.length} dipilih)
+                      </label>
+                      <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 space-y-1.5 bg-slate-50/70 dark:bg-slate-950/60">
+                        {activeMergeGroup.entries.map((entry) => {
+                          const checked = mergeCheckedClassIds.includes(entry.classObj.id);
+                          return (
+                            <label
+                              key={entry.classObj.id}
+                              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg hover:bg-white dark:hover:bg-slate-900 cursor-pointer text-xs"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleMergeCheckedClass(entry.classObj.id)}
+                                  className="w-4 h-4 accent-teal-700"
+                                />
+                                <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {entry.classObj.name}
+                                </span>
+                              </span>
+                              <span className="text-[11px] text-slate-500 shrink-0">
+                                {entry.classObj.majorName || entry.subject.majorName || 'Kelas X'} ·{' '}
+                                {formatAcademicYearWithSemester(
+                                  entry.classObj.academicYear,
+                                  entry.classObj.semester,
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold mb-1.5">
+                        Kelas Tujuan Utama (Menampung Data Gabungan)
+                      </label>
+                      <SeamlessSelect
+                        ariaLabel="Kelas Tujuan Utama Merger"
+                        value={mergeTargetClassId}
+                        onChange={setMergeTargetClassId}
+                        options={activeMergeGroup.entries
+                          .filter((e) => mergeCheckedClassIds.includes(e.classObj.id))
+                          .map((e) => ({
+                            value: e.classObj.id,
+                            label: `${e.classObj.name}${e.classObj.majorName ? ` · ${e.classObj.majorName}` : ''}`,
+                          }))}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold mb-1.5">
+                        Nama Kelas Hasil Merger
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={FIELD_LIMITS.classNameMax}
+                        value={mergeTargetClassName}
+                        onChange={(e) => {
+                          setMergeTargetClassName(e.target.value);
+                          setMergeClassNameManual(e.target.value.trim().length > 0);
+                        }}
+                        placeholder="Contoh: X (OTO + TKJ)"
+                        className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={mergeRemoveSources}
+                        onChange={(e) => setMergeRemoveSources(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 accent-teal-700"
+                      />
+                      <span className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Hapus entri mapel di kelas jurusan sumber setelah seluruh nilai &amp; kehadiran berhasil disatukan (kelas sumber kosong juga ikut dirapikan agar tidak ganda).
+                      </span>
+                    </label>
+                  </>
+                )}
+
+                {mergeError && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                    {mergeError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setMergeModalOpen(false)}
+                    className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mergingMajors || mergeCheckedClassIds.length < 2 || !mergeTargetClassId}
+                    className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <GitMerge className="w-4 h-4" />
+                    {mergingMajors ? 'Menyatukan Data...' : 'Satukan Nilai & Kehadiran'}
+                  </button>
                 </div>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Tempel daftar siswa satu baris per siswa. Format: <span className="font-mono">NIS | Nama Siswa | L/P</span> atau cukup <span className="font-mono">Nama Siswa</span>.
-              </p>
-              <textarea
-                rows={7}
-                required
-                value={mBulkText}
-                onChange={(e) => setMBulkText(e.target.value)}
-                placeholder={`2026001 | Ahmad Fauzi | L\n2026002 | Siti Rahma | P\nBudi Pratama`}
-                className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMBulkOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={importingMBulk || !mBulkClassId}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  {importingMBulk ? 'Mengimpor...' : 'Impor ke Data Induk'}
-                </button>
-              </div>
-            </form>
+              </form>
+            )}
           </div>
         </div>
       )}

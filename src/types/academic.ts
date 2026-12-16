@@ -45,8 +45,8 @@ export interface MasterClass {
   gradeLevel: GradeLevel;
   majorId: string;
   majorName: string;
-  academicYear: string;
-  semester: AcademicSemester;
+  academicYear?: string;
+  semester?: AcademicSemester;
   homeroomTeacher: string;
   active: boolean;
   createdBy: string;
@@ -66,6 +66,31 @@ export interface MasterStudent {
   orderIndex: number;
   active: boolean;
   createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MasterStudentMergeRule {
+  id: string;
+  targetMasterClassId: string;
+  targetMasterClassName: string;
+  masterSubjectId: string;
+  masterSubjectName: string;
+  sourceMasterClassIds: string[];
+  sourceMajorIds: string[];
+  applyToSourceClasses: boolean;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserLastContext {
+  userId: string;
+  lastClassId: string;
+  lastSubjectId: string;
+  subjectByClass: Record<string, string>;
+  clientUpdatedAt: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -92,6 +117,7 @@ export interface Student {
   name: string;
   gender: 'L' | 'P';
   orderIndex: number;
+  className?: string;
   majorId?: string;
   majorName?: string;
   createdBy: string;
@@ -110,6 +136,7 @@ export interface Subject {
   isVocationalB5?: boolean;
   majorId?: string;
   majorName?: string;
+  mergedMasterClassIds?: string[];
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -271,6 +298,24 @@ export function formatAcademicYearWithSemester(
   return year;
 }
 
+export function getDefaultAcademicPeriod(date: Date = new Date()): {
+  academicYear: string;
+  semester: AcademicSemester;
+} {
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1; // 1..12
+  if (month >= 7) {
+    return {
+      academicYear: `${year}/${year + 1}`,
+      semester: 'Ganjil',
+    };
+  }
+  return {
+    academicYear: `${year - 1}/${year}`,
+    semester: 'Genap',
+  };
+}
+
 export function isGradeXClass(cls?: Pick<SchoolClass, 'gradeLevel' | 'name'> | null): boolean {
   if (!cls) return false;
   if (cls.gradeLevel === 'X') return true;
@@ -282,6 +327,15 @@ export function isVocationalB5Subject(sub?: Pick<Subject, 'isVocationalB5' | 'na
   if (!sub) return false;
   if (sub.isVocationalB5) return true;
   return /pilihan\s+kejuruan|\bb5\b|mapel\s+kejuruan/i.test(sub.name.trim());
+}
+
+export function isGeneralMajorClass(
+  cls?: Pick<MasterClass, 'majorId' | 'majorName'> | Pick<SchoolClass, 'majorId' | 'majorName'> | null,
+): boolean {
+  if (!cls) return false;
+  const mId = (cls.majorId || '').trim();
+  const mName = (cls.majorName || '').trim();
+  return (!mId && !mName) || /^umum$/i.test(mName);
 }
 
 export interface ExcelMappingPreset {

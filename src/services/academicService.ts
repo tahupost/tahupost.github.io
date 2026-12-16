@@ -35,6 +35,7 @@ import {
   MasterClass,
   MasterMajor,
   MasterStudent,
+  MasterStudentMergeRule,
   MasterSubject,
   SchoolClass,
   SchoolExcelFormat,
@@ -42,7 +43,10 @@ import {
   Student,
   StudentGradeRecord,
   Subject,
+  UserLastContext,
   createClientId,
+  parseLearningObjectives,
+  stripBabPrefix,
 } from '../types/academic';
 
 function requireUid(): string {
@@ -245,12 +249,22 @@ export async function saveSubject(
     isVocationalB5?: boolean;
     majorId?: string;
     majorName?: string;
+    mergedMasterClassIds?: string[];
   },
 ): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('sub');
   const path = `classes/${classId}/subjects/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', id);
+
+  const cleanMergedIds =
+    input.mergedMasterClassIds !== undefined
+      ? Array.from(
+          new Set(input.mergedMasterClassIds.map((mId) => mId.trim()).filter(Boolean)),
+        )
+          .slice(0, 50)
+          .map((mId) => mId.slice(0, 128))
+      : undefined;
 
   const payload = {
     name: input.name.trim().slice(0, FIELD_LIMITS.subjectNameMax),
@@ -261,6 +275,7 @@ export async function saveSubject(
     isVocationalB5: Boolean(input.isVocationalB5),
     majorId: (input.majorId || '').trim().slice(0, 128),
     majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+    ...(cleanMergedIds !== undefined ? { mergedMasterClassIds: cleanMergedIds } : {}),
   };
 
   try {
@@ -635,33 +650,45 @@ export async function saveStudentGradesBatch(
   const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
 
   try {
-    const batch = writeBatch(db);
-    updates.forEach((item) => {
-      const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'studentGrades', item.studentId);
-      const cleanScores: Record<string, number | null> = {};
-      Object.entries(item.scores).forEach(([k, v]) => {
-        if (typeof v === 'number' && !Number.isNaN(v)) {
-          cleanScores[k] = Math.min(100, Math.max(0, v));
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+      const chunk = updates.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((item) => {
+        const ref = doc(
+          db,
+          'classes',
+          classId,
+          'subjects',
+          subjectId,
+          'studentGrades',
+          item.studentId,
+        );
+        const cleanScores: Record<string, number | null> = {};
+        Object.entries(item.scores).forEach(([k, v]) => {
+          if (typeof v === 'number' && !Number.isNaN(v)) {
+            cleanScores[k] = Math.min(100, Math.max(0, v));
+          }
+        });
+
+        if (item.exists) {
+          batch.update(ref, {
+            scores: cleanScores,
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            studentId: item.studentId,
+            scores: cleanScores,
+            updatedBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         }
       });
-
-      if (item.exists) {
-        batch.update(ref, {
-          scores: cleanScores,
-          updatedBy: uid,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.set(ref, {
-          studentId: item.studentId,
-          scores: cleanScores,
-          updatedBy: uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    });
-    await batch.commit();
+      await batch.commit();
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -1125,8 +1152,6 @@ export async function saveMasterClass(input: {
   gradeLevel: GradeLevel;
   majorId: string;
   majorName: string;
-  academicYear: string;
-  semester: AcademicSemester;
   homeroomTeacher: string;
   active?: boolean;
 }): Promise<string> {
@@ -1140,8 +1165,6 @@ export async function saveMasterClass(input: {
     gradeLevel: input.gradeLevel,
     majorId: (input.majorId || '').trim().slice(0, 128),
     majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
-    academicYear: input.academicYear.trim().slice(0, FIELD_LIMITS.academicYearMax),
-    semester: (input.semester === 'Genap' ? 'Genap' : 'Ganjil') as AcademicSemester,
     homeroomTeacher: input.homeroomTeacher.trim().slice(0, FIELD_LIMITS.displayNameMax),
     active: input.active ?? true,
   };
@@ -1278,6 +1301,515 @@ export async function deleteMasterStudent(studentId: string): Promise<void> {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+// ==================== ADMIN STUDENT MERGE RULES (PER KELAS & MAPEL) ====================
+
+export async function listMasterMergeRules(
+  isAdminUser: boolean,
+): Promise<MasterStudentMergeRule[]> {
+  const path = 'masterStudentMergeRules';
+  try {
+    const q = isAdminUser
+      ? query(collection(db, path), limit(200))
+      : query(collection(db, path), where('active', '==', true), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterStudentMergeRule, 'id'>) }))
+      .sort(
+        (a, b) =>
+          a.targetMasterClassName.localeCompare(b.targetMasterClassName, 'id') ||
+          a.masterSubjectName.localeCompare(b.masterSubjectName, 'id'),
+      );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveMasterMergeRule(input: {
+  id?: string;
+  targetMasterClassId: string;
+  targetMasterClassName: string;
+  masterSubjectId: string;
+  masterSubjectName: string;
+  sourceMasterClassIds: string[];
+  sourceMajorIds: string[];
+  applyToSourceClasses: boolean;
+  active?: boolean;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('mrg');
+  const path = `masterStudentMergeRules/${id}`;
+  const ref = doc(db, 'masterStudentMergeRules', id);
+
+  const cleanSourceClasses = Array.from(
+    new Set(input.sourceMasterClassIds.map((s) => s.trim()).filter(Boolean)),
+  ).slice(0, 50);
+  const cleanSourceMajors = Array.from(
+    new Set(input.sourceMajorIds.map((s) => s.trim()).filter(Boolean)),
+  ).slice(0, 50);
+
+  const payload = {
+    targetMasterClassId: input.targetMasterClassId.trim().slice(0, 128),
+    targetMasterClassName: input.targetMasterClassName.trim().slice(0, FIELD_LIMITS.classNameMax),
+    masterSubjectId: input.masterSubjectId.trim().slice(0, 128),
+    masterSubjectName: input.masterSubjectName.trim().slice(0, FIELD_LIMITS.subjectNameMax),
+    sourceMasterClassIds: cleanSourceClasses,
+    sourceMajorIds: cleanSourceMajors,
+    applyToSourceClasses: Boolean(input.applyToSourceClasses),
+    active: input.active ?? true,
+  };
+
+  try {
+    if (input.id) {
+      await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMasterMergeRule(ruleId: string): Promise<void> {
+  const path = `masterStudentMergeRules/${ruleId}`;
+  try {
+    await deleteDoc(doc(db, 'masterStudentMergeRules', ruleId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ==================== USER LAST CONTEXT PREFERENCES ====================
+
+export async function getUserLastContext(userId: string): Promise<UserLastContext | null> {
+  if (!userId) return null;
+  const path = `userPreferences/${userId}`;
+  try {
+    const snap = await getDoc(doc(db, 'userPreferences', userId));
+    if (!snap.exists()) return null;
+    return snap.data() as UserLastContext;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveUserLastContext(
+  userId: string,
+  input: {
+    lastClassId: string;
+    lastSubjectId: string;
+    subjectByClass: Record<string, string>;
+    clientUpdatedAt: number;
+  },
+): Promise<void> {
+  if (!userId) return;
+  const ref = doc(db, 'userPreferences', userId);
+  const cleanMap: Record<string, string> = {};
+  Object.entries(input.subjectByClass || {})
+    .slice(0, 90)
+    .forEach(([k, v]) => {
+      if (k && typeof v === 'string' && v) {
+        cleanMap[k.slice(0, 128)] = v.slice(0, 128);
+      }
+    });
+
+  const payload = {
+    lastClassId: (input.lastClassId || '').slice(0, 128),
+    lastSubjectId: (input.lastSubjectId || '').slice(0, 128),
+    subjectByClass: cleanMap,
+    clientUpdatedAt: Number(input.clientUpdatedAt) || Date.now(),
+  };
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        userId,
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Best-effort cloud sync alongside localStorage
+  }
+}
+
+// ==================== MERGER JURUSAN KELAS X (GURU PENGAMPU SAMA) ====================
+
+export interface GradeXMergeEntry {
+  classObj: SchoolClass;
+  subject: Subject;
+}
+
+export async function mergeGradeXMajorSubjects(params: {
+  target: GradeXMergeEntry;
+  sources: GradeXMergeEntry[];
+  targetClassName: string;
+  removeSourceSubjects: boolean;
+  isAdminUser: boolean;
+  masterClassMap?: Record<string, MasterClass>;
+}): Promise<{
+  targetClassId: string;
+  targetSubjectId: string;
+  mergedChapters: number;
+  mergedActivities: number;
+  mergedGradeRecords: number;
+  mergedAttendanceSessions: number;
+}> {
+  const { target, sources, targetClassName, removeSourceSubjects, isAdminUser, masterClassMap } = params;
+  if (sources.length === 0) {
+    throw new Error('Pilih minimal 2 kelas jurusan untuk melakukan merger.');
+  }
+
+  const allEntries = [target, ...sources];
+
+  // 1. Load chapters, activities, grades, attendance sessions from target and all sources
+  const loaded = await Promise.all(
+    allEntries.map(async (entry) => {
+      const [chapters, activities, grades, sessions] = await Promise.all([
+        listChapters(entry.classObj.id, entry.subject.id),
+        listActivities(entry.classObj.id, entry.subject.id),
+        listStudentGrades(entry.classObj.id, entry.subject.id),
+        listAttendanceSessions(entry.classObj.id, entry.subject.id),
+      ]);
+      return { entry, chapters, activities, grades, sessions };
+    }),
+  );
+
+  const targetData = loaded[0];
+  const sourceDataList = loaded.slice(1);
+
+  // If legacy class without masterClassId, also merge legacy student rows
+  if (!target.classObj.masterClassId) {
+    const targetStudents = await listStudents(target.classObj.id);
+    const existingKeys = new Set(
+      targetStudents.map((s) => `${(s.nis || '').trim().toLowerCase()}|${s.name.trim().toLowerCase()}`),
+    );
+    let orderIdx = targetStudents.length + 1;
+    for (const src of sourceDataList) {
+      const srcStudents = await listStudents(src.entry.classObj.id);
+      for (const stu of srcStudents) {
+        const key = `${(stu.nis || '').trim().toLowerCase()}|${stu.name.trim().toLowerCase()}`;
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          await saveStudent(target.classObj.id, {
+            nis: stu.nis,
+            name: stu.name,
+            gender: stu.gender,
+            orderIndex: orderIdx++,
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Merge chapters
+  const targetChapters = [...targetData.chapters];
+  let nextChapterOrder =
+    targetChapters.reduce((max, c) => Math.max(max, c.orderIndex || 0), 0) + 1;
+  const chapterIdMap: Record<string, string> = {};
+  let mergedChaptersCount = targetChapters.length;
+
+  for (const src of sourceDataList) {
+    for (const srcCh of src.chapters) {
+      const normTitle = (stripBabPrefix(srcCh.title) || srcCh.title).trim().toLowerCase();
+      const matched = targetChapters.find(
+        (tc) => (stripBabPrefix(tc.title) || tc.title).trim().toLowerCase() === normTitle,
+      );
+      if (matched) {
+        chapterIdMap[`${src.entry.subject.id}:${srcCh.id}`] = matched.id;
+        const existingTps = parseLearningObjectives(matched.learningObjective);
+        const incomingTps = parseLearningObjectives(srcCh.learningObjective);
+        const existingNorm = new Set(existingTps.map((t) => t.toLowerCase()));
+        const additions = incomingTps.filter((t) => !existingNorm.has(t.toLowerCase()));
+        if (additions.length > 0) {
+          const combinedObj = [...existingTps, ...additions].join('\n');
+          matched.learningObjective = combinedObj;
+          await saveChapter(target.classObj.id, target.subject.id, {
+            id: matched.id,
+            title: matched.title,
+            learningObjective: combinedObj,
+            orderIndex: matched.orderIndex,
+          });
+        }
+      } else {
+        const newOrder = nextChapterOrder++;
+        const newChId = await saveChapter(target.classObj.id, target.subject.id, {
+          title: srcCh.title,
+          learningObjective: srcCh.learningObjective,
+          orderIndex: newOrder,
+        });
+        const created: Chapter = {
+          ...srcCh,
+          id: newChId,
+          classId: target.classObj.id,
+          subjectId: target.subject.id,
+          orderIndex: newOrder,
+        };
+        targetChapters.push(created);
+        chapterIdMap[`${src.entry.subject.id}:${srcCh.id}`] = newChId;
+        mergedChaptersCount += 1;
+      }
+    }
+  }
+
+  // 3. Merge learning activities & documentation
+  const targetActivities = [...targetData.activities];
+  let nextActivityOrder =
+    targetActivities.reduce((max, a) => Math.max(max, a.orderIndex || 0), 0) + 1;
+  const activityIdMap: Record<string, string> = {};
+  let mergedActivitiesCount = targetActivities.length;
+
+  for (const src of sourceDataList) {
+    for (const srcAct of src.activities) {
+      const mappedChapterId =
+        srcAct.category === 'chapter_activity' && srcAct.chapterId
+          ? chapterIdMap[`${src.entry.subject.id}:${srcAct.chapterId}`] || ''
+          : '';
+
+      const matched = targetActivities.find(
+        (ta) =>
+          ta.category === srcAct.category &&
+          ta.title.trim().toLowerCase() === srcAct.title.trim().toLowerCase() &&
+          ta.date === srcAct.date &&
+          ta.activityType === srcAct.activityType &&
+          (ta.category !== 'chapter_activity' || ta.chapterId === mappedChapterId),
+      );
+
+      if (matched) {
+        activityIdMap[`${src.entry.subject.id}:${srcAct.id}`] = matched.id;
+        if ((!matched.hasPhoto && srcAct.hasPhoto) || (!matched.docText && srcAct.docText)) {
+          const srcDoc = await getActivityDocumentation(
+            src.entry.classObj.id,
+            src.entry.subject.id,
+            srcAct.id,
+          );
+          if (srcDoc?.docPhotoDataUrl || srcDoc?.docText || srcAct.docText) {
+            await saveActivity(target.classObj.id, target.subject.id, {
+              id: matched.id,
+              chapterId: matched.chapterId,
+              category: matched.category,
+              title: matched.title,
+              date: matched.date,
+              dayName: matched.dayName,
+              activityType: matched.activityType,
+              customTypeLabel: matched.customTypeLabel,
+              docText: matched.docText || srcDoc?.docText || srcAct.docText,
+              docPhotoDataUrl: srcDoc?.docPhotoDataUrl,
+              hasPhoto: matched.hasPhoto || srcAct.hasPhoto,
+              orderIndex: matched.orderIndex,
+            });
+          }
+        }
+      } else {
+        const srcDoc =
+          srcAct.hasPhoto || srcAct.docText
+            ? await getActivityDocumentation(
+                src.entry.classObj.id,
+                src.entry.subject.id,
+                srcAct.id,
+              )
+            : null;
+        const newOrder = nextActivityOrder++;
+        const newActId = await saveActivity(target.classObj.id, target.subject.id, {
+          chapterId: mappedChapterId,
+          category: srcAct.category,
+          title: srcAct.title,
+          date: srcAct.date,
+          dayName: srcAct.dayName,
+          activityType: srcAct.activityType,
+          customTypeLabel: srcAct.customTypeLabel,
+          docText: srcDoc?.docText || srcAct.docText,
+          docPhotoDataUrl: srcDoc?.docPhotoDataUrl,
+          hasPhoto: srcAct.hasPhoto,
+          orderIndex: newOrder,
+        });
+        const created: LearningActivity = {
+          ...srcAct,
+          id: newActId,
+          classId: target.classObj.id,
+          subjectId: target.subject.id,
+          chapterId: mappedChapterId,
+          orderIndex: newOrder,
+        };
+        targetActivities.push(created);
+        activityIdMap[`${src.entry.subject.id}:${srcAct.id}`] = newActId;
+        mergedActivitiesCount += 1;
+      }
+    }
+  }
+
+  // 4. Merge student grade records
+  const existingGradeStudentIds = new Set(Object.keys(targetData.grades));
+  const mergedGrades: Record<string, Record<string, number | null>> = {};
+  Object.entries(targetData.grades).forEach(([stuId, scores]) => {
+    mergedGrades[stuId] = { ...scores };
+  });
+  const dirtyStudents = new Set<string>();
+
+  for (const src of sourceDataList) {
+    Object.entries(src.grades).forEach(([stuId, scores]) => {
+      if (!mergedGrades[stuId]) mergedGrades[stuId] = {};
+      Object.entries(scores || {}).forEach(([oldActId, val]) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) {
+          const newActId = activityIdMap[`${src.entry.subject.id}:${oldActId}`] || oldActId;
+          if (mergedGrades[stuId][newActId] === undefined || mergedGrades[stuId][newActId] === null) {
+            mergedGrades[stuId][newActId] = val;
+            dirtyStudents.add(stuId);
+          }
+        }
+      });
+    });
+  }
+
+  const gradeUpdates = Array.from(dirtyStudents).map((studentId) => ({
+    studentId,
+    scores: mergedGrades[studentId],
+    exists: existingGradeStudentIds.has(studentId),
+  }));
+  await saveStudentGradesBatch(target.classObj.id, target.subject.id, gradeUpdates);
+
+  // 5. Merge attendance sessions
+  const targetSessions = [...targetData.sessions];
+  let nextMeetingNum =
+    targetSessions.reduce((max, s) => Math.max(max, s.meetingNumber || 0), 0) + 1;
+  const dirtySessionIds = new Set<string>();
+
+  for (const src of sourceDataList) {
+    for (const srcSess of src.sessions) {
+      const matched = targetSessions.find(
+        (ts) =>
+          ts.date === srcSess.date &&
+          (ts.meetingNumber === srcSess.meetingNumber ||
+            ts.topic.trim().toLowerCase() === srcSess.topic.trim().toLowerCase()),
+      );
+      if (matched) {
+        matched.records = { ...(srcSess.records || {}), ...(matched.records || {}) };
+        if (!matched.topic && srcSess.topic) matched.topic = srcSess.topic;
+        dirtySessionIds.add(matched.id);
+      } else {
+        const assignedNum = nextMeetingNum++;
+        const newSessId = await saveAttendanceSession(target.classObj.id, target.subject.id, {
+          meetingNumber: assignedNum,
+          date: srcSess.date,
+          dayName: srcSess.dayName,
+          topic: srcSess.topic,
+          records: { ...(srcSess.records || {}) },
+        });
+        targetSessions.push({
+          ...srcSess,
+          id: newSessId,
+          classId: target.classObj.id,
+          subjectId: target.subject.id,
+          meetingNumber: assignedNum,
+        });
+      }
+    }
+  }
+
+  // Sort chronologically and ensure sequential meetingNumber values
+  const sortedSessions = [...targetSessions].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.meetingNumber - b.meetingNumber,
+  );
+  for (let idx = 0; idx < sortedSessions.length; idx += 1) {
+    const sess = sortedSessions[idx];
+    const desiredNumber = idx + 1;
+    if (dirtySessionIds.has(sess.id) || sess.meetingNumber !== desiredNumber) {
+      await saveAttendanceSession(target.classObj.id, target.subject.id, {
+        id: sess.id,
+        meetingNumber: desiredNumber,
+        date: sess.date,
+        dayName: sess.dayName,
+        topic: sess.topic,
+        records: sess.records,
+      });
+    }
+  }
+
+  // 6. Update target Subject (mergedMasterClassIds) & target SchoolClass (name + majorName)
+  const allMergedMasterIds = Array.from(
+    new Set(
+      allEntries.flatMap((e) => [
+        ...(e.subject.mergedMasterClassIds || []),
+        ...(e.classObj.masterClassId ? [e.classObj.masterClassId] : []),
+      ]),
+    ),
+  ).filter(Boolean);
+
+  const majorLabels = Array.from(
+    new Set(
+      allEntries
+        .map((e) => {
+          const mc = e.classObj.masterClassId ? masterClassMap?.[e.classObj.masterClassId] : undefined;
+          return (
+            mc?.majorName ||
+            e.classObj.majorName ||
+            e.subject.majorName ||
+            e.classObj.name.replace(/^(?:kelas\s+)?(?:x|10)\s+/i, '').trim()
+          );
+        })
+        .filter(Boolean),
+    ),
+  );
+  const combinedMajorName = majorLabels.join(', ').slice(0, FIELD_LIMITS.majorNameMax);
+
+  await saveSubject(target.classObj.id, {
+    id: target.subject.id,
+    name: target.subject.name,
+    teacherEmail: target.subject.teacherEmail,
+    teacherName: target.subject.teacherName,
+    kkm: target.subject.kkm,
+    masterSubjectId: target.subject.masterSubjectId,
+    isVocationalB5: target.subject.isVocationalB5,
+    majorId: '',
+    majorName: combinedMajorName,
+    mergedMasterClassIds: allMergedMasterIds,
+  });
+
+  await saveSchoolClass({
+    id: target.classObj.id,
+    name: targetClassName.trim() || target.classObj.name,
+    academicYear: target.classObj.academicYear,
+    semester: target.classObj.semester,
+    gradeLevel: target.classObj.gradeLevel || 'X',
+    majorId: target.classObj.majorId || '',
+    majorName: combinedMajorName || target.classObj.majorName || '',
+    masterClassId: target.classObj.masterClassId || '',
+    homeroomTeacher: target.classObj.homeroomTeacher || '',
+  });
+
+  // 7. Optionally remove merged source subjects (and empty source classes)
+  if (removeSourceSubjects) {
+    for (const src of sourceDataList) {
+      await deleteSubject(src.entry.classObj.id, src.entry.subject.id);
+      const remainingSubjects = await listSubjects(src.entry.classObj.id, isAdminUser);
+      if (remainingSubjects.length === 0) {
+        await deleteSchoolClass(src.entry.classObj.id);
+      }
+    }
+  }
+
+  return {
+    targetClassId: target.classObj.id,
+    targetSubjectId: target.subject.id,
+    mergedChapters: mergedChaptersCount,
+    mergedActivities: mergedActivitiesCount,
+    mergedGradeRecords: Object.keys(mergedGrades).length,
+    mergedAttendanceSessions: sortedSessions.length,
+  };
 }
 
 

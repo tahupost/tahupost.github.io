@@ -7,7 +7,7 @@ import {
   Edit3,
   FileText,
   FolderPlus,
-  Image as ImageIcon,
+  Info,
   Lock,
   Plus,
   Save,
@@ -116,6 +116,11 @@ export const GradesModule: React.FC<Props> = ({
   const [docModalActivity, setDocModalActivity] = useState<LearningActivity | null>(null);
   const [docDetails, setDocDetails] = useState<ActivityDocumentation | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
+
+  // Activity Full Detail modal (separate from Score Editor modal)
+  const [detailModalActivity, setDetailModalActivity] = useState<LearningActivity | null>(null);
+  const [detailDoc, setDetailDoc] = useState<ActivityDocumentation | null>(null);
+  const [loadingDetailDoc, setLoadingDetailDoc] = useState(false);
 
   // Dedicated Score Editor Modals (outside read-only table)
   const [scoreModalActivity, setScoreModalActivity] = useState<LearningActivity | null>(null);
@@ -529,6 +534,22 @@ export const GradesModule: React.FC<Props> = ({
       setDocDetails(data);
     } finally {
       setLoadingDoc(false);
+    }
+  };
+
+  const openDetailModal = async (act: LearningActivity) => {
+    setDetailModalActivity(act);
+    setDetailDoc(null);
+    if (act.hasPhoto || act.docText) {
+      setLoadingDetailDoc(true);
+      try {
+        const data = await getActivityDocumentation(classId, subject.id, act.id);
+        setDetailDoc(data);
+      } finally {
+        setLoadingDetailDoc(false);
+      }
+    } else {
+      setLoadingDetailDoc(false);
     }
   };
 
@@ -1005,63 +1026,42 @@ export const GradesModule: React.FC<Props> = ({
                         {chActs.map((act, aIdx) => (
                           <th
                             key={act.id}
-                            className={`py-2 px-2.5 min-w-[130px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
+                            className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
                           >
-                            <div className="flex flex-col gap-1">
-                              <div className="flex items-start justify-between gap-1">
-                                <span className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">
-                                  {act.title}
-                                </span>
-                                <div className="flex items-center gap-0.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => void openEditActivity(act)}
-                                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                                    title="Edit Aktivitas"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteActivity(act)}
-                                    className="p-1 rounded text-rose-600 hover:bg-rose-100 dark:hover:bg-rose-950/50 cursor-pointer"
-                                    title="Hapus Aktivitas"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </div>
-                              <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400">
+                            <div className="flex flex-col gap-0.5">
+                              <span
+                                title={act.title}
+                                className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
+                              >
+                                {act.title}
+                              </span>
+                              <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400 truncate block leading-tight">
                                 {act.activityType === 'Lain-lain' && act.customTypeLabel
                                   ? act.customTypeLabel
                                   : act.activityType}
                               </span>
-                              <span className="text-[10px] text-slate-500 font-mono">
-                                {act.dayName}, {formatShortDateId(act.date)}
+                              <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
+                                {formatShortDateId(act.date)}
                               </span>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <div className="flex items-center gap-1 mt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void openDetailModal(act)}
+                                  title="Lihat detail lengkap & pengaturan kolom"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                                >
+                                  <Info className="w-2.5 h-2.5 text-teal-700 dark:text-teal-400" />
+                                  Detail
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openActivityScoreEditor(act)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded-md text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
+                                  title="Edit nilai khusus kolom ini"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
                                 >
                                   <SlidersHorizontal className="w-2.5 h-2.5" />
-                                  Edit Nilai
+                                  Nilai
                                 </button>
-                                {(act.docText || act.hasPhoto) && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void openDocViewer(act)}
-                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
-                                  >
-                                    {act.hasPhoto ? (
-                                      <ImageIcon className="w-3 h-3" />
-                                    ) : (
-                                      <FileText className="w-3 h-3" />
-                                    )}
-                                    Dok
-                                  </button>
-                                )}
                               </div>
                             </div>
                           </th>
@@ -1083,52 +1083,40 @@ export const GradesModule: React.FC<Props> = ({
                   {midActivities.map((act, mIdx) => (
                     <th
                       key={act.id}
-                      className={`py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
+                      className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
                     >
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-start justify-between gap-1">
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {act.title}
-                          </span>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => void openEditActivity(act)}
-                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteActivity(act)}
-                              className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                        <span className="text-[10px] text-slate-500 font-mono">
-                          {act.dayName}, {formatShortDateId(act.date)}
+                      <div className="flex flex-col gap-0.5">
+                        <span
+                          title={act.title}
+                          className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
+                        >
+                          {act.title}
                         </span>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <span className="text-[10px] font-medium text-sky-700 dark:text-sky-400 truncate block leading-tight">
+                          UTS
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
+                          {formatShortDateId(act.date)}
+                        </span>
+                        <div className="flex items-center gap-1 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => void openDetailModal(act)}
+                            title="Lihat detail lengkap & pengaturan kolom"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                          >
+                            <Info className="w-2.5 h-2.5 text-sky-700 dark:text-sky-400" />
+                            Detail
+                          </button>
                           <button
                             type="button"
                             onClick={() => openActivityScoreEditor(act)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 rounded-md text-sky-800 dark:text-sky-300 hover:bg-sky-100 cursor-pointer"
+                            title="Edit nilai khusus kolom ini"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 rounded text-sky-800 dark:text-sky-300 hover:bg-sky-100 cursor-pointer"
                           >
                             <SlidersHorizontal className="w-2.5 h-2.5" />
-                            Edit Nilai
+                            Nilai
                           </button>
-                          {(act.docText || act.hasPhoto) && (
-                            <button
-                              type="button"
-                              onClick={() => void openDocViewer(act)}
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
-                            >
-                              <FileText className="w-3 h-3" />
-                              Dok
-                            </button>
-                          )}
                         </div>
                       </div>
                     </th>
@@ -1137,52 +1125,40 @@ export const GradesModule: React.FC<Props> = ({
                   {semesterActivities.map((act, sIdx) => (
                     <th
                       key={act.id}
-                      className={`py-2 px-2.5 min-w-[120px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
+                      className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
                     >
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-start justify-between gap-1">
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {act.title}
-                          </span>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => void openEditActivity(act)}
-                              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteActivity(act)}
-                              className="p-1 rounded text-rose-600 hover:bg-rose-100 cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                        <span className="text-[10px] text-slate-500 font-mono">
-                          {act.dayName}, {formatShortDateId(act.date)}
+                      <div className="flex flex-col gap-0.5">
+                        <span
+                          title={act.title}
+                          className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
+                        >
+                          {act.title}
                         </span>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <span className="text-[10px] font-medium text-indigo-700 dark:text-indigo-400 truncate block leading-tight">
+                          UAS
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
+                          {formatShortDateId(act.date)}
+                        </span>
+                        <div className="flex items-center gap-1 mt-1">
+                          <button
+                            type="button"
+                            onClick={() => void openDetailModal(act)}
+                            title="Lihat detail lengkap & pengaturan kolom"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                          >
+                            <Info className="w-2.5 h-2.5 text-indigo-700 dark:text-indigo-400" />
+                            Detail
+                          </button>
                           <button
                             type="button"
                             onClick={() => openActivityScoreEditor(act)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded-md text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                            title="Edit nilai khusus kolom ini"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
                           >
                             <SlidersHorizontal className="w-2.5 h-2.5" />
-                            Edit Nilai
+                            Nilai
                           </button>
-                          {(act.docText || act.hasPhoto) && (
-                            <button
-                              type="button"
-                              onClick={() => void openDocViewer(act)}
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
-                            >
-                              <FileText className="w-3 h-3" />
-                              Dok
-                            </button>
-                          )}
                         </div>
                       </div>
                     </th>
@@ -1244,7 +1220,7 @@ export const GradesModule: React.FC<Props> = ({
                               return (
                                 <td
                                   key={act.id}
-                                  onClick={() => selectCell(idx, colIdx)}
+                                  onClick={() => selectCell(idx, colIdx, true)}
                                   className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
                                   <span
@@ -1283,7 +1259,7 @@ export const GradesModule: React.FC<Props> = ({
                         return (
                           <td
                             key={act.id}
-                            onClick={() => selectCell(idx, colIdx)}
+                            onClick={() => selectCell(idx, colIdx, true)}
                             className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-sky-50/20 dark:bg-sky-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
                             <span
@@ -1307,7 +1283,7 @@ export const GradesModule: React.FC<Props> = ({
                         return (
                           <td
                             key={act.id}
-                            onClick={() => selectCell(idx, colIdx)}
+                            onClick={() => selectCell(idx, colIdx, true)}
                             className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-indigo-50/20 dark:bg-indigo-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
                             <span
@@ -1712,6 +1688,160 @@ export const GradesModule: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Detail Lengkap Aktivitas Pembelajaran (Terpisah dari Edit Nilai) */}
+      {detailModalActivity && (() => {
+        const parentChapter = detailModalActivity.chapterId
+          ? chapters.find((ch) => ch.id === detailModalActivity.chapterId) || null
+          : null;
+        const tpList = parentChapter
+          ? parseLearningObjectives(parentChapter.learningObjective)
+          : [];
+        const labelText =
+          detailModalActivity.activityType === 'Lain-lain' && detailModalActivity.customTypeLabel
+            ? detailModalActivity.customTypeLabel
+            : detailModalActivity.activityType;
+        const categoryText =
+          detailModalActivity.category === 'mid_semester'
+            ? 'Mid Semester (UTS)'
+            : detailModalActivity.category === 'semester'
+              ? 'Semester (UAS)'
+              : 'Aktivitas Pembelajaran BAB';
+
+        return (
+          <div
+            data-popup-overlay="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+          >
+            <div
+              data-popup-scroll="true"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                    Detail Lengkap Kolom Penilaian · {categoryText}
+                  </p>
+                  <h3 className="text-lg font-bold font-display mt-0.5 break-words">
+                    {detailModalActivity.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailModalActivity(null)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto overscroll-contain space-y-4 flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Label / Jenis</p>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {labelText}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Hari &amp; Tanggal</p>
+                    <p className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                      {detailModalActivity.dayName}, {formatShortDateId(detailModalActivity.date)}
+                    </p>
+                  </div>
+                </div>
+
+                {parentChapter && (
+                  <div className="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-800/60 space-y-2">
+                    <p className="text-xs font-bold text-teal-900 dark:text-teal-200">
+                      {parentChapter.title}
+                    </p>
+                    {tpList.length > 0 ? (
+                      <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
+                        {tpList.map((tp, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <span className="font-mono font-bold text-teal-700 dark:text-teal-400 shrink-0">
+                              {idx + 1}.
+                            </span>
+                            <span className="leading-relaxed">{tp}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Tujuan pembelajaran BAB belum diisi.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {loadingDetailDoc ? (
+                  <div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                ) : (
+                  <div className="space-y-3">
+                    {detailDoc?.docPhotoDataUrl && (
+                      <img
+                        src={detailDoc.docPhotoDataUrl}
+                        alt={`Dokumentasi ${detailModalActivity.title}`}
+                        className="w-full max-h-64 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                      />
+                    )}
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                        Catatan Dokumentasi
+                      </p>
+                      <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                        {detailDoc?.docText || detailModalActivity.docText || 'Tidak ada catatan dokumentasi.'}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailModalActivity;
+                      setDetailModalActivity(null);
+                      void openEditActivity(target);
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit Info Kolom
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailModalActivity;
+                      setDetailModalActivity(null);
+                      handleDeleteActivity(target);
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailModalActivity;
+                    setDetailModalActivity(null);
+                    openActivityScoreEditor(target);
+                  }}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  Edit Nilai Kolom Ini
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal Khusus Edit Nilai per Kolom / Aktivitas */}
       {scoreModalActivity && (

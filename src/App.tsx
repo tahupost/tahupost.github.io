@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CalendarCheck2,
   ClipboardList,
+  Database,
   FileSpreadsheet,
   GraduationCap,
   Layers,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
+import { AdminMasterDataPanel } from './components/AdminMasterDataPanel';
 import { AttendanceModule } from './components/AttendanceModule';
 import { ClassSubjectManager } from './components/ClassSubjectManager';
 import { CombinedRecapModule } from './components/CombinedRecapModule';
@@ -30,17 +32,20 @@ import { SeamlessSelect } from './components/SeamlessSelect';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
 import {
+  getUserLastContext,
   listActivities,
   listAttendanceSessions,
   listChapters,
   listClasses,
   listMasterClasses,
   listMasterMajors,
+  listMasterMergeRules,
   listMasterStudents,
   listMasterSubjects,
   listStudentGrades,
   listStudents,
   listSubjects,
+  saveUserLastContext,
 } from './services/academicService';
 import {
   AttendanceSession,
@@ -50,6 +55,7 @@ import {
   MasterClass,
   MasterMajor,
   MasterStudent,
+  MasterStudentMergeRule,
   MasterSubject,
   SchoolClass,
   Student,
@@ -57,18 +63,27 @@ import {
   computeAttendanceSummary,
   computeAverage,
   formatAcademicYearWithSemester,
+  isGeneralMajorClass,
   isGradeXClass,
   isVocationalB5Subject,
 } from './types/academic';
 
 type NavTab =
   | 'overview'
+  | 'master'
   | 'classes'
   | 'grades'
   | 'attendance'
   | 'combined'
   | 'excel'
   | 'accounts';
+
+interface LocalLastContext {
+  classId: string;
+  subjectId: string;
+  subjectByClass: Record<string, string>;
+  clientUpdatedAt: number;
+}
 
 function AcademicWorkspace() {
   const { authReady, authStatus, firebaseUser, staffProfile, isAdmin, logout, refreshProfile } = useAuth();
@@ -102,6 +117,10 @@ function AcademicWorkspace() {
   const [masterSubjects, setMasterSubjects] = useState<MasterSubject[]>([]);
   const [masterClasses, setMasterClasses] = useState<MasterClass[]>([]);
   const [masterStudents, setMasterStudents] = useState<MasterStudent[]>([]);
+  const [masterMergeRules, setMasterMergeRules] = useState<MasterStudentMergeRule[]>([]);
+  const [masterInitialTab, setMasterInitialTab] = useState<
+    'classes' | 'subjects' | 'students' | 'merge'
+  >('classes');
 
   const [weights, setWeights] = useState<CombinedWeights>({
     attendance: 10,
@@ -110,48 +129,124 @@ function AcademicWorkspace() {
     semester: 25,
   });
 
-  // Per-user last opened/managed class & subject memory
+  // Per-user last opened/managed class & subject memory (instant localStorage + Firestore cloud sync)
   const lastContextStorageKey = useMemo(() => {
     const userKey = firebaseUser?.uid || staffProfile?.email || 'default';
     return `siakad_last_context_${userKey}`;
   }, [firebaseUser?.uid, staffProfile?.email]);
 
-  const readLastContext = useCallback((): {
-    classId?: string;
-    subjectId?: string;
-    subjectByClass?: Record<string, string>;
-  } => {
+  const lastContextRef = useRef<LocalLastContext>({
+    classId: '',
+    subjectId: '',
+    subjectByClass: {},
+    clientUpdatedAt: 0,
+  });
+  const selectedClassIdRef = useRef<string>('');
+  const activeClassLoadRef = useRef<string>('');
+
+  const readLastContext = useCallback((): LocalLastContext => {
     try {
       const raw = localStorage.getItem(lastContextStorageKey);
-      if (!raw) return {};
+      if (!raw) return { classId: '', subjectId: '', subjectByClass: {}, clientUpdatedAt: 0 };
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      if (!parsed || typeof parsed !== 'object') {
+        return { classId: '', subjectId: '', subjectByClass: {}, clientUpdatedAt: 0 };
+      }
+      return {
+        classId: typeof parsed.classId === 'string' ? parsed.classId : '',
+        subjectId: typeof parsed.subjectId === 'string' ? parsed.subjectId : '',
+        subjectByClass:
+          parsed.subjectByClass && typeof parsed.subjectByClass === 'object'
+            ? parsed.subjectByClass
+            : {},
+        clientUpdatedAt:
+          typeof parsed.clientUpdatedAt === 'number' ? parsed.clientUpdatedAt : 0,
+      };
     } catch {
-      return {};
+      return { classId: '', subjectId: '', subjectByClass: {}, clientUpdatedAt: 0 };
     }
   }, [lastContextStorageKey]);
 
-  const writeLastContext = useCallback(
-    (nextClassId?: string, nextSubjectId?: string) => {
+  const persistLastContext = useCallback(
+    (next: LocalLastContext, syncRemote = true) => {
+      lastContextRef.current = next;
       try {
-        const existing = readLastContext();
-        const subjectByClass = { ...(existing.subjectByClass || {}) };
-        if (nextClassId && nextSubjectId) {
-          subjectByClass[nextClassId] = nextSubjectId;
-        }
-        localStorage.setItem(
-          lastContextStorageKey,
-          JSON.stringify({
-            classId: nextClassId ?? existing.classId ?? '',
-            subjectId: nextSubjectId ?? existing.subjectId ?? '',
-            subjectByClass,
-          }),
-        );
+        localStorage.setItem(lastContextStorageKey, JSON.stringify(next));
       } catch {
         // ignore storage errors
       }
+      if (syncRemote && firebaseUser?.uid && next.classId) {
+        void saveUserLastContext(firebaseUser.uid, {
+          lastClassId: next.classId,
+          lastSubjectId: next.subjectId,
+          subjectByClass: next.subjectByClass,
+          clientUpdatedAt: next.clientUpdatedAt,
+        });
+      }
     },
-    [lastContextStorageKey, readLastContext],
+    [lastContextStorageKey, firebaseUser?.uid],
+  );
+
+  const handleSelectClass = useCallback(
+    (nextClassId: string) => {
+      const prevCtx = lastContextRef.current;
+      const mappedSubjectId = nextClassId ? prevCtx.subjectByClass[nextClassId] || '' : '';
+      selectedClassIdRef.current = nextClassId;
+      setSelectedClassId(nextClassId);
+      setSelectedSubjectId('');
+      if (nextClassId) {
+        persistLastContext({
+          classId: nextClassId,
+          subjectId: mappedSubjectId,
+          subjectByClass: { ...prevCtx.subjectByClass },
+          clientUpdatedAt: Date.now(),
+        });
+      }
+    },
+    [persistLastContext],
+  );
+
+  const handleSelectSubject = useCallback(
+    (nextSubjectId: string) => {
+      const clsId = selectedClassIdRef.current;
+      setSelectedSubjectId(nextSubjectId);
+      if (clsId) {
+        const prevCtx = lastContextRef.current;
+        const subjectByClass = { ...prevCtx.subjectByClass };
+        if (nextSubjectId) {
+          subjectByClass[clsId] = nextSubjectId;
+        }
+        persistLastContext({
+          classId: clsId,
+          subjectId: nextSubjectId,
+          subjectByClass,
+          clientUpdatedAt: Date.now(),
+        });
+      }
+    },
+    [persistLastContext],
+  );
+
+  const handleSelectClassAndSubject = useCallback(
+    (nextClassId: string, nextSubjectId: string) => {
+      selectedClassIdRef.current = nextClassId;
+      setSelectedClassId(nextClassId);
+      setSelectedSubjectId(nextSubjectId);
+      if (nextClassId) {
+        const prevCtx = lastContextRef.current;
+        const subjectByClass = { ...prevCtx.subjectByClass };
+        if (nextSubjectId) {
+          subjectByClass[nextClassId] = nextSubjectId;
+        }
+        persistLastContext({
+          classId: nextClassId,
+          subjectId: nextSubjectId,
+          subjectByClass,
+          clientUpdatedAt: Date.now(),
+        });
+      }
+    },
+    [persistLastContext],
   );
 
   // Theme sync
@@ -188,20 +283,22 @@ function AcademicWorkspace() {
     }
   };
 
-  // Load Admin Master Data catalogs
+  // Load Admin Master Data catalogs & Student Merge Rules
   const loadMasterData = useCallback(async () => {
     if (authStatus !== 'authorized') return;
     try {
-      const [majors, mSubs, mClasses, mStudents] = await Promise.all([
+      const [majors, mSubs, mClasses, mStudents, mMergeRules] = await Promise.all([
         listMasterMajors(isAdmin),
         listMasterSubjects(isAdmin),
         listMasterClasses(isAdmin),
         listMasterStudents(isAdmin),
+        listMasterMergeRules(isAdmin),
       ]);
       setMasterMajors(majors);
       setMasterSubjects(mSubs);
       setMasterClasses(mClasses);
       setMasterStudents(mStudents);
+      setMasterMergeRules(mMergeRules);
     } catch {
       // Master catalogs may be empty initially
     }
@@ -211,33 +308,67 @@ function AcademicWorkspace() {
     void loadMasterData();
   }, [loadMasterData]);
 
-  // Load classes when authorized & restore last managed class
+  // Load classes when authorized & deterministically restore last interacted class (localStorage + Firestore)
   const loadClasses = useCallback(async () => {
     if (authStatus !== 'authorized') return;
     setLoadingData(true);
     try {
-      const list = await listClasses(staffProfile, isAdmin);
+      const [list, remotePref] = await Promise.all([
+        listClasses(staffProfile, isAdmin),
+        firebaseUser?.uid ? getUserLastContext(firebaseUser.uid) : Promise.resolve(null),
+      ]);
+
+      const localPref = readLastContext();
+      const useRemotePrimary =
+        Boolean(remotePref?.lastClassId) &&
+        ((remotePref?.clientUpdatedAt || 0) >= localPref.clientUpdatedAt || !localPref.classId);
+
+      const mergedSubjectByClass: Record<string, string> = useRemotePrimary
+        ? { ...localPref.subjectByClass, ...(remotePref?.subjectByClass || {}) }
+        : { ...(remotePref?.subjectByClass || {}), ...localPref.subjectByClass };
+
+      const mergedContext: LocalLastContext = {
+        classId: useRemotePrimary ? remotePref?.lastClassId || '' : localPref.classId,
+        subjectId: useRemotePrimary ? remotePref?.lastSubjectId || '' : localPref.subjectId,
+        subjectByClass: mergedSubjectByClass,
+        clientUpdatedAt: Math.max(localPref.clientUpdatedAt, remotePref?.clientUpdatedAt || 0),
+      };
+
+      lastContextRef.current = mergedContext;
+      try {
+        localStorage.setItem(lastContextStorageKey, JSON.stringify(mergedContext));
+      } catch {
+        // ignore
+      }
+
       setClasses(list);
-      setSelectedClassId((prev) => {
-        if (prev && list.some((c) => c.id === prev)) return prev;
-        const saved = readLastContext();
-        if (saved.classId && list.some((c) => c.id === saved.classId)) {
-          return saved.classId;
-        }
-        return list[0]?.id || '';
-      });
+      const current = selectedClassIdRef.current;
+      let resolvedClassId = '';
+      if (current && list.some((c) => c.id === current)) {
+        resolvedClassId = current;
+      } else if (mergedContext.classId && list.some((c) => c.id === mergedContext.classId)) {
+        resolvedClassId = mergedContext.classId;
+      } else {
+        resolvedClassId = list[0]?.id || '';
+      }
+
+      selectedClassIdRef.current = resolvedClassId;
+      setSelectedClassId(resolvedClassId);
     } finally {
       setLoadingData(false);
     }
-  }, [authStatus, staffProfile, isAdmin, readLastContext]);
+  }, [authStatus, staffProfile, isAdmin, firebaseUser?.uid, readLastContext, lastContextStorageKey]);
 
   useEffect(() => {
     void loadClasses();
   }, [loadClasses]);
 
-  // Load subjects & legacy students when selectedClassId changes & restore last managed subject
+  // Load subjects & legacy students when selectedClassId changes & deterministically restore last subject
   const loadClassChildren = useCallback(async () => {
-    if (authStatus !== 'authorized' || !selectedClassId) {
+    const targetClassId = selectedClassId;
+    activeClassLoadRef.current = targetClassId;
+
+    if (authStatus !== 'authorized' || !targetClassId) {
       setSubjects([]);
       setLegacyStudents([]);
       setSelectedSubjectId('');
@@ -246,41 +377,54 @@ function AcademicWorkspace() {
     setLoadingData(true);
     try {
       const [subList, stuList] = await Promise.all([
-        listSubjects(selectedClassId, isAdmin),
-        listStudents(selectedClassId),
+        listSubjects(targetClassId, isAdmin),
+        listStudents(targetClassId),
       ]);
+      if (activeClassLoadRef.current !== targetClassId) return;
+
       setSubjects(subList);
       setLegacyStudents(stuList);
+
+      const saved = lastContextRef.current;
+      const preferred =
+        saved.subjectByClass[targetClassId] ||
+        (saved.classId === targetClassId ? saved.subjectId : '');
+
+      let resolvedSubjectId = '';
       setSelectedSubjectId((prev) => {
-        if (prev && subList.some((s) => s.id === prev)) return prev;
-        const saved = readLastContext();
-        const preferred =
-          saved.subjectByClass?.[selectedClassId] ||
-          (saved.classId === selectedClassId ? saved.subjectId : undefined);
+        if (prev && subList.some((s) => s.id === prev)) {
+          resolvedSubjectId = prev;
+          return prev;
+        }
         if (preferred && subList.some((s) => s.id === preferred)) {
+          resolvedSubjectId = preferred;
           return preferred;
         }
-        return subList[0]?.id || '';
+        resolvedSubjectId = subList[0]?.id || '';
+        return resolvedSubjectId;
       });
+
+      if (resolvedSubjectId && saved.subjectByClass[targetClassId] !== resolvedSubjectId) {
+        persistLastContext({
+          classId: targetClassId,
+          subjectId: resolvedSubjectId,
+          subjectByClass: {
+            ...saved.subjectByClass,
+            [targetClassId]: resolvedSubjectId,
+          },
+          clientUpdatedAt: Date.now(),
+        });
+      }
     } finally {
-      setLoadingData(false);
+      if (activeClassLoadRef.current === targetClassId) {
+        setLoadingData(false);
+      }
     }
-  }, [authStatus, selectedClassId, isAdmin, readLastContext]);
+  }, [authStatus, selectedClassId, isAdmin, persistLastContext]);
 
   useEffect(() => {
     void loadClassChildren();
   }, [loadClassChildren]);
-
-  // Persist last opened/managed class & subject whenever valid selection changes
-  useEffect(() => {
-    if (authStatus !== 'authorized' || !selectedClassId) return;
-    if (!classes.some((c) => c.id === selectedClassId)) return;
-    const validSubjectId =
-      selectedSubjectId && subjects.some((s) => s.id === selectedSubjectId)
-        ? selectedSubjectId
-        : undefined;
-    writeLastContext(selectedClassId, validSubjectId);
-  }, [authStatus, selectedClassId, selectedSubjectId, classes, subjects, writeLastContext]);
 
   // Load subject data (chapters, activities, grades, attendanceSessions)
   const loadSubjectData = useCallback(async () => {
@@ -317,10 +461,9 @@ function AcademicWorkspace() {
   const canCreateClass = authStatus === 'authorized';
 
   // Resolve effective student roster:
-  // - If class is linked to Admin Master Class: sync automatically from masterStudents.
-  // - For Kelas X (10): combine ALL active Kelas X students across majors for regular subjects;
-  //   for Mapel Pilihan Kejuruan (B5), filter by the chosen Jurusan.
-  // - Legacy classes without masterClassId continue using their own subcollection students.
+  // 1. Check Admin Student Merge Rules (matching Kelas + Mapel) first.
+  // 2. Otherwise fall back to Grade X auto-combine (non-B5) / B5 per major, or regular master class students.
+  // 3. Legacy classes without masterClassId continue using their own subcollection students.
   const { students, studentRosterInfo } = useMemo(() => {
     if (!selectedClass) {
       return {
@@ -340,11 +483,72 @@ function AcademicWorkspace() {
 
     const isGradeX = isGradeXClass(selectedClass);
     const isB5 = isVocationalB5Subject(selectedSubject);
+    const selectedMasterClass =
+      masterClasses.find((mc) => mc.id === selectedClass.masterClassId) || null;
+    const isGeneralMajor = isGeneralMajorClass(selectedMasterClass || selectedClass);
+    const subjectMergedClassIds = (selectedSubject?.mergedMasterClassIds || []).filter(Boolean);
+
+    const activeMergeRules = masterMergeRules.filter((r) => r.active !== false);
+    const matchedMergeRule = selectedSubject
+      ? activeMergeRules.find((r) => {
+          const subjectMatch = selectedSubject.masterSubjectId
+            ? r.masterSubjectId === selectedSubject.masterSubjectId
+            : r.masterSubjectName.trim().toLowerCase() === selectedSubject.name.trim().toLowerCase();
+          if (!subjectMatch) return false;
+          if (r.targetMasterClassId === selectedClass.masterClassId) return true;
+          if (
+            r.applyToSourceClasses &&
+            r.sourceMasterClassIds.includes(selectedClass.masterClassId || '')
+          ) {
+            return true;
+          }
+          return false;
+        })
+      : undefined;
 
     let matched: MasterStudent[] = [];
     let label = `Tersinkronisasi otomatis dari Data Induk (${selectedClass.name})`;
+    let shouldSortAlphabetically = false;
 
-    if (isGradeX) {
+    if (subjectMergedClassIds.length > 0) {
+      matched = activeMasterStudents.filter((ms) =>
+        subjectMergedClassIds.includes(ms.masterClassId),
+      );
+      const sourceNames = subjectMergedClassIds
+        .map((id) => masterClasses.find((mc) => mc.id === id)?.name)
+        .filter(Boolean)
+        .join(', ');
+      label = `Merger Jurusan (${sourceNames || `${subjectMergedClassIds.length} kelas`}) · ${selectedSubject?.name || ''}`;
+      shouldSortAlphabetically = true;
+    } else if (matchedMergeRule) {
+      matched = activeMasterStudents.filter((ms) => {
+        if (!matchedMergeRule.sourceMasterClassIds.includes(ms.masterClassId)) return false;
+        if (matchedMergeRule.sourceMajorIds && matchedMergeRule.sourceMajorIds.length > 0) {
+          return matchedMergeRule.sourceMajorIds.includes(ms.majorId);
+        }
+        return true;
+      });
+      const sourceNames = matchedMergeRule.sourceMasterClassIds
+        .map((id) => masterClasses.find((mc) => mc.id === id)?.name)
+        .filter(Boolean)
+        .join(', ');
+      label = `Gabungan Siswa (Aturan Admin) · ${sourceNames || `${matchedMergeRule.sourceMasterClassIds.length} kelas`}`;
+      shouldSortAlphabetically = true;
+    } else if (isGeneralMajor) {
+      const targetGrade =
+        selectedMasterClass?.gradeLevel ||
+        selectedClass.gradeLevel ||
+        (isGradeX ? 'X' : 'Lainnya');
+      if (targetGrade !== 'Lainnya') {
+        matched = activeMasterStudents.filter((ms) => ms.gradeLevel === targetGrade);
+        label = `Kelas ${targetGrade} (Jurusan Umum) · Gabungan otomatis semua jurusan`;
+        shouldSortAlphabetically = true;
+      } else {
+        matched = activeMasterStudents.filter(
+          (ms) => ms.masterClassId === selectedClass.masterClassId,
+        );
+      }
+    } else if (isGradeX) {
       if (isB5) {
         const targetMajorId = selectedSubject?.majorId || selectedClass.majorId || '';
         const targetMajorName = selectedSubject?.majorName || selectedClass.majorName || '';
@@ -362,6 +566,7 @@ function AcademicWorkspace() {
       } else {
         matched = activeMasterStudents.filter((ms) => ms.gradeLevel === 'X');
         label = 'Kelas X Gabungan (Semua Jurusan) · Otomatis untuk mapel non-B5';
+        shouldSortAlphabetically = true;
       }
     } else {
       matched = activeMasterStudents.filter(
@@ -373,7 +578,7 @@ function AcademicWorkspace() {
     }
 
     const sorted = [...matched].sort((a, b) =>
-      isGradeX && !isB5
+      shouldSortAlphabetically
         ? a.name.localeCompare(b.name, 'id') || a.nis.localeCompare(b.nis, 'id')
         : a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'),
     );
@@ -385,6 +590,7 @@ function AcademicWorkspace() {
       name: ms.name,
       gender: ms.gender,
       orderIndex: idx + 1,
+      className: masterClasses.find((mc) => mc.id === ms.masterClassId)?.name || '',
       majorId: ms.majorId,
       majorName: ms.majorName,
       createdBy: ms.createdBy,
@@ -394,7 +600,7 @@ function AcademicWorkspace() {
       students: mapped,
       studentRosterInfo: { source: 'master' as const, label },
     };
-  }, [selectedClass, selectedSubject, masterStudents, legacyStudents]);
+  }, [selectedClass, selectedSubject, masterStudents, masterMergeRules, masterClasses, legacyStudents]);
 
   const overviewStats = useMemo(() => {
     const attScores = students
@@ -439,6 +645,7 @@ function AcademicWorkspace() {
 
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+    ...(isAdmin ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
     { id: 'classes', label: 'Kelas & Mapel', icon: Layers },
     { id: 'grades', label: 'Penilaian', icon: ClipboardList },
     { id: 'attendance', label: 'Daftar Hadir', icon: CalendarCheck2 },
@@ -594,12 +801,12 @@ function AcademicWorkspace() {
                 size="compact"
                 variant="subtle"
                 value={selectedClassId}
-                onChange={setSelectedClassId}
+                onChange={handleSelectClass}
                 placeholder="Belum ada kelas"
-                className="min-w-[168px] max-w-[220px]"
+                className="min-w-[180px] max-w-[270px]"
                 options={classes.map((c) => ({
                   value: c.id,
-                  label: `Kelas: ${c.name}`,
+                  label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
                 }))}
               />
 
@@ -610,7 +817,7 @@ function AcademicWorkspace() {
                 size="compact"
                 variant="subtle"
                 value={selectedSubjectId}
-                onChange={setSelectedSubjectId}
+                onChange={handleSelectSubject}
                 disabled={subjects.length === 0}
                 placeholder="Belum ada mapel"
                 className="min-w-[188px] max-w-[250px]"
@@ -659,19 +866,19 @@ function AcademicWorkspace() {
             ariaLabel="Pilih Kelas Mobile"
             size="compact"
             value={selectedClassId}
-            onChange={setSelectedClassId}
+            onChange={handleSelectClass}
             placeholder="Belum ada kelas"
             className="min-w-0 [&>button]:min-h-[44px]"
             options={classes.map((c) => ({
               value: c.id,
-              label: c.name,
+              label: `${c.name} · ${c.academicYear} (${c.semester || 'Ganjil'})`,
             }))}
           />
           <SeamlessSelect
             ariaLabel="Pilih Mapel Mobile"
             size="compact"
             value={selectedSubjectId}
-            onChange={setSelectedSubjectId}
+            onChange={handleSelectSubject}
             disabled={subjects.length === 0}
             placeholder="Belum ada mapel"
             className="min-w-0 [&>button]:min-h-[44px]"
@@ -716,14 +923,26 @@ function AcademicWorkspace() {
                         )}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('classes')}
-                      className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer self-start"
-                    >
-                      <Layers className="w-4 h-4" />
-                      Kelola Kelas & Mapel
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 self-start">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('master')}
+                          className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer"
+                        >
+                          <Database className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                          Data Induk Sekolah
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('classes')}
+                        className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                      >
+                        <Layers className="w-4 h-4" />
+                        Kelola Kelas & Mapel
+                      </button>
+                    </div>
                   </div>
 
                   {/* KPI Row */}
@@ -821,20 +1040,31 @@ function AcademicWorkspace() {
                 </div>
               )}
 
+              {activeTab === 'master' && isAdmin && (
+                <AdminMasterDataPanel
+                  masterMajors={masterMajors}
+                  masterSubjects={masterSubjects}
+                  masterClasses={masterClasses}
+                  masterStudents={masterStudents}
+                  masterMergeRules={masterMergeRules}
+                  onReloadMasterData={loadMasterData}
+                  initialTab={masterInitialTab}
+                />
+              )}
+
               {activeTab === 'classes' && (
                 <ClassSubjectManager
                   classes={classes}
                   selectedClassId={selectedClassId}
-                  onSelectClass={setSelectedClassId}
+                  onSelectClass={handleSelectClass}
                   subjects={subjects}
                   selectedSubjectId={selectedSubjectId}
-                  onSelectSubject={setSelectedSubjectId}
+                  onSelectSubject={handleSelectSubject}
                   students={students}
                   studentRosterInfo={studentRosterInfo}
                   masterMajors={masterMajors}
                   masterSubjects={masterSubjects}
                   masterClasses={masterClasses}
-                  masterStudents={masterStudents}
                   isAdmin={isAdmin}
                   canCreateClass={canCreateClass}
                   currentUserUid={firebaseUser?.uid || ''}
@@ -842,7 +1072,12 @@ function AcademicWorkspace() {
                   currentUserName={staffProfile?.displayName || ''}
                   onReloadClasses={loadClasses}
                   onReloadClassChildren={loadClassChildren}
-                  onReloadMasterData={loadMasterData}
+                  onSelectClassAndSubject={handleSelectClassAndSubject}
+                  onReloadSubjectData={loadSubjectData}
+                  onOpenMasterDashboard={(tab) => {
+                    if (tab) setMasterInitialTab(tab);
+                    setActiveTab('master');
+                  }}
                 />
               )}
 
@@ -868,10 +1103,7 @@ function AcademicWorkspace() {
                     classes={classes}
                     selectedClassId={selectedClass.id}
                     selectedSubjectId={selectedSubjectId}
-                    onSelectClassAndSubject={(cId, sId) => {
-                      setSelectedClassId(cId);
-                      setSelectedSubjectId(sId);
-                    }}
+                    onSelectClassAndSubject={handleSelectClassAndSubject}
                     sessions={sessions}
                     students={students}
                     subjects={subjects}
