@@ -17,14 +17,7 @@ import {
 } from '../services/academicService';
 import { FIELD_LIMITS, SchoolClass, StaffAccount } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
-import {
-  getBodyCellCrosshairClass,
-  getCrosshairKind,
-  getHeaderCrosshairClass,
-  isColumnInCrosshair,
-  useStickyTableScroll,
-  useTableCrosshair,
-} from '../hooks/useTableInteractions';
+import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 
 interface Props {
@@ -36,7 +29,6 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(tableScrollRef);
-  const { activeCell, selectCell } = useTableCrosshair();
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -200,38 +192,23 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
             <table className="w-full text-left border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
                 <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  <th className={`py-3 px-4 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>
-                    Nama & NIP
-                  </th>
-                  <th className={`py-3 px-4 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>
-                    Email Google
-                  </th>
-                  <th className={`py-3 px-4 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>
-                    Peran
-                  </th>
-                  <th className={`py-3 px-4 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>
-                    Akses Kelas
-                  </th>
-                  <th className={`py-3 px-4 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
-                    Status
-                  </th>
-                  <th className={`py-3 px-4 text-right transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5))}`}>
-                    Aksi
-                  </th>
+                  <th className="py-3 px-4">Nama & NIP</th>
+                  <th className="py-3 px-4">Email Google</th>
+                  <th className="py-3 px-4">Peran</th>
+                  <th className="py-3 px-4">Akses Kelas</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                {accounts.map((acc, rowIdx) => {
+                {accounts.map((acc) => {
                   const isRoot = acc.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
                   return (
                     <tr
                       key={acc.id}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
                     >
-                      <td
-                        onClick={() => selectCell(rowIdx, 0, true)}
-                        className={`py-3.5 px-4 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, rowIdx, 0))}`}
-                      >
+                      <td className="py-3.5 px-4">
                         <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {acc.displayName}
                         </p>
@@ -239,16 +216,10 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                           {acc.nip ? `NIP ${acc.nip}` : 'Tanpa NIP'}
                         </p>
                       </td>
-                      <td
-                        onClick={() => selectCell(rowIdx, 1, true)}
-                        className={`py-3.5 px-4 text-slate-700 dark:text-slate-300 font-mono text-xs cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, rowIdx, 1))}`}
-                      >
+                      <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300 font-mono text-xs">
                         {acc.email}
                       </td>
-                      <td
-                        onClick={() => selectCell(rowIdx, 2, true)}
-                        className={`py-3.5 px-4 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, rowIdx, 2))}`}
-                      >
+                      <td className="py-3.5 px-4">
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200">
                           <ShieldCheck
                             className={`w-3.5 h-3.5 ${
@@ -260,16 +231,10 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                           {acc.role === 'admin' ? 'Administrator' : 'Guru Pengampu'}
                         </span>
                       </td>
-                      <td
-                        onClick={() => selectCell(rowIdx, 3, true)}
-                        className={`py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, rowIdx, 3))}`}
-                      >
+                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
                         {acc.role === 'admin' ? 'Semua Kelas & Mapel' : 'Kelas & Mapel Sendiri'}
                       </td>
-                      <td
-                        onClick={() => selectCell(rowIdx, 4, true)}
-                        className={`py-3.5 px-4 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, rowIdx, 4))}`}
-                      >
+                      <td className="py-3.5 px-4">
                         {acc.active ? (
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -281,10 +246,7 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                           </span>
                         )}
                       </td>
-                      <td
-                        onClick={() => selectCell(rowIdx, 5, true)}
-                        className={`py-3.5 px-4 text-right cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, rowIdx, 5))}`}
-                      >
+                      <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"

@@ -52,6 +52,7 @@ import {
   computeAttendanceSummary,
   computeAverage,
   createClientId,
+  formatAcademicYearWithSemester,
   getCompletionStatus,
   getTodayIsoDate,
   parseLearningObjectives,
@@ -116,7 +117,7 @@ const COL_SERIES_OPTIONS: DataOption[] = [
   { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · Sheet Materi)' },
   { key: 'series:materi', label: 'Materi (Judul BAB tanpa "BAB" · Sheet Materi)' },
   { key: 'student:name', label: 'Nama Siswa (otomatis ke bawah)' },
-  { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Skor Kehadiran)' },
+  { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Lain-lain / Skor Kehadiran)' },
   { key: 'midSemAvg', label: 'Rata-rata Nilai Mid & Semester (UTS + UAS)' },
 ];
 
@@ -129,6 +130,7 @@ const ROW_SERIES_OPTIONS: DataOption[] = [
 
 const NON_TEST_SOURCE_OPTIONS: { value: NonTestSourceType; label: string }[] = [
   { value: 'practice_avg', label: 'Rata-rata Nilai Aktivitas Label Praktik' },
+  { value: 'other_avg', label: 'Rata-rata Nilai Aktivitas Label Lain-lain' },
   { value: 'attendance_score', label: 'Skor Kehadiran (%)' },
   { value: 'both_avg', label: 'Gabungan (Rata-rata Praktik & Skor Kehadiran)' },
 ];
@@ -385,7 +387,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [schoolNameInput, setSchoolNameInput] = useState<string>('Format Standar Sekolah');
   const [publishedForTeachers, setPublishedForTeachers] = useState<boolean>(false);
   const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
-  const [teacherNonTestSource, setTeacherNonTestSource] = useState<'practice_avg' | 'attendance_score'>('practice_avg');
+  const [teacherNonTestSource, setTeacherNonTestSource] = useState<
+    'practice_avg' | 'other_avg' | 'attendance_score'
+  >('practice_avg');
 
   useStickyTableScroll(gridScrollRef, Boolean(rawBuffer) && (isAdmin || publishedForTeachers));
 
@@ -770,7 +774,29 @@ export const ExcelMapperModule: React.FC<Props> = ({
     };
   }, [isAdmin, schoolClass.id, subject.id]);
 
-  // Compute student values including non-test practice avg, attendance score, midAvg, semAvg, and per-chapter avg
+  const { hasPracticeActivities, hasOtherActivities } = useMemo(() => {
+    const practiceCount = activities.filter(
+      (a) =>
+        a.activityType === 'Tugas Praktik' ||
+        /praktik/i.test(a.customTypeLabel || ''),
+    ).length;
+    const otherCount = activities.filter((a) => a.activityType === 'Lain-lain').length;
+    return {
+      hasPracticeActivities: practiceCount > 0,
+      hasOtherActivities: otherCount > 0,
+    };
+  }, [activities]);
+
+  // Automatically fallback non-test source when selected activity label does not exist on this subject
+  useEffect(() => {
+    if (teacherNonTestSource === 'practice_avg' && !hasPracticeActivities) {
+      setTeacherNonTestSource(hasOtherActivities ? 'other_avg' : 'attendance_score');
+    } else if (teacherNonTestSource === 'other_avg' && !hasOtherActivities) {
+      setTeacherNonTestSource(hasPracticeActivities ? 'practice_avg' : 'attendance_score');
+    }
+  }, [teacherNonTestSource, hasPracticeActivities, hasOtherActivities]);
+
+  // Compute student values including non-test practice avg, other avg, attendance score, midAvg, semAvg, and per-chapter avg
   const studentComputedMap = useMemo(() => {
     const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
     const practiceActs = activities.filter(
@@ -778,6 +804,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         a.activityType === 'Tugas Praktik' ||
         /praktik/i.test(a.customTypeLabel || ''),
     );
+    const otherActs = activities.filter((a) => a.activityType === 'Lain-lain');
     const midActs = activities.filter((a) => a.category === 'mid_semester');
     const semActs = activities.filter((a) => a.category === 'semester');
 
@@ -787,6 +814,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const att = computeAttendanceSummary(stu.id, sessions);
       const stuScores = grades[stu.id] || {};
       const practiceAvg = computeAverage(practiceActs.map((a) => stuScores[a.id]));
+      const otherAvg = computeAverage(otherActs.map((a) => stuScores[a.id]));
       const nonTestBothAvg = computeAverage([practiceAvg, att.score]);
 
       const record: Record<string, string | number> = {
@@ -801,6 +829,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         'att:score': att.score ?? '',
         'att:label': att.label,
         practiceAvg: practiceAvg ?? '',
+        otherAvg: otherAvg ?? '',
         nonTestBothAvg: nonTestBothAvg ?? '',
       };
 
@@ -861,7 +890,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
     if (key === 'meta:subjectName') return subject.name;
     if (key === 'meta:teacherName') return subject.teacherName || '-';
     if (key === 'meta:kkm') return kkm;
-    if (key === 'meta:academicYear') return schoolClass.academicYear;
+    if (key === 'meta:academicYear') {
+      return formatAcademicYearWithSemester(schoolClass.academicYear, schoolClass.semester);
+    }
     if (key === 'meta:homeroomTeacher') return schoolClass.homeroomTeacher || '-';
     if (key === 'meta:todayDate') return getTodayIsoDate();
     return '';
@@ -972,7 +1003,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       key: `school-format:${target.id}`,
       title: 'Menghapus Format Excel Sekolah',
       targetLabel: target.schoolName,
-      description: `File ${target.fileName} · ${target.mappings?.length || 0} pemetaan preset pasangannya akan dihapus.`,
+      description: `${target.mappings?.length || 0} pemetaan preset pasangannya akan dihapus.`,
       onConfirm: async () => {
         await deleteSchoolExcelFormat(target.id);
         const refreshed = await listSchoolExcelFormats(true);
@@ -1097,9 +1128,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
             const valKey =
               src === 'attendance_score'
                 ? 'att:score'
-                : src === 'both_avg'
-                  ? 'nonTestBothAvg'
-                  : 'practiceAvg';
+                : src === 'other_avg'
+                  ? 'otherAvg'
+                  : src === 'both_avg'
+                    ? 'nonTestBothAvg'
+                    : 'practiceAvg';
             put(targetSheet, addr, studentComputedMap[stu.id]?.[valKey]);
           } else if (m.dataKey.startsWith('meta:')) {
             put(targetSheet, addr, getMetadataValue(m.dataKey));
@@ -1563,7 +1596,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
         sanitizeFilePart(subject.name || '', 'Mapel'),
         sanitizeFilePart(schoolClass.name || '', 'Kelas'),
         sanitizeFilePart(subject.teacherName || '', 'Guru'),
-        sanitizeFilePart(schoolClass.academicYear || '', 'TahunAjaran'),
+        sanitizeFilePart(
+          formatAcademicYearWithSemester(schoolClass.academicYear, schoolClass.semester),
+          'TahunAjaran',
+        ),
       ]
         .join('_')
         .replace(/\//g, '-');
@@ -1723,7 +1759,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 {loadingTemplate
                   ? 'Memuat format Excel sekolah...'
                   : fileName
-                    ? `${schoolNameInput || 'Format Sekolah'} · ${fileName}`
+                    ? schoolNameInput || 'Format Sekolah'
                     : 'Belum ada file Excel patokan'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1810,7 +1846,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     placeholder="Pilih format sekolah"
                     options={schoolFormats.map((f) => ({
                       value: f.id,
-                      label: `${f.schoolName} (${f.fileName})`,
+                      label: f.schoolName,
                     }))}
                   />
                 </div>
@@ -2189,32 +2225,51 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       {
                         value: 'practice_avg' as const,
                         title: 'Nilai Praktik',
-                        desc: 'Gunakan rata-rata nilai aktivitas pembelajaran dengan label praktik',
+                        disabled: !hasPracticeActivities,
+                        desc: hasPracticeActivities
+                          ? 'Gunakan rata-rata nilai aktivitas pembelajaran dengan label praktik'
+                          : 'Tidak dapat dipilih — mapel ini belum memiliki aktivitas berlabel Praktik',
+                      },
+                      {
+                        value: 'other_avg' as const,
+                        title: 'Aktivitas Pembelajaran Lain-lain',
+                        disabled: !hasOtherActivities,
+                        desc: hasOtherActivities
+                          ? 'Gunakan rata-rata nilai aktivitas pembelajaran dengan label Lain-lain'
+                          : 'Tidak dapat dipilih — mapel ini belum memiliki aktivitas berlabel Lain-lain',
                       },
                       {
                         value: 'attendance_score' as const,
                         title: 'Skor Kehadiran',
+                        disabled: false,
                         desc: 'Gunakan persentase skor kehadiran siswa dari daftar hadir',
                       },
                     ].map((opt) => {
-                      const active = teacherNonTestSource === opt.value;
+                      const active = teacherNonTestSource === opt.value && !opt.disabled;
                       return (
                         <button
                           key={opt.value}
                           type="button"
-                          onClick={() => setTeacherNonTestSource(opt.value)}
-                          className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                            active
-                              ? 'border-teal-600 bg-teal-50/80 dark:bg-teal-950/40 dark:border-teal-500'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950 hover:border-slate-300 dark:hover:border-slate-700'
+                          disabled={opt.disabled}
+                          onClick={() => {
+                            if (!opt.disabled) setTeacherNonTestSource(opt.value);
+                          }}
+                          className={`text-left p-3 rounded-xl border transition-colors ${
+                            opt.disabled
+                              ? 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/40 opacity-55 cursor-not-allowed'
+                              : active
+                                ? 'border-teal-600 bg-teal-50/80 dark:bg-teal-950/40 dark:border-teal-500 cursor-pointer'
+                                : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950 hover:border-slate-300 dark:hover:border-slate-700 cursor-pointer'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
                               className={`text-xs font-bold ${
-                                active
-                                  ? 'text-teal-800 dark:text-teal-300'
-                                  : 'text-slate-700 dark:text-slate-200'
+                                opt.disabled
+                                  ? 'text-slate-400 dark:text-slate-500'
+                                  : active
+                                    ? 'text-teal-800 dark:text-teal-300'
+                                    : 'text-slate-700 dark:text-slate-200'
                               }`}
                             >
                               {opt.title}
@@ -2698,35 +2753,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
                               const isSelected = selectedCell?.address === cell.address;
 
-                              const isRowLeftCrosshair =
-                                selectedCell !== null &&
-                                !isSelected &&
-                                selectedCell.rowNumber >= cell.rowNumber &&
-                                selectedCell.rowNumber < cell.rowNumber + cell.rowSpan &&
-                                cell.colNumber < selectedCell.colNumber;
-
-                              const isColTopCrosshair =
-                                selectedCell !== null &&
-                                !isSelected &&
-                                selectedCell.colNumber >= cell.colNumber &&
-                                selectedCell.colNumber < cell.colNumber + cell.colSpan &&
-                                cell.rowNumber < selectedCell.rowNumber;
-
-                              const crosshairShadow = isRowLeftCrosshair
-                                ? 'inset 0 1px 0 rgba(13, 148, 136, 0.45), inset 0 -1px 0 rgba(13, 148, 136, 0.45)'
-                                : isColTopCrosshair
-                                  ? 'inset 1px 0 0 rgba(13, 148, 136, 0.45), inset -1px 0 0 rgba(13, 148, 136, 0.45)'
-                                  : undefined;
-
                               const bgResolved = hasInjection
                                 ? '#d1fae5'
-                                : isSelected
-                                  ? '#99f6e4'
-                                  : isFormulaChanged
-                                    ? '#ecfeff'
-                                    : isRowLeftCrosshair || isColTopCrosshair
-                                      ? '#f0fdfa'
-                                      : cell.style.backgroundColor || '#ffffff';
+                                : isFormulaChanged
+                                  ? '#ecfeff'
+                                  : cell.style.backgroundColor || '#ffffff';
 
                               const baseFontPx = parseInt(cell.style.fontSize || '12', 10) || 12;
                               const scaledFontSize = `${Math.max(9, Math.round(baseFontPx * gridZoom))}px`;
@@ -2745,7 +2776,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                                     ? '#0e7490'
                                     : cell.style.color || '#0f172a',
                                 backgroundColor: bgResolved,
-                                boxShadow: crosshairShadow,
+                                boxShadow: isSelected ? 'inset 0 0 0 2px #0f766e' : undefined,
                                 borderTop: cell.style.borderTop,
                                 borderLeft: cell.style.borderLeft,
                                 borderRight: cell.style.borderRight || '1px solid #e2e8f0',

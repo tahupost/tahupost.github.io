@@ -112,9 +112,17 @@ service cloud.firestore {
 
     function isValidSchoolClass(data) {
       return data.keys().hasAll(['name', 'academicYear', 'homeroomTeacher', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'academicYear', 'homeroomTeacher', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'name', 'academicYear', 'semester', 'gradeLevel', 'majorId', 'majorName', 'masterClassId',
+          'homeroomTeacher', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
-        data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20 &&
+        data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 40 &&
+        (!('semester' in data) || data.semester in ['Ganjil', 'Genap']) &&
+        (!('gradeLevel' in data) || data.gradeLevel in ['X', 'XI', 'XII', 'Lainnya']) &&
+        (!('majorId' in data) || (data.majorId is string && data.majorId.size() <= 128)) &&
+        (!('majorName' in data) || (data.majorName is string && data.majorName.size() <= 80)) &&
+        (!('masterClassId' in data) || (data.masterClassId is string && data.masterClassId.size() <= 128)) &&
         data.homeroomTeacher is string && data.homeroomTeacher.size() <= 100 &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
@@ -136,12 +144,20 @@ service cloud.firestore {
 
     function isValidSubject(data, classId) {
       return data.keys().hasAll(['classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'classId', 'name', 'teacherEmail', 'teacherName', 'kkm',
+          'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
         data.classId == classId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.teacherEmail is string && data.teacherEmail.size() <= 128 &&
         data.teacherName is string && data.teacherName.size() <= 100 &&
         data.kkm is number && data.kkm >= 0 && data.kkm <= 100 &&
+        (!('masterSubjectId' in data) || (data.masterSubjectId is string && data.masterSubjectId.size() <= 128)) &&
+        (!('isVocationalB5' in data) || data.isVocationalB5 is bool) &&
+        (!('majorId' in data) || (data.majorId is string && data.majorId.size() <= 128)) &&
+        (!('majorName' in data) || (data.majorName is string && data.majorName.size() <= 80)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -296,6 +312,75 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidMasterMajor(data) {
+      return data.keys().hasAll(['name', 'code', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'code', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.code is string && data.code.size() <= 20 &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMasterSubject(data) {
+      return data.keys().hasAll([
+        'name', 'isVocationalB5', 'defaultKkm', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'isVocationalB5', 'defaultKkm', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.isVocationalB5 is bool &&
+        data.defaultKkm is number && data.defaultKkm >= 0 && data.defaultKkm <= 100 &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMasterClass(data) {
+      return data.keys().hasAll([
+        'name', 'gradeLevel', 'majorId', 'majorName', 'academicYear', 'semester',
+        'homeroomTeacher', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'gradeLevel', 'majorId', 'majorName', 'academicYear', 'semester',
+        'homeroomTeacher', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.gradeLevel in ['X', 'XI', 'XII', 'Lainnya'] &&
+        data.majorId is string && data.majorId.size() <= 128 &&
+        data.majorName is string && data.majorName.size() <= 80 &&
+        data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 40 &&
+        data.semester in ['Ganjil', 'Genap'] &&
+        data.homeroomTeacher is string && data.homeroomTeacher.size() <= 100 &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMasterStudent(data) {
+      return data.keys().hasAll([
+        'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis', 'name',
+        'gender', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis', 'name',
+        'gender', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+        isValidId(data.masterClassId) &&
+        data.gradeLevel in ['X', 'XI', 'XII', 'Lainnya'] &&
+        data.majorId is string && data.majorId.size() <= 128 &&
+        data.majorName is string && data.majorName.size() <= 80 &&
+        data.nis is string && data.nis.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.gender in ['L', 'P'] &&
+        data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 10000 &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /staffAccounts/{emailId} {
       allow get: if isValidEmailId(emailId) && (
         isAdmin() || (isSignedIn() && request.auth.token.email == emailId)
@@ -363,7 +448,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'academicYear', 'homeroomTeacher', 'updatedAt'
+          'name', 'academicYear', 'semester', 'gradeLevel', 'majorId', 'majorName', 'masterClassId', 'homeroomTeacher', 'updatedAt'
         ]);
       allow delete: if isValidId(classId) && canAccessClass(classId);
 
@@ -416,7 +501,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'teacherEmail', 'teacherName', 'kkm', 'updatedAt'
+            'name', 'teacherEmail', 'teacherName', 'kkm', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'updatedAt'
           ]);
         allow delete: if isValidId(classId) && isValidId(subjectId) && (
           isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
@@ -626,6 +711,109 @@ service cloud.firestore {
           'startRow', 'matchByColumn', 'mappings', 'publishedForTeachers', 'updatedAt'
         ]);
       allow delete: if isValidId(formatId) && isAdmin();
+    }
+
+    match /masterMajors/{majorId} {
+      allow get: if isValidId(majorId) && (
+        isAdmin() || (isActiveStaff() && existing().active == true)
+      );
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.active == true);
+      allow create: if isSignedIn() &&
+        isValidId(majorId) &&
+        isValidMasterMajor(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(majorId) &&
+        isValidMasterMajor(incoming()) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'code', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(majorId) && isAdmin();
+    }
+
+    match /masterSubjects/{subjectId} {
+      allow get: if isValidId(subjectId) && (
+        isAdmin() || (isActiveStaff() && existing().active == true)
+      );
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.active == true);
+      allow create: if isSignedIn() &&
+        isValidId(subjectId) &&
+        isValidMasterSubject(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(subjectId) &&
+        isValidMasterSubject(incoming()) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'isVocationalB5', 'defaultKkm', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(subjectId) && isAdmin();
+    }
+
+    match /masterClasses/{classId} {
+      allow get: if isValidId(classId) && (
+        isAdmin() || (isActiveStaff() && existing().active == true)
+      );
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.active == true);
+      allow create: if isSignedIn() &&
+        isValidId(classId) &&
+        isValidMasterClass(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(classId) &&
+        isValidMasterClass(incoming()) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'gradeLevel', 'majorId', 'majorName', 'academicYear',
+          'semester', 'homeroomTeacher', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(classId) && isAdmin();
+    }
+
+    match /masterStudents/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isAdmin() || (isActiveStaff() && existing().active == true)
+      );
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.active == true);
+      allow create: if isSignedIn() &&
+        isValidId(studentId) &&
+        isValidMasterStudent(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        exists(/databases/$(database)/documents/masterClasses/$(incoming().masterClassId));
+      allow update: if isSignedIn() &&
+        isValidId(studentId) &&
+        isValidMasterStudent(incoming()) &&
+        isAdmin() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis',
+          'name', 'gender', 'orderIndex', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(studentId) && isAdmin();
     }
   }
 }

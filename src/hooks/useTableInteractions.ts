@@ -53,17 +53,6 @@ export function useStickyTableScroll(
     let wheelAxis: 'x' | 'y' | null = null;
     let wheelResetTimer: number | null = null;
 
-    const touchState = {
-      active: false,
-      startX: 0,
-      startY: 0,
-      lastY: 0,
-      startScrollLeft: 0,
-      startScrollTop: 0,
-      axis: null as 'x' | 'y' | null,
-      inThead: false,
-    };
-
     const isInsideThead = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
       return Boolean(target.closest('thead'));
@@ -123,81 +112,66 @@ export function useStickyTableScroll(
       }
     };
 
-    const handleTouchStart = (e: TouchEvent) => {
+    const thead = el.querySelector('thead');
+    const theadTouchState = {
+      active: false,
+      startX: 0,
+      startY: 0,
+      lastY: 0,
+      axis: null as 'x' | 'y' | null,
+    };
+
+    const handleTheadTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const t = e.touches[0];
-      touchState.active = true;
-      touchState.startX = t.clientX;
-      touchState.startY = t.clientY;
-      touchState.lastY = t.clientY;
-      touchState.startScrollLeft = el.scrollLeft;
-      touchState.startScrollTop = el.scrollTop;
-      touchState.axis = null;
-      touchState.inThead = isInsideThead(e.target);
+      theadTouchState.active = true;
+      theadTouchState.startX = t.clientX;
+      theadTouchState.startY = t.clientY;
+      theadTouchState.lastY = t.clientY;
+      theadTouchState.axis = null;
     };
 
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!touchState.active || e.touches.length !== 1) return;
+    const handleTheadTouchMove = (e: TouchEvent) => {
+      if (!theadTouchState.active || e.touches.length !== 1) return;
       const t = e.touches[0];
-      const dx = touchState.startX - t.clientX;
-      const dy = touchState.startY - t.clientY;
-      const stepY = touchState.lastY - t.clientY;
-      touchState.lastY = t.clientY;
+      const dx = theadTouchState.startX - t.clientX;
+      const dy = theadTouchState.startY - t.clientY;
+      const stepY = theadTouchState.lastY - t.clientY;
+      theadTouchState.lastY = t.clientY;
 
-      if (!touchState.axis) {
+      if (!theadTouchState.axis) {
         if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
-        touchState.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        theadTouchState.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       }
 
-      if (touchState.inThead) {
+      if (theadTouchState.axis === 'y') {
         if (e.cancelable) e.preventDefault();
-        if (touchState.axis === 'y') {
-          scrollOuterVertically(el, stepY);
-        }
-        return;
-      }
-
-      if (touchState.axis === 'x') {
-        if (e.cancelable) e.preventDefault();
-        el.scrollLeft = touchState.startScrollLeft + dx;
-        el.scrollTop = touchState.startScrollTop;
-      } else if (touchState.axis === 'y') {
-        // Keep horizontal scroll locked strictly on its starting axis while allowing vertical scroll & page chaining
-        if (el.scrollLeft !== touchState.startScrollLeft) {
-          el.scrollLeft = touchState.startScrollLeft;
-        }
+        scrollOuterVertically(el, stepY);
       }
     };
 
-    const handleTouchEnd = () => {
-      touchState.active = false;
-      touchState.axis = null;
-      touchState.inThead = false;
-    };
-
-    const handleScroll = () => {
-      if (touchState.active && touchState.axis === 'y' && el.scrollLeft !== touchState.startScrollLeft) {
-        el.scrollLeft = touchState.startScrollLeft;
-      } else if (touchState.active && touchState.axis === 'x' && el.scrollTop !== touchState.startScrollTop) {
-        el.scrollTop = touchState.startScrollTop;
-      }
+    const handleTheadTouchEnd = () => {
+      theadTouchState.active = false;
+      theadTouchState.axis = null;
     };
 
     el.addEventListener('wheel', handleWheel, { passive: false });
-    el.addEventListener('touchstart', handleTouchStart, { passive: true });
-    el.addEventListener('touchmove', handleTouchMove, { passive: false });
-    el.addEventListener('touchend', handleTouchEnd, { passive: true });
-    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-    el.addEventListener('scroll', handleScroll, { passive: true });
+    if (thead) {
+      thead.addEventListener('touchstart', handleTheadTouchStart, { passive: true });
+      thead.addEventListener('touchmove', handleTheadTouchMove, { passive: false });
+      thead.addEventListener('touchend', handleTheadTouchEnd, { passive: true });
+      thead.addEventListener('touchcancel', handleTheadTouchEnd, { passive: true });
+    }
 
     return () => {
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
       el.removeEventListener('wheel', handleWheel);
-      el.removeEventListener('touchstart', handleTouchStart);
-      el.removeEventListener('touchmove', handleTouchMove);
-      el.removeEventListener('touchend', handleTouchEnd);
-      el.removeEventListener('touchcancel', handleTouchEnd);
-      el.removeEventListener('scroll', handleScroll);
+      if (thead) {
+        thead.removeEventListener('touchstart', handleTheadTouchStart);
+        thead.removeEventListener('touchmove', handleTheadTouchMove);
+        thead.removeEventListener('touchend', handleTheadTouchEnd);
+        thead.removeEventListener('touchcancel', handleTheadTouchEnd);
+      }
     };
   }, [scrollRef, reattachKey]);
 }

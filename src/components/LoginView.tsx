@@ -72,10 +72,10 @@ export const LoginView: React.FC = () => {
               </div>
 
               <h1 className="text-3xl sm:text-4xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100 leading-tight mb-4 [text-wrap:balance]">
-                Pengelolaan Nilai Harian, Daftar Hadir & Pemetaan Excel
+                Manajemen Penilaian, Daftar Hadir & Ekspor Format Excel Sekolah
               </h1>
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed mb-8 max-w-xl">
-                Satu ruang kerja akademik untuk mencatat penilaian per BAB dan tujuan pembelajaran, memantau skor kehadiran otomatis, serta mengisi langsung sel file Excel yang sudah ada.
+                Ruang kerja akademik terpadu berbasis data induk sekolah: kelas, jurusan, mata pelajaran, dan daftar siswa tersinkronisasi otomatis untuk penilaian aman per BAB, kehadiran, hingga ekspor ke format Excel resmi sekolah.
               </p>
 
               <div className="space-y-4 mb-8 border-t border-slate-100 dark:border-slate-800 pt-6">
@@ -83,10 +83,10 @@ export const LoginView: React.FC = () => {
                   <BookOpenCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Rekap Nilai Per BAB, UTS & UAS
+                      Penilaian Per BAB, TP Bertingkat, UTS & UAS Terproteksi
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Lengkap dengan dokumentasi foto atau teks aktivitas serta label ketuntasan otomatis.
+                      Tabel rekap terkunci agar aman dari salah sentuh layar atau keyboard, dilengkapi ruang edit khusus, tujuan pembelajaran bernomor otomatis, serta dokumentasi aktivitas.
                     </p>
                   </div>
                 </div>
@@ -94,10 +94,10 @@ export const LoginView: React.FC = () => {
                   <UserCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Daftar Hadir & Skor Kedisiplinan
+                      Data Induk Terpusat & Daftar Hadir Otomatis
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Hitung skor bobot Hadir, Sakit, Izin, Alpa, dan Bolos dengan pengelompokan kelas & mapel.
+                      Daftar siswa, kelas, semester Ganjil/Genap, jurusan, dan aturan gabungan Kelas X serta Mapel Pilihan Kejuruan (B5) dikelola Admin sehingga guru tinggal memilih.
                     </p>
                   </div>
                 </div>
@@ -105,10 +105,10 @@ export const LoginView: React.FC = () => {
                   <FileSpreadsheet className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Deteksi Sheet & Sel File Excel Asli
+                      Ekspor Duplikat Format Excel Resmi Sekolah
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Petakan data ke sheet dan koordinat sel tertentu tanpa merusak format file Excel Anda.
+                      Pilih format sekolah dari Admin, sesuaikan sumber nilai non-tes (praktik, lain-lain, atau kehadiran), dan unduh salinan Excel utuh tanpa mengubah file patokan maupun rumus aslinya.
                     </p>
                   </div>
                 </div>
@@ -161,17 +161,19 @@ export const LoginView: React.FC = () => {
               />
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-teal-900 to-slate-900 text-white">
-                <GraduationCap className="w-14 h-14 mb-3 opacity-80" />
-                <p className="text-base font-semibold font-display">Ruang Kerja Akademik Digital</p>
+                <div className="w-16 h-16 rounded-2xl bg-teal-700 text-white flex items-center justify-center mb-3 shadow-lg">
+                  <GraduationCap className="w-9 h-9" />
+                </div>
+                <p className="text-base font-semibold font-display">SIAKAD Presisi</p>
               </div>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent flex items-end p-6 sm:p-8">
               <div className="text-white">
                 <p className="text-xs font-medium text-teal-200 mb-1">
-                  Sinkronisasi Cloud & Mode Layar Penuh
+                  Sinkronisasi Real-Time & Lanjut Kerja Otomatis
                 </p>
                 <p className="text-sm sm:text-base font-medium leading-snug max-w-md">
-                  Terhubung langsung ke Firebase Firestore untuk pencatatan di ruang kelas lewat ponsel maupun desktop.
+                  Terhubung ke cloud untuk pencatatan di ponsel maupun desktop, dan langsung membuka kembali kelas serta mapel terakhir yang Anda kelola.
                 </p>
               </div>
             </div>

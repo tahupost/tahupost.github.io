@@ -34,6 +34,12 @@
   height: 0;
 }
 
+.academic-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+}
+
 /* Lock background scroll & prevent scroll-chaining whenever any popup/modal/drawer/dropdown is open */
 html:has([data-popup-overlay="true"]),
 body:has([data-popup-overlay="true"]),

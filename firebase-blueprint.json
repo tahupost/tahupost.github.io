@@ -101,7 +101,27 @@
         "academicYear": {
           "type": "string",
           "minLength": 4,
-          "maxLength": 20
+          "maxLength": 40
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": ["X", "XI", "XII", "Lainnya"]
+        },
+        "majorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "majorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "masterClassId": {
+          "type": "string",
+          "maxLength": 128
         },
         "homeroomTeacher": {
           "type": "string",
@@ -190,6 +210,21 @@
         },
         "kkm": {
           "type": "number"
+        },
+        "masterSubjectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isVocationalB5": {
+          "type": "boolean"
+        },
+        "majorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "majorName": {
+          "type": "string",
+          "maxLength": 80
         },
         "createdBy": {
           "type": "string",
@@ -662,6 +697,207 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MasterMajor": {
+      "title": "MasterMajor",
+      "description": "Data induk jurusan sekolah yang dikelola oleh Admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "code", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MasterSubject": {
+      "title": "MasterSubject",
+      "description": "Data induk mata pelajaran sekolah yang dikelola oleh Admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "isVocationalB5": {
+          "type": "boolean"
+        },
+        "defaultKkm": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "isVocationalB5", "defaultKkm", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MasterClass": {
+      "title": "MasterClass",
+      "description": "Data induk kelas sekolah berdasarkan tingkat, jurusan, semester, dan tahun ajaran yang dikelola oleh Admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": ["X", "XI", "XII", "Lainnya"]
+        },
+        "majorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "majorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["Ganjil", "Genap"]
+        },
+        "homeroomTeacher": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "gradeLevel",
+        "majorId",
+        "majorName",
+        "academicYear",
+        "semester",
+        "homeroomTeacher",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MasterStudent": {
+      "title": "MasterStudent",
+      "description": "Data induk siswa sekolah berdasarkan kelas dan jurusan yang dikelola oleh Admin.",
+      "type": "object",
+      "properties": {
+        "masterClassId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": ["X", "XI", "XII", "Lainnya"]
+        },
+        "majorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "majorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "nis": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["L", "P"]
+        },
+        "orderIndex": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "masterClassId",
+        "gradeLevel",
+        "majorId",
+        "majorName",
+        "nis",
+        "name",
+        "gender",
+        "orderIndex",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -716,6 +952,22 @@
     "/schoolExcelFormats/{formatId}": {
       "schema": { "$ref": "#/entities/SchoolExcelFormat" },
       "description": "Format Excel patokan tingkat sekolah yang berlaku untuk semua kelas dan mapel beserta preset pemetaan pasangannya."
+    },
+    "/masterMajors/{majorId}": {
+      "schema": { "$ref": "#/entities/MasterMajor" },
+      "description": "Daftar induk jurusan sekolah yang dikelola oleh Admin."
+    },
+    "/masterSubjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/MasterSubject" },
+      "description": "Daftar induk mata pelajaran sekolah yang dikelola oleh Admin."
+    },
+    "/masterClasses/{classId}": {
+      "schema": { "$ref": "#/entities/MasterClass" },
+      "description": "Daftar induk kelas sekolah yang dikelola oleh Admin."
+    },
+    "/masterStudents/{studentId}": {
+      "schema": { "$ref": "#/entities/MasterStudent" },
+      "description": "Daftar induk siswa berdasarkan kelas dan jurusan yang dikelola oleh Admin."
     }
   }
 }

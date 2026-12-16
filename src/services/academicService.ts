@@ -22,6 +22,7 @@ import {
   handleFirestoreError,
 } from '../lib/firebase';
 import {
+  AcademicSemester,
   ActivityDocumentation,
   AttendanceSession,
   AttendanceStatus,
@@ -29,7 +30,12 @@ import {
   ExcelMappingPreset,
   ExcelTemplateConfig,
   FIELD_LIMITS,
+  GradeLevel,
   LearningActivity,
+  MasterClass,
+  MasterMajor,
+  MasterStudent,
+  MasterSubject,
   SchoolClass,
   SchoolExcelFormat,
   StaffAccount,
@@ -153,6 +159,11 @@ export async function saveSchoolClass(input: {
   id?: string;
   name: string;
   academicYear: string;
+  semester?: AcademicSemester;
+  gradeLevel?: GradeLevel;
+  majorId?: string;
+  majorName?: string;
+  masterClassId?: string;
   homeroomTeacher: string;
 }): Promise<string> {
   const uid = requireUid();
@@ -160,19 +171,26 @@ export async function saveSchoolClass(input: {
   const path = `classes/${id}`;
   const ref = doc(db, 'classes', id);
 
+  const payload = {
+    name: input.name.trim().slice(0, FIELD_LIMITS.classNameMax),
+    academicYear: input.academicYear.trim().slice(0, FIELD_LIMITS.academicYearMax),
+    semester: (input.semester === 'Genap' ? 'Genap' : 'Ganjil') as AcademicSemester,
+    gradeLevel: (input.gradeLevel || 'Lainnya') as GradeLevel,
+    majorId: (input.majorId || '').trim().slice(0, 128),
+    majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+    masterClassId: (input.masterClassId || '').trim().slice(0, 128),
+    homeroomTeacher: input.homeroomTeacher.trim().slice(0, FIELD_LIMITS.displayNameMax),
+  };
+
   try {
     if (input.id) {
       await updateDoc(ref, {
-        name: input.name.trim().slice(0, FIELD_LIMITS.classNameMax),
-        academicYear: input.academicYear.trim().slice(0, FIELD_LIMITS.academicYearMax),
-        homeroomTeacher: input.homeroomTeacher.trim().slice(0, FIELD_LIMITS.displayNameMax),
+        ...payload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
-        name: input.name.trim().slice(0, FIELD_LIMITS.classNameMax),
-        academicYear: input.academicYear.trim().slice(0, FIELD_LIMITS.academicYearMax),
-        homeroomTeacher: input.homeroomTeacher.trim().slice(0, FIELD_LIMITS.displayNameMax),
+        ...payload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -223,6 +241,10 @@ export async function saveSubject(
     teacherEmail: string;
     teacherName: string;
     kkm: number;
+    masterSubjectId?: string;
+    isVocationalB5?: boolean;
+    majorId?: string;
+    majorName?: string;
   },
 ): Promise<string> {
   const uid = requireUid();
@@ -230,22 +252,27 @@ export async function saveSubject(
   const path = `classes/${classId}/subjects/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', id);
 
+  const payload = {
+    name: input.name.trim().slice(0, FIELD_LIMITS.subjectNameMax),
+    teacherEmail: input.teacherEmail.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax),
+    teacherName: input.teacherName.trim().slice(0, FIELD_LIMITS.displayNameMax),
+    kkm: Math.min(100, Math.max(0, Number(input.kkm) || 75)),
+    masterSubjectId: (input.masterSubjectId || '').trim().slice(0, 128),
+    isVocationalB5: Boolean(input.isVocationalB5),
+    majorId: (input.majorId || '').trim().slice(0, 128),
+    majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+  };
+
   try {
     if (input.id) {
       await updateDoc(ref, {
-        name: input.name.trim().slice(0, FIELD_LIMITS.subjectNameMax),
-        teacherEmail: input.teacherEmail.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax),
-        teacherName: input.teacherName.trim().slice(0, FIELD_LIMITS.displayNameMax),
-        kkm: Math.min(100, Math.max(0, Number(input.kkm) || 75)),
+        ...payload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         classId,
-        name: input.name.trim().slice(0, FIELD_LIMITS.subjectNameMax),
-        teacherEmail: input.teacherEmail.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax),
-        teacherName: input.teacherName.trim().slice(0, FIELD_LIMITS.displayNameMax),
-        kkm: Math.min(100, Math.max(0, Number(input.kkm) || 75)),
+        ...payload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -951,5 +978,307 @@ export async function deleteSchoolExcelFormat(formatId: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+// ==================== ADMIN MASTER DATA (JURUSAN, MAPEL, KELAS, SISWA) ====================
+
+export async function listMasterMajors(isAdminUser: boolean): Promise<MasterMajor[]> {
+  const path = 'masterMajors';
+  try {
+    const q = isAdminUser
+      ? query(collection(db, path), limit(100))
+      : query(collection(db, path), where('active', '==', true), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterMajor, 'id'>) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveMasterMajor(input: {
+  id?: string;
+  name: string;
+  code: string;
+  active?: boolean;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('maj');
+  const path = `masterMajors/${id}`;
+  const ref = doc(db, 'masterMajors', id);
+
+  const payload = {
+    name: input.name.trim().slice(0, FIELD_LIMITS.majorNameMax),
+    code: input.code.trim().toUpperCase().slice(0, FIELD_LIMITS.majorCodeMax),
+    active: input.active ?? true,
+  };
+
+  try {
+    if (input.id) {
+      await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMasterMajor(majorId: string): Promise<void> {
+  const path = `masterMajors/${majorId}`;
+  try {
+    await deleteDoc(doc(db, 'masterMajors', majorId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function listMasterSubjects(isAdminUser: boolean): Promise<MasterSubject[]> {
+  const path = 'masterSubjects';
+  try {
+    const q = isAdminUser
+      ? query(collection(db, path), limit(200))
+      : query(collection(db, path), where('active', '==', true), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterSubject, 'id'>) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveMasterSubject(input: {
+  id?: string;
+  name: string;
+  isVocationalB5: boolean;
+  defaultKkm: number;
+  active?: boolean;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('msub');
+  const path = `masterSubjects/${id}`;
+  const ref = doc(db, 'masterSubjects', id);
+
+  const payload = {
+    name: input.name.trim().slice(0, FIELD_LIMITS.subjectNameMax),
+    isVocationalB5: Boolean(input.isVocationalB5),
+    defaultKkm: Math.min(100, Math.max(0, Number(input.defaultKkm) || 75)),
+    active: input.active ?? true,
+  };
+
+  try {
+    if (input.id) {
+      await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMasterSubject(subjectId: string): Promise<void> {
+  const path = `masterSubjects/${subjectId}`;
+  try {
+    await deleteDoc(doc(db, 'masterSubjects', subjectId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function listMasterClasses(isAdminUser: boolean): Promise<MasterClass[]> {
+  const path = 'masterClasses';
+  try {
+    const q = isAdminUser
+      ? query(collection(db, path), limit(200))
+      : query(collection(db, path), where('active', '==', true), limit(200));
+    const snap = await getDocs(q);
+    const gradeOrder: Record<GradeLevel, number> = { X: 0, XI: 1, XII: 2, Lainnya: 3 };
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterClass, 'id'>) }))
+      .sort(
+        (a, b) =>
+          (gradeOrder[a.gradeLevel] ?? 3) - (gradeOrder[b.gradeLevel] ?? 3) ||
+          a.name.localeCompare(b.name, 'id'),
+      );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveMasterClass(input: {
+  id?: string;
+  name: string;
+  gradeLevel: GradeLevel;
+  majorId: string;
+  majorName: string;
+  academicYear: string;
+  semester: AcademicSemester;
+  homeroomTeacher: string;
+  active?: boolean;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('mcls');
+  const path = `masterClasses/${id}`;
+  const ref = doc(db, 'masterClasses', id);
+
+  const payload = {
+    name: input.name.trim().slice(0, FIELD_LIMITS.classNameMax),
+    gradeLevel: input.gradeLevel,
+    majorId: (input.majorId || '').trim().slice(0, 128),
+    majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+    academicYear: input.academicYear.trim().slice(0, FIELD_LIMITS.academicYearMax),
+    semester: (input.semester === 'Genap' ? 'Genap' : 'Ganjil') as AcademicSemester,
+    homeroomTeacher: input.homeroomTeacher.trim().slice(0, FIELD_LIMITS.displayNameMax),
+    active: input.active ?? true,
+  };
+
+  try {
+    if (input.id) {
+      await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMasterClass(classId: string): Promise<void> {
+  const path = `masterClasses/${classId}`;
+  try {
+    await deleteDoc(doc(db, 'masterClasses', classId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function listMasterStudents(isAdminUser: boolean): Promise<MasterStudent[]> {
+  const path = 'masterStudents';
+  try {
+    const q = isAdminUser
+      ? query(collection(db, path), limit(1000))
+      : query(collection(db, path), where('active', '==', true), limit(1000));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterStudent, 'id'>) }))
+      .sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveMasterStudent(input: {
+  id?: string;
+  masterClassId: string;
+  gradeLevel: GradeLevel;
+  majorId: string;
+  majorName: string;
+  nis: string;
+  name: string;
+  gender: 'L' | 'P';
+  orderIndex: number;
+  active?: boolean;
+}): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('mstu');
+  const path = `masterStudents/${id}`;
+  const ref = doc(db, 'masterStudents', id);
+
+  const payload = {
+    masterClassId: input.masterClassId.trim().slice(0, 128),
+    gradeLevel: input.gradeLevel,
+    majorId: (input.majorId || '').trim().slice(0, 128),
+    majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+    nis: input.nis.trim().slice(0, FIELD_LIMITS.nisMax),
+    name: input.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
+    gender: input.gender,
+    orderIndex: input.orderIndex,
+    active: input.active ?? true,
+  };
+
+  try {
+    if (input.id) {
+      await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function bulkImportMasterStudents(
+  input: {
+    masterClassId: string;
+    gradeLevel: GradeLevel;
+    majorId: string;
+    majorName: string;
+  },
+  rows: { nis: string; name: string; gender: 'L' | 'P' }[],
+  startOrderIndex: number,
+): Promise<void> {
+  const uid = requireUid();
+  const path = 'masterStudents';
+  try {
+    const batch = writeBatch(db);
+    rows.slice(0, 150).forEach((row, idx) => {
+      const id = createClientId('mstu');
+      const ref = doc(db, 'masterStudents', id);
+      batch.set(ref, {
+        masterClassId: input.masterClassId.trim().slice(0, 128),
+        gradeLevel: input.gradeLevel,
+        majorId: (input.majorId || '').trim().slice(0, 128),
+        majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+        nis: row.nis.trim().slice(0, FIELD_LIMITS.nisMax),
+        name: row.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
+        gender: row.gender,
+        orderIndex: startOrderIndex + idx,
+        active: true,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMasterStudent(studentId: string): Promise<void> {
+  const path = `masterStudents/${studentId}`;
+  try {
+    await deleteDoc(doc(db, 'masterStudents', studentId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 
 

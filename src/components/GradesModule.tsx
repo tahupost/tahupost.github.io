@@ -8,9 +8,11 @@ import {
   FileText,
   FolderPlus,
   Image as ImageIcon,
+  Lock,
   Plus,
   Save,
   Search,
+  SlidersHorizontal,
   Target,
   Trash2,
   X,
@@ -115,6 +117,13 @@ export const GradesModule: React.FC<Props> = ({
   const [docDetails, setDocDetails] = useState<ActivityDocumentation | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
 
+  // Dedicated Score Editor Modals (outside read-only table)
+  const [scoreModalActivity, setScoreModalActivity] = useState<LearningActivity | null>(null);
+  const [scoreModalStudent, setScoreModalStudent] = useState<Student | null>(null);
+  const [modalScoresDraft, setModalScoresDraft] = useState<Record<string, string>>({});
+  const [modalSearch, setModalSearch] = useState('');
+  const [savingModalScores, setSavingModalScores] = useState(false);
+
   useEffect(() => {
     setDraftGrades(grades);
     setDirtyStudents(new Set());
@@ -217,6 +226,132 @@ export const GradesModule: React.FC<Props> = ({
       setSavingGrades(false);
     }
   };
+
+  // Dedicated Activity Score Editor Modal handlers
+  const openActivityScoreEditor = (act: LearningActivity) => {
+    const initial: Record<string, string> = {};
+    students.forEach((stu) => {
+      const v = grades[stu.id]?.[act.id];
+      initial[stu.id] = typeof v === 'number' ? String(v) : '';
+    });
+    setModalScoresDraft(initial);
+    setModalSearch('');
+    setScoreModalStudent(null);
+    setScoreModalActivity(act);
+  };
+
+  const handleSaveActivityModalScores = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scoreModalActivity) return;
+    setSavingModalScores(true);
+    try {
+      const updates: { studentId: string; scores: Record<string, number | null>; exists: boolean }[] = [];
+      students.forEach((stu) => {
+        const raw = (modalScoresDraft[stu.id] ?? '').trim();
+        let parsed: number | null = null;
+        if (raw !== '') {
+          const n = Number(raw);
+          if (!Number.isNaN(n)) {
+            parsed = Math.min(100, Math.max(0, n));
+          }
+        }
+        const prevVal = grades[stu.id]?.[scoreModalActivity.id] ?? null;
+        if (prevVal !== parsed) {
+          const nextScores: Record<string, number | null> = {
+            ...(grades[stu.id] || {}),
+          };
+          if (parsed === null) {
+            delete nextScores[scoreModalActivity.id];
+          } else {
+            nextScores[scoreModalActivity.id] = parsed;
+          }
+          updates.push({
+            studentId: stu.id,
+            scores: nextScores,
+            exists: Boolean(grades[stu.id]),
+          });
+        }
+      });
+
+      if (updates.length > 0) {
+        await saveStudentGradesBatch(classId, subject.id, updates);
+        setSaveMessage(`Nilai kolom "${scoreModalActivity.title}" berhasil diperbarui (${updates.length} siswa).`);
+        await onReload();
+      }
+      setScoreModalActivity(null);
+    } finally {
+      setSavingModalScores(false);
+    }
+  };
+
+  // Dedicated Student Score Editor Modal handlers
+  const openStudentScoreEditor = (stu: Student) => {
+    const initial: Record<string, string> = {};
+    activities.forEach((act) => {
+      const v = grades[stu.id]?.[act.id];
+      initial[act.id] = typeof v === 'number' ? String(v) : '';
+    });
+    setModalScoresDraft(initial);
+    setScoreModalActivity(null);
+    setScoreModalStudent(stu);
+  };
+
+  const handleSaveStudentModalScores = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scoreModalStudent) return;
+    setSavingModalScores(true);
+    try {
+      const nextScores: Record<string, number | null> = {
+        ...(grades[scoreModalStudent.id] || {}),
+      };
+      activities.forEach((act) => {
+        const raw = (modalScoresDraft[act.id] ?? '').trim();
+        if (raw === '') {
+          delete nextScores[act.id];
+        } else {
+          const n = Number(raw);
+          if (!Number.isNaN(n)) {
+            nextScores[act.id] = Math.min(100, Math.max(0, n));
+          }
+        }
+      });
+      await saveStudentGradesBatch(classId, subject.id, [
+        {
+          studentId: scoreModalStudent.id,
+          scores: nextScores,
+          exists: Boolean(grades[scoreModalStudent.id]),
+        },
+      ]);
+      setSaveMessage(`Nilai siswa ${scoreModalStudent.name} berhasil disimpan.`);
+      setScoreModalStudent(null);
+      await onReload();
+    } finally {
+      setSavingModalScores(false);
+    }
+  };
+
+  // Resolve currently highlighted cell in read-only table for quick action bar
+  const selectedTableContext = useMemo(() => {
+    if (!activeCell) return null;
+    const stu = filteredStudents[activeCell.row] || null;
+    if (!stu) return null;
+    let act: LearningActivity | null = null;
+    for (const ch of chapters) {
+      const chActs = chapterActivitiesMap[ch.id] || [];
+      const start = colRanges.chapterRanges[ch.id]?.start ?? 2;
+      if (activeCell.col >= start && activeCell.col < start + chActs.length) {
+        act = chActs[activeCell.col - start] || null;
+        break;
+      }
+    }
+    if (!act && activeCell.col >= colRanges.midStart && activeCell.col < colRanges.midStart + midActivities.length) {
+      act = midActivities[activeCell.col - colRanges.midStart] || null;
+    }
+    if (!act && activeCell.col >= colRanges.semStart && activeCell.col < colRanges.semStart + semesterActivities.length) {
+      act = semesterActivities[activeCell.col - colRanges.semStart] || null;
+    }
+    return { student: stu, activity: act };
+  }, [activeCell, filteredStudents, chapters, chapterActivitiesMap, colRanges, midActivities, semesterActivities]);
 
   // Chapter Modal Handlers
   const openAddChapter = () => {
@@ -590,7 +725,7 @@ export const GradesModule: React.FC<Props> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              Input Cepat (Mobile)
+              Input & Edit Nilai
             </button>
           </div>
         </div>
@@ -601,23 +736,35 @@ export const GradesModule: React.FC<Props> = ({
               {saveMessage}
             </span>
           )}
-          <button
-            type="button"
-            disabled={dirtyStudents.size === 0 || savingGrades}
-            onClick={() => void handleSaveAllGrades()}
-            className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-              dirtyStudents.size > 0
-                ? 'bg-teal-700 hover:bg-teal-800 text-white shadow-sm'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
-            }`}
-          >
-            <Save className="w-4 h-4" />
-            {savingGrades
-              ? 'Menyimpan...'
-              : dirtyStudents.size > 0
-                ? `Simpan Nilai (${dirtyStudents.size} siswa)`
-                : 'Tersimpan'}
-          </button>
+          {viewMode === 'quick' || dirtyStudents.size > 0 ? (
+            <button
+              type="button"
+              disabled={dirtyStudents.size === 0 || savingGrades}
+              onClick={() => void handleSaveAllGrades()}
+              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                dirtyStudents.size > 0
+                  ? 'bg-teal-700 hover:bg-teal-800 text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <Save className="w-4 h-4" />
+              {savingGrades
+                ? 'Menyimpan...'
+                : dirtyStudents.size > 0
+                  ? `Simpan Nilai (${dirtyStudents.size} siswa)`
+                  : 'Tersimpan'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={activities.length === 0 || students.length === 0}
+              onClick={() => setViewMode('quick')}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              Ruang Edit Nilai
+            </button>
+          )}
         </div>
       </div>
 
@@ -724,8 +871,57 @@ export const GradesModule: React.FC<Props> = ({
           </div>
         </div>
       ) : (
-        /* Full Grouped Spreadsheet Gradebook Table */
+        /* Full Grouped Spreadsheet Gradebook Table (Read-Only Protected) */
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="px-4 py-2.5 bg-slate-50/90 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 min-w-0">
+              <Lock className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+              {selectedTableContext ? (
+                <span className="truncate">
+                  Terpilih: <strong className="text-slate-900 dark:text-slate-100">{selectedTableContext.student.name}</strong>
+                  {selectedTableContext.activity ? (
+                    <>
+                      {' · '}
+                      <span className="text-teal-700 dark:text-teal-400 font-semibold">
+                        {selectedTableContext.activity.title}
+                      </span>
+                      {' ('}
+                      <span className="font-mono font-bold">
+                        {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
+                      </span>
+                      {')'}
+                    </>
+                  ) : null}
+                </span>
+              ) : (
+                <span>
+                  Tabel rekap terkunci agar aman dari salah sentuh. Klik sel atau tombol <strong>Edit Nilai</strong> pada kolom untuk mengubah nilai.
+                </span>
+              )}
+            </div>
+            {selectedTableContext && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {selectedTableContext.activity && (
+                  <button
+                    type="button"
+                    onClick={() => openActivityScoreEditor(selectedTableContext.activity!)}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit Nilai Kolom Ini
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openStudentScoreEditor(selectedTableContext.student)}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                  Edit Semua Nilai Siswa
+                </button>
+              </div>
+            )}
+          </div>
           <div
             ref={tableScrollRef}
             className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll"
@@ -843,20 +1039,30 @@ export const GradesModule: React.FC<Props> = ({
                               <span className="text-[10px] text-slate-500 font-mono">
                                 {act.dayName}, {formatShortDateId(act.date)}
                               </span>
-                              {(act.docText || act.hasPhoto) && (
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                 <button
                                   type="button"
-                                  onClick={() => void openDocViewer(act)}
-                                  className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                                  onClick={() => openActivityScoreEditor(act)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded-md text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
                                 >
-                                  {act.hasPhoto ? (
-                                    <ImageIcon className="w-3 h-3" />
-                                  ) : (
-                                    <FileText className="w-3 h-3" />
-                                  )}
-                                  Dokumentasi
+                                  <SlidersHorizontal className="w-2.5 h-2.5" />
+                                  Edit Nilai
                                 </button>
-                              )}
+                                {(act.docText || act.hasPhoto) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void openDocViewer(act)}
+                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                                  >
+                                    {act.hasPhoto ? (
+                                      <ImageIcon className="w-3 h-3" />
+                                    ) : (
+                                      <FileText className="w-3 h-3" />
+                                    )}
+                                    Dok
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           </th>
                         ))}
@@ -904,16 +1110,26 @@ export const GradesModule: React.FC<Props> = ({
                         <span className="text-[10px] text-slate-500 font-mono">
                           {act.dayName}, {formatShortDateId(act.date)}
                         </span>
-                        {(act.docText || act.hasPhoto) && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           <button
                             type="button"
-                            onClick={() => void openDocViewer(act)}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                            onClick={() => openActivityScoreEditor(act)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 rounded-md text-sky-800 dark:text-sky-300 hover:bg-sky-100 cursor-pointer"
                           >
-                            <FileText className="w-3 h-3" />
-                            Dokumentasi
+                            <SlidersHorizontal className="w-2.5 h-2.5" />
+                            Edit Nilai
                           </button>
-                        )}
+                          {(act.docText || act.hasPhoto) && (
+                            <button
+                              type="button"
+                              onClick={() => void openDocViewer(act)}
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                            >
+                              <FileText className="w-3 h-3" />
+                              Dok
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </th>
                   ))}
@@ -948,16 +1164,26 @@ export const GradesModule: React.FC<Props> = ({
                         <span className="text-[10px] text-slate-500 font-mono">
                           {act.dayName}, {formatShortDateId(act.date)}
                         </span>
-                        {(act.docText || act.hasPhoto) && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           <button
                             type="button"
-                            onClick={() => void openDocViewer(act)}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                            onClick={() => openActivityScoreEditor(act)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded-md text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
                           >
-                            <FileText className="w-3 h-3" />
-                            Dokumentasi
+                            <SlidersHorizontal className="w-2.5 h-2.5" />
+                            Edit Nilai
                           </button>
-                        )}
+                          {(act.docText || act.hasPhoto) && (
+                            <button
+                              type="button"
+                              onClick={() => void openDocViewer(act)}
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400 hover:underline cursor-pointer w-fit"
+                            >
+                              <FileText className="w-3 h-3" />
+                              Dok
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </th>
                   ))}
@@ -1019,33 +1245,31 @@ export const GradesModule: React.FC<Props> = ({
                                 <td
                                   key={act.id}
                                   onClick={() => selectCell(idx, colIdx)}
-                                  className={`py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                  className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    step="0.5"
-                                    value={val === null || val === undefined ? '' : val}
-                                    onFocus={() => selectCell(idx, colIdx)}
-                                    onChange={(e) =>
-                                      handleScoreChange(stu.id, act.id, e.target.value)
-                                    }
-                                    placeholder="-"
-                                    className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                                  />
+                                  <span
+                                    className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
+                                      typeof val === 'number'
+                                        ? val >= kkm
+                                          ? 'text-slate-900 dark:text-slate-100'
+                                          : 'text-rose-700 dark:text-rose-400'
+                                        : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {val === null || val === undefined ? '-' : val}
+                                  </span>
                                 </td>
                               );
                             })}
                             <td
                               onClick={() => selectCell(idx, chStart + chActs.length, true)}
-                              className={`py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length))}`}
+                              className={`py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length))}`}
                             >
                               {chAvg !== null ? chAvg : '-'}
                             </td>
                             <td
                               onClick={() => selectCell(idx, chStart + chActs.length + 1, true)}
-                              className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length + 1))}`}
+                              className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, chStart + chActs.length + 1))}`}
                             >
                               {renderKetuntasan(chAvg)}
                             </td>
@@ -1060,19 +1284,19 @@ export const GradesModule: React.FC<Props> = ({
                           <td
                             key={act.id}
                             onClick={() => selectCell(idx, colIdx)}
-                            className={`py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                            className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-sky-50/20 dark:bg-sky-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              value={val === null || val === undefined ? '' : val}
-                              onFocus={() => selectCell(idx, colIdx)}
-                              onChange={(e) => handleScoreChange(stu.id, act.id, e.target.value)}
-                              placeholder="-"
-                              className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-sky-50/30 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                            />
+                            <span
+                              className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
+                                typeof val === 'number'
+                                  ? val >= kkm
+                                    ? 'text-slate-900 dark:text-slate-100'
+                                    : 'text-rose-700 dark:text-rose-400'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {val === null || val === undefined ? '-' : val}
+                            </span>
                           </td>
                         );
                       })}
@@ -1084,19 +1308,19 @@ export const GradesModule: React.FC<Props> = ({
                           <td
                             key={act.id}
                             onClick={() => selectCell(idx, colIdx)}
-                            className={`py-1.5 px-2 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                            className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-indigo-50/20 dark:bg-indigo-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              value={val === null || val === undefined ? '' : val}
-                              onFocus={() => selectCell(idx, colIdx)}
-                              onChange={(e) => handleScoreChange(stu.id, act.id, e.target.value)}
-                              placeholder="-"
-                              className="w-16 min-h-[34px] px-1.5 py-1 text-center font-mono text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-indigo-50/30 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                            />
+                            <span
+                              className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
+                                typeof val === 'number'
+                                  ? val >= kkm
+                                    ? 'text-slate-900 dark:text-slate-100'
+                                    : 'text-rose-700 dark:text-rose-400'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {val === null || val === undefined ? '-' : val}
+                            </span>
                           </td>
                         );
                       })}
@@ -1485,6 +1709,291 @@ export const GradesModule: React.FC<Props> = ({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Khusus Edit Nilai per Kolom / Aktivitas */}
+      {scoreModalActivity && (
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                  Ruang Edit Nilai Khusus · {scoreModalActivity.activityType} · {formatShortDateId(scoreModalActivity.date)}
+                </p>
+                <h3 className="text-lg font-bold font-display mt-0.5">
+                  {scoreModalActivity.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScoreModalActivity(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveActivityModalScores} className="flex flex-col min-h-0 flex-1">
+              <div className="px-5 pt-4 pb-2 shrink-0">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={modalSearch}
+                    onChange={(e) => setModalSearch(e.target.value)}
+                    placeholder="Cari siswa di dalam ruang edit..."
+                    className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="p-5 pt-2 overflow-y-auto overscroll-contain space-y-2.5 flex-1">
+                {students
+                  .filter((stu) => {
+                    const q = modalSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return stu.name.toLowerCase().includes(q) || stu.nis.toLowerCase().includes(q);
+                  })
+                  .map((stu, idx) => {
+                    const rawVal = modalScoresDraft[stu.id] ?? '';
+                    const parsedNum =
+                      rawVal.trim() !== '' && !Number.isNaN(Number(rawVal))
+                        ? Number(rawVal)
+                        : null;
+                    return (
+                      <div
+                        key={stu.id}
+                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {idx + 1}. {stu.name}
+                          </p>
+                          <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                            <span className="font-mono">{stu.nis || '-'}</span>
+                            <span>·</span>
+                            {renderKetuntasan(parsedNum)}
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          value={rawVal}
+                          onChange={(e) =>
+                            setModalScoresDraft((prev) => ({
+                              ...prev,
+                              [stu.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="0-100"
+                          className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
+                        />
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
+                <button
+                  type="button"
+                  onClick={() => setScoreModalActivity(null)}
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingModalScores}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingModalScores ? 'Menyimpan...' : 'Simpan Perubahan Nilai'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Khusus Edit Semua Nilai Satu Siswa */}
+      {scoreModalStudent && (
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                  Ruang Edit Nilai Siswa · NIS {scoreModalStudent.nis || '-'}
+                </p>
+                <h3 className="text-lg font-bold font-display mt-0.5">
+                  {scoreModalStudent.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScoreModalStudent(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStudentModalScores} className="flex flex-col min-h-0 flex-1">
+              <div className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1">
+                {chapters.map((ch) => {
+                  const chActs = chapterActivitiesMap[ch.id] || [];
+                  if (chActs.length === 0) return null;
+                  return (
+                    <div key={ch.id} className="space-y-2">
+                      <p className="text-xs font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wide">
+                        {ch.title}
+                      </p>
+                      <div className="space-y-2">
+                        {chActs.map((act) => (
+                          <div
+                            key={act.id}
+                            className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {act.title}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {act.activityType} · {formatShortDateId(act.date)}
+                              </p>
+                            </div>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              value={modalScoresDraft[act.id] ?? ''}
+                              onChange={(e) =>
+                                setModalScoresDraft((prev) => ({
+                                  ...prev,
+                                  [act.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="0-100"
+                              className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {midActivities.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-sky-800 dark:text-sky-300 uppercase tracking-wide">
+                      Mid Semester (UTS)
+                    </p>
+                    <div className="space-y-2">
+                      {midActivities.map((act) => (
+                        <div
+                          key={act.id}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {act.title}
+                            </p>
+                            <p className="text-xs text-slate-500">{formatShortDateId(act.date)}</p>
+                          </div>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.5"
+                            value={modalScoresDraft[act.id] ?? ''}
+                            onChange={(e) =>
+                              setModalScoresDraft((prev) => ({
+                                ...prev,
+                                [act.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="0-100"
+                            className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {semesterActivities.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wide">
+                      Semester (UAS)
+                    </p>
+                    <div className="space-y-2">
+                      {semesterActivities.map((act) => (
+                        <div
+                          key={act.id}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {act.title}
+                            </p>
+                            <p className="text-xs text-slate-500">{formatShortDateId(act.date)}</p>
+                          </div>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.5"
+                            value={modalScoresDraft[act.id] ?? ''}
+                            onChange={(e) =>
+                              setModalScoresDraft((prev) => ({
+                                ...prev,
+                                [act.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="0-100"
+                            className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
+                <button
+                  type="button"
+                  onClick={() => setScoreModalStudent(null)}
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingModalScores}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingModalScores ? 'Menyimpan...' : 'Simpan Nilai Siswa'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

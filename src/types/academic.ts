@@ -14,10 +14,71 @@ export interface StaffAccount {
   updatedAt?: unknown;
 }
 
+export type AcademicSemester = 'Ganjil' | 'Genap';
+
+export type GradeLevel = 'X' | 'XI' | 'XII' | 'Lainnya';
+
+export interface MasterMajor {
+  id: string;
+  name: string;
+  code: string;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MasterSubject {
+  id: string;
+  name: string;
+  isVocationalB5: boolean;
+  defaultKkm: number;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MasterClass {
+  id: string;
+  name: string;
+  gradeLevel: GradeLevel;
+  majorId: string;
+  majorName: string;
+  academicYear: string;
+  semester: AcademicSemester;
+  homeroomTeacher: string;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MasterStudent {
+  id: string;
+  masterClassId: string;
+  gradeLevel: GradeLevel;
+  majorId: string;
+  majorName: string;
+  nis: string;
+  name: string;
+  gender: 'L' | 'P';
+  orderIndex: number;
+  active: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SchoolClass {
   id: string;
   name: string;
   academicYear: string;
+  semester?: AcademicSemester;
+  gradeLevel?: GradeLevel;
+  majorId?: string;
+  majorName?: string;
+  masterClassId?: string;
   homeroomTeacher: string;
   createdBy: string;
   createdAt?: unknown;
@@ -31,6 +92,8 @@ export interface Student {
   name: string;
   gender: 'L' | 'P';
   orderIndex: number;
+  majorId?: string;
+  majorName?: string;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -43,6 +106,10 @@ export interface Subject {
   teacherEmail: string;
   teacherName: string;
   kkm: number;
+  masterSubjectId?: string;
+  isVocationalB5?: boolean;
+  majorId?: string;
+  majorName?: string;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -152,7 +219,11 @@ export type ExcelMappingKind =
   | 'row_series'
   | 'combined_bab';
 
-export type NonTestSourceType = 'practice_avg' | 'attendance_score' | 'both_avg';
+export type NonTestSourceType =
+  | 'practice_avg'
+  | 'other_avg'
+  | 'attendance_score'
+  | 'both_avg';
 
 export interface ExcelColumnMapping {
   id: string;
@@ -185,6 +256,32 @@ export function parseLearningObjectives(raw?: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.trim().replace(/^(?:[-•*]\s+|\d+[.)]\s+)/, '').trim())
     .filter((line) => line.length > 0);
+}
+
+export function formatAcademicYearWithSemester(
+  academicYear?: string,
+  semester?: AcademicSemester | string,
+): string {
+  const year = (academicYear || '').trim();
+  if (!year) return semester ? `Semester ${semester}` : '';
+  if (/ganjil|genap/i.test(year)) return year;
+  if (semester === 'Ganjil' || semester === 'Genap') {
+    return `${year} - Semester ${semester}`;
+  }
+  return year;
+}
+
+export function isGradeXClass(cls?: Pick<SchoolClass, 'gradeLevel' | 'name'> | null): boolean {
+  if (!cls) return false;
+  if (cls.gradeLevel === 'X') return true;
+  if (cls.gradeLevel && cls.gradeLevel !== 'Lainnya') return false;
+  return /^(?:kelas\s+)?(?:x|10)(?:\b|[\s\-_/])/i.test(cls.name.trim());
+}
+
+export function isVocationalB5Subject(sub?: Pick<Subject, 'isVocationalB5' | 'name'> | null): boolean {
+  if (!sub) return false;
+  if (sub.isVocationalB5) return true;
+  return /pilihan\s+kejuruan|\bb5\b|mapel\s+kejuruan/i.test(sub.name.trim());
 }
 
 export interface ExcelMappingPreset {
@@ -238,7 +335,9 @@ export const FIELD_LIMITS = {
   displayNameMax: 100,
   nipMax: 40,
   classNameMax: 80,
-  academicYearMax: 20,
+  majorNameMax: 80,
+  majorCodeMax: 20,
+  academicYearMax: 40,
   studentNameMax: 120,
   nisMax: 40,
   subjectNameMax: 100,
