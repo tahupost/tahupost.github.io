@@ -323,11 +323,14 @@ export const ClassSubjectManager: React.FC<Props> = ({
             orderIndex: idx + 1,
             createdBy: ms.createdBy,
           }));
-        if (matchingMasterStudents.length > 0) {
+        if (
+          matchingMasterStudents.length > 0 &&
+          (!editingClass || editingClass.createdBy === currentUserUid)
+        ) {
           await autoRemapClassStudentRecords({
             classId: savedId,
             targetStudents: matchingMasterStudents,
-            isAdminUser: isAdmin,
+            isAdminUser: false,
             allMasterStudents: masterStudents,
           });
         }
@@ -415,6 +418,16 @@ export const ClassSubjectManager: React.FC<Props> = ({
       ? editingSubject?.majorName || selectedClass?.majorName || ''
       : selectedClass?.majorName || '';
 
+    const finalTeacherName = editingSubject
+      ? (
+          editingSubject.teacherName ||
+          (editingSubject.createdBy === currentUserUid ? currentUserName : '')
+        ).trim()
+      : (currentUserName || currentUserEmail).trim();
+    const finalTeacherEmail = editingSubject
+      ? teacherEmail.trim()
+      : currentUserEmail.trim();
+
     if (!finalName) return;
 
     setSavingSubject(true);
@@ -422,8 +435,8 @@ export const ClassSubjectManager: React.FC<Props> = ({
       const savedId = await saveSubject(selectedClassId, {
         id: editingSubject?.id,
         name: finalName,
-        teacherName,
-        teacherEmail,
+        teacherName: finalTeacherName,
+        teacherEmail: finalTeacherEmail,
         kkm,
         masterSubjectId: selectedMasterSubjectId || editingSubject?.masterSubjectId || '',
         isVocationalB5: finalIsB5,
@@ -706,12 +719,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
     setRecoverySuccessMsg('');
     setScanningRecovery(true);
     try {
+      const ownClasses = classes.filter((c) => c.createdBy === currentUserUid);
       const result = await scanClassRecoveryData({
         classId: selectedClass.id,
         currentStudents: students,
-        isAdminUser: isAdmin,
+        isAdminUser: false,
         allMasterStudents: masterStudents,
-        allClasses: classes,
+        allClasses: ownClasses,
       });
       setRecoveryScan(result);
       const initialMap: Record<string, string> = {};
@@ -789,12 +803,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
       setRecoverySuccessMsg(
         `Berhasil memulihkan ${res.restoredGradeScores} nilai (${res.restoredGradeStudents} siswa) dan ${res.restoredAttendanceMarks} catatan hadir (${res.restoredAttendanceSessions} pertemuan) ke kelas ${selectedClass.name}.`,
       );
+      const ownClasses = classes.filter((c) => c.createdBy === currentUserUid);
       const rescanned = await scanClassRecoveryData({
         classId: selectedClass.id,
         currentStudents: students,
-        isAdminUser: isAdmin,
+        isAdminUser: false,
         allMasterStudents: masterStudents,
-        allClasses: classes,
+        allClasses: ownClasses,
       });
       setRecoveryScan(rescanned);
     } catch (err) {
@@ -816,7 +831,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
         targetClassId: selectedClass.id,
         targetStudents: students,
         allMasterStudents: masterStudents,
-        isAdminUser: isAdmin,
+        isAdminUser: false,
       });
       await onReloadClassChildren();
       await onReloadSubjectData?.();
@@ -855,16 +870,18 @@ export const ClassSubjectManager: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {selectedClass && (
-            <button
-              type="button"
-              onClick={() => void openRecoveryModal()}
-              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 hover:bg-amber-100/80 dark:hover:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Pulihkan Nilai & Hadir
-            </button>
-          )}
+          {selectedClass &&
+            (selectedClass.createdBy === currentUserUid ||
+              subjects.some((s) => s.createdBy === currentUserUid)) && (
+              <button
+                type="button"
+                onClick={() => void openRecoveryModal()}
+                className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 hover:bg-amber-100/80 dark:hover:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Pulihkan Nilai & Hadir
+              </button>
+            )}
 
           {gradeXClasses.length >= 2 && (
             <button
@@ -1582,22 +1599,35 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   <input
                     type="text"
                     maxLength={FIELD_LIMITS.displayNameMax}
-                    value={teacherName}
-                    onChange={(e) => setTeacherName(e.target.value)}
+                    value={editingSubject ? teacherName : currentUserName || currentUserEmail}
+                    readOnly
+                    disabled
+                    aria-readonly="true"
                     placeholder="Nama guru pengampu"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 cursor-not-allowed"
                   />
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    Terkunci otomatis sesuai nama akun untuk mencegah data bertabrakan.
+                  </p>
                 </div>
                 <div className="grid grid-cols-3 gap-3">
                   <div className="col-span-2">
-                    <label className="block text-xs font-semibold mb-1.5">Email Guru (Opsional)</label>
+                    <label className="block text-xs font-semibold mb-1.5">Email Guru (Akun)</label>
                     <input
                       type="email"
                       maxLength={FIELD_LIMITS.emailMax}
-                      value={teacherEmail}
-                      onChange={(e) => setTeacherEmail(e.target.value)}
+                      value={editingSubject ? teacherEmail : currentUserEmail}
+                      onChange={(e) => {
+                        if (editingSubject) setTeacherEmail(e.target.value);
+                      }}
+                      readOnly={!editingSubject}
+                      disabled={!editingSubject}
                       placeholder="guru@gmail.com"
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      className={`w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 ${
+                        !editingSubject
+                          ? 'bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 cursor-not-allowed'
+                          : 'bg-white dark:bg-slate-950'
+                      }`}
                     />
                   </div>
                   <div>
@@ -1969,7 +1999,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     Pulihkan Nilai & Kehadiran · {selectedClass.name}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Memindai data nilai & kehadiran siswa lama yang terputus akibat perubahan data kelas.
+                    Hanya memindai &amp; memulihkan data nilai dan kehadiran yang Anda input sendiri (tidak menyentuh data guru lain).
                   </p>
                 </div>
               </div>
@@ -2170,7 +2200,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
               </div>
             ) : (
               <div className="p-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
-                Tidak ada kelas lain yang memiliki data mapel/nilai untuk diimpor.
+                Tidak ada kelas milik Anda yang memiliki data mapel/nilai untuk diimpor.
               </div>
             )}
           </div>

@@ -1992,13 +1992,15 @@ export async function scanClassRecoveryData(params: {
   allMasterStudents: MasterStudent[];
   allClasses: SchoolClass[];
 }): Promise<ClassRecoveryScanResult> {
-  const { classId, currentStudents, isAdminUser, allMasterStudents, allClasses } = params;
+  const { classId, currentStudents, allMasterStudents, allClasses } = params;
+  const uid = requireUid();
   const currentIdSet = new Set(currentStudents.map((s) => s.id));
 
-  const [legacyStudents, classSubjects] = await Promise.all([
+  const [legacyStudents, ownClassSubjects] = await Promise.all([
     listStudents(classId),
-    listSubjects(classId, isAdminUser),
+    listSubjects(classId, false),
   ]);
+  const classSubjects = ownClassSubjects.filter((s) => s.createdBy === uid);
 
   const metaById = new Map<string, RecoveryStudentMeta>();
   allMasterStudents.forEach((ms) => {
@@ -2108,13 +2110,13 @@ export async function scanClassRecoveryData(params: {
       (a.knownName || a.oldStudentId).localeCompare(b.knownName || b.oldStudentId, 'id'),
   );
 
-  // Scan other classes in workspace for potential duplicate/older X OTO classes
-  const otherClasses = allClasses.filter((c) => c.id !== classId);
+  // Scan only other classes owned by the current user (never touch another teacher's data)
+  const otherClasses = allClasses.filter((c) => c.id !== classId && c.createdBy === uid);
   const crossClassCandidates: CrossClassRecoveryCandidate[] = [];
 
   for (const other of otherClasses.slice(0, 20)) {
     try {
-      const otherSubs = await listSubjects(other.id, isAdminUser);
+      const otherSubs = (await listSubjects(other.id, false)).filter((s) => s.createdBy === uid);
       if (otherSubs.length === 0) continue;
       let gradeRecordCount = 0;
       let attendanceSessionCount = 0;
@@ -2187,12 +2189,18 @@ export async function applyOrphanedRecoveryMapping(params: {
     bySubject.set(m.subjectId, arr);
   });
 
+  const uid = requireUid();
   let restoredGradeStudents = 0;
   let restoredGradeScores = 0;
   let restoredAttendanceSessions = 0;
   let restoredAttendanceMarks = 0;
 
   for (const [subjectId, items] of bySubject.entries()) {
+    const subSnap = await getDoc(doc(db, 'classes', classId, 'subjects', subjectId));
+    if (!subSnap.exists() || subSnap.data()?.createdBy !== uid) {
+      throw new Error('Pemulihan hanya diperbolehkan untuk data nilai dan kehadiran milik Anda sendiri.');
+    }
+
     const [grades, sessions] = await Promise.all([
       listStudentGrades(classId, subjectId),
       listAttendanceSessions(classId, subjectId),
@@ -2294,7 +2302,7 @@ export async function autoRemapClassStudentRecords(params: {
   restoredAttendanceSessions: number;
   restoredAttendanceMarks: number;
 }> {
-  const { classId, targetStudents, isAdminUser, allMasterStudents } = params;
+  const { classId, targetStudents, allMasterStudents } = params;
   if (targetStudents.length === 0) {
     return {
       restoredGradeStudents: 0,
@@ -2307,7 +2315,7 @@ export async function autoRemapClassStudentRecords(params: {
   const scan = await scanClassRecoveryData({
     classId,
     currentStudents: targetStudents,
-    isAdminUser,
+    isAdminUser: false,
     allMasterStudents,
     allClasses: [],
   });
@@ -2349,16 +2357,32 @@ export async function importClassSubjectsFromSourceClass(params: {
   importedGradeStudents: number;
   importedAttendanceSessions: number;
 }> {
-  const { sourceClassId, targetClassId, targetStudents, allMasterStudents, isAdminUser } = params;
+  const { sourceClassId, targetClassId, targetStudents, allMasterStudents } = params;
+  const uid = requireUid();
   if (sourceClassId === targetClassId) {
     throw new Error('Kelas sumber dan kelas tujuan tidak boleh sama.');
   }
 
-  const [sourceLegacyStudents, sourceSubjects, targetSubjects] = await Promise.all([
-    listStudents(sourceClassId),
-    listSubjects(sourceClassId, isAdminUser),
-    listSubjects(targetClassId, isAdminUser),
+  const [sourceClassSnap, targetClassSnap] = await Promise.all([
+    getDoc(doc(db, 'classes', sourceClassId)),
+    getDoc(doc(db, 'classes', targetClassId)),
   ]);
+  if (
+    !sourceClassSnap.exists() ||
+    sourceClassSnap.data()?.createdBy !== uid ||
+    !targetClassSnap.exists() ||
+    targetClassSnap.data()?.createdBy !== uid
+  ) {
+    throw new Error('Pemulihan lintas kelas hanya berlaku untuk kelas dan data milik Anda sendiri.');
+  }
+
+  const [sourceLegacyStudents, rawSourceSubjects, rawTargetSubjects] = await Promise.all([
+    listStudents(sourceClassId),
+    listSubjects(sourceClassId, false),
+    listSubjects(targetClassId, false),
+  ]);
+  const sourceSubjects = rawSourceSubjects.filter((s) => s.createdBy === uid);
+  const targetSubjects = rawTargetSubjects.filter((s) => s.createdBy === uid);
 
   const sourceMetaMap = new Map<string, RecoveryStudentMeta>();
   allMasterStudents.forEach((ms) => {

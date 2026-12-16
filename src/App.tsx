@@ -654,8 +654,23 @@ function AcademicWorkspace() {
     };
   }, [selectedClass, selectedSubject, masterStudents, masterMergeRules, masterClasses, legacyStudents]);
 
-  // Live bridge for orphaned grade/attendance keys caused by editing class/master-class linkage
+  // Live bridge for orphaned grade/attendance keys caused by editing class/master-class linkage (owner-only)
   const { effectiveGrades, effectiveSessions, orphanedRecoverySummary } = useMemo(() => {
+    const isOwnSelectedSubject = Boolean(
+      selectedSubject && firebaseUser?.uid && selectedSubject.createdBy === firebaseUser.uid,
+    );
+    if (!isOwnSelectedSubject) {
+      return {
+        effectiveGrades: grades,
+        effectiveSessions: sessions,
+        orphanedRecoverySummary: {
+          totalOrphanedIds: 0,
+          autoMatchedCount: 0,
+          unmappedCount: 0,
+        },
+      };
+    }
+
     const currentIdSet = new Set(students.map((s) => s.id));
     const metaById = new Map<string, { id: string; nis: string; name: string }>();
     masterStudents.forEach((ms) => {
@@ -775,7 +790,7 @@ function AcademicWorkspace() {
         unmappedCount,
       },
     };
-  }, [students, masterStudents, legacyStudents, grades, sessions]);
+  }, [selectedSubject, firebaseUser?.uid, students, masterStudents, legacyStudents, grades, sessions]);
 
   const overviewStats = useMemo(() => {
     const attScores = students
@@ -1164,6 +1179,8 @@ function AcademicWorkspace() {
           ) : (
             <>
               {selectedClass &&
+                selectedSubject &&
+                selectedSubject.createdBy === firebaseUser?.uid &&
                 orphanedRecoverySummary.totalOrphanedIds > 0 &&
                 activeTab !== 'master' &&
                 activeTab !== 'accounts' && (
