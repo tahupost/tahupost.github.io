@@ -6,6 +6,7 @@ import {
   Database,
   FileSpreadsheet,
   GraduationCap,
+  History,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -19,8 +20,10 @@ import {
   ShieldCheck,
   Sun,
   UserCheck,
+  WifiOff,
   X,
 } from 'lucide-react';
+import { ActivityHistoryPanel } from './components/ActivityHistoryPanel';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
 import { AdminMasterDataPanel } from './components/AdminMasterDataPanel';
 import { AttendanceModule } from './components/AttendanceModule';
@@ -33,8 +36,8 @@ import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
 import { AdminViewMode, AuthProvider, useAuth } from './context/AuthContext';
 import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
+import { isFirestoreOfflineError } from './lib/firebase';
 import {
-  findAutoMatchedStudentId,
   getUserLastContext,
   listActivities,
   listAttendanceSessions,
@@ -79,6 +82,7 @@ type NavTab =
   | 'attendance'
   | 'combined'
   | 'excel'
+  | 'history'
   | 'accounts';
 
 interface LocalLastContext {
@@ -125,6 +129,7 @@ function AcademicWorkspace() {
   const [grades, setGrades] = useState<Record<string, Record<string, number | null>>>({});
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [dataLoadError, setDataLoadError] = useState<string | null>(null);
 
   // Admin Master Data Catalogs
   const [masterMajors, setMasterMajors] = useState<MasterMajor[]>([]);
@@ -135,7 +140,6 @@ function AcademicWorkspace() {
   const [masterInitialTab, setMasterInitialTab] = useState<
     'classes' | 'subjects' | 'students' | 'merge'
   >('classes');
-  const [openRecoverySignal, setOpenRecoverySignal] = useState(0);
 
   const [weights, setWeights] = useState<CombinedWeights>({
     attendance: 10,
@@ -356,6 +360,7 @@ function AcademicWorkspace() {
   const loadClasses = useCallback(async () => {
     if (authStatus !== 'authorized') return;
     setLoadingData(true);
+    setDataLoadError(null);
     try {
       const isTestingGuruMode = isActualAdmin && adminViewMode === 'guru';
       const [list, remotePref] = await Promise.all([
@@ -403,6 +408,12 @@ function AcademicWorkspace() {
 
       selectedClassIdRef.current = resolvedClassId;
       setSelectedClassId(resolvedClassId);
+    } catch (err) {
+      setDataLoadError(
+        isFirestoreOfflineError(err)
+          ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
+          : 'Gagal memuat daftar kelas dari database.',
+      );
     } finally {
       setLoadingData(false);
     }
@@ -464,6 +475,14 @@ function AcademicWorkspace() {
           clientUpdatedAt: Date.now(),
         });
       }
+    } catch (err) {
+      if (activeClassLoadRef.current === targetClassId) {
+        setDataLoadError(
+          isFirestoreOfflineError(err)
+            ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
+            : 'Gagal memuat mata pelajaran dan siswa untuk kelas ini.',
+        );
+      }
     } finally {
       if (activeClassLoadRef.current === targetClassId) {
         setLoadingData(false);
@@ -496,6 +515,12 @@ function AcademicWorkspace() {
       setActivities(actList);
       setGrades(gradeMap);
       setSessions(sessList);
+    } catch (err) {
+      setDataLoadError(
+        isFirestoreOfflineError(err)
+          ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
+          : 'Gagal memuat data nilai dan kehadiran.',
+      );
     } finally {
       setLoadingData(false);
     }
@@ -654,153 +679,15 @@ function AcademicWorkspace() {
     };
   }, [selectedClass, selectedSubject, masterStudents, masterMergeRules, masterClasses, legacyStudents]);
 
-  // Live bridge for orphaned grade/attendance keys caused by editing class/master-class linkage (owner-only)
-  const { effectiveGrades, effectiveSessions, orphanedRecoverySummary } = useMemo(() => {
-    const isOwnSelectedSubject = Boolean(
-      selectedSubject && firebaseUser?.uid && selectedSubject.createdBy === firebaseUser.uid,
-    );
-    if (!isOwnSelectedSubject) {
-      return {
-        effectiveGrades: grades,
-        effectiveSessions: sessions,
-        orphanedRecoverySummary: {
-          totalOrphanedIds: 0,
-          autoMatchedCount: 0,
-          unmappedCount: 0,
-        },
-      };
-    }
-
-    const currentIdSet = new Set(students.map((s) => s.id));
-    const metaById = new Map<string, { id: string; nis: string; name: string }>();
-    masterStudents.forEach((ms) => {
-      metaById.set(ms.id, { id: ms.id, nis: ms.nis || '', name: ms.name || '' });
-    });
-    legacyStudents.forEach((ls) => {
-      metaById.set(ls.id, { id: ls.id, nis: ls.nis || '', name: ls.name || '' });
-    });
-
-    const orphanedIds = new Set<string>();
-    Object.entries(grades).forEach(([stuId, scores]) => {
-      if (currentIdSet.has(stuId)) return;
-      if (Object.values(scores || {}).some((v) => typeof v === 'number' && !Number.isNaN(v))) {
-        orphanedIds.add(stuId);
-      }
-    });
-    sessions.forEach((sess) => {
-      Object.keys(sess.records || {}).forEach((stuId) => {
-        if (!currentIdSet.has(stuId) && sess.records[stuId]) {
-          orphanedIds.add(stuId);
-        }
-      });
-    });
-
-    if (orphanedIds.size === 0 || students.length === 0) {
-      return {
-        effectiveGrades: grades,
-        effectiveSessions: sessions,
-        orphanedRecoverySummary: {
-          totalOrphanedIds: orphanedIds.size,
-          autoMatchedCount: 0,
-          unmappedCount: orphanedIds.size,
-        },
-      };
-    }
-
-    const oldToNewMap = new Map<string, string>();
-    let autoMatchedCount = 0;
-    let unmappedCount = 0;
-    let pendingRecoveryCount = 0;
-
-    orphanedIds.forEach((oldId) => {
-      const targetId = findAutoMatchedStudentId(metaById.get(oldId), students);
-      if (!targetId) {
-        unmappedCount += 1;
-        pendingRecoveryCount += 1;
-        return;
-      }
-      oldToNewMap.set(oldId, targetId);
-
-      const oldScores = grades[oldId] || {};
-      const targetScores = grades[targetId] || {};
-      const hasMissingScore = Object.entries(oldScores).some(
-        ([actId, val]) =>
-          typeof val === 'number' &&
-          !Number.isNaN(val) &&
-          (targetScores[actId] === undefined || targetScores[actId] === null),
-      );
-      const hasMissingAtt = sessions.some(
-        (sess) => Boolean(sess.records?.[oldId]) && !sess.records?.[targetId],
-      );
-      if (hasMissingScore || hasMissingAtt) {
-        autoMatchedCount += 1;
-        pendingRecoveryCount += 1;
-      }
-    });
-
-    if (oldToNewMap.size === 0) {
-      return {
-        effectiveGrades: grades,
-        effectiveSessions: sessions,
-        orphanedRecoverySummary: {
-          totalOrphanedIds: pendingRecoveryCount,
-          autoMatchedCount,
-          unmappedCount,
-        },
-      };
-    }
-
-    const bridgedGrades: Record<string, Record<string, number | null>> = {};
-    Object.entries(grades).forEach(([stuId, scores]) => {
-      bridgedGrades[stuId] = { ...scores };
-    });
-    oldToNewMap.forEach((targetId, oldId) => {
-      const oldScores = grades[oldId];
-      if (!oldScores) return;
-      if (!bridgedGrades[targetId]) bridgedGrades[targetId] = {};
-      Object.entries(oldScores).forEach(([actId, val]) => {
-        if (typeof val === 'number' && !Number.isNaN(val)) {
-          if (bridgedGrades[targetId][actId] === undefined || bridgedGrades[targetId][actId] === null) {
-            bridgedGrades[targetId][actId] = val;
-          }
-        }
-      });
-    });
-
-    const bridgedSessions: AttendanceSession[] = sessions.map((sess) => {
-      const nextRecords = { ...(sess.records || {}) };
-      oldToNewMap.forEach((targetId, oldId) => {
-        const st = nextRecords[oldId];
-        if (st && !nextRecords[targetId]) {
-          nextRecords[targetId] = st;
-        }
-      });
-      return {
-        ...sess,
-        records: nextRecords,
-      };
-    });
-
-    return {
-      effectiveGrades: bridgedGrades,
-      effectiveSessions: bridgedSessions,
-      orphanedRecoverySummary: {
-        totalOrphanedIds: pendingRecoveryCount,
-        autoMatchedCount,
-        unmappedCount,
-      },
-    };
-  }, [selectedSubject, firebaseUser?.uid, students, masterStudents, legacyStudents, grades, sessions]);
-
   const overviewStats = useMemo(() => {
     const attScores = students
-      .map((s) => computeAttendanceSummary(s.id, effectiveSessions).score)
+      .map((s) => computeAttendanceSummary(s.id, sessions).score)
       .filter((v): v is number => v !== null);
     const avgAtt = computeAverage(attScores);
 
     const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
     const dailyAvgs = students
-      .map((s) => computeAverage(dailyActs.map((a) => effectiveGrades[s.id]?.[a.id])))
+      .map((s) => computeAverage(dailyActs.map((a) => grades[s.id]?.[a.id])))
       .filter((v): v is number => v !== null);
     const avgDaily = computeAverage(dailyAvgs);
 
@@ -808,11 +695,11 @@ function AcademicWorkspace() {
       studentCount: students.length,
       chapterCount: chapters.length,
       activityCount: activities.length,
-      sessionCount: effectiveSessions.length,
+      sessionCount: sessions.length,
       avgAtt,
       avgDaily,
     };
-  }, [students, effectiveSessions, activities, effectiveGrades, chapters]);
+  }, [students, sessions, activities, grades, chapters]);
 
   if (!authReady || authStatus === 'loading') {
     return (
@@ -841,6 +728,7 @@ function AcademicWorkspace() {
     { id: 'attendance', label: 'Daftar Hadir', icon: CalendarCheck2 },
     { id: 'combined', label: 'Rekap Gabungan', icon: BookOpen },
     { id: 'excel', label: 'Ekspor Excel', icon: FileSpreadsheet },
+    { id: 'history', label: 'Riwayat', icon: History },
     ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
   ];
 
@@ -1178,40 +1066,28 @@ function AcademicWorkspace() {
             </div>
           ) : (
             <>
-              {selectedClass &&
-                selectedSubject &&
-                selectedSubject.createdBy === firebaseUser?.uid &&
-                orphanedRecoverySummary.totalOrphanedIds > 0 &&
-                activeTab !== 'master' &&
-                activeTab !== 'accounts' && (
-                  <div className="mb-4 p-3.5 sm:p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-100">
-                      <RotateCcw className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-bold">
-                          Ditemukan {orphanedRecoverySummary.totalOrphanedIds} data nilai/kehadiran siswa lama pada kelas {selectedClass.name}
-                        </p>
-                        <p className="text-amber-800 dark:text-amber-200/90 mt-0.5">
-                          {orphanedRecoverySummary.autoMatchedCount > 0
-                            ? `${orphanedRecoverySummary.autoMatchedCount} siswa otomatis dicocokkan dan ditampilkan sementara. `
-                            : ''}
-                          Simpan pemulihan secara permanen ke database agar seluruh nilai & daftar hadir tersinkron penuh.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('classes');
-                        setOpenRecoverySignal((n) => n + 1);
-                      }}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Pulihkan Permanen Sekarang
-                    </button>
+              {dataLoadError && (
+                <div className="mb-4 p-3.5 sm:p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs text-rose-800 dark:text-rose-200">
+                    <WifiOff className="w-4 h-4 shrink-0" />
+                    <span>{dataLoadError}</span>
                   </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDataLoadError(null);
+                      void loadMasterData();
+                      void loadClasses();
+                      void loadClassChildren();
+                      void loadSubjectData();
+                    }}
+                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Muat Ulang Data
+                  </button>
+                </div>
+              )}
 
               {activeTab === 'overview' && (
                 <div className="space-y-6">
@@ -1391,7 +1267,6 @@ function AcademicWorkspace() {
                   onReloadClassChildren={loadClassChildren}
                   onSelectClassAndSubject={handleSelectClassAndSubject}
                   onReloadSubjectData={loadSubjectData}
-                  openRecoverySignal={openRecoverySignal}
                   onOpenMasterDashboard={(tab) => {
                     if (tab) setMasterInitialTab(tab);
                     setActiveTab('master');
@@ -1407,7 +1282,7 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={effectiveGrades}
+                    grades={grades}
                     onReload={loadSubjectData}
                   />
                 ) : (
@@ -1422,7 +1297,7 @@ function AcademicWorkspace() {
                     selectedClassId={selectedClass.id}
                     selectedSubjectId={selectedSubjectId}
                     onSelectClassAndSubject={handleSelectClassAndSubject}
-                    sessions={effectiveSessions}
+                    sessions={sessions}
                     students={students}
                     subjects={subjects}
                     onReload={loadSubjectData}
@@ -1438,8 +1313,8 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={effectiveGrades}
-                    sessions={effectiveSessions}
+                    grades={grades}
+                    sessions={sessions}
                     weights={weights}
                     onChangeWeights={setWeights}
                   />
@@ -1456,8 +1331,8 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={effectiveGrades}
-                    sessions={effectiveSessions}
+                    grades={grades}
+                    sessions={sessions}
                     weights={weights}
                   />
                 ) : isAdmin ? (
@@ -1486,13 +1361,27 @@ function AcademicWorkspace() {
                     students={students}
                     chapters={chapters}
                     activities={activities}
-                    grades={effectiveGrades}
-                    sessions={effectiveSessions}
+                    grades={grades}
+                    sessions={sessions}
                     weights={weights}
                   />
                 ) : (
                   renderSubjectRequiredNotice('Ekspor ke File Excel')
                 ))}
+
+              {activeTab === 'history' && (
+                <ActivityHistoryPanel
+                  isAdmin={isAdmin}
+                  onReloadAfterUndo={async () => {
+                    await Promise.all([
+                      loadMasterData(),
+                      loadClasses(),
+                      loadClassChildren(),
+                      loadSubjectData(),
+                    ]);
+                  }}
+                />
+              )}
 
               {activeTab === 'accounts' && isAdmin && (
                 <AdminAccountsPanel classes={classes} onRefreshAuth={refreshProfile} />

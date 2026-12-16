@@ -27,6 +27,10 @@ import {
   AttendanceSession,
   AttendanceStatus,
   Chapter,
+  DataChangeAction,
+  DataChangeBatchItem,
+  DataChangeEntityType,
+  DataChangeLog,
   ExcelMappingPreset,
   ExcelTemplateConfig,
   FIELD_LIMITS,
@@ -40,10 +44,13 @@ import {
   SchoolClass,
   SchoolExcelFormat,
   StaffAccount,
+  StaffRole,
   Student,
   StudentGradeRecord,
+  StudentPromotionMapping,
   Subject,
   UserLastContext,
+  UserLoginLog,
   createClientId,
   parseLearningObjectives,
   stripBabPrefix,
@@ -53,6 +60,251 @@ function requireUid(): string {
   const uid = auth?.currentUser?.uid;
   if (!uid) throw new Error('Pengguna belum login.');
   return uid;
+}
+
+let currentAuditActor: { role: StaffRole; displayName: string; email: string } | null = null;
+
+export function setAuditActorContext(
+  actor: { role: StaffRole; displayName: string; email: string } | null,
+): void {
+  currentAuditActor = actor;
+}
+
+function getActorMeta() {
+  const user = auth?.currentUser;
+  const uid = user?.uid || '';
+  const email = (currentAuditActor?.email || user?.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, FIELD_LIMITS.emailMax);
+  const displayName = (
+    currentAuditActor?.displayName ||
+    user?.displayName ||
+    email ||
+    'Pengguna'
+  )
+    .trim()
+    .slice(0, FIELD_LIMITS.displayNameMax);
+  const role: StaffRole =
+    currentAuditActor?.role ||
+    (email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() ? 'admin' : 'guru');
+  return { uid, email, displayName, role };
+}
+
+function sanitizeAuditValue(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined) return null;
+  if (depth > 4) return null;
+  if (typeof value === 'boolean' || typeof value === 'number') {
+    return Number.isNaN(value) ? null : value;
+  }
+  if (typeof value === 'string') {
+    return value.slice(0, 1200);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 100)
+      .map((item) => sanitizeAuditValue(item, depth + 1))
+      .filter((v) => v !== undefined);
+  }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.toDate === 'function' || typeof obj.toMillis === 'function') {
+      return null;
+    }
+    const clean: Record<string, unknown> = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(obj)) {
+      if (count >= 90) break;
+      if (
+        k === 'createdAt' ||
+        k === 'updatedAt' ||
+        k === 'undoneAt' ||
+        k === 'docPhotoDataUrl' ||
+        k === 'fileBase64' ||
+        v === undefined
+      ) {
+        continue;
+      }
+      if (typeof v === 'object' && v !== null) {
+        const maybeTs = v as { toDate?: unknown };
+        if (typeof maybeTs.toDate === 'function') continue;
+      }
+      clean[k] = sanitizeAuditValue(v, depth + 1);
+      count += 1;
+    }
+    return clean;
+  }
+  return String(value).slice(0, 300);
+}
+
+function sanitizeAuditSnapshot(
+  raw: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const cleaned = sanitizeAuditValue(raw, 0);
+  if (!cleaned || typeof cleaned !== 'object' || Array.isArray(cleaned)) return null;
+  return cleaned as Record<string, unknown>;
+}
+
+async function recordDataChange(params: {
+  action: DataChangeAction;
+  entityType: DataChangeEntityType;
+  entityLabel: string;
+  summary: string;
+  targetCollectionPath: string;
+  targetDocId: string;
+  beforeData?: Record<string, unknown> | null;
+  afterData?: Record<string, unknown> | null;
+  batchItems?: DataChangeBatchItem[];
+}): Promise<string | null> {
+  const actor = getActorMeta();
+  if (!actor.uid || !actor.email) return null;
+  try {
+    const id = createClientId('chg');
+    const cleanBatch = (params.batchItems || []).slice(0, 280).map((item) => ({
+      collectionPath: item.collectionPath.slice(0, FIELD_LIMITS.logPathMax),
+      docId: item.docId.slice(0, 128),
+      beforeData: sanitizeAuditSnapshot(item.beforeData),
+      afterData: sanitizeAuditSnapshot(item.afterData),
+    }));
+    await setDoc(doc(db, 'changeLogs', id), {
+      actorUid: actor.uid.slice(0, 128),
+      actorEmail: actor.email,
+      actorName: actor.displayName || 'Pengguna',
+      actorRole: actor.role,
+      action: params.action,
+      entityType: params.entityType,
+      entityLabel: (params.entityLabel || params.entityType).trim().slice(0, FIELD_LIMITS.logLabelMax) || 'Data',
+      summary: (params.summary || params.action).trim().slice(0, FIELD_LIMITS.logSummaryMax) || 'Perubahan data',
+      targetCollectionPath: params.targetCollectionPath.slice(0, FIELD_LIMITS.logPathMax),
+      targetDocId: params.targetDocId.slice(0, 128),
+      beforeData: sanitizeAuditSnapshot(params.beforeData),
+      afterData: sanitizeAuditSnapshot(params.afterData),
+      batchItems: cleanBatch,
+      undone: false,
+      undoneBy: '',
+      undoneAt: null,
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    console.warn('Gagal mencatat riwayat perubahan data:', err);
+    return null;
+  }
+}
+
+export async function recordUserLogin(input: {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: StaffRole;
+  provider?: string;
+}): Promise<void> {
+  if (!input.userId || !input.email) return;
+  try {
+    const id = createClientId('lgn');
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const platform =
+      /Android/i.test(ua)
+        ? 'Android'
+        : /iPhone|iPad|iPod/i.test(ua)
+          ? 'iOS'
+          : /Windows/i.test(ua)
+            ? 'Windows'
+            : /Mac/i.test(ua)
+              ? 'macOS'
+              : /Linux/i.test(ua)
+                ? 'Linux'
+                : 'Browser';
+    const browser =
+      /Edg/i.test(ua)
+        ? 'Edge'
+        : /Chrome/i.test(ua)
+          ? 'Chrome'
+          : /Safari/i.test(ua)
+            ? 'Safari'
+            : /Firefox/i.test(ua)
+              ? 'Firefox'
+              : 'Web';
+    const screenInfo =
+      typeof window !== 'undefined' ? ` (${window.innerWidth}x${window.innerHeight})` : '';
+    const deviceInfo = `${platform} · ${browser}${screenInfo}`.slice(0, FIELD_LIMITS.deviceInfoMax);
+
+    await setDoc(doc(db, 'loginLogs', id), {
+      userId: input.userId.slice(0, 128),
+      email: input.email.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax),
+      displayName: (input.displayName || input.email).trim().slice(0, FIELD_LIMITS.displayNameMax),
+      role: input.role,
+      provider: (input.provider || 'google.com').slice(0, FIELD_LIMITS.providerMax),
+      deviceInfo,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Gagal mencatat riwayat login:', err);
+  }
+}
+
+export async function listLoginLogs(isAdminView: boolean, maxRows = 150): Promise<UserLoginLog[]> {
+  const path = 'loginLogs';
+  try {
+    const q = isAdminView
+      ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(maxRows))
+      : query(
+          collection(db, path),
+          where('userId', '==', requireUid()),
+          orderBy('createdAt', 'desc'),
+          limit(maxRows),
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
+  } catch (err) {
+    // Fallback without orderBy if composite index isn't created yet
+    try {
+      const qFallback = isAdminView
+        ? query(collection(db, path), limit(maxRows))
+        : query(collection(db, path), where('userId', '==', requireUid()), limit(maxRows));
+      const snap = await getDocs(qFallback);
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
+      return rows.sort((a, b) => {
+        const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+        const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+        return tb - ta;
+      });
+    } catch {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  }
+}
+
+export async function listChangeLogs(isAdminView: boolean, maxRows = 150): Promise<DataChangeLog[]> {
+  const path = 'changeLogs';
+  try {
+    const q = isAdminView
+      ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(maxRows))
+      : query(
+          collection(db, path),
+          where('actorUid', '==', requireUid()),
+          orderBy('createdAt', 'desc'),
+          limit(maxRows),
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
+  } catch (err) {
+    try {
+      const qFallback = isAdminView
+        ? query(collection(db, path), limit(maxRows))
+        : query(collection(db, path), where('actorUid', '==', requireUid()), limit(maxRows));
+      const snap = await getDocs(qFallback);
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
+      return rows.sort((a, b) => {
+        const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+        const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+        return tb - ta;
+      });
+    } catch {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  }
 }
 
 // ==================== STAFF ACCOUNTS (ADMIN) ====================
@@ -160,17 +412,20 @@ export async function listClasses(
   }
 }
 
-export async function saveSchoolClass(input: {
-  id?: string;
-  name: string;
-  academicYear: string;
-  semester?: AcademicSemester;
-  gradeLevel?: GradeLevel;
-  majorId?: string;
-  majorName?: string;
-  masterClassId?: string;
-  homeroomTeacher: string;
-}): Promise<string> {
+export async function saveSchoolClass(
+  input: {
+    id?: string;
+    name: string;
+    academicYear: string;
+    semester?: AcademicSemester;
+    gradeLevel?: GradeLevel;
+    majorId?: string;
+    majorName?: string;
+    masterClassId?: string;
+    homeroomTeacher: string;
+  },
+  skipAudit = false,
+): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('cls');
   const path = `classes/${id}`;
@@ -188,7 +443,12 @@ export async function saveSchoolClass(input: {
   };
 
   try {
+    let beforeSnapData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeSnapData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
@@ -201,16 +461,48 @@ export async function saveSchoolClass(input: {
         updatedAt: serverTimestamp(),
       });
     }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'schoolClass',
+        entityLabel: `Kelas ${payload.name}`,
+        summary: input.id
+          ? `Memperbarui kelas ${payload.name} (${payload.academicYear})`
+          : `Menambahkan kelas ${payload.name} (${payload.academicYear})`,
+        targetCollectionPath: 'classes',
+        targetDocId: id,
+        beforeData: beforeSnapData,
+        afterData: payload,
+      });
+    }
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteSchoolClass(classId: string): Promise<void> {
+export async function deleteSchoolClass(classId: string, skipAudit = false): Promise<void> {
   const path = `classes/${classId}`;
+  const ref = doc(db, 'classes', classId);
   try {
-    await deleteDoc(doc(db, 'classes', classId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'schoolClass',
+        entityLabel: `Kelas ${String(beforeData.name || classId)}`,
+        summary: `Menghapus kelas ${String(beforeData.name || classId)}`,
+        targetCollectionPath: 'classes',
+        targetDocId: classId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -252,6 +544,7 @@ export async function saveSubject(
     majorName?: string;
     mergedMasterClassIds?: string[];
   },
+  skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('sub');
@@ -280,7 +573,12 @@ export async function saveSubject(
   };
 
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
@@ -294,16 +592,48 @@ export async function saveSubject(
         updatedAt: serverTimestamp(),
       });
     }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'subject',
+        entityLabel: `Mapel ${payload.name}`,
+        summary: input.id
+          ? `Memperbarui mapel ${payload.name} (KKM ${payload.kkm})`
+          : `Menambahkan mapel ${payload.name} (KKM ${payload.kkm})`,
+        targetCollectionPath: `classes/${classId}/subjects`,
+        targetDocId: id,
+        beforeData,
+        afterData: { classId, ...payload },
+      });
+    }
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteSubject(classId: string, subjectId: string): Promise<void> {
+export async function deleteSubject(classId: string, subjectId: string, skipAudit = false): Promise<void> {
   const path = `classes/${classId}/subjects/${subjectId}`;
+  const ref = doc(db, 'classes', classId, 'subjects', subjectId);
   try {
-    await deleteDoc(doc(db, 'classes', classId, 'subjects', subjectId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'subject',
+        entityLabel: `Mapel ${String(beforeData.name || subjectId)}`,
+        summary: `Menghapus mapel ${String(beforeData.name || subjectId)}`,
+        targetCollectionPath: `classes/${classId}/subjects`,
+        targetDocId: subjectId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -337,31 +667,52 @@ export async function saveStudent(
     gender: 'L' | 'P';
     orderIndex: number;
   },
+  skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('stu');
   const path = `classes/${classId}/students/${id}`;
   const ref = doc(db, 'classes', classId, 'students', id);
 
+  const payload = {
+    nis: input.nis.trim().slice(0, FIELD_LIMITS.nisMax),
+    name: input.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
+    gender: input.gender,
+    orderIndex: input.orderIndex,
+  };
+
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, {
-        nis: input.nis.trim().slice(0, FIELD_LIMITS.nisMax),
-        name: input.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
-        gender: input.gender,
-        orderIndex: input.orderIndex,
+        ...payload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         classId,
-        nis: input.nis.trim().slice(0, FIELD_LIMITS.nisMax),
-        name: input.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
-        gender: input.gender,
-        orderIndex: input.orderIndex,
+        ...payload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+    }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'student',
+        entityLabel: `Siswa ${payload.name}`,
+        summary: input.id
+          ? `Memperbarui siswa ${payload.name}`
+          : `Menambahkan siswa ${payload.name}`,
+        targetCollectionPath: `classes/${classId}/students`,
+        targetDocId: id,
+        beforeData,
+        afterData: { classId, ...payload },
       });
     }
     return id;
@@ -374,35 +725,78 @@ export async function bulkImportStudents(
   classId: string,
   rows: { nis: string; name: string; gender: 'L' | 'P' }[],
   startOrderIndex: number,
+  skipAudit = false,
 ): Promise<void> {
   const uid = requireUid();
   const path = `classes/${classId}/students`;
   try {
     const batch = writeBatch(db);
-    rows.slice(0, 100).forEach((row, idx) => {
+    const batchItems: DataChangeBatchItem[] = [];
+    const targetRows = rows.slice(0, 100);
+    targetRows.forEach((row, idx) => {
       const id = createClientId('stu');
       const ref = doc(db, 'classes', classId, 'students', id);
-      batch.set(ref, {
+      const itemData = {
         classId,
         nis: row.nis.trim().slice(0, FIELD_LIMITS.nisMax),
         name: row.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
         gender: row.gender,
         orderIndex: startOrderIndex + idx,
+      };
+      batch.set(ref, {
+        ...itemData,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      batchItems.push({
+        collectionPath: path,
+        docId: id,
+        beforeData: null,
+        afterData: itemData,
+      });
     });
     await batch.commit();
+    if (!skipAudit && batchItems.length > 0) {
+      await recordDataChange({
+        action: 'batch',
+        entityType: 'student',
+        entityLabel: `Impor ${batchItems.length} Siswa`,
+        summary: `Mengimpor ${batchItems.length} siswa secara massal`,
+        targetCollectionPath: path,
+        targetDocId: '',
+        beforeData: null,
+        afterData: null,
+        batchItems,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
-export async function deleteStudent(classId: string, studentId: string): Promise<void> {
+export async function deleteStudent(classId: string, studentId: string, skipAudit = false): Promise<void> {
   const path = `classes/${classId}/students/${studentId}`;
+  const ref = doc(db, 'classes', classId, 'students', studentId);
   try {
-    await deleteDoc(doc(db, 'classes', classId, 'students', studentId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'student',
+        entityLabel: `Siswa ${String(beforeData.name || studentId)}`,
+        summary: `Menghapus siswa ${String(beforeData.name || studentId)}`,
+        targetCollectionPath: `classes/${classId}/students`,
+        targetDocId: studentId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -432,30 +826,52 @@ export async function saveChapter(
   classId: string,
   subjectId: string,
   input: { id?: string; title: string; learningObjective: string; orderIndex: number },
+  skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('bab');
   const path = `classes/${classId}/subjects/${subjectId}/chapters/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'chapters', id);
 
+  const payload = {
+    title: input.title.trim().slice(0, FIELD_LIMITS.chapterTitleMax),
+    learningObjective: input.learningObjective.trim().slice(0, FIELD_LIMITS.learningObjectiveMax),
+    orderIndex: input.orderIndex,
+  };
+
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, {
-        title: input.title.trim().slice(0, FIELD_LIMITS.chapterTitleMax),
-        learningObjective: input.learningObjective.trim().slice(0, FIELD_LIMITS.learningObjectiveMax),
-        orderIndex: input.orderIndex,
+        ...payload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         classId,
         subjectId,
-        title: input.title.trim().slice(0, FIELD_LIMITS.chapterTitleMax),
-        learningObjective: input.learningObjective.trim().slice(0, FIELD_LIMITS.learningObjectiveMax),
-        orderIndex: input.orderIndex,
+        ...payload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+    }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'chapter',
+        entityLabel: `BAB ${payload.title}`,
+        summary: input.id
+          ? `Memperbarui BAB "${payload.title}"`
+          : `Menambahkan BAB "${payload.title}"`,
+        targetCollectionPath: `classes/${classId}/subjects/${subjectId}/chapters`,
+        targetDocId: id,
+        beforeData,
+        afterData: { classId, subjectId, ...payload },
       });
     }
     return id;
@@ -468,10 +884,29 @@ export async function deleteChapter(
   classId: string,
   subjectId: string,
   chapterId: string,
+  skipAudit = false,
 ): Promise<void> {
   const path = `classes/${classId}/subjects/${subjectId}/chapters/${chapterId}`;
+  const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'chapters', chapterId);
   try {
-    await deleteDoc(doc(db, 'classes', classId, 'subjects', subjectId, 'chapters', chapterId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'chapter',
+        entityLabel: `BAB ${String(beforeData.title || chapterId)}`,
+        summary: `Menghapus BAB "${String(beforeData.title || chapterId)}"`,
+        targetCollectionPath: `classes/${classId}/subjects/${subjectId}/chapters`,
+        targetDocId: chapterId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -515,6 +950,7 @@ export async function saveActivity(
     hasPhoto: boolean;
     orderIndex: number;
   },
+  skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('act');
@@ -524,35 +960,34 @@ export async function saveActivity(
 
   try {
     const hasPhotoFinal = Boolean(input.docPhotoDataUrl && input.docPhotoDataUrl.length > 0) || input.hasPhoto;
+    const actPayload = {
+      chapterId: input.chapterId,
+      category: input.category,
+      title: input.title.trim().slice(0, FIELD_LIMITS.activityTitleMax),
+      date: input.date,
+      dayName: input.dayName.trim().slice(0, 20),
+      activityType: input.activityType,
+      customTypeLabel: input.customTypeLabel.trim().slice(0, FIELD_LIMITS.customTypeMax),
+      docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextBriefMax),
+      hasPhoto: hasPhotoFinal,
+      orderIndex: input.orderIndex,
+    };
 
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(actRef);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(actRef, {
-        chapterId: input.chapterId,
-        category: input.category,
-        title: input.title.trim().slice(0, FIELD_LIMITS.activityTitleMax),
-        date: input.date,
-        dayName: input.dayName.trim().slice(0, 20),
-        activityType: input.activityType,
-        customTypeLabel: input.customTypeLabel.trim().slice(0, FIELD_LIMITS.customTypeMax),
-        docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextBriefMax),
-        hasPhoto: hasPhotoFinal,
-        orderIndex: input.orderIndex,
+        ...actPayload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(actRef, {
         classId,
         subjectId,
-        chapterId: input.chapterId,
-        category: input.category,
-        title: input.title.trim().slice(0, FIELD_LIMITS.activityTitleMax),
-        date: input.date,
-        dayName: input.dayName.trim().slice(0, 20),
-        activityType: input.activityType,
-        customTypeLabel: input.customTypeLabel.trim().slice(0, FIELD_LIMITS.customTypeMax),
-        docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextBriefMax),
-        hasPhoto: hasPhotoFinal,
-        orderIndex: input.orderIndex,
+        ...actPayload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -583,6 +1018,21 @@ export async function saveActivity(
       }
     }
 
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'activity',
+        entityLabel: `Aktivitas ${actPayload.title}`,
+        summary: input.id
+          ? `Memperbarui aktivitas "${actPayload.title}" (${actPayload.activityType})`
+          : `Menambahkan aktivitas "${actPayload.title}" (${actPayload.activityType})`,
+        targetCollectionPath: `classes/${classId}/subjects/${subjectId}/activities`,
+        targetDocId: id,
+        beforeData,
+        afterData: { classId, subjectId, ...actPayload },
+      });
+    }
+
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -608,10 +1058,29 @@ export async function deleteActivity(
   classId: string,
   subjectId: string,
   activityId: string,
+  skipAudit = false,
 ): Promise<void> {
   const path = `classes/${classId}/subjects/${subjectId}/activities/${activityId}`;
+  const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'activities', activityId);
   try {
-    await deleteDoc(doc(db, 'classes', classId, 'subjects', subjectId, 'activities', activityId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'activity',
+        entityLabel: `Aktivitas ${String(beforeData.title || activityId)}`,
+        summary: `Menghapus aktivitas "${String(beforeData.title || activityId)}"`,
+        targetCollectionPath: `classes/${classId}/subjects/${subjectId}/activities`,
+        targetDocId: activityId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -645,17 +1114,31 @@ export async function saveStudentGradesBatch(
   classId: string,
   subjectId: string,
   updates: { studentId: string; scores: Record<string, number | null>; exists: boolean }[],
+  skipAudit = false,
 ): Promise<void> {
   if (updates.length === 0) return;
   const uid = requireUid();
   const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
 
   try {
+    const beforeSnapshots = !skipAudit
+      ? await Promise.all(
+          updates.map(async (item) => {
+            if (!item.exists) return null;
+            const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'studentGrades', item.studentId);
+            const snap = await getDoc(ref);
+            return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+          }),
+        )
+      : [];
+
+    const batchItems: DataChangeBatchItem[] = [];
     const CHUNK_SIZE = 400;
     for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
       const chunk = updates.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(db);
-      chunk.forEach((item) => {
+      chunk.forEach((item, localIdx) => {
+        const globalIdx = i + localIdx;
         const ref = doc(
           db,
           'classes',
@@ -687,8 +1170,35 @@ export async function saveStudentGradesBatch(
             updatedAt: serverTimestamp(),
           });
         }
+
+        if (!skipAudit) {
+          batchItems.push({
+            collectionPath: path,
+            docId: item.studentId,
+            beforeData: beforeSnapshots[globalIdx] || null,
+            afterData: {
+              studentId: item.studentId,
+              scores: cleanScores,
+              updatedBy: uid,
+            },
+          });
+        }
       });
       await batch.commit();
+    }
+
+    if (!skipAudit && batchItems.length > 0) {
+      await recordDataChange({
+        action: 'batch',
+        entityType: 'studentGrades',
+        entityLabel: `Nilai ${batchItems.length} Siswa`,
+        summary: `Menyimpan perubahan nilai untuk ${batchItems.length} siswa`,
+        targetCollectionPath: path,
+        targetDocId: '',
+        beforeData: null,
+        afterData: null,
+        batchItems,
+      });
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -732,34 +1242,54 @@ export async function saveAttendanceSession(
     topic: string;
     records: Record<string, AttendanceStatus>;
   },
+  skipAudit = false,
 ): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('att');
   const path = `classes/${classId}/subjects/${subjectId}/attendanceSessions/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions', id);
 
+  const payload = {
+    meetingNumber: input.meetingNumber,
+    date: input.date,
+    dayName: input.dayName.trim().slice(0, 20),
+    topic: input.topic.trim().slice(0, FIELD_LIMITS.topicMax),
+    records: input.records,
+  };
+
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, {
-        meetingNumber: input.meetingNumber,
-        date: input.date,
-        dayName: input.dayName.trim().slice(0, 20),
-        topic: input.topic.trim().slice(0, FIELD_LIMITS.topicMax),
-        records: input.records,
+        ...payload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         classId,
         subjectId,
-        meetingNumber: input.meetingNumber,
-        date: input.date,
-        dayName: input.dayName.trim().slice(0, 20),
-        topic: input.topic.trim().slice(0, FIELD_LIMITS.topicMax),
-        records: input.records,
+        ...payload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+    }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'attendanceSession',
+        entityLabel: `Pertemuan ${payload.meetingNumber} (${payload.date})`,
+        summary: input.id
+          ? `Memperbarui sesi kehadiran P${payload.meetingNumber} tanggal ${payload.date}`
+          : `Mencatat sesi kehadiran P${payload.meetingNumber} tanggal ${payload.date}`,
+        targetCollectionPath: `classes/${classId}/subjects/${subjectId}/attendanceSessions`,
+        targetDocId: id,
+        beforeData,
+        afterData: { classId, subjectId, ...payload },
       });
     }
     return id;
@@ -772,10 +1302,29 @@ export async function deleteAttendanceSession(
   classId: string,
   subjectId: string,
   sessionId: string,
+  skipAudit = false,
 ): Promise<void> {
   const path = `classes/${classId}/subjects/${subjectId}/attendanceSessions/${sessionId}`;
+  const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions', sessionId);
   try {
-    await deleteDoc(doc(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions', sessionId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'attendanceSession',
+        entityLabel: `Pertemuan ${String(beforeData.meetingNumber || '')} (${String(beforeData.date || '')})`,
+        summary: `Menghapus sesi kehadiran P${String(beforeData.meetingNumber || '')} tanggal ${String(beforeData.date || '')}`,
+        targetCollectionPath: `classes/${classId}/subjects/${subjectId}/attendanceSessions`,
+        targetDocId: sessionId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1024,12 +1573,15 @@ export async function listMasterMajors(isAdminUser: boolean): Promise<MasterMajo
   }
 }
 
-export async function saveMasterMajor(input: {
-  id?: string;
-  name: string;
-  code: string;
-  active?: boolean;
-}): Promise<string> {
+export async function saveMasterMajor(
+  input: {
+    id?: string;
+    name: string;
+    code: string;
+    active?: boolean;
+  },
+  skipAudit = false,
+): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('maj');
   const path = `masterMajors/${id}`;
@@ -1042,7 +1594,12 @@ export async function saveMasterMajor(input: {
   };
 
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1052,16 +1609,48 @@ export async function saveMasterMajor(input: {
         updatedAt: serverTimestamp(),
       });
     }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'masterMajor',
+        entityLabel: `Jurusan ${payload.code || payload.name}`,
+        summary: input.id
+          ? `Memperbarui jurusan induk ${payload.name} (${payload.code})`
+          : `Menambahkan jurusan induk ${payload.name} (${payload.code})`,
+        targetCollectionPath: 'masterMajors',
+        targetDocId: id,
+        beforeData,
+        afterData: payload,
+      });
+    }
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteMasterMajor(majorId: string): Promise<void> {
+export async function deleteMasterMajor(majorId: string, skipAudit = false): Promise<void> {
   const path = `masterMajors/${majorId}`;
+  const ref = doc(db, 'masterMajors', majorId);
   try {
-    await deleteDoc(doc(db, 'masterMajors', majorId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'masterMajor',
+        entityLabel: `Jurusan ${String(beforeData.name || majorId)}`,
+        summary: `Menghapus jurusan induk ${String(beforeData.name || majorId)}`,
+        targetCollectionPath: 'masterMajors',
+        targetDocId: majorId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1082,13 +1671,16 @@ export async function listMasterSubjects(isAdminUser: boolean): Promise<MasterSu
   }
 }
 
-export async function saveMasterSubject(input: {
-  id?: string;
-  name: string;
-  isVocationalB5: boolean;
-  defaultKkm: number;
-  active?: boolean;
-}): Promise<string> {
+export async function saveMasterSubject(
+  input: {
+    id?: string;
+    name: string;
+    isVocationalB5: boolean;
+    defaultKkm: number;
+    active?: boolean;
+  },
+  skipAudit = false,
+): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('msub');
   const path = `masterSubjects/${id}`;
@@ -1102,7 +1694,12 @@ export async function saveMasterSubject(input: {
   };
 
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1112,16 +1709,48 @@ export async function saveMasterSubject(input: {
         updatedAt: serverTimestamp(),
       });
     }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'masterSubject',
+        entityLabel: `Mapel Induk ${payload.name}`,
+        summary: input.id
+          ? `Memperbarui mapel induk ${payload.name} (KKM ${payload.defaultKkm})`
+          : `Menambahkan mapel induk ${payload.name} (KKM ${payload.defaultKkm})`,
+        targetCollectionPath: 'masterSubjects',
+        targetDocId: id,
+        beforeData,
+        afterData: payload,
+      });
+    }
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteMasterSubject(subjectId: string): Promise<void> {
+export async function deleteMasterSubject(subjectId: string, skipAudit = false): Promise<void> {
   const path = `masterSubjects/${subjectId}`;
+  const ref = doc(db, 'masterSubjects', subjectId);
   try {
-    await deleteDoc(doc(db, 'masterSubjects', subjectId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'masterSubject',
+        entityLabel: `Mapel Induk ${String(beforeData.name || subjectId)}`,
+        summary: `Menghapus mapel induk ${String(beforeData.name || subjectId)}`,
+        targetCollectionPath: 'masterSubjects',
+        targetDocId: subjectId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1147,15 +1776,18 @@ export async function listMasterClasses(isAdminUser: boolean): Promise<MasterCla
   }
 }
 
-export async function saveMasterClass(input: {
-  id?: string;
-  name: string;
-  gradeLevel: GradeLevel;
-  majorId: string;
-  majorName: string;
-  homeroomTeacher: string;
-  active?: boolean;
-}): Promise<string> {
+export async function saveMasterClass(
+  input: {
+    id?: string;
+    name: string;
+    gradeLevel: GradeLevel;
+    majorId: string;
+    majorName: string;
+    homeroomTeacher: string;
+    active?: boolean;
+  },
+  skipAudit = false,
+): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('mcls');
   const path = `masterClasses/${id}`;
@@ -1171,7 +1803,12 @@ export async function saveMasterClass(input: {
   };
 
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1181,16 +1818,48 @@ export async function saveMasterClass(input: {
         updatedAt: serverTimestamp(),
       });
     }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'masterClass',
+        entityLabel: `Kelas Induk ${payload.name}`,
+        summary: input.id
+          ? `Memperbarui kelas induk ${payload.name}`
+          : `Menambahkan kelas induk ${payload.name}`,
+        targetCollectionPath: 'masterClasses',
+        targetDocId: id,
+        beforeData,
+        afterData: payload,
+      });
+    }
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteMasterClass(classId: string): Promise<void> {
+export async function deleteMasterClass(classId: string, skipAudit = false): Promise<void> {
   const path = `masterClasses/${classId}`;
+  const ref = doc(db, 'masterClasses', classId);
   try {
-    await deleteDoc(doc(db, 'masterClasses', classId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'masterClass',
+        entityLabel: `Kelas Induk ${String(beforeData.name || classId)}`,
+        summary: `Menghapus kelas induk ${String(beforeData.name || classId)}`,
+        targetCollectionPath: 'masterClasses',
+        targetDocId: classId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1211,18 +1880,21 @@ export async function listMasterStudents(isAdminUser: boolean): Promise<MasterSt
   }
 }
 
-export async function saveMasterStudent(input: {
-  id?: string;
-  masterClassId: string;
-  gradeLevel: GradeLevel;
-  majorId: string;
-  majorName: string;
-  nis: string;
-  name: string;
-  gender: 'L' | 'P';
-  orderIndex: number;
-  active?: boolean;
-}): Promise<string> {
+export async function saveMasterStudent(
+  input: {
+    id?: string;
+    masterClassId: string;
+    gradeLevel: GradeLevel;
+    majorId: string;
+    majorName: string;
+    nis: string;
+    name: string;
+    gender: 'L' | 'P';
+    orderIndex: number;
+    active?: boolean;
+  },
+  skipAudit = false,
+): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('mstu');
   const path = `masterStudents/${id}`;
@@ -1241,7 +1913,12 @@ export async function saveMasterStudent(input: {
   };
 
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1249,6 +1926,20 @@ export async function saveMasterStudent(input: {
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+    }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'masterStudent',
+        entityLabel: `Siswa Induk ${payload.name}`,
+        summary: input.id
+          ? `Memperbarui siswa induk ${payload.name}`
+          : `Menambahkan siswa induk ${payload.name}`,
+        targetCollectionPath: 'masterStudents',
+        targetDocId: id,
+        beforeData,
+        afterData: payload,
       });
     }
     return id;
@@ -1266,15 +1957,17 @@ export async function bulkImportMasterStudents(
   },
   rows: { nis: string; name: string; gender: 'L' | 'P' }[],
   startOrderIndex: number,
+  skipAudit = false,
 ): Promise<void> {
   const uid = requireUid();
   const path = 'masterStudents';
   try {
     const batch = writeBatch(db);
+    const batchItems: DataChangeBatchItem[] = [];
     rows.slice(0, 150).forEach((row, idx) => {
       const id = createClientId('mstu');
       const ref = doc(db, 'masterStudents', id);
-      batch.set(ref, {
+      const itemData = {
         masterClassId: input.masterClassId.trim().slice(0, 128),
         gradeLevel: input.gradeLevel,
         majorId: (input.majorId || '').trim().slice(0, 128),
@@ -1284,21 +1977,61 @@ export async function bulkImportMasterStudents(
         gender: row.gender,
         orderIndex: startOrderIndex + idx,
         active: true,
+      };
+      batch.set(ref, {
+        ...itemData,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      batchItems.push({
+        collectionPath: 'masterStudents',
+        docId: id,
+        beforeData: null,
+        afterData: itemData,
+      });
     });
     await batch.commit();
+    if (!skipAudit && batchItems.length > 0) {
+      await recordDataChange({
+        action: 'batch',
+        entityType: 'masterStudent',
+        entityLabel: `Impor ${batchItems.length} Siswa Induk`,
+        summary: `Mengimpor ${batchItems.length} siswa induk ke kelas ${input.majorName || input.gradeLevel}`,
+        targetCollectionPath: 'masterStudents',
+        targetDocId: '',
+        beforeData: null,
+        afterData: null,
+        batchItems,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
-export async function deleteMasterStudent(studentId: string): Promise<void> {
+export async function deleteMasterStudent(studentId: string, skipAudit = false): Promise<void> {
   const path = `masterStudents/${studentId}`;
+  const ref = doc(db, 'masterStudents', studentId);
   try {
-    await deleteDoc(doc(db, 'masterStudents', studentId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'masterStudent',
+        entityLabel: `Siswa Induk ${String(beforeData.name || studentId)}`,
+        summary: `Menghapus siswa induk ${String(beforeData.name || studentId)}`,
+        targetCollectionPath: 'masterStudents',
+        targetDocId: studentId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1327,17 +2060,20 @@ export async function listMasterMergeRules(
   }
 }
 
-export async function saveMasterMergeRule(input: {
-  id?: string;
-  targetMasterClassId: string;
-  targetMasterClassName: string;
-  masterSubjectId: string;
-  masterSubjectName: string;
-  sourceMasterClassIds: string[];
-  sourceMajorIds: string[];
-  applyToSourceClasses: boolean;
-  active?: boolean;
-}): Promise<string> {
+export async function saveMasterMergeRule(
+  input: {
+    id?: string;
+    targetMasterClassId: string;
+    targetMasterClassName: string;
+    masterSubjectId: string;
+    masterSubjectName: string;
+    sourceMasterClassIds: string[];
+    sourceMajorIds: string[];
+    applyToSourceClasses: boolean;
+    active?: boolean;
+  },
+  skipAudit = false,
+): Promise<string> {
   const uid = requireUid();
   const id = input.id || createClientId('mrg');
   const path = `masterStudentMergeRules/${id}`;
@@ -1362,7 +2098,12 @@ export async function saveMasterMergeRule(input: {
   };
 
   try {
+    let beforeData: Record<string, unknown> | null = null;
     if (input.id) {
+      if (!skipAudit) {
+        const snap = await getDoc(ref);
+        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
     } else {
       await setDoc(ref, {
@@ -1372,16 +2113,48 @@ export async function saveMasterMergeRule(input: {
         updatedAt: serverTimestamp(),
       });
     }
+    if (!skipAudit) {
+      await recordDataChange({
+        action: input.id ? 'update' : 'create',
+        entityType: 'masterMergeRule',
+        entityLabel: `Aturan Gabung ${payload.targetMasterClassName} - ${payload.masterSubjectName}`,
+        summary: input.id
+          ? `Memperbarui aturan gabung siswa ${payload.targetMasterClassName} (${payload.masterSubjectName})`
+          : `Menambahkan aturan gabung siswa ${payload.targetMasterClassName} (${payload.masterSubjectName})`,
+        targetCollectionPath: 'masterStudentMergeRules',
+        targetDocId: id,
+        beforeData,
+        afterData: payload,
+      });
+    }
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
-export async function deleteMasterMergeRule(ruleId: string): Promise<void> {
+export async function deleteMasterMergeRule(ruleId: string, skipAudit = false): Promise<void> {
   const path = `masterStudentMergeRules/${ruleId}`;
+  const ref = doc(db, 'masterStudentMergeRules', ruleId);
   try {
-    await deleteDoc(doc(db, 'masterStudentMergeRules', ruleId));
+    let beforeData: Record<string, unknown> | null = null;
+    if (!skipAudit) {
+      const snap = await getDoc(ref);
+      beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+    }
+    await deleteDoc(ref);
+    if (!skipAudit && beforeData) {
+      await recordDataChange({
+        action: 'delete',
+        entityType: 'masterMergeRule',
+        entityLabel: `Aturan Gabung ${String(beforeData.targetMasterClassName || ruleId)}`,
+        summary: `Menghapus aturan gabung siswa ${String(beforeData.targetMasterClassName || ruleId)}`,
+        targetCollectionPath: 'masterStudentMergeRules',
+        targetDocId: ruleId,
+        beforeData,
+        afterData: null,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1767,38 +2540,45 @@ export async function mergeGradeXMajorSubjects(params: {
   );
   const combinedMajorName = majorLabels.join(', ').slice(0, FIELD_LIMITS.majorNameMax);
 
-  await saveSubject(target.classObj.id, {
-    id: target.subject.id,
-    name: target.subject.name,
-    teacherEmail: target.subject.teacherEmail,
-    teacherName: target.subject.teacherName,
-    kkm: target.subject.kkm,
-    masterSubjectId: target.subject.masterSubjectId,
-    isVocationalB5: target.subject.isVocationalB5,
-    majorId: '',
-    majorName: combinedMajorName,
-    mergedMasterClassIds: allMergedMasterIds,
-  });
+  await saveSubject(
+    target.classObj.id,
+    {
+      id: target.subject.id,
+      name: target.subject.name,
+      teacherEmail: target.subject.teacherEmail,
+      teacherName: target.subject.teacherName,
+      kkm: target.subject.kkm,
+      masterSubjectId: target.subject.masterSubjectId,
+      isVocationalB5: target.subject.isVocationalB5,
+      majorId: '',
+      majorName: combinedMajorName,
+      mergedMasterClassIds: allMergedMasterIds,
+    },
+    true,
+  );
 
-  await saveSchoolClass({
-    id: target.classObj.id,
-    name: targetClassName.trim() || target.classObj.name,
-    academicYear: target.classObj.academicYear,
-    semester: target.classObj.semester,
-    gradeLevel: target.classObj.gradeLevel || 'X',
-    majorId: target.classObj.majorId || '',
-    majorName: combinedMajorName || target.classObj.majorName || '',
-    masterClassId: target.classObj.masterClassId || '',
-    homeroomTeacher: target.classObj.homeroomTeacher || '',
-  });
+  await saveSchoolClass(
+    {
+      id: target.classObj.id,
+      name: targetClassName.trim() || target.classObj.name,
+      academicYear: target.classObj.academicYear,
+      semester: target.classObj.semester,
+      gradeLevel: target.classObj.gradeLevel || 'X',
+      majorId: target.classObj.majorId || '',
+      majorName: combinedMajorName || target.classObj.majorName || '',
+      masterClassId: target.classObj.masterClassId || '',
+      homeroomTeacher: target.classObj.homeroomTeacher || '',
+    },
+    true,
+  );
 
   // 7. Optionally remove merged source subjects (and empty source classes)
   if (removeSourceSubjects) {
     for (const src of sourceDataList) {
-      await deleteSubject(src.entry.classObj.id, src.entry.subject.id);
+      await deleteSubject(src.entry.classObj.id, src.entry.subject.id, true);
       const remainingSubjects = await listSubjects(src.entry.classObj.id, isAdminUser);
       if (remainingSubjects.length === 0) {
-        await deleteSchoolClass(src.entry.classObj.id);
+        await deleteSchoolClass(src.entry.classObj.id, true);
       }
     }
   }
@@ -1813,56 +2593,10 @@ export async function mergeGradeXMajorSubjects(params: {
   };
 }
 
-// ==================== CLASS CHANGE SYNC & DATA RECOVERY ====================
+// ==================== CLASS CHANGE SYNC, PROMOTION & UNDO ====================
 
-function normalizeRecoveryText(val?: string | null): string {
+function normalizeTextMatch(val?: string | null): string {
   return (val || '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function normalizeRecoveryAlphaNum(val?: string | null): string {
-  return normalizeRecoveryText(val)
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export interface RecoveryStudentMeta {
-  id: string;
-  nis: string;
-  name: string;
-  gender?: 'L' | 'P';
-  orderIndex?: number;
-  sourceLabel: string;
-}
-
-export function findAutoMatchedStudentId(
-  meta: Pick<RecoveryStudentMeta, 'id' | 'nis' | 'name'> | undefined,
-  currentStudents: Student[],
-): string {
-  if (!meta) return '';
-  if (currentStudents.some((s) => s.id === meta.id)) return meta.id;
-
-  const normNis = normalizeRecoveryText(meta.nis);
-  if (normNis) {
-    const byNis = currentStudents.find((s) => normalizeRecoveryText(s.nis) === normNis);
-    if (byNis) return byNis.id;
-  }
-
-  const normName = normalizeRecoveryText(meta.name);
-  if (normName) {
-    const byName = currentStudents.find((s) => normalizeRecoveryText(s.name) === normName);
-    if (byName) return byName.id;
-  }
-
-  const alphaName = normalizeRecoveryAlphaNum(meta.name);
-  if (alphaName) {
-    const byAlpha = currentStudents.find(
-      (s) => normalizeRecoveryAlphaNum(s.name) === alphaName,
-    );
-    if (byAlpha) return byAlpha.id;
-  }
-
-  return '';
 }
 
 export async function syncMasterClassDependents(params: {
@@ -1924,7 +2658,7 @@ export async function syncMasterClassDependents(params: {
     let chunkWrites = 0;
     chunk.forEach((cls) => {
       const shouldSyncName =
-        previousName && normalizeRecoveryText(cls.name) === normalizeRecoveryText(previousName);
+        previousName && normalizeTextMatch(cls.name) === normalizeTextMatch(previousName);
       const nextName = shouldSyncName ? name.trim().slice(0, FIELD_LIMITS.classNameMax) : cls.name;
       if (
         cls.name !== nextName ||
@@ -1951,649 +2685,219 @@ export async function syncMasterClassDependents(params: {
   return { updatedStudents, updatedClasses };
 }
 
-export interface OrphanedStudentRecoveryItem {
-  subjectId: string;
-  subjectName: string;
-  oldStudentId: string;
-  knownNis: string;
-  knownName: string;
-  knownOrderIndex: number | null;
-  sourceLabel: string;
-  scoreCount: number;
-  gradePreview: string;
-  attendanceCount: number;
-  attendancePreview: string;
-  suggestedTargetStudentId: string;
-}
+export async function promoteMasterStudents(params: {
+  masterClasses: MasterClass[];
+  masterStudents: MasterStudent[];
+  mappings: StudentPromotionMapping[];
+}): Promise<{ movedCount: number; graduatedCount: number }> {
+  requireUid();
+  const { masterClasses, masterStudents, mappings } = params;
+  const classMap = new Map<string, MasterClass>();
+  masterClasses.forEach((mc) => classMap.set(mc.id, mc));
 
-export interface CrossClassRecoveryCandidate {
-  classId: string;
-  className: string;
-  academicYear: string;
-  semester?: AcademicSemester;
-  masterClassId?: string;
-  subjectCount: number;
-  subjectNames: string[];
-  gradeRecordCount: number;
-  attendanceSessionCount: number;
-}
-
-export interface ClassRecoveryScanResult {
-  legacyStudentsCount: number;
-  scannedSubjectsCount: number;
-  orphanedItems: OrphanedStudentRecoveryItem[];
-  crossClassCandidates: CrossClassRecoveryCandidate[];
-}
-
-export async function scanClassRecoveryData(params: {
-  classId: string;
-  currentStudents: Student[];
-  isAdminUser: boolean;
-  allMasterStudents: MasterStudent[];
-  allClasses: SchoolClass[];
-}): Promise<ClassRecoveryScanResult> {
-  const { classId, currentStudents, allMasterStudents, allClasses } = params;
-  const uid = requireUid();
-  const currentIdSet = new Set(currentStudents.map((s) => s.id));
-
-  const [legacyStudents, ownClassSubjects] = await Promise.all([
-    listStudents(classId),
-    listSubjects(classId, false),
-  ]);
-  const classSubjects = ownClassSubjects.filter((s) => s.createdBy === uid);
-
-  const metaById = new Map<string, RecoveryStudentMeta>();
-  allMasterStudents.forEach((ms) => {
-    metaById.set(ms.id, {
-      id: ms.id,
-      nis: ms.nis || '',
-      name: ms.name || '',
-      gender: ms.gender,
-      orderIndex: ms.orderIndex,
-      sourceLabel: ms.active === false ? 'Data Induk (Nonaktif)' : 'Data Induk',
-    });
-  });
-  legacyStudents.forEach((ls) => {
-    metaById.set(ls.id, {
-      id: ls.id,
-      nis: ls.nis || '',
-      name: ls.name || '',
-      gender: ls.gender,
-      orderIndex: ls.orderIndex,
-      sourceLabel: 'Daftar Siswa Lama Kelas',
-    });
-  });
-
-  const orphanedItems: OrphanedStudentRecoveryItem[] = [];
-
-  for (const sub of classSubjects) {
-    const [activities, grades, sessions] = await Promise.all([
-      listActivities(classId, sub.id),
-      listStudentGrades(classId, sub.id),
-      listAttendanceSessions(classId, sub.id),
-    ]);
-
-    const activityTitleMap: Record<string, string> = {};
-    activities.forEach((act) => {
-      activityTitleMap[act.id] = act.title;
-    });
-
-    const orphanedIds = new Set<string>();
-    Object.entries(grades).forEach(([stuId, scores]) => {
-      if (currentIdSet.has(stuId)) return;
-      const hasAnyScore = Object.values(scores || {}).some(
-        (v) => typeof v === 'number' && !Number.isNaN(v),
-      );
-      if (hasAnyScore) orphanedIds.add(stuId);
-    });
-    sessions.forEach((sess) => {
-      Object.keys(sess.records || {}).forEach((stuId) => {
-        if (!currentIdSet.has(stuId) && sess.records[stuId]) {
-          orphanedIds.add(stuId);
-        }
-      });
-    });
-
-    orphanedIds.forEach((oldStuId) => {
-      const stuScores = grades[oldStuId] || {};
-      const validScoreEntries = Object.entries(stuScores).filter(
-        ([, val]) => typeof val === 'number' && !Number.isNaN(val),
-      );
-      const gradePreview = validScoreEntries
-        .slice(0, 4)
-        .map(([actId, val]) => `${activityTitleMap[actId] || 'Aktivitas'}: ${val}`)
-        .join(', ');
-
-      let h = 0;
-      let iCount = 0;
-      let sCount = 0;
-      let aCount = 0;
-      let bCount = 0;
-      sessions.forEach((sess) => {
-        const st = sess.records?.[oldStuId];
-        if (st === 'H') h += 1;
-        else if (st === 'I') iCount += 1;
-        else if (st === 'S') sCount += 1;
-        else if (st === 'A') aCount += 1;
-        else if (st === 'B') bCount += 1;
-      });
-      const attendanceCount = h + iCount + sCount + aCount + bCount;
-      const attendancePreview =
-        attendanceCount > 0
-          ? `${attendanceCount} pertemuan (H:${h}, S:${sCount}, I:${iCount}, A:${aCount}${bCount ? `, B:${bCount}` : ''})`
-          : '-';
-
-      const meta = metaById.get(oldStuId);
-      const suggestedTargetStudentId = findAutoMatchedStudentId(meta, currentStudents);
-
-      orphanedItems.push({
-        subjectId: sub.id,
-        subjectName: sub.name,
-        oldStudentId: oldStuId,
-        knownNis: meta?.nis || '',
-        knownName: meta?.name || '',
-        knownOrderIndex: typeof meta?.orderIndex === 'number' ? meta.orderIndex : null,
-        sourceLabel: meta?.sourceLabel || 'ID Lama Terputus',
-        scoreCount: validScoreEntries.length,
-        gradePreview: gradePreview || '-',
-        attendanceCount,
-        attendancePreview,
-        suggestedTargetStudentId,
-      });
-    });
-  }
-
-  orphanedItems.sort(
-    (a, b) =>
-      a.subjectName.localeCompare(b.subjectName, 'id') ||
-      (a.knownOrderIndex ?? 9999) - (b.knownOrderIndex ?? 9999) ||
-      (a.knownName || a.oldStudentId).localeCompare(b.knownName || b.oldStudentId, 'id'),
-  );
-
-  // Scan only other classes owned by the current user (never touch another teacher's data)
-  const otherClasses = allClasses.filter((c) => c.id !== classId && c.createdBy === uid);
-  const crossClassCandidates: CrossClassRecoveryCandidate[] = [];
-
-  for (const other of otherClasses.slice(0, 20)) {
-    try {
-      const otherSubs = (await listSubjects(other.id, false)).filter((s) => s.createdBy === uid);
-      if (otherSubs.length === 0) continue;
-      let gradeRecordCount = 0;
-      let attendanceSessionCount = 0;
-      for (const s of otherSubs.slice(0, 12)) {
-        const [g, sess] = await Promise.all([
-          listStudentGrades(other.id, s.id),
-          listAttendanceSessions(other.id, s.id),
-        ]);
-        gradeRecordCount += Object.keys(g).length;
-        attendanceSessionCount += sess.length;
-      }
-      if (gradeRecordCount > 0 || attendanceSessionCount > 0 || otherSubs.length > 0) {
-        crossClassCandidates.push({
-          classId: other.id,
-          className: other.name,
-          academicYear: other.academicYear,
-          semester: other.semester,
-          masterClassId: other.masterClassId,
-          subjectCount: otherSubs.length,
-          subjectNames: otherSubs.map((s) => s.name),
-          gradeRecordCount,
-          attendanceSessionCount,
-        });
-      }
-    } catch {
-      // skip inaccessible classes
+  const mappingBySource = new Map<string, StudentPromotionMapping>();
+  mappings.forEach((m) => {
+    if (m.action !== 'keep') {
+      mappingBySource.set(m.sourceMasterClassId, m);
     }
-  }
+  });
 
-  return {
-    legacyStudentsCount: legacyStudents.length,
-    scannedSubjectsCount: classSubjects.length,
-    orphanedItems,
-    crossClassCandidates,
-  };
-}
-
-export async function applyOrphanedRecoveryMapping(params: {
-  classId: string;
-  mappings: Array<{
-    subjectId: string;
-    oldStudentId: string;
-    targetStudentId: string;
-  }>;
-  cleanOldAttendanceKeys?: boolean;
-}): Promise<{
-  restoredGradeStudents: number;
-  restoredGradeScores: number;
-  restoredAttendanceSessions: number;
-  restoredAttendanceMarks: number;
-}> {
-  const { classId, mappings, cleanOldAttendanceKeys = true } = params;
-  const validMappings = mappings.filter(
-    (m) => m.subjectId && m.oldStudentId && m.targetStudentId && m.oldStudentId !== m.targetStudentId,
-  );
-
-  if (validMappings.length === 0) {
-    return {
-      restoredGradeStudents: 0,
-      restoredGradeScores: 0,
-      restoredAttendanceSessions: 0,
-      restoredAttendanceMarks: 0,
+  const activeStudents = masterStudents.filter((s) => s.active !== false);
+  const batchItems: DataChangeBatchItem[] = [];
+  const updateJobs: {
+    id: string;
+    patch: {
+      masterClassId?: string;
+      gradeLevel?: GradeLevel;
+      majorId?: string;
+      majorName?: string;
+      active?: boolean;
     };
-  }
+  }[] = [];
 
-  const bySubject = new Map<string, Array<{ oldStudentId: string; targetStudentId: string }>>();
-  validMappings.forEach((m) => {
-    const arr = bySubject.get(m.subjectId) || [];
-    arr.push({ oldStudentId: m.oldStudentId, targetStudentId: m.targetStudentId });
-    bySubject.set(m.subjectId, arr);
+  let movedCount = 0;
+  let graduatedCount = 0;
+
+  activeStudents.forEach((stu) => {
+    const mapRule = mappingBySource.get(stu.masterClassId);
+    if (!mapRule) return;
+
+    const beforeData: Record<string, unknown> = {
+      masterClassId: stu.masterClassId,
+      gradeLevel: stu.gradeLevel,
+      majorId: stu.majorId || '',
+      majorName: stu.majorName || '',
+      active: stu.active !== false,
+    };
+
+    if (mapRule.action === 'graduate') {
+      const patch = { active: false };
+      updateJobs.push({ id: stu.id, patch });
+      batchItems.push({
+        collectionPath: 'masterStudents',
+        docId: stu.id,
+        beforeData,
+        afterData: { ...beforeData, ...patch },
+      });
+      graduatedCount += 1;
+    } else if (mapRule.action === 'move' && mapRule.targetMasterClassId) {
+      const targetCls = classMap.get(mapRule.targetMasterClassId);
+      if (!targetCls || targetCls.id === stu.masterClassId) return;
+      const patch = {
+        masterClassId: targetCls.id,
+        gradeLevel: targetCls.gradeLevel,
+        majorId: (targetCls.majorId || '').trim().slice(0, 128),
+        majorName: (targetCls.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+      };
+      updateJobs.push({ id: stu.id, patch });
+      batchItems.push({
+        collectionPath: 'masterStudents',
+        docId: stu.id,
+        beforeData,
+        afterData: { ...beforeData, ...patch },
+      });
+      movedCount += 1;
+    }
   });
 
-  const uid = requireUid();
-  let restoredGradeStudents = 0;
-  let restoredGradeScores = 0;
-  let restoredAttendanceSessions = 0;
-  let restoredAttendanceMarks = 0;
+  if (updateJobs.length === 0) {
+    throw new Error('Tidak ada siswa aktif pada kelas yang dipilih untuk dipindahkan atau diluluskan.');
+  }
 
-  for (const [subjectId, items] of bySubject.entries()) {
-    const subSnap = await getDoc(doc(db, 'classes', classId, 'subjects', subjectId));
-    if (!subSnap.exists() || subSnap.data()?.createdBy !== uid) {
-      throw new Error('Pemulihan hanya diperbolehkan untuk data nilai dan kehadiran milik Anda sendiri.');
-    }
-
-    const [grades, sessions] = await Promise.all([
-      listStudentGrades(classId, subjectId),
-      listAttendanceSessions(classId, subjectId),
-    ]);
-
-    const existingGradeIds = new Set(Object.keys(grades));
-    const updatedTargetMap: Record<string, Record<string, number | null>> = {};
-    const oldGradeIdsToDelete = new Set<string>();
-
-    items.forEach(({ oldStudentId, targetStudentId }) => {
-      const oldScores = grades[oldStudentId];
-      if (!oldScores) return;
-      const base = updatedTargetMap[targetStudentId] || { ...(grades[targetStudentId] || {}) };
-      let addedAny = false;
-      Object.entries(oldScores).forEach(([actId, val]) => {
-        if (typeof val === 'number' && !Number.isNaN(val)) {
-          if (base[actId] === undefined || base[actId] === null) {
-            base[actId] = val;
-            restoredGradeScores += 1;
-            addedAny = true;
-          }
-        }
+  for (let i = 0; i < updateJobs.length; i += 400) {
+    const chunk = updateJobs.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((job) => {
+      batch.update(doc(db, 'masterStudents', job.id), {
+        ...job.patch,
+        updatedAt: serverTimestamp(),
       });
-      if (addedAny) {
-        updatedTargetMap[targetStudentId] = base;
-      }
-      oldGradeIdsToDelete.add(oldStudentId);
     });
+    await batch.commit();
+  }
 
-    const gradeUpdates = Object.entries(updatedTargetMap).map(([studentId, scores]) => {
-      restoredGradeStudents += 1;
-      return {
-        studentId,
-        scores,
-        exists: existingGradeIds.has(studentId),
-      };
+  const LOG_CHUNK = 240;
+  const totalParts = Math.ceil(batchItems.length / LOG_CHUNK);
+  for (let i = 0; i < batchItems.length; i += LOG_CHUNK) {
+    const slice = batchItems.slice(i, i + LOG_CHUNK);
+    const partLabel = totalParts > 1 ? ` (Bagian ${Math.floor(i / LOG_CHUNK) + 1}/${totalParts})` : '';
+    await recordDataChange({
+      action: 'batch',
+      entityType: 'studentPromotion',
+      entityLabel: `Kenaikan Kelas${partLabel}`,
+      summary: `Memindahkan ${movedCount} siswa naik kelas dan meluluskan/mengarsipkan ${graduatedCount} siswa tingkat akhir${partLabel}`,
+      targetCollectionPath: 'masterStudents',
+      targetDocId: '',
+      beforeData: null,
+      afterData: null,
+      batchItems: slice,
     });
-    if (gradeUpdates.length > 0) {
-      await saveStudentGradesBatch(classId, subjectId, gradeUpdates);
-    }
+  }
 
-    const deleteIds = Array.from(oldGradeIdsToDelete);
-    for (let i = 0; i < deleteIds.length; i += 400) {
-      const chunk = deleteIds.slice(i, i + 400);
+  return { movedCount, graduatedCount };
+}
+
+function splitCollectionPathAndDocRef(collectionPath: string, docId: string) {
+  const segments = collectionPath
+    .split('/')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return doc(db, segments[0], ...segments.slice(1), docId);
+}
+
+const IMMUTABLE_RESTORE_KEYS = new Set([
+  'createdBy',
+  'createdAt',
+  'updatedAt',
+  'classId',
+  'subjectId',
+  'studentId',
+  'activityId',
+]);
+
+export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
+  const uid = requireUid();
+  if (log.undone) {
+    throw new Error('Perubahan ini sudah pernah di-undo.');
+  }
+
+  if (log.action === 'batch' && log.batchItems.length > 0) {
+    for (let i = 0; i < log.batchItems.length; i += 400) {
+      const chunk = log.batchItems.slice(i, i + 400);
       const batch = writeBatch(db);
-      chunk.forEach((oldStuId) => {
-        batch.delete(doc(db, 'classes', classId, 'subjects', subjectId, 'studentGrades', oldStuId));
+      chunk.forEach((item) => {
+        const ref = splitCollectionPathAndDocRef(item.collectionPath, item.docId);
+        if (!item.beforeData) {
+          batch.delete(ref);
+        } else {
+          const cleanPatch: Record<string, unknown> = {};
+          Object.entries(item.beforeData).forEach(([k, v]) => {
+            if (!IMMUTABLE_RESTORE_KEYS.has(k) && v !== undefined) {
+              cleanPatch[k] = v;
+            }
+          });
+          if (item.collectionPath.endsWith('/studentGrades')) {
+            cleanPatch.updatedBy = uid;
+          }
+          batch.update(ref, {
+            ...cleanPatch,
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
       await batch.commit();
     }
-
-    for (const sess of sessions) {
-      const nextRecords = { ...(sess.records || {}) };
-      let sessDirty = false;
-      items.forEach(({ oldStudentId, targetStudentId }) => {
-        const oldStatus = nextRecords[oldStudentId];
-        if (!oldStatus) return;
-        if (!nextRecords[targetStudentId]) {
-          nextRecords[targetStudentId] = oldStatus;
-          restoredAttendanceMarks += 1;
-          sessDirty = true;
-        }
-        if (cleanOldAttendanceKeys && nextRecords[oldStudentId]) {
-          delete nextRecords[oldStudentId];
-          sessDirty = true;
-        }
-      });
-
-      if (sessDirty) {
-        await saveAttendanceSession(classId, subjectId, {
-          id: sess.id,
-          meetingNumber: sess.meetingNumber,
-          date: sess.date,
-          dayName: sess.dayName,
-          topic: sess.topic,
-          records: nextRecords,
-        });
-        restoredAttendanceSessions += 1;
+  } else if (log.action === 'create') {
+    if (!log.targetCollectionPath || !log.targetDocId) {
+      throw new Error('Target dokumen untuk undo tidak ditemukan.');
+    }
+    const ref = splitCollectionPathAndDocRef(log.targetCollectionPath, log.targetDocId);
+    await deleteDoc(ref);
+  } else if (log.action === 'update') {
+    if (!log.targetCollectionPath || !log.targetDocId || !log.beforeData) {
+      throw new Error('Data sebelumnya tidak tersedia untuk di-undo.');
+    }
+    const ref = splitCollectionPathAndDocRef(log.targetCollectionPath, log.targetDocId);
+    const cleanPatch: Record<string, unknown> = {};
+    Object.entries(log.beforeData).forEach(([k, v]) => {
+      if (!IMMUTABLE_RESTORE_KEYS.has(k) && v !== undefined) {
+        cleanPatch[k] = v;
       }
-    }
-  }
-
-  return {
-    restoredGradeStudents,
-    restoredGradeScores,
-    restoredAttendanceSessions,
-    restoredAttendanceMarks,
-  };
-}
-
-export async function autoRemapClassStudentRecords(params: {
-  classId: string;
-  targetStudents: Student[];
-  isAdminUser: boolean;
-  allMasterStudents: MasterStudent[];
-}): Promise<{
-  restoredGradeStudents: number;
-  restoredGradeScores: number;
-  restoredAttendanceSessions: number;
-  restoredAttendanceMarks: number;
-}> {
-  const { classId, targetStudents, allMasterStudents } = params;
-  if (targetStudents.length === 0) {
-    return {
-      restoredGradeStudents: 0,
-      restoredGradeScores: 0,
-      restoredAttendanceSessions: 0,
-      restoredAttendanceMarks: 0,
-    };
-  }
-
-  const scan = await scanClassRecoveryData({
-    classId,
-    currentStudents: targetStudents,
-    isAdminUser: false,
-    allMasterStudents,
-    allClasses: [],
-  });
-
-  const autoMappings = scan.orphanedItems
-    .filter((item) => Boolean(item.suggestedTargetStudentId))
-    .map((item) => ({
-      subjectId: item.subjectId,
-      oldStudentId: item.oldStudentId,
-      targetStudentId: item.suggestedTargetStudentId,
-    }));
-
-  if (autoMappings.length === 0) {
-    return {
-      restoredGradeStudents: 0,
-      restoredGradeScores: 0,
-      restoredAttendanceSessions: 0,
-      restoredAttendanceMarks: 0,
-    };
-  }
-
-  return applyOrphanedRecoveryMapping({
-    classId,
-    mappings: autoMappings,
-    cleanOldAttendanceKeys: true,
-  });
-}
-
-export async function importClassSubjectsFromSourceClass(params: {
-  sourceClassId: string;
-  targetClassId: string;
-  targetStudents: Student[];
-  allMasterStudents: MasterStudent[];
-  isAdminUser: boolean;
-}): Promise<{
-  importedSubjects: number;
-  importedChapters: number;
-  importedActivities: number;
-  importedGradeStudents: number;
-  importedAttendanceSessions: number;
-}> {
-  const { sourceClassId, targetClassId, targetStudents, allMasterStudents } = params;
-  const uid = requireUid();
-  if (sourceClassId === targetClassId) {
-    throw new Error('Kelas sumber dan kelas tujuan tidak boleh sama.');
-  }
-
-  const [sourceClassSnap, targetClassSnap] = await Promise.all([
-    getDoc(doc(db, 'classes', sourceClassId)),
-    getDoc(doc(db, 'classes', targetClassId)),
-  ]);
-  if (
-    !sourceClassSnap.exists() ||
-    sourceClassSnap.data()?.createdBy !== uid ||
-    !targetClassSnap.exists() ||
-    targetClassSnap.data()?.createdBy !== uid
-  ) {
-    throw new Error('Pemulihan lintas kelas hanya berlaku untuk kelas dan data milik Anda sendiri.');
-  }
-
-  const [sourceLegacyStudents, rawSourceSubjects, rawTargetSubjects] = await Promise.all([
-    listStudents(sourceClassId),
-    listSubjects(sourceClassId, false),
-    listSubjects(targetClassId, false),
-  ]);
-  const sourceSubjects = rawSourceSubjects.filter((s) => s.createdBy === uid);
-  const targetSubjects = rawTargetSubjects.filter((s) => s.createdBy === uid);
-
-  const sourceMetaMap = new Map<string, RecoveryStudentMeta>();
-  allMasterStudents.forEach((ms) => {
-    sourceMetaMap.set(ms.id, {
-      id: ms.id,
-      nis: ms.nis || '',
-      name: ms.name || '',
-      gender: ms.gender,
-      orderIndex: ms.orderIndex,
-      sourceLabel: 'Data Induk',
     });
-  });
-  sourceLegacyStudents.forEach((ls) => {
-    sourceMetaMap.set(ls.id, {
-      id: ls.id,
-      nis: ls.nis || '',
-      name: ls.name || '',
-      gender: ls.gender,
-      orderIndex: ls.orderIndex,
-      sourceLabel: 'Siswa Kelas Sumber',
-    });
-  });
-
-  let importedSubjects = 0;
-  let importedChapters = 0;
-  let importedActivities = 0;
-  let importedGradeStudents = 0;
-  let importedAttendanceSessions = 0;
-
-  for (const srcSub of sourceSubjects) {
-    let destSub = targetSubjects.find((ts) =>
-      srcSub.masterSubjectId && ts.masterSubjectId
-        ? ts.masterSubjectId === srcSub.masterSubjectId
-        : normalizeRecoveryText(ts.name) === normalizeRecoveryText(srcSub.name),
-    );
-
-    if (!destSub) {
-      const newSubId = await saveSubject(targetClassId, {
-        name: srcSub.name,
-        teacherEmail: srcSub.teacherEmail,
-        teacherName: srcSub.teacherName,
-        kkm: srcSub.kkm,
-        masterSubjectId: srcSub.masterSubjectId,
-        isVocationalB5: srcSub.isVocationalB5,
-        majorId: srcSub.majorId,
-        majorName: srcSub.majorName,
-        mergedMasterClassIds: srcSub.mergedMasterClassIds,
-      });
-      destSub = {
-        ...srcSub,
-        id: newSubId,
-        classId: targetClassId,
-      };
-      targetSubjects.push(destSub);
-      importedSubjects += 1;
+    if (log.entityType === 'studentGrades') {
+      cleanPatch.updatedBy = uid;
     }
-
-    const [srcChapters, srcActivities, srcGrades, srcSessions, destChapters, destActivities, destGrades, destSessions] =
-      await Promise.all([
-        listChapters(sourceClassId, srcSub.id),
-        listActivities(sourceClassId, srcSub.id),
-        listStudentGrades(sourceClassId, srcSub.id),
-        listAttendanceSessions(sourceClassId, srcSub.id),
-        listChapters(targetClassId, destSub.id),
-        listActivities(targetClassId, destSub.id),
-        listStudentGrades(targetClassId, destSub.id),
-        listAttendanceSessions(targetClassId, destSub.id),
-      ]);
-
-    const chapterIdMap: Record<string, string> = {};
-    let nextChapOrder = destChapters.reduce((m, c) => Math.max(m, c.orderIndex || 0), 0) + 1;
-    for (const sc of srcChapters) {
-      const normTitle = normalizeRecoveryText(stripBabPrefix(sc.title) || sc.title);
-      const existing = destChapters.find(
-        (dc) => normalizeRecoveryText(stripBabPrefix(dc.title) || dc.title) === normTitle,
-      );
-      if (existing) {
-        chapterIdMap[sc.id] = existing.id;
-      } else {
-        const newChId = await saveChapter(targetClassId, destSub.id, {
-          title: sc.title,
-          learningObjective: sc.learningObjective,
-          orderIndex: nextChapOrder++,
-        });
-        chapterIdMap[sc.id] = newChId;
-        destChapters.push({ ...sc, id: newChId, classId: targetClassId, subjectId: destSub.id });
-        importedChapters += 1;
+    await updateDoc(ref, {
+      ...cleanPatch,
+      updatedAt: serverTimestamp(),
+    });
+  } else if (log.action === 'delete') {
+    if (!log.targetCollectionPath || !log.targetDocId || !log.beforeData) {
+      throw new Error('Snapshot data yang dihapus tidak tersedia untuk dipulihkan.');
+    }
+    const ref = splitCollectionPathAndDocRef(log.targetCollectionPath, log.targetDocId);
+    const restorePayload: Record<string, unknown> = {};
+    Object.entries(log.beforeData).forEach(([k, v]) => {
+      if (k !== 'createdAt' && k !== 'updatedAt' && k !== 'createdBy' && k !== 'updatedBy' && v !== undefined) {
+        restorePayload[k] = v;
       }
-    }
-
-    const activityIdMap: Record<string, string> = {};
-    let nextActOrder = destActivities.reduce((m, a) => Math.max(m, a.orderIndex || 0), 0) + 1;
-    for (const sa of srcActivities) {
-      const mappedChId =
-        sa.category === 'chapter_activity' && sa.chapterId ? chapterIdMap[sa.chapterId] || '' : '';
-      const existing = destActivities.find(
-        (da) =>
-          da.category === sa.category &&
-          normalizeRecoveryText(da.title) === normalizeRecoveryText(sa.title) &&
-          da.date === sa.date &&
-          da.activityType === sa.activityType &&
-          (da.category !== 'chapter_activity' || da.chapterId === mappedChId),
-      );
-      if (existing) {
-        activityIdMap[sa.id] = existing.id;
-      } else {
-        const docData =
-          sa.hasPhoto || sa.docText
-            ? await getActivityDocumentation(sourceClassId, srcSub.id, sa.id)
-            : null;
-        const newActId = await saveActivity(targetClassId, destSub.id, {
-          chapterId: mappedChId,
-          category: sa.category,
-          title: sa.title,
-          date: sa.date,
-          dayName: sa.dayName,
-          activityType: sa.activityType,
-          customTypeLabel: sa.customTypeLabel,
-          docText: docData?.docText || sa.docText,
-          docPhotoDataUrl: docData?.docPhotoDataUrl,
-          hasPhoto: sa.hasPhoto,
-          orderIndex: nextActOrder++,
-        });
-        activityIdMap[sa.id] = newActId;
-        destActivities.push({
-          ...sa,
-          id: newActId,
-          classId: targetClassId,
-          subjectId: destSub.id,
-          chapterId: mappedChId,
-        });
-        importedActivities += 1;
-      }
-    }
-
-    // Remap student grades
-    const existingDestGradeIds = new Set(Object.keys(destGrades));
-    const gradeUpdatesMap: Record<string, Record<string, number | null>> = {};
-    Object.entries(srcGrades).forEach(([srcStuId, scores]) => {
-      const meta = sourceMetaMap.get(srcStuId);
-      const targetStuId = findAutoMatchedStudentId(meta, targetStudents) || srcStuId;
-      const base = gradeUpdatesMap[targetStuId] || { ...(destGrades[targetStuId] || {}) };
-      let added = false;
-      Object.entries(scores || {}).forEach(([oldActId, val]) => {
-        if (typeof val === 'number' && !Number.isNaN(val)) {
-          const newActId = activityIdMap[oldActId] || oldActId;
-          if (base[newActId] === undefined || base[newActId] === null) {
-            base[newActId] = val;
-            added = true;
-          }
-        }
-      });
-      if (added) gradeUpdatesMap[targetStuId] = base;
     });
-
-    const gradeBatch = Object.entries(gradeUpdatesMap).map(([studentId, scores]) => {
-      importedGradeStudents += 1;
-      return { studentId, scores, exists: existingDestGradeIds.has(studentId) };
-    });
-    if (gradeBatch.length > 0) {
-      await saveStudentGradesBatch(targetClassId, destSub.id, gradeBatch);
+    if (log.entityType === 'studentGrades') {
+      restorePayload.studentId = log.targetDocId;
+      restorePayload.updatedBy = uid;
+    } else {
+      restorePayload.createdBy = uid;
     }
-
-    // Remap attendance sessions
-    let nextMeeting = destSessions.reduce((m, s) => Math.max(m, s.meetingNumber || 0), 0) + 1;
-    for (const ss of srcSessions) {
-      const mappedRecords: Record<string, AttendanceStatus> = {};
-      Object.entries(ss.records || {}).forEach(([srcStuId, status]) => {
-        const meta = sourceMetaMap.get(srcStuId);
-        const targetStuId = findAutoMatchedStudentId(meta, targetStudents) || srcStuId;
-        if (targetStuId && status) {
-          mappedRecords[targetStuId] = status;
-        }
-      });
-
-      const existingSess = destSessions.find(
-        (ds) =>
-          ds.date === ss.date &&
-          (ds.meetingNumber === ss.meetingNumber ||
-            normalizeRecoveryText(ds.topic) === normalizeRecoveryText(ss.topic)),
-      );
-      if (existingSess) {
-        const mergedRecords = { ...mappedRecords, ...(existingSess.records || {}) };
-        await saveAttendanceSession(targetClassId, destSub.id, {
-          id: existingSess.id,
-          meetingNumber: existingSess.meetingNumber,
-          date: existingSess.date,
-          dayName: existingSess.dayName,
-          topic: existingSess.topic || ss.topic,
-          records: mergedRecords,
-        });
-      } else {
-        await saveAttendanceSession(targetClassId, destSub.id, {
-          meetingNumber: nextMeeting++,
-          date: ss.date,
-          dayName: ss.dayName,
-          topic: ss.topic,
-          records: mappedRecords,
-        });
-        importedAttendanceSessions += 1;
-      }
-    }
+    restorePayload.createdAt = serverTimestamp();
+    restorePayload.updatedAt = serverTimestamp();
+    await setDoc(ref, restorePayload);
   }
 
-  return {
-    importedSubjects,
-    importedChapters,
-    importedActivities,
-    importedGradeStudents,
-    importedAttendanceSessions,
-  };
+  await updateDoc(doc(db, 'changeLogs', log.id), {
+    undone: true,
+    undoneBy: uid,
+    undoneAt: serverTimestamp(),
+  });
 }
 
 

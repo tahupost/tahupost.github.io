@@ -5,15 +5,28 @@ import {
   GraduationCap,
   LogIn,
   LogOut,
+  RotateCcw,
   ShieldAlert,
   UserCheck,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const LoginView: React.FC = () => {
-  const { authStatus, firebaseUser, isConfigured, configError, loginError, loginWithGoogle, logout } = useAuth();
+  const {
+    authStatus,
+    firebaseUser,
+    isConfigured,
+    configError,
+    loginError,
+    connectionError,
+    loginWithGoogle,
+    logout,
+    refreshProfile,
+  } = useAuth();
   const [imgError, setImgError] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const handleLogin = async () => {
     setSigningIn(true);
@@ -23,6 +36,61 @@ export const LoginView: React.FC = () => {
       setSigningIn(false);
     }
   };
+
+  const handleRetryConnection = async () => {
+    setRetrying(true);
+    try {
+      await refreshProfile();
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  if (authStatus === 'connection_error' && firebaseUser) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+        <div className="max-w-lg w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-5">
+            <WifiOff className="w-6 h-6" />
+          </div>
+          <h1 className="text-2xl font-bold font-display text-slate-900 dark:text-slate-100 mb-2">
+            Koneksi Database Terputus
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-3">
+            Anda sudah masuk sebagai{' '}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {firebaseUser.email}
+            </span>
+            , namun aplikasi belum mendapat respons dari server Cloud Firestore.
+          </p>
+          {connectionError && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-6">
+              {connectionError}
+            </p>
+          )}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={() => void handleRetryConnection()}
+              className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-medium rounded-xl transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              {retrying ? 'Menghubungkan Ulang...' : 'Coba Hubungkan Ulang'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (authStatus === 'unauthorized' && firebaseUser) {
     return (

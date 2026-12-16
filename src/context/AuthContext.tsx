@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -7,23 +7,31 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDoc,
+  getDocFromCache,
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
-  OperationType,
   auth,
   db,
   firebaseInitError,
   googleProvider,
-  handleFirestoreError,
   isFirebaseConfigured,
+  isFirestoreOfflineError,
+  isFirestorePermissionError,
 } from '../lib/firebase';
+import { recordUserLogin, setAuditActorContext } from '../services/academicService';
 import { StaffAccount } from '../types/academic';
 
-export type AuthStatus = 'loading' | 'unauthenticated' | 'unauthorized' | 'authorized';
+export type AuthStatus =
+  | 'loading'
+  | 'unauthenticated'
+  | 'unauthorized'
+  | 'connection_error'
+  | 'authorized';
 export type AdminViewMode = 'admin' | 'guru';
 
 interface AuthContextValue {
@@ -38,6 +46,7 @@ interface AuthContextValue {
   isConfigured: boolean;
   configError: string | null;
   loginError: string | null;
+  connectionError: string | null;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -50,19 +59,51 @@ function getAdminViewModeStorageKey(email?: string | null): string {
   return `siakad_admin_view_mode_${norm}`;
 }
 
+async function fetchStaffDocResilient(emailLower: string) {
+  const staffRef = doc(db, 'staffAccounts', emailLower);
+  try {
+    return await getDoc(staffRef);
+  } catch (firstErr) {
+    if (!isFirestoreOfflineError(firstErr)) {
+      throw firstErr;
+    }
+
+    try {
+      await enableNetwork(db);
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      return await getDoc(staffRef);
+    } catch (retryErr) {
+      if (!isFirestoreOfflineError(retryErr)) {
+        throw retryErr;
+      }
+      try {
+        const cachedSnap = await getDocFromCache(staffRef);
+        if (cachedSnap.exists()) {
+          return cachedSnap;
+        }
+      } catch {
+        // Cache miss while offline
+      }
+      throw retryErr;
+    }
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [staffProfile, setStaffProfile] = useState<StaffAccount | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading');
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [adminViewMode, setAdminViewModeState] = useState<AdminViewMode>('admin');
 
   const isConfigured = isFirebaseConfigured && !firebaseInitError && Boolean(auth && db);
 
-  const resolveStaffProfile = async (user: User | null) => {
+  const resolveStaffProfile = useCallback(async (user: User | null) => {
     if (!user || !user.email || !db) {
       setStaffProfile(null);
+      setConnectionError(null);
       setAuthStatus('unauthenticated');
       setAuthReady(true);
       return;
@@ -78,23 +119,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAdminViewModeState('admin');
     }
 
+    setConnectionError(null);
+
     try {
       const staffRef = doc(db, 'staffAccounts', emailLower);
-      const staffSnap = await getDoc(staffRef);
+      const staffSnap = await fetchStaffDocResilient(emailLower);
 
       if (staffSnap.exists()) {
         const data = staffSnap.data() as Omit<StaffAccount, 'id'>;
         if (data.active || isRootAdmin) {
-          setStaffProfile({
+          const resolved: StaffAccount = {
             id: staffSnap.id,
             ...data,
             role: isRootAdmin ? 'admin' : data.role,
             active: isRootAdmin ? true : data.active,
             canAccessAllClasses: isRootAdmin ? true : data.canAccessAllClasses,
+          };
+          setStaffProfile(resolved);
+          setAuditActorContext({
+            role: resolved.role,
+            displayName: resolved.displayName || user.displayName || emailLower,
+            email: emailLower,
           });
           setAuthStatus('authorized');
+          const logSessionKey = `siakad_login_logged_${user.uid}`;
+          if (!sessionStorage.getItem(logSessionKey)) {
+            sessionStorage.setItem(logSessionKey, '1');
+            void recordUserLogin({
+              userId: user.uid,
+              email: emailLower,
+              displayName: resolved.displayName || user.displayName || emailLower,
+              role: resolved.role,
+              provider: user.providerData?.[0]?.providerId || 'google.com',
+            });
+          }
         } else {
           setStaffProfile(null);
+          setAuditActorContext(null);
           setAuthStatus('unauthorized');
         }
       } else if (isRootAdmin) {
@@ -118,27 +179,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        setStaffProfile({ id: emailLower, ...newAdminProfile });
+        const resolvedAdmin: StaffAccount = { id: emailLower, ...newAdminProfile };
+        setStaffProfile(resolvedAdmin);
+        setAuditActorContext({
+          role: 'admin',
+          displayName: resolvedAdmin.displayName,
+          email: emailLower,
+        });
         setAuthStatus('authorized');
+        const logSessionKey = `siakad_login_logged_${user.uid}`;
+        if (!sessionStorage.getItem(logSessionKey)) {
+          sessionStorage.setItem(logSessionKey, '1');
+          void recordUserLogin({
+            userId: user.uid,
+            email: emailLower,
+            displayName: resolvedAdmin.displayName,
+            role: 'admin',
+            provider: user.providerData?.[0]?.providerId || 'google.com',
+          });
+        }
       } else {
         setStaffProfile(null);
+        setAuditActorContext(null);
         setAuthStatus('unauthorized');
       }
     } catch (err) {
-      if (err instanceof Error && err.message.includes('Missing or insufficient permissions')) {
+      if (isFirestorePermissionError(err)) {
         setStaffProfile(null);
+        setConnectionError(null);
         setAuthStatus('unauthorized');
+      } else if (isFirestoreOfflineError(err)) {
+        console.warn('Firestore offline saat memuat profil staf:', err);
+        setStaffProfile(null);
+        setConnectionError(
+          'Tidak dapat terhubung ke server Cloud Firestore. Periksa koneksi internet atau jaringan Anda, lalu coba hubungkan ulang.',
+        );
+        setAuthStatus('connection_error');
       } else {
-        handleFirestoreError(err, OperationType.GET, `staffAccounts/${emailLower}`);
+        console.error('Gagal memverifikasi profil staf:', err);
+        setStaffProfile(null);
+        setConnectionError(
+          err instanceof Error
+            ? `Kendala koneksi saat memuat profil akun: ${err.message}`
+            : 'Kendala koneksi saat memuat profil akun. Silakan coba lagi.',
+        );
+        setAuthStatus('connection_error');
       }
     } finally {
       setAuthReady(true);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!isConfigured || !auth) {
       setStaffProfile(null);
+      setConnectionError(null);
       setAuthStatus('unauthenticated');
       setAuthReady(true);
       return;
@@ -149,7 +244,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void resolveStaffProfile(user);
     });
     return unsubscribe;
-  }, [isConfigured]);
+  }, [isConfigured, resolveStaffProfile]);
+
+  useEffect(() => {
+    if (authStatus !== 'connection_error' || !firebaseUser) return;
+    const handleOnline = () => {
+      void resolveStaffProfile(firebaseUser);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [authStatus, firebaseUser, resolveStaffProfile]);
 
   const loginWithGoogle = async () => {
     setLoginError(null);
@@ -173,12 +277,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     setLoginError(null);
+    setConnectionError(null);
+    if (firebaseUser?.uid) {
+      sessionStorage.removeItem(`siakad_login_logged_${firebaseUser.uid}`);
+    }
+    setAuditActorContext(null);
     if (!auth) return;
     await signOut(auth);
   };
 
   const refreshProfile = async () => {
     if (firebaseUser) {
+      setAuthStatus('loading');
       await resolveStaffProfile(firebaseUser);
     }
   };
@@ -214,6 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isConfigured,
         configError: firebaseInitError,
         loginError,
+        connectionError,
         loginWithGoogle,
         logout,
         refreshProfile,

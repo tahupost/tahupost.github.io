@@ -376,6 +376,96 @@ export interface SchoolExcelFormat {
   createdBy: string;
 }
 
+export type DataChangeAction = 'create' | 'update' | 'delete' | 'batch';
+
+export type DataChangeEntityType =
+  | 'masterClass'
+  | 'masterSubject'
+  | 'masterStudent'
+  | 'masterMajor'
+  | 'masterMergeRule'
+  | 'studentPromotion'
+  | 'schoolClass'
+  | 'subject'
+  | 'student'
+  | 'chapter'
+  | 'activity'
+  | 'studentGrades'
+  | 'attendanceSession';
+
+export interface DataChangeBatchItem {
+  collectionPath: string;
+  docId: string;
+  beforeData: Record<string, unknown> | null;
+  afterData: Record<string, unknown> | null;
+}
+
+export interface DataChangeLog {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  actorName: string;
+  actorRole: StaffRole;
+  action: DataChangeAction;
+  entityType: DataChangeEntityType;
+  entityLabel: string;
+  summary: string;
+  targetCollectionPath: string;
+  targetDocId: string;
+  beforeData: Record<string, unknown> | null;
+  afterData: Record<string, unknown> | null;
+  batchItems: DataChangeBatchItem[];
+  undone: boolean;
+  undoneBy: string;
+  undoneAt?: unknown;
+  createdAt?: unknown;
+}
+
+export interface UserLoginLog {
+  id: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  role: StaffRole;
+  provider: string;
+  deviceInfo: string;
+  createdAt?: unknown;
+}
+
+export interface StudentPromotionMapping {
+  sourceMasterClassId: string;
+  action: 'move' | 'graduate' | 'keep';
+  targetMasterClassId: string;
+}
+
+export type AdaptiveNameTier = 'full' | 'compact' | 'ultra';
+
+export function formatAdaptiveStudentName(fullName: string, tier: AdaptiveNameTier): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1 || tier === 'full') {
+    return parts.join(' ') || fullName;
+  }
+  if (parts.length === 2) {
+    if (tier === 'ultra' && `${parts[0]} ${parts[1]}`.length > 14) {
+      return `${parts[0]} ${parts[1].charAt(0).toUpperCase()}.`;
+    }
+    return `${parts[0]} ${parts[1]}`;
+  }
+  if (tier === 'compact') {
+    const restInitials = parts
+      .slice(2)
+      .map((w) => `${w.charAt(0).toUpperCase()}.`)
+      .join('');
+    return `${parts[0]} ${parts[1]} ${restInitials}`;
+  }
+  // ultra tier: keep first full word + dot-joined initials for remaining words (at least 2 tokens)
+  const restInitials = parts
+    .slice(1)
+    .map((w) => `${w.charAt(0).toUpperCase()}.`)
+    .join('');
+  return `${parts[0]} ${restInitials}`;
+}
+
 export interface CombinedWeights {
   attendance: number;
   daily: number;
@@ -407,6 +497,11 @@ export const FIELD_LIMITS = {
   schoolNameMax: 120,
   excelFileNameMax: 150,
   excelFileBase64Max: 850000,
+  logLabelMax: 160,
+  logSummaryMax: 300,
+  logPathMax: 240,
+  deviceInfoMax: 200,
+  providerMax: 40,
 };
 
 export function createClientId(prefix: string): string {

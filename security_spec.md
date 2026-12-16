@@ -22,3 +22,5 @@
 10. **Timestamp Spoofing**: Staff creates `/classes/c1` with `createdAt` set to a past client timestamp instead of `request.time`.
 11. **Immutable Field Tampering**: Staff updates `/classes/c1` attempting to overwrite `createdBy` or `createdAt`.
 12. **Oversized Payload / Type Poisoning**: Staff writes `/classes/c1/subjects/sub1/chapters/ch1` with `title` > 120 chars or `orderIndex: "not-a-number"`.
+13. **Audit & Login Log Integrity**: Staff can only create `/loginLogs/{logId}` and `/changeLogs/{logId}` attributed to their own `request.auth.uid`. Non-admin staff can only read their own logs and only flip `undone` from `false` to `true` (never forging actor fields or re-opening undone logs).
+

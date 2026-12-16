@@ -11,6 +11,7 @@ import {
   getHeaderCrosshairClass,
   getStickyCellBgClass,
   isColumnInCrosshair,
+  useAdaptiveNameTier,
   useStickyTableScroll,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
@@ -23,6 +24,7 @@ import {
   Subject,
   computeAttendanceSummary,
   computeAverage,
+  formatAdaptiveStudentName,
   getCompletionStatus,
 } from '../types/academic';
 
@@ -49,6 +51,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
 }) => {
   const tableScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(tableScrollRef);
+  const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Tuntas' | 'Tidak Tuntas'>('all');
@@ -306,18 +309,18 @@ export const CombinedRecapModule: React.FC<Props> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div
           ref={tableScrollRef}
-          className="overflow-auto max-h-[max(15rem,calc(100dvh-11.5rem))] lg:max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll"
+          className="overflow-auto max-h-[max(16rem,calc(100dvh-8.5rem))] lg:max-h-[max(18rem,calc(100dvh-5.5rem))] academic-scroll"
         >
           <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
             <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
               <tr className="bg-slate-100 dark:bg-slate-800">
                 <th
-                  className={`sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
+                  className={`hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
                 >
                   No
                 </th>
                 <th
-                  className={`sticky left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+                  className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
                 >
                   Nama Siswa
                 </th>
@@ -395,16 +398,19 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     >
                       <td
                         onClick={() => selectCell(idx, 0, true)}
-                        className={`sticky left-0 z-10 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
+                        className={`hidden sm:table-cell sticky left-0 z-10 py-2.5 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
                       >
                         {idx + 1}
                       </td>
                       <td
                         onClick={() => selectCell(idx, 1, true)}
-                        className={`sticky left-[40px] z-10 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[136px] min-w-[136px] max-w-[136px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                        className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
                       >
-                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {row.student.name}
+                        <p
+                          title={row.student.name}
+                          className="font-semibold text-slate-900 dark:text-slate-100 truncate"
+                        >
+                          {formatAdaptiveStudentName(row.student.name, adaptiveNameTier)}
                         </p>
                         <p className="text-[11px] font-mono text-slate-400 truncate">
                           {row.student.nis || '-'}

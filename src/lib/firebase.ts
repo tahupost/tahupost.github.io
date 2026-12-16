@@ -1,6 +1,15 @@
 import { FirebaseApp, initializeApp } from 'firebase/app';
 import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { Firestore, doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  Firestore,
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: (import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
@@ -22,12 +31,37 @@ let authInstance: Auth | null = null;
 let providerInstance: GoogleAuthProvider | null = null;
 let initError: string | null = null;
 
+function createFirestoreInstance(app: FirebaseApp, databaseId?: string): Firestore {
+  const targetDbId = databaseId || undefined;
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      },
+      targetDbId,
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalAutoDetectLongPolling: true,
+          localCache: memoryLocalCache(),
+        },
+        targetDbId,
+      );
+    } catch {
+      return targetDbId ? getFirestore(app, targetDbId) : getFirestore(app);
+    }
+  }
+}
+
 if (isFirebaseConfigured) {
   try {
     appInstance = initializeApp(firebaseConfig);
-    dbInstance = firebaseConfig.firestoreDatabaseId
-      ? getFirestore(appInstance, firebaseConfig.firestoreDatabaseId)
-      : getFirestore(appInstance);
+    dbInstance = createFirestoreInstance(appInstance, firebaseConfig.firestoreDatabaseId);
     authInstance = getAuth(appInstance);
     providerInstance = new GoogleAuthProvider();
     providerInstance.setCustomParameters({ prompt: 'select_account' });
@@ -75,6 +109,34 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function isFirestoreOfflineError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore backend') ||
+    msg.includes('network-request-failed') ||
+    code === 'unavailable' ||
+    code === 'firestore/unavailable'
+  );
+}
+
+export function isFirestorePermissionError(error: unknown): boolean {
+  const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  return (
+    msg.includes('missing or insufficient permissions') ||
+    code === 'permission-denied' ||
+    code === 'firestore/permission-denied'
+  );
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -104,11 +166,14 @@ export function handleFirestoreError(
 
 export async function testConnection(): Promise<void> {
   if (!dbInstance) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     await getDocFromServer(doc(dbInstance, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (isFirestoreOfflineError(error)) {
+      console.warn(
+        'Koneksi awal ke Cloud Firestore belum merespons. Aplikasi akan mencoba menghubungkan ulang saat jaringan tersedia.',
+      );
     }
   }
 }

@@ -104,4 +104,21 @@ export const DIRTY_DOZEN_CASES = [
     payload: { title: 'A'.repeat(200) },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Guru spoofing actorUid in changeLogs',
+    auth: { uid: 'u3', email: 'guru@gmail.com', email_verified: true },
+    operation: 'create',
+    path: 'changeLogs/log_1',
+    payload: { actorUid: 'admin1', undone: false },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Guru reading another user loginLogs',
+    auth: { uid: 'u3', email: 'guru@gmail.com', email_verified: true },
+    operation: 'get',
+    path: 'loginLogs/log_admin',
+    expected: 'PERMISSION_DENIED',
+  },
 ];

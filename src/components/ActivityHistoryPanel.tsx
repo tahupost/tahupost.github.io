@@ -1,0 +1,477 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRightLeft,
+  Clock,
+  History,
+  LogIn,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Shield,
+  User,
+} from 'lucide-react';
+import {
+  listChangeLogs,
+  listLoginLogs,
+  undoDataChangeLog,
+} from '../services/academicService';
+import {
+  DataChangeAction,
+  DataChangeEntityType,
+  DataChangeLog,
+  UserLoginLog,
+} from '../types/academic';
+
+interface Props {
+  isAdmin: boolean;
+  onReloadAfterUndo: () => Promise<void>;
+}
+
+const ACTION_LABELS: Record<DataChangeAction, { label: string; badge: string }> = {
+  create: {
+    label: 'Tambah',
+    badge: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+  },
+  update: {
+    label: 'Ubah',
+    badge: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+  },
+  delete: {
+    label: 'Hapus',
+    badge: 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+  },
+  batch: {
+    label: 'Massal',
+    badge: 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+  },
+};
+
+const ENTITY_LABELS: Record<DataChangeEntityType, string> = {
+  masterClass: 'Kelas Induk',
+  masterSubject: 'Mapel Induk',
+  masterStudent: 'Siswa Induk',
+  masterMajor: 'Jurusan Induk',
+  masterMergeRule: 'Gabung Siswa',
+  studentPromotion: 'Kenaikan Kelas',
+  schoolClass: 'Kelas',
+  subject: 'Mata Pelajaran',
+  student: 'Siswa Kelas',
+  chapter: 'BAB / TP',
+  activity: 'Aktivitas Nilai',
+  studentGrades: 'Nilai Siswa',
+  attendanceSession: 'Kehadiran',
+};
+
+function formatTimestampId(ts: unknown): string {
+  if (!ts) return '-';
+  try {
+    let dateObj: Date | null = null;
+    if (typeof ts === 'object' && ts !== null && 'toDate' in ts) {
+      dateObj = (ts as { toDate: () => Date }).toDate();
+    } else if (ts instanceof Date) {
+      dateObj = ts;
+    } else if (typeof ts === 'number') {
+      dateObj = new Date(ts);
+    }
+    if (!dateObj || Number.isNaN(dateObj.getTime())) return '-';
+    return new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(dateObj);
+  } catch {
+    return '-';
+  }
+}
+
+export const ActivityHistoryPanel: React.FC<Props> = ({
+  isAdmin,
+  onReloadAfterUndo,
+}) => {
+  const [activeSubTab, setActiveSubTab] = useState<'changes' | 'logins'>('changes');
+  const [changeLogs, setChangeLogs] = useState<DataChangeLog[]>([]);
+  const [loginLogs, setLoginLogs] = useState<UserLoginLog[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [actionFilter, setActionFilter] = useState<'all' | DataChangeAction>('all');
+  const [undoingId, setUndoingId] = useState<string | null>(null);
+  const [confirmUndoLog, setConfirmUndoLog] = useState<DataChangeLog | null>(null);
+
+  const loadLogs = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [changes, logins] = await Promise.all([
+        listChangeLogs(isAdmin, 160),
+        listLoginLogs(isAdmin, 160),
+      ]);
+      setChangeLogs(changes);
+      setLoginLogs(logins);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal memuat riwayat aktivitas.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void loadLogs();
+  }, [loadLogs]);
+
+  const filteredChangeLogs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return changeLogs.filter((log) => {
+      if (actionFilter !== 'all' && log.action !== actionFilter) return false;
+      if (!q) return true;
+      return (
+        log.entityLabel.toLowerCase().includes(q) ||
+        log.summary.toLowerCase().includes(q) ||
+        log.actorName.toLowerCase().includes(q) ||
+        log.actorEmail.toLowerCase().includes(q) ||
+        (ENTITY_LABELS[log.entityType] || '').toLowerCase().includes(q)
+      );
+    });
+  }, [changeLogs, actionFilter, searchQuery]);
+
+  const filteredLoginLogs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return loginLogs;
+    return loginLogs.filter(
+      (log) =>
+        log.displayName.toLowerCase().includes(q) ||
+        log.email.toLowerCase().includes(q) ||
+        log.deviceInfo.toLowerCase().includes(q) ||
+        log.role.toLowerCase().includes(q),
+    );
+  }, [loginLogs, searchQuery]);
+
+  const handleConfirmUndo = async () => {
+    if (!confirmUndoLog) return;
+    const targetLog = confirmUndoLog;
+    setUndoingId(targetLog.id);
+    setError('');
+    setFeedback('');
+    try {
+      await undoDataChangeLog(targetLog);
+      setConfirmUndoLog(null);
+      await Promise.all([onReloadAfterUndo(), loadLogs()]);
+      setFeedback(`Perubahan "${targetLog.entityLabel}" berhasil dikembalikan (Undo).`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal melakukan Undo pada perubahan ini.',
+      );
+    } finally {
+      setUndoingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+              <History className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
+                Riwayat Perubahan Data &amp; Login
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isAdmin
+                  ? 'Pantau perubahan data seluruh akun, kembalikan perubahan (Undo), dan lihat log login pengguna.'
+                  : 'Pantau riwayat perubahan data Anda, lakukan Undo bila perlu, dan lihat riwayat login Anda.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadLogs()}
+            disabled={loading}
+            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Muat Ulang
+          </button>
+        </div>
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl w-fit">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('changes')}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                activeSubTab === 'changes'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              Perubahan Data ({changeLogs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('logins')}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                activeSubTab === 'logins'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Riwayat Login ({loginLogs.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {activeSubTab === 'changes' && (
+              <select
+                aria-label="Filter aksi perubahan"
+                value={actionFilter}
+                onChange={(e) => setActionFilter(e.target.value as 'all' | DataChangeAction)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
+              >
+                <option value="all">Semua Aksi</option>
+                <option value="create">Tambah</option>
+                <option value="update">Ubah</option>
+                <option value="delete">Hapus</option>
+                <option value="batch">Massal / Naik Kelas</option>
+              </select>
+            )}
+
+            <div className="relative flex-1 min-w-[200px] sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  activeSubTab === 'changes'
+                    ? 'Cari data, keterangan, aktor...'
+                    : 'Cari nama, email, perangkat...'
+                }
+                className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+              />
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+            {error}
+          </div>
+        )}
+        {feedback && (
+          <div className="mt-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300">
+            {feedback}
+          </div>
+        )}
+      </div>
+
+      {activeSubTab === 'changes' ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          {loading && changeLogs.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">
+              Memuat riwayat perubahan data...
+            </div>
+          ) : filteredChangeLogs.length === 0 ? (
+            <div className="p-10 text-center">
+              <History className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                Belum ada riwayat perubahan data
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Setiap perubahan kelas, siswa, mapel, nilai, dan kehadiran akan tercatat otomatis di sini.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredChangeLogs.map((log) => {
+                const actionMeta = ACTION_LABELS[log.action] || ACTION_LABELS.update;
+                const entityLabel = ENTITY_LABELS[log.entityType] || log.entityType;
+                const isBusy = undoingId === log.id;
+                return (
+                  <div
+                    key={log.id}
+                    className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                      log.undone
+                        ? 'bg-slate-50/70 dark:bg-slate-950/40 opacity-75'
+                        : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+                    }`}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border ${actionMeta.badge}`}
+                        >
+                          {actionMeta.label}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {entityLabel}
+                        </span>
+                        {log.undone && (
+                          <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                            Sudah Di-undo
+                          </span>
+                        )}
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {log.entityLabel}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {log.summary}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {formatTimestampId(log.createdAt)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          {log.actorRole === 'admin' ? (
+                            <Shield className="w-3 h-3 text-teal-600" />
+                          ) : (
+                            <User className="w-3 h-3" />
+                          )}
+                          {log.actorName} ({log.actorEmail})
+                        </span>
+                        {log.batchItems.length > 0 && (
+                          <span className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+                            {log.batchItems.length} item terdampak
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={log.undone || Boolean(undoingId)}
+                        onClick={() => setConfirmUndoLog(log)}
+                        className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                          log.undone
+                            ? 'border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
+                            : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer'
+                        }`}
+                      >
+                        <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+                        {log.undone ? 'Sudah Di-undo' : isBusy ? 'Memulihkan...' : 'Undo'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          {loading && loginLogs.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">
+              Memuat riwayat login...
+            </div>
+          ) : filteredLoginLogs.length === 0 ? (
+            <div className="p-10 text-center">
+              <LogIn className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                Belum ada riwayat login tercatat
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="py-3 px-4 font-semibold">Waktu Login</th>
+                    <th className="py-3 px-4 font-semibold">Pengguna</th>
+                    <th className="py-3 px-4 font-semibold">Peran</th>
+                    <th className="py-3 px-4 font-semibold">Perangkat / Browser</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredLoginLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
+                        {formatTimestampId(log.createdAt)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          {log.displayName}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {log.email}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                            log.role === 'admin'
+                              ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {log.role === 'admin' ? 'Admin' : 'Guru Pengampu'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                        {log.deviceInfo || '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {confirmUndoLog && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Konfirmasi Undo Perubahan
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  Anda akan mengembalikan data pada aksi{' '}
+                  <strong>{confirmUndoLog.entityLabel}</strong> ({confirmUndoLog.summary}) ke kondisi sebelum perubahan ini terjadi.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={Boolean(undoingId)}
+                onClick={() => setConfirmUndoLog(null)}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(undoingId)}
+                onClick={() => void handleConfirmUndo()}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {undoingId ? 'Mengembalikan...' : 'Ya, Kembalikan (Undo)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

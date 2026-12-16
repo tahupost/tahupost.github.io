@@ -1009,6 +1009,158 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserLoginLog": {
+      "title": "UserLoginLog",
+      "description": "Riwayat aktivitas login pengguna (Admin dan Guru Pengampu).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "guru"]
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "deviceInfo": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "role",
+        "provider",
+        "deviceInfo",
+        "createdAt"
+      ]
+    },
+    "DataChangeLog": {
+      "title": "DataChangeLog",
+      "description": "Riwayat perubahan data beserta snapshot sebelum/sesudah untuk mendukung fitur Undo.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["admin", "guru"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["create", "update", "delete", "batch"]
+        },
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "masterClass",
+            "masterSubject",
+            "masterStudent",
+            "masterMajor",
+            "masterMergeRule",
+            "studentPromotion",
+            "schoolClass",
+            "subject",
+            "student",
+            "chapter",
+            "activity",
+            "studentGrades",
+            "attendanceSession"
+          ]
+        },
+        "entityLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "targetCollectionPath": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "targetDocId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "beforeData": {
+          "type": "object"
+        },
+        "afterData": {
+          "type": "object"
+        },
+        "batchItems": {
+          "type": "array"
+        },
+        "undone": {
+          "type": "boolean"
+        },
+        "undoneBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "undoneAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "actorUid",
+        "actorEmail",
+        "actorName",
+        "actorRole",
+        "action",
+        "entityType",
+        "entityLabel",
+        "summary",
+        "targetCollectionPath",
+        "targetDocId",
+        "beforeData",
+        "afterData",
+        "batchItems",
+        "undone",
+        "undoneBy",
+        "undoneAt",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1087,6 +1239,14 @@
     "/userPreferences/{userId}": {
       "schema": { "$ref": "#/entities/UserPreference" },
       "description": "Preferensi konteks kelas dan mapel terakhir per pengguna."
+    },
+    "/loginLogs/{logId}": {
+      "schema": { "$ref": "#/entities/UserLoginLog" },
+      "description": "Riwayat login pengguna."
+    },
+    "/changeLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DataChangeLog" },
+      "description": "Riwayat perubahan data dan metadata Undo."
     }
   }
 }

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   BookOpen,
   Edit3,
   GitMerge,
@@ -18,6 +19,7 @@ import {
   deleteMasterMergeRule,
   deleteMasterStudent,
   deleteMasterSubject,
+  promoteMasterStudents,
   saveMasterClass,
   saveMasterMajor,
   saveMasterMergeRule,
@@ -33,6 +35,8 @@ import {
   MasterStudent,
   MasterStudentMergeRule,
   MasterSubject,
+  StudentPromotionMapping,
+  formatAdaptiveStudentName,
   isGeneralMajorClass,
 } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
@@ -41,6 +45,7 @@ import {
   getCrosshairKind,
   getHeaderCrosshairClass,
   isColumnInCrosshair,
+  useAdaptiveNameTier,
   useStickyTableScroll,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
@@ -77,6 +82,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
   const { requestDelete } = useDeleteConfirm();
   const masterStudentsScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(masterStudentsScrollRef);
+  const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
 
   const [masterTab, setMasterTab] = useState<'classes' | 'subjects' | 'students' | 'merge'>(initialTab);
@@ -167,12 +173,31 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     return map;
   }, [masterSubjects]);
 
+  // Class Promotion (Naik Kelas)
+  const [promoteModalOpen, setPromoteModalOpen] = useState(false);
+  const [promoteMappings, setPromoteMappings] = useState<StudentPromotionMapping[]>([]);
+  const [promotingStudents, setPromotingStudents] = useState(false);
+  const [promoteNotice, setPromoteNotice] = useState('');
+
+  const activeMasterStudents = useMemo(
+    () => masterStudents.filter((s) => s.active !== false),
+    [masterStudents],
+  );
+
+  const archivedMasterStudents = useMemo(
+    () => masterStudents.filter((s) => s.active === false),
+    [masterStudents],
+  );
+
   const filteredMasterStudents = useMemo(() => {
-    return masterStudents.filter((stu) => {
+    if (filterMasterClassId === '__ARCHIVED__') {
+      return archivedMasterStudents;
+    }
+    return activeMasterStudents.filter((stu) => {
       if (filterMasterClassId && stu.masterClassId !== filterMasterClassId) return false;
       return true;
     });
-  }, [masterStudents, filterMasterClassId]);
+  }, [activeMasterStudents, archivedMasterStudents, filterMasterClassId]);
 
   const parseBulkRows = (text: string) => {
     const lines = text
@@ -702,7 +727,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              Daftar Siswa ({masterStudents.length})
+              Daftar Siswa ({activeMasterStudents.length})
             </button>
             <button
               type="button"
@@ -739,7 +764,56 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             </button>
           )}
           {masterTab === 'students' && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const gradeClassesDesc = [...activeMasterClasses].sort((a, b) => {
+                    const order: Record<GradeLevel, number> = { XII: 0, XI: 1, X: 2, Lainnya: 3 };
+                    return (order[a.gradeLevel] ?? 3) - (order[b.gradeLevel] ?? 3) || a.name.localeCompare(b.name, 'id');
+                  });
+                  const findNextClass = (src: MasterClass): string => {
+                    const nextGrade: GradeLevel | null =
+                      src.gradeLevel === 'X' ? 'XI' : src.gradeLevel === 'XI' ? 'XII' : null;
+                    if (!nextGrade) return '';
+                    const candidates = activeMasterClasses.filter((c) => c.gradeLevel === nextGrade);
+                    const byMajorId = src.majorId
+                      ? candidates.find((c) => c.majorId === src.majorId)
+                      : undefined;
+                    if (byMajorId) return byMajorId.id;
+                    const byMajorName = src.majorName
+                      ? candidates.find(
+                          (c) =>
+                            c.majorName.trim().toLowerCase() === src.majorName.trim().toLowerCase(),
+                        )
+                      : undefined;
+                    return byMajorName?.id || candidates[0]?.id || '';
+                  };
+                  const initialMappings: StudentPromotionMapping[] = gradeClassesDesc.map((mc) => {
+                    const stuCount = activeMasterStudents.filter((s) => s.masterClassId === mc.id).length;
+                    if (stuCount === 0) {
+                      return { sourceMasterClassId: mc.id, action: 'keep', targetMasterClassId: '' };
+                    }
+                    if (mc.gradeLevel === 'XII') {
+                      return { sourceMasterClassId: mc.id, action: 'graduate', targetMasterClassId: '' };
+                    }
+                    const nextId = findNextClass(mc);
+                    return {
+                      sourceMasterClassId: mc.id,
+                      action: nextId ? 'move' : 'keep',
+                      targetMasterClassId: nextId,
+                    };
+                  });
+                  setPromoteMappings(initialMappings);
+                  setPromoteNotice('');
+                  setPromoteModalOpen(true);
+                }}
+                disabled={activeMasterStudents.length === 0}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-semibold rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                Naik Kelas
+              </button>
               <button
                 type="button"
                 onClick={openMasterBulkImport}
@@ -916,11 +990,14 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   value={filterMasterClassId}
                   onChange={setFilterMasterClassId}
                   options={[
-                    { value: '', label: `Semua Kelas (${masterStudents.length} siswa)` },
+                    { value: '', label: `Semua Kelas Aktif (${activeMasterStudents.length} siswa)` },
                     ...masterClasses.map((mc) => ({
                       value: mc.id,
-                      label: mc.name,
+                      label: `${mc.name} (${activeMasterStudents.filter((s) => s.masterClassId === mc.id).length})`,
                     })),
+                    ...(archivedMasterStudents.length > 0
+                      ? [{ value: '__ARCHIVED__', label: `Arsip / Lulus (${archivedMasterStudents.length} siswa)` }]
+                      : []),
                   ]}
                 />
               </div>
@@ -940,12 +1017,12 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               ) : (
                 <div
                   ref={masterStudentsScrollRef}
-                  className="overflow-auto max-h-[max(15rem,calc(100dvh-14rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
+                  className="overflow-auto max-h-[max(15rem,calc(100dvh-10rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
                 >
                   <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                     <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
                       <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        <th className={`py-2.5 px-3 w-12 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>No</th>
+                        <th className={`hidden sm:table-cell py-2.5 px-3 w-12 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>No</th>
                         <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>NIS</th>
                         <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>Nama Lengkap</th>
                         <th className={`py-2.5 px-3 w-14 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>L/P</th>
@@ -960,7 +1037,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                           <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                             <td
                               onClick={() => selectCell(idx, 0, true)}
-                              className={`py-2.5 px-3 font-mono text-xs text-slate-500 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
+                              className={`hidden sm:table-cell py-2.5 px-3 font-mono text-xs text-slate-500 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
                             >
                               {idx + 1}
                             </td>
@@ -971,10 +1048,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                               {stu.nis || '-'}
                             </td>
                             <td
+                              title={stu.name}
                               onClick={() => selectCell(idx, 2, true)}
                               className={`py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
                             >
-                              {stu.name}
+                              {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
                             </td>
                             <td
                               onClick={() => selectCell(idx, 3, true)}
@@ -1746,6 +1824,171 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Naik Kelas / Pindahkan Siswa */}
+      {promoteModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Kenaikan Kelas &amp; Pemindahan Siswa
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Pindahkan siswa antar jenjang (misal X → XI, XI → XII, XII → Lulus/Arsip). Kelas paling bawah yang ditinggalkan akan kosong siap diisi data siswa baru.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPromoteModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {promoteNotice && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {promoteNotice}
+              </div>
+            )}
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              {promoteMappings.map((mapping, idx) => {
+                const srcClass = masterClassMap[mapping.sourceMasterClassId];
+                if (!srcClass) return null;
+                const count = activeMasterStudents.filter(
+                  (s) => s.masterClassId === srcClass.id,
+                ).length;
+
+                return (
+                  <div
+                    key={srcClass.id}
+                    className="p-3 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {srcClass.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Tingkat {srcClass.gradeLevel} · {count} siswa aktif
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={`Aksi untuk ${srcClass.name}`}
+                        value={mapping.action}
+                        onChange={(e) => {
+                          const nextAction = e.target.value as StudentPromotionMapping['action'];
+                          setPromoteMappings((prev) =>
+                            prev.map((m, i) =>
+                              i === idx
+                                ? {
+                                    ...m,
+                                    action: nextAction,
+                                    targetMasterClassId:
+                                      nextAction === 'move'
+                                        ? m.targetMasterClassId ||
+                                          activeMasterClasses.find((c) => c.id !== srcClass.id)?.id ||
+                                          ''
+                                        : '',
+                                  }
+                                : m,
+                            ),
+                          );
+                        }}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="move">Pindah ke Kelas Tujuan</option>
+                        <option value="graduate">Luluskan / Arsipkan</option>
+                        <option value="keep">Biarkan Tetap</option>
+                      </select>
+
+                      {mapping.action === 'move' && (
+                        <select
+                          aria-label={`Kelas tujuan untuk ${srcClass.name}`}
+                          value={mapping.targetMasterClassId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPromoteMappings((prev) =>
+                              prev.map((m, i) =>
+                                i === idx ? { ...m, targetMasterClassId: val } : m,
+                              ),
+                            );
+                          }}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                        >
+                          <option value="">-- Pilih Kelas Tujuan --</option>
+                          {activeMasterClasses
+                            .filter((c) => c.id !== srcClass.id)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} ({c.gradeLevel})
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2">
+              <Info className="w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400" />
+              <span>
+                Seluruh pemindahan siswa akan tercatat dalam <strong>Riwayat Perubahan Data</strong> dan dapat dibatalkan kapan saja dengan satu klik <strong>Undo</strong>.
+              </span>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={promotingStudents}
+                onClick={() => setPromoteModalOpen(false)}
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={promotingStudents}
+                onClick={async () => {
+                  const invalidMove = promoteMappings.find(
+                    (m) => m.action === 'move' && !m.targetMasterClassId,
+                  );
+                  if (invalidMove) {
+                    setPromoteNotice('Pilih kelas tujuan untuk semua baris yang berstatus Pindah ke Kelas Tujuan.');
+                    return;
+                  }
+                  setPromotingStudents(true);
+                  setPromoteNotice('');
+                  try {
+                    await promoteMasterStudents({
+                      masterClasses,
+                      masterStudents,
+                      mappings: promoteMappings,
+                    });
+                    await onReloadMasterData();
+                    if (onReloadWorkspaceClasses) await onReloadWorkspaceClasses();
+                    setPromoteModalOpen(false);
+                  } catch (err) {
+                    setPromoteNotice(
+                      err instanceof Error ? err.message : 'Gagal memproses kenaikan kelas.',
+                    );
+                  } finally {
+                    setPromotingStudents(false);
+                  }
+                }}
+                className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                {promotingStudents ? 'Memproses...' : 'Jalankan Kenaikan Kelas'}
+              </button>
+            </div>
           </div>
         </div>
       )}

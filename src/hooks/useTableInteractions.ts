@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useState } from 'react';
+import { AdaptiveNameTier } from '../types/academic';
 
 export interface ActiveTableCell {
   row: number;
@@ -23,6 +24,27 @@ function findOuterVerticalScroller(el: HTMLElement): HTMLElement | null {
   return (document.scrollingElement as HTMLElement | null) || document.documentElement;
 }
 
+function getOuterRemainingDown(scroller: HTMLElement | null): number {
+  if (!scroller) return 0;
+  if (
+    scroller === document.scrollingElement ||
+    scroller === document.documentElement
+  ) {
+    return Math.max(0, document.documentElement.scrollHeight - (window.scrollY + window.innerHeight));
+  }
+  return Math.max(0, scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight));
+}
+
+function getDashboardHeaderBottom(): number {
+  const header = document.querySelector('header');
+  if (!header) return 0;
+  const rect = header.getBoundingClientRect();
+  if (rect.height <= 0 || header.getAttribute('data-fullscreen') === 'true') {
+    return 0;
+  }
+  return Math.max(0, rect.bottom);
+}
+
 function scrollOuterVertically(tableContainer: HTMLElement, deltaY: number) {
   if (!deltaY) return;
   const scroller = findOuterVerticalScroller(tableContainer);
@@ -38,9 +60,13 @@ function scrollOuterVertically(tableContainer: HTMLElement, deltaY: number) {
 }
 
 /**
- * Enforces strictly orthogonal (horizontal OR vertical, never diagonal) scrolling
- * inside sticky-header table containers, and prevents scrolling the table when the
- * pointer/touch starts on the sticky `<thead>` (forwarding vertical scroll to the outer page).
+ * Enforces two-phase sticky scrolling and strictly orthogonal (X or Y, never diagonal)
+ * table scrolling:
+ * 1) Before the table header (`<thead>`) docks directly below the main dashboard `<header>`,
+ *    any vertical wheel or touch gesture anywhere on the table (header or body) scrolls the
+ *    outer container so the entire table + header moves together.
+ * 2) Once `<thead>` reaches directly below the main dashboard `<header>`, the table body
+ *    scrolls vertically. Scrolling back up past `scrollTop === 0` hands control back to outer.
  */
 export function useStickyTableScroll(
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -56,6 +82,18 @@ export function useStickyTableScroll(
     const isInsideThead = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
       return Boolean(target.closest('thead'));
+    };
+
+    const isTableHeaderDocked = (): boolean => {
+      const thead = el.querySelector('thead');
+      const dockTop = getDashboardHeaderBottom();
+      const anchorTop = (thead || el).getBoundingClientRect().top;
+      if (anchorTop <= dockTop + 3) {
+        return true;
+      }
+      const outer = findOuterVerticalScroller(el);
+      const remainingDown = getOuterRemainingDown(outer);
+      return remainingDown <= 2;
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -97,83 +135,166 @@ export function useStickyTableScroll(
         return;
       }
 
-      // Vertical axis locked: prevent any horizontal diagonal drift
+      // Vertical axis locked
+      const docked = isTableHeaderDocked();
+
+      // Phase 1: before header docks below dashboard header, scroll outer container first
+      if (dy > 0 && !docked) {
+        e.preventDefault();
+        scrollOuterVertically(el, dy);
+        return;
+      }
+
       const canScrollUp = dy < 0 && el.scrollTop > 0;
       const canScrollDown =
-        dy > 0 && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight;
+        dy > 0 && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 1;
 
+      if (dy < 0 && !canScrollUp) {
+        e.preventDefault();
+        scrollOuterVertically(el, dy);
+        return;
+      }
+
+      if (dy > 0 && !canScrollDown) {
+        e.preventDefault();
+        scrollOuterVertically(el, dy);
+        return;
+      }
+
+      // Prevent diagonal drift while scrolling inside the table body
       if (absX > 0) {
         e.preventDefault();
         if (canScrollUp || canScrollDown) {
           el.scrollTop += dy;
-        } else {
-          scrollOuterVertically(el, dy);
         }
       }
     };
 
-    const thead = el.querySelector('thead');
-    const theadTouchState = {
+    const touchState = {
       active: false,
+      inThead: false,
       startX: 0,
       startY: 0,
       lastY: 0,
       axis: null as 'x' | 'y' | null,
+      scrollOuterLock: false,
     };
 
-    const handleTheadTouchStart = (e: TouchEvent) => {
+    const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const t = e.touches[0];
-      theadTouchState.active = true;
-      theadTouchState.startX = t.clientX;
-      theadTouchState.startY = t.clientY;
-      theadTouchState.lastY = t.clientY;
-      theadTouchState.axis = null;
+      touchState.active = true;
+      touchState.inThead = isInsideThead(e.target);
+      touchState.startX = t.clientX;
+      touchState.startY = t.clientY;
+      touchState.lastY = t.clientY;
+      touchState.axis = null;
+      touchState.scrollOuterLock = false;
     };
 
-    const handleTheadTouchMove = (e: TouchEvent) => {
-      if (!theadTouchState.active || e.touches.length !== 1) return;
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!touchState.active || e.touches.length !== 1) return;
       const t = e.touches[0];
-      const dx = theadTouchState.startX - t.clientX;
-      const dy = theadTouchState.startY - t.clientY;
-      const stepY = theadTouchState.lastY - t.clientY;
-      theadTouchState.lastY = t.clientY;
+      const dx = touchState.startX - t.clientX;
+      const dy = touchState.startY - t.clientY;
+      const stepY = touchState.lastY - t.clientY;
+      touchState.lastY = t.clientY;
 
-      if (!theadTouchState.axis) {
-        if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
-        theadTouchState.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (!touchState.axis) {
+        if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+        touchState.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       }
 
-      if (theadTouchState.axis === 'y') {
+      if (touchState.axis !== 'y') {
+        return;
+      }
+
+      if (touchState.inThead) {
+        if (e.cancelable) e.preventDefault();
+        scrollOuterVertically(el, stepY);
+        return;
+      }
+
+      const docked = isTableHeaderDocked();
+
+      // Phase 1: not yet docked below dashboard header -> always move entire table + header via outer scroll
+      if (stepY > 0 && !docked) {
+        touchState.scrollOuterLock = true;
+        if (e.cancelable) e.preventDefault();
+        scrollOuterVertically(el, stepY);
+        return;
+      }
+
+      // If scrolling up when body is already at top, move entire table back down
+      if (stepY < 0 && el.scrollTop <= 0) {
+        touchState.scrollOuterLock = true;
+        if (e.cancelable) e.preventDefault();
+        scrollOuterVertically(el, stepY);
+        return;
+      }
+
+      // If this gesture already committed to outer scroll and hasn't docked yet, stay on outer scroll
+      if (touchState.scrollOuterLock && !docked) {
         if (e.cancelable) e.preventDefault();
         scrollOuterVertically(el, stepY);
       }
     };
 
-    const handleTheadTouchEnd = () => {
-      theadTouchState.active = false;
-      theadTouchState.axis = null;
+    const handleTouchEnd = () => {
+      touchState.active = false;
+      touchState.inThead = false;
+      touchState.axis = null;
+      touchState.scrollOuterLock = false;
+    };
+
+    // Safety guard for native touch/trackpad momentum that bypasses touchmove.preventDefault
+    const handleInnerScroll = () => {
+      if (el.scrollTop > 0 && !isTableHeaderDocked()) {
+        const overflowDelta = el.scrollTop;
+        el.scrollTop = 0;
+        scrollOuterVertically(el, overflowDelta);
+      }
     };
 
     el.addEventListener('wheel', handleWheel, { passive: false });
-    if (thead) {
-      thead.addEventListener('touchstart', handleTheadTouchStart, { passive: true });
-      thead.addEventListener('touchmove', handleTheadTouchMove, { passive: false });
-      thead.addEventListener('touchend', handleTheadTouchEnd, { passive: true });
-      thead.addEventListener('touchcancel', handleTheadTouchEnd, { passive: true });
-    }
+    el.addEventListener('touchstart', handleTouchStart, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    el.addEventListener('scroll', handleInnerScroll, { passive: true });
 
     return () => {
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
       el.removeEventListener('wheel', handleWheel);
-      if (thead) {
-        thead.removeEventListener('touchstart', handleTheadTouchStart);
-        thead.removeEventListener('touchmove', handleTheadTouchMove);
-        thead.removeEventListener('touchend', handleTheadTouchEnd);
-        thead.removeEventListener('touchcancel', handleTheadTouchEnd);
-      }
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+      el.removeEventListener('scroll', handleInnerScroll);
     };
   }, [scrollRef, reattachKey]);
+}
+
+export function useAdaptiveNameTier(): AdaptiveNameTier {
+  const [tier, setTier] = useState<AdaptiveNameTier>(() => {
+    if (typeof window === 'undefined') return 'full';
+    if (window.innerWidth < 480) return 'ultra';
+    if (window.innerWidth < 1024) return 'compact';
+    return 'full';
+  });
+
+  useEffect(() => {
+    const update = () => {
+      const w = window.innerWidth;
+      const next: AdaptiveNameTier = w < 480 ? 'ultra' : w < 1024 ? 'compact' : 'full';
+      setTier((prev) => (prev === next ? prev : next));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  return tier;
 }
 
 export function useTableCrosshair() {
