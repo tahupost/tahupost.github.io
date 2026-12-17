@@ -50,6 +50,14 @@ export default defineConfig(({mode}) => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          const root404 = path.resolve(rootDir, '404.html');
+          if (fs.existsSync(distDir) && fs.existsSync(root404)) {
+            fs.copyFileSync(root404, path.resolve(distDir, '404.html'));
+          }
+          const rootCname = path.resolve(rootDir, 'CNAME');
+          if (fs.existsSync(distDir) && fs.existsSync(rootCname)) {
+            fs.copyFileSync(rootCname, path.resolve(distDir, 'CNAME'));
+          }
         },
       },
     ],

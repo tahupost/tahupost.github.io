@@ -38,6 +38,7 @@ import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
 import { ShareReportModal } from './components/ShareReportModal';
 import { SharedStudentView } from './components/SharedStudentView';
+import { NotFoundView } from './components/NotFoundView';
 import {
   AdminViewMode,
   AuthProvider,
@@ -81,7 +82,7 @@ import {
   Subject,
   computeAttendanceSummary,
   computeAverage,
-  extractShortShareIdFromPathname,
+  resolveSharedRouteFromLocation,
   formatAcademicYearWithSemester,
   isGeneralMajorClass,
   isGradeXClass,
@@ -138,6 +139,17 @@ function AcademicWorkspace() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPwaApp, setIsPwaApp] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const matchesDisplayMode = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(
+      (mode) => window.matchMedia?.(`(display-mode: ${mode})`)?.matches,
+    );
+    const iosStandalone =
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    const androidTwa =
+      typeof document !== 'undefined' && document.referrer.startsWith('android-app://');
+    return matchesDisplayMode || iosStandalone || androidTwa;
+  });
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('siakad_theme') === 'dark';
@@ -395,13 +407,29 @@ function AcademicWorkspace() {
     syncStatusBarWithHeader();
   }, [darkMode]);
 
-  // Fullscreen listener
+  // Fullscreen & PWA display-mode listener
   useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
+    const updatePwaMode = () => {
+      const matchesDisplayMode = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(
+        (mode) => window.matchMedia?.(`(display-mode: ${mode})`)?.matches,
+      );
+      const iosStandalone =
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+      const androidTwa = document.referrer.startsWith('android-app://');
+      setIsPwaApp(matchesDisplayMode || iosStandalone || androidTwa);
+    };
+    const standaloneMq = window.matchMedia?.('(display-mode: standalone)');
+    standaloneMq?.addEventListener?.('change', updatePwaMode);
+    window.addEventListener('appinstalled', updatePwaMode);
     document.addEventListener('fullscreenchange', handleFsChange);
-    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      standaloneMq?.removeEventListener?.('change', updatePwaMode);
+      window.removeEventListener('appinstalled', updatePwaMode);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
   }, []);
 
   const toggleFullscreen = async () => {
@@ -1540,22 +1568,24 @@ function AcademicWorkspace() {
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => void toggleFullscreen()}
-              className="w-9 h-9 sm:w-10 sm:h-10 aspect-square lg:w-auto lg:h-10 lg:aspect-auto lg:px-3.5 lg:gap-2 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-              title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
-              aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
-            >
-              <span className="hidden lg:inline text-xs font-semibold whitespace-nowrap">
-                {isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
-              </span>
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <Maximize2 className="w-4 h-4 shrink-0" />
-              )}
-            </button>
+            {!isPwaApp && (
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                className="w-9 h-9 sm:w-10 sm:h-10 aspect-square lg:w-auto lg:h-10 lg:aspect-auto lg:px-3.5 lg:gap-2 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+                aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+              >
+                <span className="hidden lg:inline text-xs font-semibold whitespace-nowrap">
+                  {isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+                </span>
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Maximize2 className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            )}
           </div>
         </header>
 
@@ -2218,15 +2248,26 @@ function AcademicWorkspace() {
 }
 
 export default function App() {
-  const sharedShortId =
+  const route =
     typeof window !== 'undefined'
-      ? extractShortShareIdFromPathname(window.location.pathname)
-      : null;
+      ? resolveSharedRouteFromLocation(window.location.pathname, window.location.search)
+      : { kind: 'app' as const };
 
-  if (sharedShortId) {
+  if (route.kind === 'shared') {
     return (
       <ErrorBoundary>
-        <SharedStudentView shortId={sharedShortId} />
+        <SharedStudentView shortId={route.shortId} />
+      </ErrorBoundary>
+    );
+  }
+
+  if (route.kind === 'not_found') {
+    return (
+      <ErrorBoundary>
+        <NotFoundView
+          requestedCode={route.requestedCode}
+          requestedPath={route.requestedPath}
+        />
       </ErrorBoundary>
     );
   }

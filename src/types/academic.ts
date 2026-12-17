@@ -729,8 +729,77 @@ export function getSharedReportUrl(shortId: string): string {
 }
 
 export function extractShortShareIdFromPathname(pathname: string): string | null {
-  const match = pathname.trim().match(/^\/([a-z0-9]{12})\/?$/);
-  return match ? match[1] : null;
+  const match = pathname.trim().match(/^\/([a-z0-9]{12})\/?$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+export type ResolvedAppRoute =
+  | { kind: 'app' }
+  | { kind: 'shared'; shortId: string }
+  | { kind: 'not_found'; requestedCode?: string; requestedPath?: string };
+
+function safeDecodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export function resolveSharedRouteFromLocation(
+  pathname: string,
+  search: string,
+): ResolvedAppRoute {
+  const rawPath = (pathname || '/').trim();
+  const params = new URLSearchParams(search || '');
+
+  // 1. Direct path shortlink (e.g. domain.com/xxxxxxxxxxxx)
+  const segments = rawPath.split('/').filter(Boolean).map(safeDecodeSegment);
+  const isRootPath =
+    segments.length === 0 ||
+    (segments.length === 1 && segments[0].toLowerCase() === 'index.html');
+
+  if (!isRootPath) {
+    if (segments.length === 1) {
+      const candidate = segments[0].trim().toLowerCase();
+      if (SHORT_SHARE_ID_REGEX.test(candidate)) {
+        return { kind: 'shared', shortId: candidate };
+      }
+      return {
+        kind: 'not_found',
+        requestedCode: segments[0].trim(),
+        requestedPath: `/${segments.join('/')}`,
+      };
+    }
+    return {
+      kind: 'not_found',
+      requestedPath: `/${segments.join('/')}`,
+    };
+  }
+
+  // 2. Query-forwarded shortlink from 404.html or legacy URL (domain.com/?id=xxxxxxxxxxxx)
+  if (params.has('id')) {
+    const rawId = (params.get('id') || '').trim();
+    const normalized = rawId.toLowerCase();
+    if (SHORT_SHARE_ID_REGEX.test(normalized)) {
+      return { kind: 'shared', shortId: normalized };
+    }
+    return {
+      kind: 'not_found',
+      requestedCode: rawId || undefined,
+    };
+  }
+
+  // 3. Multi-segment unknown path forwarded by 404.html (domain.com/?notfound=/...)
+  if (params.has('notfound')) {
+    const missingPath = (params.get('notfound') || '').trim();
+    return {
+      kind: 'not_found',
+      requestedPath: missingPath || undefined,
+    };
+  }
+
+  return { kind: 'app' };
 }
 
 const INDONESIAN_DAYS = [
