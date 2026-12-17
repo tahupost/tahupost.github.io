@@ -5,6 +5,7 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import {
   getBodyCellCrosshairClass,
@@ -64,9 +65,61 @@ export const CombinedRecapModule: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Tuntas' | 'Tidak Tuntas'>('all');
   const [showWeights, setShowWeights] = useState(false);
+  const [weightDraft, setWeightDraft] = useState<Record<keyof CombinedWeights, string>>({
+    attendance: String(weights.attendance),
+    daily: String(weights.daily),
+    midSemester: String(weights.midSemester),
+    semester: String(weights.semester),
+  });
 
   const kkm = subject.kkm || 75;
   const totalWeight = weights.attendance + weights.daily + weights.midSemester + weights.semester;
+
+  const parseDraftWeight = (val: string): number => {
+    if (!val.trim()) return 0;
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.floor(n))) : 0;
+  };
+
+  const draftTotalWeight =
+    parseDraftWeight(weightDraft.attendance) +
+    parseDraftWeight(weightDraft.daily) +
+    parseDraftWeight(weightDraft.midSemester) +
+    parseDraftWeight(weightDraft.semester);
+  const isDraftTotalExact100 = draftTotalWeight === 100;
+
+  const openWeightsModal = () => {
+    setWeightDraft({
+      attendance: String(weights.attendance),
+      daily: String(weights.daily),
+      midSemester: String(weights.midSemester),
+      semester: String(weights.semester),
+    });
+    setShowWeights(true);
+  };
+
+  const handleDraftWeightChange = (field: keyof CombinedWeights, rawValue: string) => {
+    const digitsOnly = rawValue.replace(/\D/g, '');
+    if (digitsOnly === '') {
+      setWeightDraft((prev) => ({ ...prev, [field]: '' }));
+      return;
+    }
+    const normalized = digitsOnly.replace(/^0+(?=\d)/, '');
+    const clamped = String(Math.min(100, Number(normalized)));
+    setWeightDraft((prev) => ({ ...prev, [field]: clamped }));
+  };
+
+  const handleSaveWeights = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isDraftTotalExact100) return;
+    onChangeWeights({
+      attendance: parseDraftWeight(weightDraft.attendance),
+      daily: parseDraftWeight(weightDraft.daily),
+      midSemester: parseDraftWeight(weightDraft.midSemester),
+      semester: parseDraftWeight(weightDraft.semester),
+    });
+    setShowWeights(false);
+  };
 
   const midActs = useMemo(
     () => activities.filter((a) => isMidSemesterActivity(a)),
@@ -183,7 +236,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
           )}
           <button
             type="button"
-            onClick={() => setShowWeights((s) => !s)}
+            onClick={openWeightsModal}
             className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold rounded-xl cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
@@ -219,84 +272,6 @@ export const CombinedRecapModule: React.FC<Props> = ({
           </p>
         </div>
       </div>
-
-      {/* Weight Configurator */}
-      {showWeights && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-bold font-display">Komposisi Bobot Nilai Akhir</p>
-            <span
-              className={`text-xs font-mono font-semibold ${
-                totalWeight === 100 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-600'
-              }`}
-            >
-              Total Bobot: {totalWeight}%
-            </span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Kehadiran (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={weights.attendance}
-                onChange={(e) =>
-                  onChangeWeights({ ...weights, attendance: Math.max(0, Number(e.target.value)) })
-                }
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Nilai Harian (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={weights.daily}
-                onChange={(e) =>
-                  onChangeWeights({ ...weights, daily: Math.max(0, Number(e.target.value)) })
-                }
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Mid Semester (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={weights.midSemester}
-                onChange={(e) =>
-                  onChangeWeights({ ...weights, midSemester: Math.max(0, Number(e.target.value)) })
-                }
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                Semester (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={weights.semester}
-                onChange={(e) =>
-                  onChangeWeights({ ...weights, semester: Math.max(0, Number(e.target.value)) })
-                }
-                className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3">
@@ -532,6 +507,143 @@ export const CombinedRecapModule: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      {/* Modal Pengaturan Komposisi Bobot Nilai Akhir */}
+      {showWeights && (
+        <div
+          data-popup-overlay="true"
+          onClick={() => setShowWeights(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            data-popup-scroll="true"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  Komposisi Bobot Nilai Akhir
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Atur persentase tiap komponen hingga total tepat 100%.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWeights(false)}
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveWeights} className="flex flex-col min-h-0 flex-1">
+              <div className="p-5 overflow-y-auto overscroll-contain space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Kehadiran (%)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={3}
+                      value={weightDraft.attendance}
+                      onChange={(e) => handleDraftWeightChange('attendance', e.target.value)}
+                      placeholder="0"
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Nilai Harian (%)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={3}
+                      value={weightDraft.daily}
+                      onChange={(e) => handleDraftWeightChange('daily', e.target.value)}
+                      placeholder="0"
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Mid Semester (%)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={3}
+                      value={weightDraft.midSemester}
+                      onChange={(e) => handleDraftWeightChange('midSemester', e.target.value)}
+                      placeholder="0"
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      Semester (%)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={3}
+                      value={weightDraft.semester}
+                      onChange={(e) => handleDraftWeightChange('semester', e.target.value)}
+                      placeholder="0"
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between gap-2 text-xs font-medium ${
+                    isDraftTotalExact100
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  <span>
+                    {isDraftTotalExact100
+                      ? 'Komposisi bobot sudah pas 100%.'
+                      : draftTotalWeight < 100
+                        ? `Total bobot masih kurang ${100 - draftTotalWeight}%.`
+                        : `Total bobot kelebihan ${draftTotalWeight - 100}%.`}
+                  </span>
+                  <span className="font-mono font-bold shrink-0">
+                    {draftTotalWeight}% / 100%
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowWeights(false)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={!isDraftTotalExact100}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:hover:bg-teal-700 disabled:cursor-not-allowed"
+                >
+                  Simpan Bobot
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
