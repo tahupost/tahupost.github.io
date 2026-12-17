@@ -236,6 +236,10 @@
           "type": "array",
           "description": "Daftar ID kelas induk yang dimerger untuk mapel Kelas X oleh guru yang sama."
         },
+        "combinedWeights": {
+          "type": "object",
+          "description": "Komposisi bobot nilai akhir (kehadiran, harian, mid semester, semester) dengan total 100%."
+        },
         "createdBy": {
           "type": "string",
           "maxLength": 128

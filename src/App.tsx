@@ -65,6 +65,7 @@ import {
   listSubjects,
   saveUserLastContext,
   syncActiveSharedAcademicLink,
+  updateSubjectCombinedWeights,
 } from './services/academicService';
 import { syncStatusBarWithHeader } from './utils/statusBarSync';
 import { setPwaInstallabilityEnabled } from './utils/pwaControl';
@@ -72,6 +73,7 @@ import {
   AttendanceSession,
   Chapter,
   CombinedWeights,
+  DEFAULT_COMBINED_WEIGHTS,
   LearningActivity,
   MasterClass,
   MasterMajor,
@@ -84,6 +86,7 @@ import {
   computeAttendanceSummary,
   computeAverage,
   isDailyActivity,
+  normalizeCombinedWeights,
   resolveSharedRouteFromLocation,
   formatAcademicYearWithSemester,
   isGeneralMajorClass,
@@ -183,12 +186,7 @@ function AcademicWorkspace() {
     'classes' | 'subjects' | 'students' | 'merge'
   >('classes');
 
-  const [weights, setWeights] = useState<CombinedWeights>({
-    attendance: 10,
-    daily: 40,
-    midSemester: 25,
-    semester: 25,
-  });
+  const [weights, setWeights] = useState<CombinedWeights>({ ...DEFAULT_COMBINED_WEIGHTS });
 
   const [siblingRecapData, setSiblingRecapData] = useState<AggregatedRecapPayload | null>(null);
   const [creatorDisplayMap, setCreatorDisplayMap] = useState<Record<string, ClassCreatorInfo>>({});
@@ -722,6 +720,17 @@ function AcademicWorkspace() {
   const selectedClass = resolvedClasses.find((c) => c.id === selectedClassId) || null;
   const selectedSubject = resolvedSubjects.find((s) => s.id === selectedSubjectId) || null;
   const canCreateClass = authStatus === 'authorized';
+
+  // Sync combined grade weights from the selected subject persisted in Firestore
+  useEffect(() => {
+    setWeights(normalizeCombinedWeights(selectedSubject?.combinedWeights));
+  }, [
+    selectedSubject?.id,
+    selectedSubject?.combinedWeights?.attendance,
+    selectedSubject?.combinedWeights?.daily,
+    selectedSubject?.combinedWeights?.midSemester,
+    selectedSubject?.combinedWeights?.semester,
+  ]);
 
   // 1) Separate student roster for Kelas & Mapel, Penilaian, and Daftar Hadir:
   //    Each class/major keeps its own student list (only merged if a manual Grade X merger was applied).
@@ -1935,12 +1944,24 @@ function AcademicWorkspace() {
                     grades={effectiveCombinedRecap.grades}
                     sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
-                    onChangeWeights={(nextWeights) => {
-                      setWeights(nextWeights);
+                    onChangeWeights={async (nextWeights) => {
+                      const savedWeights = await updateSubjectCombinedWeights(
+                        selectedClass.id,
+                        selectedSubject.id,
+                        nextWeights,
+                      );
+                      setWeights(savedWeights);
+                      setSubjects((prev) =>
+                        prev.map((s) =>
+                          s.id === selectedSubject.id
+                            ? { ...s, combinedWeights: savedWeights }
+                            : s,
+                        ),
+                      );
                       void syncActiveSharedAcademicLink({
                         schoolClass: selectedClass,
-                        subject: selectedSubject,
-                        weights: nextWeights,
+                        subject: { ...selectedSubject, combinedWeights: savedWeights },
+                        weights: savedWeights,
                         students,
                         chapters,
                         activities,

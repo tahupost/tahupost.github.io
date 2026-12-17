@@ -11,6 +11,7 @@ import {
   Search,
   Shield,
   User,
+  X,
 } from 'lucide-react';
 import {
   listChangeLogs,
@@ -567,29 +568,52 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
       )}
 
       {confirmUndoLog && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                <RotateCcw className="w-5 h-5" />
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <RotateCcw className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100">
+                    Konfirmasi Undo Perubahan
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Pemulihan kondisi data sebelum perubahan tercatat.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Konfirmasi Undo Perubahan
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                  Anda akan mengembalikan data pada aksi{' '}
-                  <strong>{confirmUndoLog.entityLabel}</strong> ({confirmUndoLog.summary}) ke kondisi sebelum perubahan ini terjadi.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 disabled={Boolean(undoingId)}
                 onClick={() => setConfirmUndoLog(null)}
-                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+            >
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Anda akan mengembalikan data pada aksi{' '}
+                <strong>{confirmUndoLog.entityLabel}</strong> ({confirmUndoLog.summary}) ke kondisi sebelum perubahan ini terjadi.
+              </p>
+            </div>
+
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(undoingId)}
+                onClick={() => setConfirmUndoLog(null)}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Batal
               </button>
@@ -597,7 +621,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                 type="button"
                 disabled={Boolean(undoingId)}
                 onClick={() => void handleConfirmUndo()}
-                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 {undoingId ? 'Mengembalikan...' : 'Ya, Kembalikan (Undo)'}
               </button>

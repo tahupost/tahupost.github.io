@@ -1265,40 +1265,52 @@ export const ClassSubjectManager: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingClass ? 'Edit Kelas' : isAdmin ? 'Tambah Kelas Kerja' : 'Pilih Kelas dari Data Induk'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingClass ? 'Edit Kelas' : isAdmin ? 'Tambah Kelas Kerja' : 'Pilih Kelas dari Data Induk'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tentukan kelas kerja, tahun ajaran, dan semester aktif.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setClassModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {!isAdmin && activeMasterClasses.length === 0 ? (
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                  Admin belum menambahkan daftar Kelas Induk. Hubungi Administrator untuk mengisi Data Induk Kelas, Jurusan, dan Siswa terlebih dahulu.
+              <div className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+                >
+                  <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                    Admin belum menambahkan daftar Kelas Induk. Hubungi Administrator untuk mengisi Data Induk Kelas, Jurusan, dan Siswa terlebih dahulu.
+                  </div>
                 </div>
-                <div className="flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setClassModalOpen(false)}
-                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-sm font-medium rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 cursor-pointer"
                   >
                     Tutup
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSaveClass} className="space-y-4">
+              <form onSubmit={handleSaveClass} className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+                >
                 {activeMasterClasses.length > 0 && (
                   <div>
                     <label className="block text-xs font-semibold mb-1.5">
@@ -1430,18 +1442,20 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   </>
                 )}
 
-                <div className="flex justify-end gap-2 pt-2">
+                </div>
+
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setClassModalOpen(false)}
-                    className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={savingClass || (!isAdmin && !selectedMasterClassId)}
-                    className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                    className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                   >
                     {savingClass ? 'Menyimpan...' : 'Simpan Kelas'}
                   </button>
@@ -1458,40 +1472,52 @@ export const ClassSubjectManager: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingSubject ? 'Edit Mata Pelajaran' : isAdmin ? 'Tambah Mata Pelajaran' : 'Pilih Mata Pelajaran'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingSubject ? 'Edit Mata Pelajaran' : isAdmin ? 'Tambah Mata Pelajaran' : 'Pilih Mata Pelajaran'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Pilih mata pelajaran dan atur nilai KKM untuk kelas ini.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setSubjectModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {!isAdmin && activeMasterSubjects.length === 0 ? (
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                  Admin belum menambahkan daftar Mata Pelajaran Induk. Hubungi Administrator untuk mengisi Data Induk Mata Pelajaran terlebih dahulu.
+              <div className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+                >
+                  <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                    Admin belum menambahkan daftar Mata Pelajaran Induk. Hubungi Administrator untuk mengisi Data Induk Mata Pelajaran terlebih dahulu.
+                  </div>
                 </div>
-                <div className="flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setSubjectModalOpen(false)}
-                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-sm font-medium rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 cursor-pointer"
                   >
                     Tutup
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSaveSubject} className="space-y-4">
+              <form onSubmit={handleSaveSubject} className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+                >
                 {selectedClass && (
                   <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                     Kelas: <strong className="text-slate-900 dark:text-slate-100">{selectedClass.name}</strong> ·{' '}
@@ -1576,18 +1602,20 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
                   />
                 </div>
-                <div className="flex justify-end gap-2 pt-2">
+                </div>
+
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setSubjectModalOpen(false)}
-                    className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={savingSubject || (!isAdmin && !selectedMasterSubjectId)}
-                    className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                    className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                   >
                     {savingSubject ? 'Menyimpan...' : 'Simpan Mapel'}
                   </button>
@@ -1604,23 +1632,30 @@ export const ClassSubjectManager: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingStudent ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingStudent ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Isi NIS, nama lengkap, dan jenis kelamin siswa untuk kelas ini.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setStudentModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveStudent} className="space-y-4">
+            <form onSubmit={handleSaveStudent} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">NIS / Nomor Induk</label>
                 <input
@@ -1656,18 +1691,19 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   ]}
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setStudentModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingStudent}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingStudent ? 'Menyimpan...' : 'Simpan Siswa'}
                 </button>
@@ -1682,24 +1718,33 @@ export const ClassSubjectManager: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-bold font-display">Impor Banyak Siswa Sekaligus</h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  Impor Banyak Siswa Sekaligus
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tempel daftar siswa satu baris per siswa untuk diimpor ke kelas aktif.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setBulkOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 leading-relaxed">
-              Tempel daftar siswa satu baris per siswa. Format yang didukung: <span className="font-mono">NIS | Nama Siswa | L/P</span> atau cukup <span className="font-mono">Nama Siswa</span> saja.
-            </p>
-            <form onSubmit={handleBulkImport} className="space-y-4">
+            <form onSubmit={handleBulkImport} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Tempel daftar siswa satu baris per siswa. Format yang didukung: <span className="font-mono">NIS | Nama Siswa | L/P</span> atau cukup <span className="font-mono">Nama Siswa</span> saja.
+              </p>
               <textarea
                 rows={7}
                 required
@@ -1708,18 +1753,19 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 placeholder={`2026001 | Ahmad Fauzi | L\n2026002 | Siti Rahma | P\nBudi Pratama`}
                 className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
               />
-              <div className="flex justify-end gap-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setBulkOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={importingBulk}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {importingBulk ? 'Mengimpor...' : 'Impor Sekarang'}
                 </button>
@@ -1735,49 +1781,77 @@ export const ClassSubjectManager: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <GitMerge className="w-5 h-5 text-teal-700 dark:text-teal-400" />
-                <h3 className="text-lg font-bold font-display">Merger Jurusan Kelas X</h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <GitMerge className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                    Merger Jurusan Kelas X
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    Satukan siswa, Bab, aktivitas nilai, dan daftar hadir dari beberapa jurusan Kelas X dengan mapel &amp; pengampu yang sama.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMergeModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
-              Satukan siswa, seluruh Bab, aktivitas penilaian, nilai siswa, dan daftar hadir dari 2 atau lebih jurusan Kelas X yang diampu oleh guru dan mata pelajaran yang sama.
-            </p>
-
             {loadingMergeCandidates ? (
-              <div className="py-10 text-center text-xs text-slate-500">
-                Memeriksa kelas jurusan Kelas X yang memiliki mapel &amp; guru pengampu sama...
-              </div>
-            ) : mergeGroups.length === 0 ? (
-              <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                  Belum ditemukan 2 atau lebih kelas jurusan berbeda di Kelas X yang memiliki <strong>mata pelajaran</strong> dan <strong>guru pengampu</strong> yang sama. Pastikan Anda sudah menambahkan minimal 2 kelas jurusan Kelas X dengan mata pelajaran dan pengampu yang sama terlebih dahulu.
+              <div className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+                >
+                  <div className="py-10 text-center text-xs text-slate-500">
+                    Memeriksa kelas jurusan Kelas X yang memiliki mapel &amp; guru pengampu sama...
+                  </div>
                 </div>
-                <div className="flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setMergeModalOpen(false)}
-                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-sm font-medium rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            ) : mergeGroups.length === 0 ? (
+              <div className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+                >
+                  <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+                    Belum ditemukan 2 atau lebih kelas jurusan berbeda di Kelas X yang memiliki <strong>mata pelajaran</strong> dan <strong>guru pengampu</strong> yang sama. Pastikan Anda sudah menambahkan minimal 2 kelas jurusan Kelas X dengan mata pelajaran dan pengampu yang sama terlebih dahulu.
+                  </div>
+                </div>
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setMergeModalOpen(false)}
+                    className="min-h-[42px] px-4 py-2 text-sm font-medium rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/70 dark:hover:bg-slate-700 cursor-pointer"
                   >
                     Tutup
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleExecuteGradeXMerge} className="space-y-4">
+              <form onSubmit={handleExecuteGradeXMerge} className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+                >
                 <div>
                   <label className="block text-xs font-semibold mb-1.5">
                     Mata Pelajaran &amp; Guru Pengampu
@@ -1890,18 +1964,20 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   </div>
                 )}
 
-                <div className="flex justify-end gap-2 pt-2">
+                </div>
+
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setMergeModalOpen(false)}
-                    className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={mergingMajors || mergeCheckedClassIds.length < 2 || !mergeTargetClassId}
-                    className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer inline-flex items-center gap-1.5"
+                    className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <GitMerge className="w-4 h-4" />
                     {mergingMajors ? 'Menyatukan Data...' : 'Satukan Nilai & Kehadiran'}

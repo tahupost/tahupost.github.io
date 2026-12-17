@@ -64,6 +64,7 @@ import {
   buildSubjectShortId,
   createClientId,
   formatBabText,
+  normalizeCombinedWeights,
   parseLearningObjectives,
   resolveSubjectShortId,
   stripBabPrefix,
@@ -702,6 +703,39 @@ export async function saveSubject(
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function updateSubjectCombinedWeights(
+  classId: string,
+  subjectId: string,
+  weights: CombinedWeights,
+): Promise<CombinedWeights> {
+  requireUid();
+  const cleanWeights = normalizeCombinedWeights({
+    attendance: Math.floor(Number(weights.attendance)),
+    daily: Math.floor(Number(weights.daily)),
+    midSemester: Math.floor(Number(weights.midSemester)),
+    semester: Math.floor(Number(weights.semester)),
+  });
+  const rawSum =
+    Math.floor(Number(weights.attendance)) +
+    Math.floor(Number(weights.daily)) +
+    Math.floor(Number(weights.midSemester)) +
+    Math.floor(Number(weights.semester));
+  if (rawSum !== 100) {
+    throw new Error('Total komposisi bobot nilai akhir harus tepat 100%.');
+  }
+  const path = `classes/${classId}/subjects/${subjectId}`;
+  const ref = doc(db, 'classes', classId, 'subjects', subjectId);
+  try {
+    await updateDoc(ref, {
+      combinedWeights: cleanWeights,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanWeights;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 

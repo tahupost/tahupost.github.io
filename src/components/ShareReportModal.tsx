@@ -214,11 +214,8 @@ export const ShareReportModal: React.FC<Props> = ({
       data-popup-overlay="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
     >
-      <div
-        data-popup-scroll="true"
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl"
-      >
-        <div className="sticky top-0 z-10 px-5 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+      <div className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl">
+        <div className="shrink-0 px-5 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
               <Share2 className="w-4 h-4" />
@@ -227,7 +224,7 @@ export const ShareReportModal: React.FC<Props> = ({
               <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
                 Bagikan Laporan Siswa (Read-Only)
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                 {subject.name} · {schoolClass.name} ({formatAcademicYearWithSemester(schoolClass.academicYear, schoolClass.semester)})
               </p>
             </div>
@@ -235,13 +232,18 @@ export const ShareReportModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            aria-label="Tutup"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="p-5 space-y-5">
+        <form onSubmit={handleSave} className="flex flex-col min-h-0 flex-1">
+          <div
+            data-popup-scroll="true"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-5"
+          >
           {/* Shortlink & 12-Char ID Box */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -264,18 +266,18 @@ export const ShareReportModal: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-stretch gap-2">
               <input
                 type="text"
                 readOnly
                 value={shareUrl}
                 onFocus={(e) => e.currentTarget.select()}
-                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 select-all"
+                className="flex-1 min-w-0 h-10 px-3 text-xs font-mono font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 select-all focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
               <button
                 type="button"
                 onClick={() => void handleCopy(shareUrl, 'url')}
-                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="h-10 px-3.5 rounded-xl bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
               >
                 {copiedUrl ? (
                   <>
@@ -411,8 +413,9 @@ export const ShareReportModal: React.FC<Props> = ({
               <span>{successMsg}</span>
             </div>
           )}
+          </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="shrink-0 px-5 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -423,7 +426,7 @@ export const ShareReportModal: React.FC<Props> = ({
             <button
               type="submit"
               disabled={loading || saving}
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               {saving ? (
                 <>

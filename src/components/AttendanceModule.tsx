@@ -878,22 +878,23 @@ export const AttendanceModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-3 sm:p-4"
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-xl overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold font-display">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+            <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
                   {editingSession
                     ? `Edit Kehadiran · Pertemuan ${editingSession.meetingNumber}`
                     : 'Input Daftar Hadir Pertemuan'}
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Pilih kelas, mapel muncul otomatis, dan pertemuan mengikuti urutan tanggal.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -901,9 +902,12 @@ export const AttendanceModule: React.FC<Props> = ({
 
             <form
               onSubmit={handleSaveSession}
-              data-popup-scroll="true"
-              className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4"
+              className="flex flex-col flex-1 min-h-0"
             >
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4"
+              >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Kelas</label>
@@ -1044,18 +1048,20 @@ export const AttendanceModule: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              </div>
+
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingSession || !formSubjectId || formStudents.length === 0}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingSession ? 'Menyimpan...' : 'Simpan Kehadiran'}
                 </button>

@@ -43,7 +43,7 @@ interface Props {
   grades: Record<string, Record<string, number | null>>;
   sessions: AttendanceSession[];
   weights: CombinedWeights;
-  onChangeWeights: (next: CombinedWeights) => void;
+  onChangeWeights: (next: CombinedWeights) => Promise<void> | void;
   onOpenShareModal?: () => void;
 }
 
@@ -65,6 +65,8 @@ export const CombinedRecapModule: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Tuntas' | 'Tidak Tuntas'>('all');
   const [showWeights, setShowWeights] = useState(false);
+  const [savingWeights, setSavingWeights] = useState(false);
+  const [weightSaveError, setWeightSaveError] = useState<string | null>(null);
   const [weightDraft, setWeightDraft] = useState<Record<keyof CombinedWeights, string>>({
     attendance: String(weights.attendance),
     daily: String(weights.daily),
@@ -95,10 +97,12 @@ export const CombinedRecapModule: React.FC<Props> = ({
       midSemester: String(weights.midSemester),
       semester: String(weights.semester),
     });
+    setWeightSaveError(null);
     setShowWeights(true);
   };
 
   const handleDraftWeightChange = (field: keyof CombinedWeights, rawValue: string) => {
+    setWeightSaveError(null);
     const digitsOnly = rawValue.replace(/\D/g, '');
     if (digitsOnly === '') {
       setWeightDraft((prev) => ({ ...prev, [field]: '' }));
@@ -109,16 +113,28 @@ export const CombinedRecapModule: React.FC<Props> = ({
     setWeightDraft((prev) => ({ ...prev, [field]: clamped }));
   };
 
-  const handleSaveWeights = (e: React.FormEvent) => {
+  const handleSaveWeights = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isDraftTotalExact100) return;
-    onChangeWeights({
-      attendance: parseDraftWeight(weightDraft.attendance),
-      daily: parseDraftWeight(weightDraft.daily),
-      midSemester: parseDraftWeight(weightDraft.midSemester),
-      semester: parseDraftWeight(weightDraft.semester),
-    });
-    setShowWeights(false);
+    if (!isDraftTotalExact100 || savingWeights) return;
+    setSavingWeights(true);
+    setWeightSaveError(null);
+    try {
+      await onChangeWeights({
+        attendance: parseDraftWeight(weightDraft.attendance),
+        daily: parseDraftWeight(weightDraft.daily),
+        midSemester: parseDraftWeight(weightDraft.midSemester),
+        semester: parseDraftWeight(weightDraft.semester),
+      });
+      setShowWeights(false);
+    } catch (err) {
+      setWeightSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menyimpan komposisi bobot. Periksa koneksi lalu coba lagi.',
+      );
+    } finally {
+      setSavingWeights(false);
+    }
   };
 
   const midActs = useMemo(
@@ -512,15 +528,16 @@ export const CombinedRecapModule: React.FC<Props> = ({
       {showWeights && (
         <div
           data-popup-overlay="true"
-          onClick={() => setShowWeights(false)}
+          onClick={() => {
+            if (!savingWeights) setShowWeights(false);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
           <div
-            data-popup-scroll="true"
             onClick={(e) => e.stopPropagation()}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
                   Komposisi Bobot Nilai Akhir
@@ -532,16 +549,20 @@ export const CombinedRecapModule: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setShowWeights(false)}
+                disabled={savingWeights}
                 aria-label="Tutup"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveWeights} className="flex flex-col min-h-0 flex-1">
-              <div className="p-5 overflow-y-auto overscroll-contain space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-3.5"
+              >
+                <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                       Kehadiran (%)
@@ -551,10 +572,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={3}
+                      disabled={savingWeights}
                       value={weightDraft.attendance}
                       onChange={(e) => handleDraftWeightChange('attendance', e.target.value)}
                       placeholder="0"
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full min-h-[40px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -566,10 +588,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={3}
+                      disabled={savingWeights}
                       value={weightDraft.daily}
                       onChange={(e) => handleDraftWeightChange('daily', e.target.value)}
                       placeholder="0"
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full min-h-[40px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -581,10 +604,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={3}
+                      disabled={savingWeights}
                       value={weightDraft.midSemester}
                       onChange={(e) => handleDraftWeightChange('midSemester', e.target.value)}
                       placeholder="0"
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full min-h-[40px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -596,10 +620,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       inputMode="numeric"
                       pattern="[0-9]*"
                       maxLength={3}
+                      disabled={savingWeights}
                       value={weightDraft.semester}
                       onChange={(e) => handleDraftWeightChange('semester', e.target.value)}
                       placeholder="0"
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full min-h-[40px] px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -622,22 +647,29 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     {draftTotalWeight}% / 100%
                   </span>
                 </div>
+
+                {weightSaveError && (
+                  <div className="rounded-xl px-3.5 py-2.5 border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300">
+                    {weightSaveError}
+                  </div>
+                )}
               </div>
 
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowWeights(false)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  disabled={savingWeights}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={!isDraftTotalExact100}
+                  disabled={!isDraftTotalExact100 || savingWeights}
                   className="min-h-[40px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:hover:bg-teal-700 disabled:cursor-not-allowed"
                 >
-                  Simpan Bobot
+                  {savingWeights ? 'Menyimpan...' : 'Simpan Bobot'}
                 </button>
               </div>
             </form>

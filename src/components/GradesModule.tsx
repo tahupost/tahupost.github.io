@@ -1739,23 +1739,30 @@ export const GradesModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingChapter ? 'Edit Bab & Tujuan Pembelajaran' : 'Tambah Bab Baru'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingChapter ? 'Edit Bab & Tujuan Pembelajaran' : 'Tambah Bab Baru'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Atur nama Bab dan daftar tujuan pembelajaran mata pelajaran.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setChapterModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveChapter} className="space-y-4">
+            <form onSubmit={handleSaveChapter} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Nama Bab</label>
                 <input
@@ -1784,18 +1791,19 @@ export const GradesModule: React.FC<Props> = ({
                   Gunakan baris baru (Enter) untuk menambahkan poin tujuan pembelajaran ke-2 dan seterusnya.
                 </p>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setChapterModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingChapter}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingChapter ? 'Menyimpan...' : 'Simpan Bab'}
                 </button>
@@ -1811,29 +1819,36 @@ export const GradesModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingActivity
-                  ? 'Edit Kolom Penilaian'
-                  : actCategory === 'mid_semester'
-                    ? 'Tambah Kolom Mid Semester'
-                    : actCategory === 'semester'
-                      ? 'Tambah Kolom Semester'
-                      : 'Tambah Aktivitas Pembelajaran'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingActivity
+                    ? 'Edit Kolom Penilaian'
+                    : actCategory === 'mid_semester'
+                      ? 'Tambah Kolom Mid Semester'
+                      : actCategory === 'semester'
+                        ? 'Tambah Kolom Semester'
+                        : 'Tambah Aktivitas Pembelajaran'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Lengkapi detail kolom nilai, tanggal pelaksanaan, catatan, dan dokumentasi.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setActivityModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveActivity} className="space-y-4">
+            <form onSubmit={handleSaveActivity} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               {actCategory === 'chapter_activity' && (
                 <div>
                   <label className="block text-xs font-semibold mb-1.5">Pilih Bab</label>
@@ -1969,18 +1984,20 @@ export const GradesModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              </div>
+
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setActivityModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingActivity || compressingPhoto}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingActivity ? 'Menyimpan...' : 'Simpan Kolom'}
                 </button>
@@ -1996,52 +2013,66 @@ export const GradesModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                Tujuan Pembelajaran
-              </span>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
+                  {formatBabText(objectiveViewerChapter.title)}
+                </h3>
+                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
+                  Tujuan Pembelajaran Bab · {subject.name}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setObjectiveViewerChapter(null)}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <h3 className="text-lg font-bold font-display mb-3">
-              {formatBabText(objectiveViewerChapter.title)}
-            </h3>
-            {(() => {
-              const tpList = parseLearningObjectives(
-                objectiveViewerChapter.learningObjective,
-              );
-              if (tpList.length === 0) {
-                return (
-                  <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Belum ada tujuan pembelajaran yang dicatat untuk Bab ini.
-                  </p>
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+            >
+              {(() => {
+                const tpList = parseLearningObjectives(
+                  objectiveViewerChapter.learningObjective,
                 );
-              }
-              return (
-                <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
-                  {tpList.map((tp, idx) => (
-                    <li
-                      key={idx}
-                      className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800"
-                    >
-                      <span className="font-mono text-xs font-bold text-teal-700 dark:text-teal-400 shrink-0 min-w-[1.5rem] pt-0.5">
-                        {idx + 1}.
-                      </span>
-                      <span className="leading-relaxed">{tp}</span>
-                    </li>
-                  ))}
-                </ol>
-              );
-            })()}
+                if (tpList.length === 0) {
+                  return (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Belum ada tujuan pembelajaran yang dicatat untuk Bab ini.
+                    </p>
+                  );
+                }
+                return (
+                  <ol className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
+                    {tpList.map((tp, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800"
+                      >
+                        <span className="font-mono text-xs font-bold text-teal-700 dark:text-teal-400 shrink-0 min-w-[1.5rem] pt-0.5">
+                          {idx + 1}.
+                        </span>
+                        <span className="leading-relaxed">{tp}</span>
+                      </li>
+                    ))}
+                  </ol>
+                );
+              })()}
+            </div>
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setObjectiveViewerChapter(null)}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2052,50 +2083,65 @@ export const GradesModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
+                  {docModalActivity.title}
+                </h3>
+                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
                   {docModalActivity.activityType === 'Lain-lain' && docModalActivity.customTypeLabel
                     ? docModalActivity.customTypeLabel
                     : docModalActivity.activityType}{' '}
                   · {docModalActivity.dayName}, {formatShortDateId(docModalActivity.date)}
                 </p>
-                <h3 className="text-lg font-bold font-display">{docModalActivity.title}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setDocModalActivity(null)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {loadingDoc ? (
-              <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
-            ) : (
-              <div className="space-y-4">
-                {docDetails?.docPhotoDataUrl && (
-                  <img
-                    src={docDetails.docPhotoDataUrl}
-                    alt={`Dokumentasi ${docModalActivity.title}`}
-                    className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                  />
-                )}
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                  <p className="text-xs font-semibold text-slate-500 mb-1">
-                    Catatan Dokumentasi
-                  </p>
-                  <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                    {docDetails?.docText || docModalActivity.docText || 'Tidak ada catatan teks.'}
-                  </p>
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+            >
+              {loadingDoc ? (
+                <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+              ) : (
+                <div className="space-y-4">
+                  {docDetails?.docPhotoDataUrl && (
+                    <img
+                      src={docDetails.docPhotoDataUrl}
+                      alt={`Dokumentasi ${docModalActivity.title}`}
+                      className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                    />
+                  )}
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <p className="text-xs font-semibold text-slate-500 mb-1">
+                      Catatan Dokumentasi
+                    </p>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                      {docDetails?.docText || docModalActivity.docText || 'Tidak ada catatan teks.'}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDocModalActivity(null)}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2124,10 +2170,7 @@ export const GradesModule: React.FC<Props> = ({
             data-popup-overlay="true"
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
           >
-            <div
-              data-popup-scroll="true"
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
-            >
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
               <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
@@ -2140,13 +2183,17 @@ export const GradesModule: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setDetailModalActivity(null)}
+                  aria-label="Tutup"
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-5 overflow-y-auto overscroll-contain space-y-4 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 min-h-0"
+              >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">Label / Jenis</p>
@@ -2260,23 +2307,21 @@ export const GradesModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
-          >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
             <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
                   Ruang Edit Nilai Khusus · {scoreModalActivity.activityType} · {formatShortDateId(scoreModalActivity.date)}
                 </p>
-                <h3 className="text-lg font-bold font-display mt-0.5">
+                <h3 className="text-lg font-bold font-display mt-0.5 break-words">
                   {scoreModalActivity.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setScoreModalActivity(null)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2296,7 +2341,10 @@ export const GradesModule: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="p-5 pt-2 overflow-y-auto overscroll-contain space-y-2.5 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="p-5 pt-2 overflow-y-auto overscroll-contain space-y-2.5 flex-1 min-h-0"
+              >
                 {students
                   .filter((stu) => {
                     const q = modalSearch.trim().toLowerCase();
@@ -2376,31 +2424,32 @@ export const GradesModule: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
-          >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
             <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
                   Ruang Edit Nilai Siswa
                   {scoreModalStudent.nis?.trim() ? ` · NIS ${scoreModalStudent.nis}` : ''}
                 </p>
-                <h3 className="text-lg font-bold font-display mt-0.5">
+                <h3 className="text-lg font-bold font-display mt-0.5 break-words">
                   {scoreModalStudent.name}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setScoreModalStudent(null)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSaveStudentModalScores} className="flex flex-col min-h-0 flex-1">
-              <div className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0"
+              >
                 {chapters.map((ch) => {
                   const chActs = chapterActivitiesMap[ch.id] || [];
                   if (chActs.length === 0) return null;
@@ -2552,11 +2601,10 @@ export const GradesModule: React.FC<Props> = ({
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
           <div
-            data-popup-scroll="true"
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-xl space-y-4"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center shrink-0">
                   <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
@@ -2565,7 +2613,7 @@ export const GradesModule: React.FC<Props> = ({
                   <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
                     Informasi Sel Penilaian
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                     {subject.name}
                   </p>
                 </div>
@@ -2580,57 +2628,62 @@ export const GradesModule: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
-                <div className="text-right min-w-0">
-                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                    {selectedTableContext.student.name}
-                  </p>
-                  {selectedTableContext.student.nis?.trim() && (
-                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                      NIS: {selectedTableContext.student.nis}
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+            >
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
+                  <div className="text-right min-w-0">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {selectedTableContext.student.name}
                     </p>
-                  )}
+                    {selectedTableContext.student.nis?.trim() && (
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        NIS: {selectedTableContext.student.nis}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              {selectedTableContext.activity ? (
-                <>
-                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
-                    <div className="text-right min-w-0">
-                      <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
-                        {selectedTableContext.activity.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {selectedTableContext.activity.category === 'mid_semester'
-                          ? 'Mid Semester (UTS)'
-                          : selectedTableContext.activity.category === 'semester'
-                            ? 'Semester (UAS)'
-                            : selectedTableContext.activity.activityType === 'Lain-lain' &&
-                                selectedTableContext.activity.customTypeLabel
-                              ? selectedTableContext.activity.customTypeLabel
-                              : selectedTableContext.activity.activityType}{' '}
-                        · {formatShortDateId(selectedTableContext.activity.date)}
-                      </p>
+                {selectedTableContext.activity ? (
+                  <>
+                    <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                      <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
+                      <div className="text-right min-w-0">
+                        <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
+                          {selectedTableContext.activity.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {selectedTableContext.activity.category === 'mid_semester'
+                            ? 'Mid Semester (UTS)'
+                            : selectedTableContext.activity.category === 'semester'
+                              ? 'Semester (UAS)'
+                              : selectedTableContext.activity.activityType === 'Lain-lain' &&
+                                  selectedTableContext.activity.customTypeLabel
+                                ? selectedTableContext.activity.customTypeLabel
+                                : selectedTableContext.activity.activityType}{' '}
+                          · {formatShortDateId(selectedTableContext.activity.date)}
+                        </p>
+                      </div>
                     </div>
+                    <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
+                      <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
+                        {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
+                    Sel ringkasan atau identitas siswa dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
                   </div>
-                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
-                    <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
-                      {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
-                  Sel ringkasan atau identitas siswa dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:justify-end gap-2 pt-1">
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:justify-end gap-2">
               {selectedTableContext.activity && (
                 <button
                   type="button"
@@ -2639,7 +2692,7 @@ export const GradesModule: React.FC<Props> = ({
                     closeCellActionPopup();
                     openActivityScoreEditor(targetAct);
                   }}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   <Edit3 className="w-4 h-4" />
                   Edit Nilai Kolom Ini
@@ -2652,7 +2705,7 @@ export const GradesModule: React.FC<Props> = ({
                   closeCellActionPopup();
                   openStudentScoreEditor(targetStudent);
                 }}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
               >
                 <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                 Edit Semua Nilai Siswa

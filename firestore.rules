@@ -154,12 +154,23 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCombinedWeights(w) {
+      return w is map &&
+        w.keys().hasAll(['attendance', 'daily', 'midSemester', 'semester']) &&
+        w.keys().hasOnly(['attendance', 'daily', 'midSemester', 'semester']) &&
+        w.attendance is number && w.attendance >= 0 && w.attendance <= 100 &&
+        w.daily is number && w.daily >= 0 && w.daily <= 100 &&
+        w.midSemester is number && w.midSemester >= 0 && w.midSemester <= 100 &&
+        w.semester is number && w.semester >= 0 && w.semester <= 100 &&
+        (w.attendance + w.daily + w.midSemester + w.semester) == 100;
+    }
+
     function isValidSubject(data, classId) {
       return data.keys().hasAll(['classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
           'classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId',
           'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds',
-          'createdBy', 'createdAt', 'updatedAt'
+          'combinedWeights', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.classId == classId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
@@ -176,6 +187,7 @@ service cloud.firestore {
           data.mergedMasterClassIds.size() <= 50 &&
           (data.mergedMasterClassIds.size() == 0 || (data.mergedMasterClassIds[0] is string && data.mergedMasterClassIds[0].size() <= 128))
         )) &&
+        (!('combinedWeights' in data) || isValidCombinedWeights(data.combinedWeights)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -670,7 +682,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'updatedAt'
+            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'updatedAt'
           ]);
         allow delete: if isValidId(classId) && isValidId(subjectId) && (
           isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)

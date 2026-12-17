@@ -1231,23 +1231,30 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMClass ? 'Edit Kelas Induk' : 'Tambah Kelas Induk'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingMClass ? 'Edit Kelas Induk' : 'Tambah Kelas Induk'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Atur tingkat, jurusan, nama kelas, dan wali kelas standar.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMClassModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveMasterClass} className="space-y-4">
+            <form onSubmit={handleSaveMasterClass} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Tingkat</label>
                 <SeamlessSelect
@@ -1444,18 +1451,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMClassModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingMClass}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingMClass ? 'Menyimpan...' : 'Simpan Kelas Induk'}
                 </button>
@@ -1471,23 +1479,30 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMSub ? 'Edit Mapel Induk' : 'Tambah Mapel Induk'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingMSub ? 'Edit Mapel Induk' : 'Tambah Mapel Induk'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tentukan nama mata pelajaran standar, KKM, dan kelompok pilihan.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMSubModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveMasterSubject} className="space-y-4">
+            <form onSubmit={handleSaveMasterSubject} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Nama Mata Pelajaran</label>
                 <input
@@ -1527,18 +1542,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   </span>
                 </span>
               </label>
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMSubModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingMSub}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingMSub ? 'Menyimpan...' : 'Simpan Mapel Induk'}
                 </button>
@@ -1554,23 +1570,30 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold font-display">
-                {editingMStudent ? 'Edit Siswa Induk' : 'Tambah Siswa Induk'}
-              </h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingMStudent ? 'Edit Siswa Induk' : 'Tambah Siswa Induk'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Lengkapi kelas induk, NIS, nama lengkap, dan jenis kelamin siswa.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMStudentModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveMasterStudent} className="space-y-4">
+            <form onSubmit={handleSaveMasterStudent} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Kelas Induk</label>
                 <SeamlessSelect
@@ -1618,18 +1641,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   ]}
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMStudentModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingMStudent || !mStuClassId}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingMStudent ? 'Menyimpan...' : 'Simpan Siswa'}
                 </button>
@@ -1645,21 +1669,30 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           data-popup-overlay="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
         >
-          <div
-            data-popup-scroll="true"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl"
-          >
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-bold font-display">Impor Siswa Induk Sekaligus</h3>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  Impor Siswa Induk Sekaligus
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tempel daftar siswa per baris untuk dimasukkan ke kelas induk tujuan.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMBulkOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleMasterBulkImport} className="space-y-4">
+            <form onSubmit={handleMasterBulkImport} className="flex flex-col min-h-0 flex-1">
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
               <div>
                 <label className="block text-xs font-semibold mb-1.5">Kelas Target</label>
                 <SeamlessSelect
@@ -1683,18 +1716,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 placeholder={`2026001 | Ahmad Fauzi | L\n2026002 | Siti Rahma | P\nBudi Pratama`}
                 className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
               />
-              <div className="flex justify-end gap-2">
+              </div>
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMBulkOpen(false)}
-                  className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={importingMBulk || !mBulkClassId}
-                  className="min-h-[44px] px-5 py-2 bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {importingMBulk ? 'Mengimpor...' : 'Impor ke Data Induk'}
                 </button>
@@ -1714,14 +1748,20 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             onSubmit={handleSaveMergeRule}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-lg font-bold font-display">
-                {editingMergeRule ? 'Edit Aturan Penggabungan Siswa' : 'Tentukan Penggabungan Siswa'}
-              </h3>
+            <div className="shrink-0 flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                  {editingMergeRule ? 'Edit Aturan Penggabungan Siswa' : 'Tentukan Penggabungan Siswa'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Gabungkan daftar siswa lintas kelas atau jurusan untuk mata pelajaran tertentu.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMergeModalOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1841,11 +1881,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               </label>
             </div>
 
-            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
               <button
                 type="button"
                 onClick={() => setMergeModalOpen(false)}
-                className="min-h-[44px] px-4 py-2 text-sm rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Batal
               </button>
@@ -1857,7 +1897,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   !mergeSubjectId ||
                   mergeSourceClassIds.length === 0
                 }
-                className="min-h-[44px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
               >
                 {savingMergeRule ? 'Menyimpan...' : 'Simpan Aturan'}
               </button>
@@ -1868,11 +1908,14 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
 
       {/* Modal Naik Kelas / Pindahkan Siswa */}
       {promoteModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+        <div
+          data-popup-overlay="true"
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
                   Kenaikan Kelas &amp; Pemindahan Siswa
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1881,13 +1924,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               </div>
               <button
                 type="button"
+                disabled={promotingStudents}
                 onClick={() => setPromoteModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 disabled:opacity-50"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4"
+            >
             {promoteNotice && (
               <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
                 {promoteNotice}
@@ -1982,13 +2031,14 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 Seluruh pemindahan siswa akan tercatat dalam <strong>Riwayat Perubahan Data</strong> dan dapat dibatalkan kapan saja dengan satu klik <strong>Undo</strong>.
               </span>
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
               <button
                 type="button"
                 disabled={promotingStudents}
                 onClick={() => setPromoteModalOpen(false)}
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Batal
               </button>
@@ -2022,7 +2072,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     setPromotingStudents(false);
                   }
                 }}
-                className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
               >
                 {promotingStudents ? 'Memproses...' : 'Jalankan Kenaikan Kelas'}
               </button>

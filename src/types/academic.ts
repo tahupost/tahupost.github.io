@@ -138,6 +138,7 @@ export interface Subject {
   majorId?: string;
   majorName?: string;
   mergedMasterClassIds?: string[];
+  combinedWeights?: CombinedWeights;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -476,6 +477,40 @@ export interface CombinedWeights {
   daily: number;
   midSemester: number;
   semester: number;
+}
+
+export const DEFAULT_COMBINED_WEIGHTS: CombinedWeights = {
+  attendance: 10,
+  daily: 40,
+  midSemester: 25,
+  semester: 25,
+};
+
+export function normalizeCombinedWeights(
+  raw?: Partial<CombinedWeights> | null,
+): CombinedWeights {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_COMBINED_WEIGHTS };
+  }
+  const fields: Array<keyof CombinedWeights> = [
+    'attendance',
+    'daily',
+    'midSemester',
+    'semester',
+  ];
+  const parsed: CombinedWeights = { ...DEFAULT_COMBINED_WEIGHTS };
+  for (const key of fields) {
+    const val = raw[key];
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 100) {
+      return { ...DEFAULT_COMBINED_WEIGHTS };
+    }
+    parsed[key] = Math.round(val * 100) / 100;
+  }
+  const sum = parsed.attendance + parsed.daily + parsed.midSemester + parsed.semester;
+  if (Math.abs(sum - 100) > 0.0001) {
+    return { ...DEFAULT_COMBINED_WEIGHTS };
+  }
+  return parsed;
 }
 
 export interface SharedReportVisibility {
