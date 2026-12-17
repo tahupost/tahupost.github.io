@@ -16,6 +16,7 @@ import {
 import { getPublicSharedAcademicLink } from '../services/academicService';
 import { useAdaptiveNameTier, useStickyTableScroll } from '../hooks/useTableInteractions';
 import { syncStatusBarWithHeader } from '../utils/statusBarSync';
+import { NotFoundView } from './NotFoundView';
 import {
   AttendanceSession,
   AttendanceStatus,
@@ -293,7 +294,19 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     );
   }
 
-  if (status === 'not_found' || status === 'error' || !link) {
+  if (status === 'not_found' || (!link && status !== 'error')) {
+    return (
+      <NotFoundView
+        reason="share_link"
+        requestedCode={shortId}
+        customDescription="Tautan berbagi nilai, daftar hadir, dan rekap gabungan untuk kode ini tidak ditemukan, sudah kedaluwarsa, atau sedang dinonaktifkan oleh guru pengampu."
+        onRetry={() => void loadData(true)}
+        retrying={refreshing}
+      />
+    );
+  }
+
+  if (status === 'error' || !link) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
@@ -302,12 +315,10 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
           </div>
           <div className="space-y-1.5">
             <h1 className="text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-              {status === 'error' ? 'Gagal Memuat Laporan' : 'Tautan Tidak Tersedia'}
+              Gagal Memuat Laporan
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-              {status === 'error'
-                ? errorMsg
-                : 'Laporan untuk kode ini tidak ditemukan atau sedang dinonaktifkan oleh guru pengampu.'}
+              {errorMsg || 'Terjadi kendala saat mengambil data laporan akademik.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-2">

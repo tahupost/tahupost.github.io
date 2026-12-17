@@ -733,10 +733,12 @@ export function extractShortShareIdFromPathname(pathname: string): string | null
   return match ? match[1].toLowerCase() : null;
 }
 
+export type NotFoundReason = 'share_link' | 'directory';
+
 export type ResolvedAppRoute =
   | { kind: 'app' }
   | { kind: 'shared'; shortId: string }
-  | { kind: 'not_found'; requestedCode?: string; requestedPath?: string };
+  | { kind: 'not_found'; reason: NotFoundReason; requestedCode?: string; requestedPath?: string };
 
 function safeDecodeSegment(value: string): string {
   try {
@@ -744,6 +746,11 @@ function safeDecodeSegment(value: string): string {
   } catch {
     return value;
   }
+}
+
+function looksLikeShareCode(value: string): boolean {
+  const trimmed = value.trim();
+  return /^[a-z0-9]{4,24}$/i.test(trimmed) && /[a-z]/i.test(trimmed) && /\d/.test(trimmed);
 }
 
 export function resolveSharedRouteFromLocation(
@@ -761,18 +768,27 @@ export function resolveSharedRouteFromLocation(
 
   if (!isRootPath) {
     if (segments.length === 1) {
-      const candidate = segments[0].trim().toLowerCase();
+      const trimmedSeg = segments[0].trim();
+      const candidate = trimmedSeg.toLowerCase();
       if (SHORT_SHARE_ID_REGEX.test(candidate)) {
         return { kind: 'shared', shortId: candidate };
       }
+      if (looksLikeShareCode(trimmedSeg)) {
+        return {
+          kind: 'not_found',
+          reason: 'share_link',
+          requestedCode: trimmedSeg,
+        };
+      }
       return {
         kind: 'not_found',
-        requestedCode: segments[0].trim(),
+        reason: 'directory',
         requestedPath: `/${segments.join('/')}`,
       };
     }
     return {
       kind: 'not_found',
+      reason: 'directory',
       requestedPath: `/${segments.join('/')}`,
     };
   }
@@ -786,15 +802,17 @@ export function resolveSharedRouteFromLocation(
     }
     return {
       kind: 'not_found',
+      reason: 'share_link',
       requestedCode: rawId || undefined,
     };
   }
 
-  // 3. Multi-segment unknown path forwarded by 404.html (domain.com/?notfound=/...)
+  // 3. Unknown web app directory forwarded by 404.html (domain.com/?notfound=/...)
   if (params.has('notfound')) {
     const missingPath = (params.get('notfound') || '').trim();
     return {
       kind: 'not_found',
+      reason: 'directory',
       requestedPath: missingPath || undefined,
     };
   }

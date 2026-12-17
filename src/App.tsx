@@ -67,6 +67,7 @@ import {
   syncActiveSharedAcademicLink,
 } from './services/academicService';
 import { syncStatusBarWithHeader } from './utils/statusBarSync';
+import { setPwaInstallabilityEnabled } from './utils/pwaControl';
 import {
   AttendanceSession,
   Chapter,
@@ -406,6 +407,15 @@ function AcademicWorkspace() {
     }
     syncStatusBarWithHeader();
   }, [darkMode]);
+
+  // Enable browser PWA install option ONLY when an authorized user is logged into the main app
+  useEffect(() => {
+    const allowPwa = authReady && authStatus === 'authorized';
+    setPwaInstallabilityEnabled(allowPwa);
+    return () => {
+      setPwaInstallabilityEnabled(false);
+    };
+  }, [authReady, authStatus]);
 
   // Fullscreen & PWA display-mode listener
   useEffect(() => {
@@ -2253,6 +2263,12 @@ export default function App() {
       ? resolveSharedRouteFromLocation(window.location.pathname, window.location.search)
       : { kind: 'app' as const };
 
+  useEffect(() => {
+    if (route.kind !== 'app') {
+      setPwaInstallabilityEnabled(false);
+    }
+  }, [route.kind]);
+
   if (route.kind === 'shared') {
     return (
       <ErrorBoundary>
@@ -2265,6 +2281,7 @@ export default function App() {
     return (
       <ErrorBoundary>
         <NotFoundView
+          reason={route.reason}
           requestedCode={route.requestedCode}
           requestedPath={route.requestedPath}
         />

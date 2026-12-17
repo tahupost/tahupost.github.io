@@ -4,14 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>SIAKAD Presisi — Nilai, Daftar Hadir & Ekspor Excel Sekolah</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#ffffff" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="SIAKAD" />
     <script>
       (function () {
         try {
@@ -23,6 +18,36 @@
           root.style.setProperty('--status-bar-bg', initialColor);
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', initialColor);
+
+          var pathname = window.location.pathname || '/';
+          var params = new URLSearchParams(window.location.search || '');
+          var isRootPath = pathname === '/' || pathname.toLowerCase() === '/index.html';
+
+          // PWA starts disabled on initial HTML load (login page, shared report links, Not Found)
+          // and is enabled dynamically only after the user is authorized in the main workspace.
+          window.__SIAKAD_ENABLE_PWA__ = false;
+
+          var blockInitialPrompt = function (e) {
+            if (!window.__SIAKAD_ENABLE_PWA__) {
+              e.preventDefault();
+            }
+          };
+          window.addEventListener('beforeinstallprompt', blockInitialPrompt);
+
+          if (!isRootPath || params.has('id') || params.has('notfound')) {
+            var trimmedPath = pathname.replace(/^\/+|\/+$/g, '');
+            var queryId = (params.get('id') || '').trim();
+            var isValidShareId = /^[a-z0-9]{12}$/i.test(isRootPath ? queryId : trimmedPath);
+            if (params.has('notfound') || !isValidShareId) {
+              var vp = document.querySelector('meta[name="viewport"]');
+              if (vp) {
+                vp.setAttribute(
+                  'content',
+                  'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover'
+                );
+              }
+            }
+          }
         } catch (e) {}
       })();
     </script>
