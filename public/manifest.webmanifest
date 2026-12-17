@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "SIAKAD Presisi",
+  "short_name": "SIAKAD",
+  "description": "Sistem informasi akademik untuk pengelolaan data induk kelas, jurusan, mapel & siswa, penilaian per Bab, daftar hadir otomatis, rekap gabungan, dan ekspor format Excel resmi sekolah.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f8fafc",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

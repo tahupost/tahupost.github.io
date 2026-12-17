@@ -21,7 +21,7 @@ export default defineConfig(({mode}) => {
     env[envKey] || process.env[envKey] || localFirebaseConfig[jsonKey] || '';
 
   return {
-    base: './',
+    base: '/',
     define: {
       'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(pickFirebase('VITE_FIREBASE_API_KEY', 'apiKey')),
       'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(pickFirebase('VITE_FIREBASE_AUTH_DOMAIN', 'authDomain')),

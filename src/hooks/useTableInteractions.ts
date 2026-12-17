@@ -65,35 +65,85 @@ function scrollOuterVertically(tableContainer: HTMLElement, deltaY: number) {
   }
 }
 
+export interface StickyTableScrollOptions {
+  /**
+   * Optional outer box ref whose top edge should dock at the clearance gap below the main
+   * dashboard `<header>` (used e.g. by the Excel export preview box so its title + formula bar
+   * stay cleanly visible below `<header>`).
+   */
+  anchorRef?: RefObject<HTMLElement | null>;
+}
+
 /**
  * Enforces two-phase sticky scrolling and strictly orthogonal (X or Y, never diagonal)
  * table scrolling:
- * 1) Before the table header (`<thead>`) docks with a comfortable clearance gap below the main
- *    dashboard `<header>`, vertical wheel or touch gestures anywhere on the table scroll the
- *    outer container smoothly and clamp right at the clearance line without overlapping `<header>`.
- * 2) Once `<thead>` reaches the clearance gap below `<header>`, the table body scrolls vertically.
- *    Scrolling back up past `scrollTop === 0` hands control back to the outer container.
+ * 1) Before the table header (`<thead>`) or dock anchor reaches the clearance gap below the main
+ *    dashboard `<header>`, vertical wheel or touch gestures scroll the outer container smoothly
+ *    and clamp right at the clearance line without overlapping `<header>`.
+ * 2) Once docked at the clearance gap, the table body scrolls vertically.
+ *    - Scrolling back up past `scrollTop === 0` yields naturally to the outer container (preserving
+ *      full native touch fling inertia on smartphones).
+ *    - Reaching the bottom row clamps downward scroll so the header / preview top is never pushed
+ *      above the clearance gap below `<header>`.
+ * 3) Horizontal wheel / Shift+Wheel / touch gestures work anywhere on the table including `<thead>`.
+ * 4) Tracks `data-scrolled-x="true"|"false"` on the scroll container so sticky column shadows only
+ *    appear after horizontal scrolling begins.
  */
 export function useStickyTableScroll(
   scrollRef: RefObject<HTMLDivElement | null>,
   reattachKey?: unknown,
+  options?: StickyTableScrollOptions,
 ) {
+  const anchorRef = options?.anchorRef;
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const anchorEl = anchorRef?.current || null;
 
     let wheelAxis: 'x' | 'y' | null = null;
     let wheelResetTimer: number | null = null;
+    let momentumRafId: number | null = null;
+
+    const cancelMomentum = () => {
+      if (momentumRafId !== null) {
+        window.cancelAnimationFrame(momentumRafId);
+        momentumRafId = null;
+      }
+    };
+
+    const syncScrollAttributes = () => {
+      const scrolledX = el.scrollLeft > 1;
+      el.dataset.scrolledX = scrolledX ? 'true' : 'false';
+
+      // Keep vertical overscroll chaining 'auto' at top (so fast upward touch flicks glide
+      // smoothly with native browser inertia), and 'contain' once scrolled toward the bottom
+      // (so fast downward touch flicks at the last row never push the header past the gap).
+      const hasVerticalOverflow = el.scrollHeight > el.clientHeight + 1;
+      const nearBottom =
+        hasVerticalOverflow &&
+        el.scrollTop > 1 &&
+        Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 24;
+      el.style.overscrollBehaviorY = nearBottom ? 'contain' : 'auto';
+    };
+
+    syncScrollAttributes();
 
     const isInsideThead = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
       return Boolean(target.closest('thead'));
     };
 
+    const isInsideHorizontalStrip = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(target.closest('[data-horizontal-strip="true"]'));
+    };
+
     const getDockMetrics = () => {
       const thead = el.querySelector('thead');
       const targetDockTop = getDashboardHeaderBottom() + TABLE_HEADER_CLEARANCE_PX;
-      const anchorTop = (thead || el).getBoundingClientRect().top;
+      const dockNode = anchorEl || thead || el;
+      const anchorTop = dockNode.getBoundingClientRect().top;
       const distanceToDock = anchorTop - targetDockTop;
       const outer = findOuterVerticalScroller(el);
       const remainingDown = getOuterRemainingDown(outer);
@@ -108,16 +158,79 @@ export function useStickyTableScroll(
       return remainingDown <= 2;
     };
 
+    const scrollOuterDownClamped = (deltaY: number): number => {
+      if (deltaY <= 0) return 0;
+      const { distanceToDock, remainingDown } = getDockMetrics();
+      if (distanceToDock <= 2 || remainingDown <= 2) return 0;
+      const step = Math.min(deltaY, distanceToDock, remainingDown);
+      if (step > 0) {
+        scrollOuterVertically(el, step);
+      }
+      return step;
+    };
+
+    const startOuterMomentum = (initialVelocityPxPerFrame: number, allowInnerFallback: boolean) => {
+      cancelMomentum();
+      let velocity = initialVelocityPxPerFrame;
+      const step = () => {
+        if (Math.abs(velocity) < 0.6) {
+          momentumRafId = null;
+          return;
+        }
+        if (velocity > 0) {
+          const movedOuter = scrollOuterDownClamped(velocity);
+          const leftover = velocity - movedOuter;
+          if (leftover > 0 && allowInnerFallback && el.scrollHeight > el.clientHeight + 1) {
+            const prevTop = el.scrollTop;
+            el.scrollTop += leftover;
+            if (Math.abs(el.scrollTop - prevTop) < 0.25) {
+              momentumRafId = null;
+              return;
+            }
+          } else if (movedOuter <= 0.25) {
+            momentumRafId = null;
+            return;
+          }
+        } else {
+          scrollOuterVertically(el, velocity);
+        }
+        velocity *= 0.92;
+        momentumRafId = window.requestAnimationFrame(step);
+      };
+      momentumRafId = window.requestAnimationFrame(step);
+    };
+
     const handleWheel = (e: WheelEvent) => {
+      cancelMomentum();
       const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientHeight : 1;
-      const dx = e.deltaX * unit;
-      const dy = e.deltaY * unit;
+      let dx = e.deltaX * unit;
+      let dy = e.deltaY * unit;
+
+      // Support Shift + vertical wheel as horizontal scroll
+      if (e.shiftKey && dx === 0 && dy !== 0) {
+        dx = dy;
+        dy = 0;
+      }
+
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX === 0 && absY === 0) return;
+
       const targetInThead = isInsideThead(e.target);
 
-      // When cursor is over sticky header, never scroll table contents; scroll outer page vertically
+      // Cursor over sticky table header (`<thead>`): allow horizontal scrolling freely,
+      // and scroll outer vertically while clamping downward motion at the clearance gap.
       if (targetInThead) {
+        if (absX > absY) {
+          e.preventDefault();
+          el.scrollLeft += dx;
+          syncScrollAttributes();
+          return;
+        }
         e.preventDefault();
-        if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
+        if (dy > 0) {
+          scrollOuterDownClamped(dy);
+        } else if (dy < 0) {
           scrollOuterVertically(el, dy);
         }
         return;
@@ -131,10 +244,6 @@ export function useStickyTableScroll(
         wheelResetTimer = null;
       }, 140);
 
-      const absX = Math.abs(dx);
-      const absY = Math.abs(dy);
-      if (absX === 0 && absY === 0) return;
-
       if (!wheelAxis) {
         wheelAxis = absX > absY ? 'x' : 'y';
       }
@@ -143,21 +252,23 @@ export function useStickyTableScroll(
         e.preventDefault();
         if (dx !== 0) {
           el.scrollLeft += dx;
+          syncScrollAttributes();
         }
         return;
       }
 
-      // Phase 1: before header docks at clearance gap below dashboard header, scroll outer container and clamp
+      // Phase 1: before header / preview box docks at clearance gap below dashboard header
       if (dy > 0) {
         const { distanceToDock, remainingDown } = getDockMetrics();
         if (distanceToDock > 2 && remainingDown > 2) {
           e.preventDefault();
-          const outerStep = Math.min(dy, distanceToDock);
+          const outerStep = Math.min(dy, distanceToDock, remainingDown);
           scrollOuterVertically(el, outerStep);
           const leftover = dy - outerStep;
-          if (leftover > 0 && el.scrollHeight > el.clientHeight) {
+          if (leftover > 0 && el.scrollHeight > el.clientHeight + 1) {
             el.scrollTop += leftover;
           }
+          syncScrollAttributes();
           return;
         }
       }
@@ -172,9 +283,10 @@ export function useStickyTableScroll(
         return;
       }
 
+      // Reached bottom row: NEVER force table header / preview box past the clearance gap
       if (dy > 0 && !canScrollDown) {
         e.preventDefault();
-        scrollOuterVertically(el, dy);
+        scrollOuterDownClamped(dy);
         return;
       }
 
@@ -183,6 +295,7 @@ export function useStickyTableScroll(
         e.preventDefault();
         if (canScrollUp || canScrollDown) {
           el.scrollTop += dy;
+          syncScrollAttributes();
         }
       }
     };
@@ -190,95 +303,208 @@ export function useStickyTableScroll(
     const touchState = {
       active: false,
       inThead: false,
+      inOuterChrome: false,
       startX: 0,
       startY: 0,
       lastY: 0,
+      lastTime: 0,
+      velocityY: 0,
       axis: null as 'x' | 'y' | null,
-      scrollOuterLock: false,
+      interceptedOuterDown: false,
+      interceptedOuterUp: false,
     };
 
-    const handleTouchStart = (e: TouchEvent) => {
+    const beginTouch = (e: TouchEvent, inOuterChrome: boolean) => {
+      cancelMomentum();
       if (e.touches.length !== 1) return;
       const t = e.touches[0];
       touchState.active = true;
-      touchState.inThead = isInsideThead(e.target);
+      touchState.inThead = !inOuterChrome && isInsideThead(e.target);
+      touchState.inOuterChrome = inOuterChrome;
       touchState.startX = t.clientX;
       touchState.startY = t.clientY;
       touchState.lastY = t.clientY;
+      touchState.lastTime = performance.now();
+      touchState.velocityY = 0;
       touchState.axis = null;
-      touchState.scrollOuterLock = false;
+      touchState.interceptedOuterDown = false;
+      touchState.interceptedOuterUp = false;
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      beginTouch(e, false);
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!touchState.active || e.touches.length !== 1) return;
+      if (!touchState.active || touchState.inOuterChrome || e.touches.length !== 1) return;
       const t = e.touches[0];
+      const now = performance.now();
+      const dt = Math.max(1, now - touchState.lastTime);
       const dx = touchState.startX - t.clientX;
       const dy = touchState.startY - t.clientY;
       const stepY = touchState.lastY - t.clientY;
       touchState.lastY = t.clientY;
+      touchState.lastTime = now;
+      touchState.velocityY = touchState.velocityY * 0.4 + ((stepY / dt) * 16.67) * 0.6;
 
       if (!touchState.axis) {
         if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
         touchState.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       }
 
+      // Horizontal touch drag (both in table body and in `<thead>`): allow native smooth X scroll
       if (touchState.axis !== 'y') {
-        return;
-      }
-
-      if (touchState.inThead) {
-        if (e.cancelable) e.preventDefault();
-        scrollOuterVertically(el, stepY);
         return;
       }
 
       const { distanceToDock, remainingDown } = getDockMetrics();
       const docked = distanceToDock <= 2 || remainingDown <= 2;
 
-      // Phase 1: not yet docked below dashboard header -> move entire table + header and clamp at clearance gap
-      if (stepY > 0 && !docked) {
-        touchState.scrollOuterLock = true;
-        if (e.cancelable) e.preventDefault();
-        const outerStep = Math.min(stepY, Math.max(0, distanceToDock));
-        scrollOuterVertically(el, outerStep);
-        const leftover = stepY - outerStep;
-        if (leftover > 0 && el.scrollHeight > el.clientHeight) {
-          el.scrollTop += leftover;
+      // Vertical touch drag on `<thead>`
+      if (touchState.inThead) {
+        if (stepY > 0) {
+          // Scrolling down from header: dock cleanly up to clearance gap, never push past gap
+          if (e.cancelable) e.preventDefault();
+          touchState.interceptedOuterDown = true;
+          scrollOuterDownClamped(stepY);
+          return;
         }
-        return;
-      }
-
-      // If scrolling up when body is already at top, move entire table back down
-      if (stepY < 0 && el.scrollTop <= 0) {
-        touchState.scrollOuterLock = true;
+        // Scrolling up from header:
+        // If inner body is already at top, let native scroll-chaining give silky-smooth flick inertia.
+        if (el.scrollTop <= 0) {
+          return;
+        }
         if (e.cancelable) e.preventDefault();
+        touchState.interceptedOuterUp = true;
         scrollOuterVertically(el, stepY);
         return;
       }
 
-      // If this gesture already committed to outer scroll and hasn't docked yet, clamp to clearance gap
-      if (touchState.scrollOuterLock && !docked) {
+      // Phase 1: not yet docked below dashboard header -> move entire table + header and clamp at clearance gap
+      if (stepY > 0 && !docked) {
+        touchState.interceptedOuterDown = true;
         if (e.cancelable) e.preventDefault();
-        const outerStep = stepY > 0 ? Math.min(stepY, Math.max(0, distanceToDock)) : stepY;
+        const outerStep = Math.min(stepY, Math.max(0, distanceToDock), remainingDown);
         scrollOuterVertically(el, outerStep);
+        const leftover = stepY - outerStep;
+        if (leftover > 0 && el.scrollHeight > el.clientHeight + 1) {
+          el.scrollTop += leftover;
+        }
+        syncScrollAttributes();
+        return;
+      }
+
+      const canScrollDown = Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 1;
+
+      // At bottom row and continuing to scroll down: clamp so header never passes the clearance gap
+      if (stepY > 0 && !canScrollDown) {
+        if (e.cancelable) e.preventDefault();
+        scrollOuterDownClamped(stepY);
+        return;
+      }
+
+      // Scrolling UP (`stepY < 0`): NEVER block or hijack with preventDefault so fast upward
+      // touch flicks keep 100% native browser deceleration and momentum on smartphones.
+      if (stepY < 0) {
+        return;
+      }
+
+      // If this downward gesture already committed to outer scroll before docking, clamp cleanly
+      if (touchState.interceptedOuterDown && !docked) {
+        if (e.cancelable) e.preventDefault();
+        scrollOuterDownClamped(stepY);
       }
     };
 
     const handleTouchEnd = () => {
+      if (touchState.active && touchState.axis === 'y') {
+        const v = touchState.velocityY;
+        if (touchState.interceptedOuterDown && v > 2) {
+          startOuterMomentum(Math.min(v, 48), !touchState.inThead && !touchState.inOuterChrome);
+        } else if (touchState.interceptedOuterUp && v < -2) {
+          startOuterMomentum(Math.max(v, -48), false);
+        }
+      }
       touchState.active = false;
       touchState.inThead = false;
+      touchState.inOuterChrome = false;
       touchState.axis = null;
-      touchState.scrollOuterLock = false;
+      touchState.interceptedOuterDown = false;
+      touchState.interceptedOuterUp = false;
     };
 
-    // Safety guard for native touch/trackpad momentum that bypasses touchmove.preventDefault
+    // Safety guard for native touch/trackpad momentum + horizontal shadow sync
     const handleInnerScroll = () => {
+      syncScrollAttributes();
       if (el.scrollTop > 0 && !isTableHeaderDocked()) {
-        const { distanceToDock } = getDockMetrics();
+        const { distanceToDock, remainingDown } = getDockMetrics();
         const overflowDelta = el.scrollTop;
         el.scrollTop = 0;
-        scrollOuterVertically(el, Math.min(overflowDelta, Math.max(0, distanceToDock)));
+        const clampedStep = Math.min(overflowDelta, Math.max(0, distanceToDock), remainingDown);
+        if (clampedStep > 0) {
+          scrollOuterVertically(el, clampedStep);
+        }
       }
+    };
+
+    // Optional outer chrome listeners (e.g. Excel preview box header, formula bar, sheet tabs)
+    // so dragging/wheeling over the preview box chrome shares the exact same docking + gap clamp.
+    const handleAnchorWheel = (e: WheelEvent) => {
+      if (!anchorEl) return;
+      if (e.target instanceof Node && el.contains(e.target)) return;
+      if (isInsideHorizontalStrip(e.target)) {
+        const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1;
+        const absX = Math.abs(e.deltaX * unit);
+        const absY = Math.abs(e.deltaY * unit);
+        if (absX > absY || e.shiftKey) return;
+      }
+      cancelMomentum();
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1;
+      const dy = e.deltaY * unit;
+      const dx = e.deltaX * unit;
+      if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
+        e.preventDefault();
+        if (dy > 0) {
+          scrollOuterDownClamped(dy);
+        } else {
+          scrollOuterVertically(el, dy);
+        }
+      }
+    };
+
+    const handleAnchorTouchStart = (e: TouchEvent) => {
+      if (!anchorEl) return;
+      if (e.target instanceof Node && el.contains(e.target)) return;
+      if (isInsideHorizontalStrip(e.target)) return;
+      beginTouch(e, true);
+    };
+
+    const handleAnchorTouchMove = (e: TouchEvent) => {
+      if (!anchorEl || !touchState.active || !touchState.inOuterChrome || e.touches.length !== 1) {
+        return;
+      }
+      const t = e.touches[0];
+      const now = performance.now();
+      const dt = Math.max(1, now - touchState.lastTime);
+      const dx = touchState.startX - t.clientX;
+      const dy = touchState.startY - t.clientY;
+      const stepY = touchState.lastY - t.clientY;
+      touchState.lastY = t.clientY;
+      touchState.lastTime = now;
+      touchState.velocityY = touchState.velocityY * 0.4 + ((stepY / dt) * 16.67) * 0.6;
+
+      if (!touchState.axis) {
+        if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+        touchState.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      }
+      if (touchState.axis !== 'y') return;
+
+      if (stepY > 0) {
+        if (e.cancelable) e.preventDefault();
+        touchState.interceptedOuterDown = true;
+        scrollOuterDownClamped(stepY);
+      }
+      // When scrolling UP (`stepY < 0`) on outer chrome, let native browser scroll handle it with full inertia
     };
 
     el.addEventListener('wheel', handleWheel, { passive: false });
@@ -287,8 +513,18 @@ export function useStickyTableScroll(
     el.addEventListener('touchend', handleTouchEnd, { passive: true });
     el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     el.addEventListener('scroll', handleInnerScroll, { passive: true });
+    window.addEventListener('resize', syncScrollAttributes);
+
+    if (anchorEl && anchorEl !== el) {
+      anchorEl.addEventListener('wheel', handleAnchorWheel, { passive: false });
+      anchorEl.addEventListener('touchstart', handleAnchorTouchStart, { passive: true });
+      anchorEl.addEventListener('touchmove', handleAnchorTouchMove, { passive: false });
+      anchorEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+      anchorEl.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    }
 
     return () => {
+      cancelMomentum();
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
       el.removeEventListener('wheel', handleWheel);
       el.removeEventListener('touchstart', handleTouchStart);
@@ -296,8 +532,18 @@ export function useStickyTableScroll(
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchEnd);
       el.removeEventListener('scroll', handleInnerScroll);
+      window.removeEventListener('resize', syncScrollAttributes);
+      el.style.overscrollBehaviorY = '';
+
+      if (anchorEl && anchorEl !== el) {
+        anchorEl.removeEventListener('wheel', handleAnchorWheel);
+        anchorEl.removeEventListener('touchstart', handleAnchorTouchStart);
+        anchorEl.removeEventListener('touchmove', handleAnchorTouchMove);
+        anchorEl.removeEventListener('touchend', handleTouchEnd);
+        anchorEl.removeEventListener('touchcancel', handleTouchEnd);
+      }
     };
-  }, [scrollRef, reattachKey]);
+  }, [scrollRef, reattachKey, anchorRef]);
 }
 
 export function useAdaptiveNameTier(): AdaptiveNameTier {

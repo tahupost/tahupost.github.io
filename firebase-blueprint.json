@@ -211,6 +211,12 @@
         "kkm": {
           "type": "number"
         },
+        "shortId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]{12}$"
+        },
         "masterSubjectId": {
           "type": "string",
           "maxLength": 128
@@ -1161,6 +1167,99 @@
         "undoneAt",
         "createdAt"
       ]
+    },
+    "SharedAcademicLink": {
+      "title": "SharedAcademicLink",
+      "description": "Snapshot ringkas read-only untuk tautan berbagi siswa berdasarkan ID pendek 12 karakter.",
+      "type": "object",
+      "properties": {
+        "shortId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]{12}$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "visibility": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        },
+        "students": {
+          "type": "array"
+        },
+        "chapters": {
+          "type": "array"
+        },
+        "activities": {
+          "type": "array"
+        },
+        "grades": {
+          "type": "object"
+        },
+        "sessions": {
+          "type": "array"
+        },
+        "combinedStudents": {
+          "type": "array"
+        },
+        "combinedChapters": {
+          "type": "array"
+        },
+        "combinedActivities": {
+          "type": "array"
+        },
+        "combinedGrades": {
+          "type": "object"
+        },
+        "combinedSessions": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "shortId",
+        "classId",
+        "subjectId",
+        "ownerUid",
+        "enabled",
+        "visibility",
+        "meta",
+        "students",
+        "chapters",
+        "activities",
+        "grades",
+        "sessions",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1247,6 +1346,10 @@
     "/changeLogs/{logId}": {
       "schema": { "$ref": "#/entities/DataChangeLog" },
       "description": "Riwayat perubahan data dan metadata Undo."
+    },
+    "/sharedAcademicLinks/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedAcademicLink" },
+      "description": "Snapshot publik read-only untuk shortlink laporan siswa berdasarkan ID 12 karakter."
     }
   }
 }

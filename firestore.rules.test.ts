@@ -137,4 +137,12 @@ export const DIRTY_DOZEN_CASES = [
     path: 'classes/guru_class_1',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 17,
+    name: 'Unauthenticated list query on sharedAcademicLinks',
+    auth: null,
+    operation: 'list',
+    path: 'sharedAcademicLinks',
+    expected: 'PERMISSION_DENIED',
+  },
 ];

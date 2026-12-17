@@ -363,6 +363,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
   weights,
 }) => {
   const { requestDelete } = useDeleteConfirm();
+  const previewBoxRef = useRef<HTMLDivElement>(null);
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const [fileName, setFileName] = useState<string>('');
   const [rawBuffer, setRawBuffer] = useState<ArrayBuffer | null>(null);
@@ -392,7 +393,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
     'practice_avg' | 'other_avg' | 'attendance_score'
   >('practice_avg');
 
-  useStickyTableScroll(gridScrollRef, Boolean(rawBuffer) && (isAdmin || publishedForTeachers));
+  useStickyTableScroll(
+    gridScrollRef,
+    `${Boolean(rawBuffer) && (isAdmin || publishedForTeachers)}:${selectedSheet}`,
+    { anchorRef: previewBoxRef },
+  );
 
   const [presets, setPresets] = useState<ExcelMappingPreset[]>([]);
   const [presetName, setPresetName] = useState('');
@@ -1853,25 +1858,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 </div>
               )}
 
-              {sheetNames.length > 0 && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Pilih Sheet Target
-                  </label>
-                  <SeamlessSelect
-                    ariaLabel="Pilih Sheet Target"
-                    variant="subtle"
-                    value={selectedSheet}
-                    onChange={(val) => void handleSheetChange(val)}
-                    placeholder="Pilih sheet"
-                    options={sheetNames.map((name) => ({
-                      value: name,
-                      label: name,
-                    }))}
-                  />
-                </div>
-              )}
-
               {isAdmin ? (
                 <>
                   <div>
@@ -2498,8 +2484,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </div>
 
           {/* Right: Precision Visual Excel / Google Sheets Grid with Real Merged Cells */}
-          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div
+            ref={previewBoxRef}
+            className="lg:col-span-7 lg:sticky lg:top-[calc(5rem+env(safe-area-inset-top,0px))] flex flex-col max-h-[max(22rem,calc(100dvh-9.5rem))] lg:max-h-[max(24rem,calc(100dvh-6.25rem))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+          >
+            <div className="shrink-0 p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Grid className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
                 <span className="text-sm font-bold font-display truncate">
@@ -2527,7 +2516,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
             </div>
 
             {/* Always-mounted Excel / Google Sheets Name Box & Formula Bar (prevents vertical layout jump on first cell click) */}
-            <div className="min-h-[46px] px-3 sm:px-4 py-2 bg-slate-50/90 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="shrink-0 min-h-[46px] px-3 sm:px-4 py-2 bg-slate-50/90 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 <span className="inline-flex items-center justify-center min-w-[54px] px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono font-bold text-teal-800 dark:text-teal-300 shrink-0">
                   {selectedCell ? selectedCell.address : '—'}
@@ -2650,7 +2639,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
               return (
                 <div
                   ref={gridScrollRef}
-                  className="overflow-auto max-h-[580px] academic-scroll bg-white text-slate-900"
+                  className="flex-1 min-h-0 overflow-auto academic-scroll bg-white text-slate-900"
                 >
                   <table
                     style={{
@@ -2674,7 +2663,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                             minWidth: `${rowNumColWidth}px`,
                             maxWidth: `${rowNumColWidth}px`,
                           }}
-                          className="sticky left-0 z-30 bg-[#eef1f4] border-r border-b border-slate-300 px-1 py-1.5 text-[11px] font-mono text-slate-600 text-center shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)]"
+                          className="sticky left-0 z-30 bg-[#eef1f4] border-r border-b border-slate-300 px-1 py-1.5 text-[11px] font-mono text-slate-600 text-center sticky-col-shadow"
                         >
                           #
                         </th>
@@ -2720,7 +2709,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                                 minWidth: `${rowNumColWidth}px`,
                                 maxWidth: `${rowNumColWidth}px`,
                               }}
-                              className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)] transition-colors ${
+                              className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold sticky-col-shadow transition-colors ${
                                 isRowHeaderHighlighted
                                   ? 'bg-teal-100 text-teal-900'
                                   : 'bg-[#f8f9fa] text-slate-600'
@@ -2831,7 +2820,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                                     minWidth: `${rowNumColWidth}px`,
                                     maxWidth: `${rowNumColWidth}px`,
                                   }}
-                                  className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold shadow-[2px_0_4px_-2px_rgba(15,23,42,0.14)] ${
+                                  className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold sticky-col-shadow ${
                                     isRowHeaderHighlighted
                                       ? 'bg-teal-100 text-teal-900'
                                       : 'bg-[#f8f9fa] text-slate-600'
@@ -2896,6 +2885,46 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 </div>
               );
             })()}
+
+            {/* Excel / Google Sheets-style Horizontal Sheet Tab Bar (No Dropdown) */}
+            {sheetNames.length > 0 && (
+              <div
+                data-horizontal-strip="true"
+                className="shrink-0 bg-slate-100/95 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 py-1.5 flex items-center gap-2"
+              >
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 hidden sm:inline">
+                  Sheet:
+                </span>
+                <div
+                  role="tablist"
+                  aria-label="Daftar Sheet Excel"
+                  className="flex items-center gap-1 overflow-x-auto flex-1 min-w-0 py-0.5"
+                >
+                  {sheetNames.map((name) => {
+                    const isActive = selectedSheet === name;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => void handleSheetChange(name)}
+                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border whitespace-nowrap ${
+                          isActive
+                            ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 border-teal-500/60 dark:border-teal-600 shadow-xs'
+                            : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                  {sheetNames.length} sheet
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}

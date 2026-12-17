@@ -10,6 +10,10 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidShortShareId(id) {
+      return id is string && id.size() == 12 && id.matches('^[a-z0-9]{12}$');
+    }
+
     function isValidEmailId(id) {
       return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$');
     }
@@ -153,7 +157,7 @@ service cloud.firestore {
     function isValidSubject(data, classId) {
       return data.keys().hasAll(['classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'classId', 'name', 'teacherEmail', 'teacherName', 'kkm',
+          'classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId',
           'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds',
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
@@ -162,6 +166,7 @@ service cloud.firestore {
         data.teacherEmail is string && data.teacherEmail.size() <= 128 &&
         data.teacherName is string && data.teacherName.size() <= 100 &&
         data.kkm is number && data.kkm >= 0 && data.kkm <= 100 &&
+        (!('shortId' in data) || isValidShortShareId(data.shortId)) &&
         (!('masterSubjectId' in data) || (data.masterSubjectId is string && data.masterSubjectId.size() <= 128)) &&
         (!('isVocationalB5' in data) || data.isVocationalB5 is bool) &&
         (!('majorId' in data) || (data.majorId is string && data.majorId.size() <= 128)) &&
@@ -491,6 +496,60 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidSharedAcademicLink(data, shareId) {
+      return data.keys().hasAll([
+        'shortId', 'classId', 'subjectId', 'ownerUid', 'enabled', 'visibility',
+        'meta', 'students', 'chapters', 'activities', 'grades', 'sessions',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'shortId', 'classId', 'subjectId', 'ownerUid', 'enabled', 'visibility',
+        'meta', 'students', 'chapters', 'activities', 'grades', 'sessions',
+        'combinedStudents', 'combinedChapters', 'combinedActivities', 'combinedGrades', 'combinedSessions',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.shortId == shareId &&
+      isValidShortShareId(data.shortId) &&
+      isValidId(data.classId) &&
+      isValidId(data.subjectId) &&
+      isValidId(data.ownerUid) &&
+      data.enabled is bool &&
+      data.visibility is map &&
+      data.visibility.keys().hasAll(['attendance', 'grades', 'combined']) &&
+      data.visibility.keys().hasOnly(['attendance', 'grades', 'combined']) &&
+      data.visibility.attendance is bool &&
+      data.visibility.grades is bool &&
+      data.visibility.combined is bool &&
+      data.meta is map &&
+      data.meta.keys().hasAll([
+        'className', 'majorName', 'academicYear', 'semester',
+        'subjectName', 'teacherName', 'kkm', 'weights'
+      ]) &&
+      data.meta.keys().hasOnly([
+        'className', 'majorName', 'academicYear', 'semester',
+        'subjectName', 'teacherName', 'kkm', 'weights'
+      ]) &&
+      data.meta.className is string && data.meta.className.size() <= 80 &&
+      data.meta.majorName is string && data.meta.majorName.size() <= 80 &&
+      data.meta.academicYear is string && data.meta.academicYear.size() <= 40 &&
+      data.meta.semester is string && data.meta.semester.size() <= 20 &&
+      data.meta.subjectName is string && data.meta.subjectName.size() >= 1 && data.meta.subjectName.size() <= 100 &&
+      data.meta.teacherName is string && data.meta.teacherName.size() <= 100 &&
+      data.meta.kkm is number && data.meta.kkm >= 0 && data.meta.kkm <= 100 &&
+      data.meta.weights is map && data.meta.weights.size() <= 10 &&
+      data.students is list && data.students.size() <= 300 &&
+      data.chapters is list && data.chapters.size() <= 100 &&
+      data.activities is list && data.activities.size() <= 300 &&
+      data.grades is map && data.grades.size() <= 300 &&
+      data.sessions is list && data.sessions.size() <= 300 &&
+      (!('combinedStudents' in data) || (data.combinedStudents is list && data.combinedStudents.size() <= 300)) &&
+      (!('combinedChapters' in data) || (data.combinedChapters is list && data.combinedChapters.size() <= 100)) &&
+      (!('combinedActivities' in data) || (data.combinedActivities is list && data.combinedActivities.size() <= 300)) &&
+      (!('combinedGrades' in data) || (data.combinedGrades is map && data.combinedGrades.size() <= 300)) &&
+      (!('combinedSessions' in data) || (data.combinedSessions is list && data.combinedSessions.size() <= 300)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /staffAccounts/{emailId} {
       allow get: if isValidEmailId(emailId) && (
         isAdmin() || (isSignedIn() && request.auth.token.email == emailId)
@@ -611,7 +670,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'teacherEmail', 'teacherName', 'kkm', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'updatedAt'
+            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'updatedAt'
           ]);
         allow delete: if isValidId(classId) && isValidId(subjectId) && (
           isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
@@ -1019,6 +1078,47 @@ service cloud.firestore {
           'undone', 'undoneBy', 'undoneAt'
         ]);
       allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /sharedAcademicLinks/{shareId} {
+      allow get: if isValidShortShareId(shareId) && (
+        (resource != null && existing().enabled == true) ||
+        isAdmin() ||
+        (isActiveStaff() && (resource == null || existing().ownerUid == request.auth.uid))
+      );
+      allow list: if isAdmin() || (isActiveStaff() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidShortShareId(shareId) &&
+        isValidSharedAcademicLink(incoming(), shareId) &&
+        classExists(incoming().classId) &&
+        subjectExists(incoming().classId, incoming().subjectId) &&
+        (isAdmin() || (
+          canAccessSubject(incoming().classId, incoming().subjectId) &&
+          incoming().ownerUid == request.auth.uid
+        )) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidShortShareId(shareId) &&
+        isValidSharedAcademicLink(incoming(), shareId) &&
+        (isAdmin() || (
+          canAccessSubject(existing().classId, existing().subjectId) &&
+          existing().ownerUid == request.auth.uid
+        )) &&
+        incoming().shortId == existing().shortId &&
+        incoming().classId == existing().classId &&
+        incoming().subjectId == existing().subjectId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'visibility', 'meta', 'students', 'chapters', 'activities',
+          'grades', 'sessions', 'combinedStudents', 'combinedChapters',
+          'combinedActivities', 'combinedGrades', 'combinedSessions', 'updatedAt'
+        ]);
+      allow delete: if isValidShortShareId(shareId) && (
+        isAdmin() || (isActiveStaff() && existing().ownerUid == request.auth.uid)
+      );
     }
   }
 }

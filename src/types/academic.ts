@@ -132,6 +132,7 @@ export interface Subject {
   teacherEmail: string;
   teacherName: string;
   kkm: number;
+  shortId?: string;
   masterSubjectId?: string;
   isVocationalB5?: boolean;
   majorId?: string;
@@ -477,6 +478,85 @@ export interface CombinedWeights {
   semester: number;
 }
 
+export interface SharedReportVisibility {
+  attendance: boolean;
+  grades: boolean;
+  combined: boolean;
+}
+
+export interface SharedReportMeta {
+  className: string;
+  majorName: string;
+  academicYear: string;
+  semester: string;
+  subjectName: string;
+  teacherName: string;
+  kkm: number;
+  weights: CombinedWeights;
+}
+
+export interface SharedStudentSnapshot {
+  id: string;
+  nis: string;
+  name: string;
+  gender: 'L' | 'P';
+  orderIndex: number;
+  className?: string;
+  majorName?: string;
+}
+
+export interface SharedChapterSnapshot {
+  id: string;
+  title: string;
+  learningObjective: string;
+  orderIndex: number;
+}
+
+export interface SharedActivitySnapshot {
+  id: string;
+  chapterId: string;
+  category: ActivityCategory;
+  title: string;
+  date: string;
+  dayName: string;
+  activityType: ActivityType;
+  customTypeLabel: string;
+  orderIndex: number;
+}
+
+export interface SharedAttendanceSessionSnapshot {
+  id: string;
+  meetingNumber: number;
+  date: string;
+  dayName: string;
+  topic: string;
+  records: Record<string, AttendanceStatus>;
+}
+
+export interface SharedAcademicLink {
+  shortId: string;
+  classId: string;
+  subjectId: string;
+  ownerUid: string;
+  enabled: boolean;
+  visibility: SharedReportVisibility;
+  meta: SharedReportMeta;
+  students: SharedStudentSnapshot[];
+  chapters: SharedChapterSnapshot[];
+  activities: SharedActivitySnapshot[];
+  grades: Record<string, Record<string, number | null>>;
+  sessions: SharedAttendanceSessionSnapshot[];
+  combinedStudents?: SharedStudentSnapshot[];
+  combinedChapters?: SharedChapterSnapshot[];
+  combinedActivities?: SharedActivitySnapshot[];
+  combinedGrades?: Record<string, Record<string, number | null>>;
+  combinedSessions?: SharedAttendanceSessionSnapshot[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const SHORT_SHARE_ID_REGEX = /^[a-z0-9]{12}$/;
+
 // Blueprint limits verbatim for client validation sync
 export const FIELD_LIMITS = {
   emailMax: 128,
@@ -558,6 +638,99 @@ export function buildDeterministicDocId(
     ? `${safePrefix}_${hintSlug}_${hex1}${hex2}`
     : `${safePrefix}_${hex1}${hex2}`;
   return raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+}
+
+const SHORT_ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+/**
+ * Generates a deterministic 12-character lowercase alphanumeric ID ([a-z0-9]{12})
+ * combining teacher, stable class/major identity, stable subject identity, academic year & semester.
+ * Guarantees at least one digit and one lowercase letter.
+ */
+export function buildSubjectShortId(params: {
+  teacherKey: string;
+  classStableId: string;
+  subjectStableId: string;
+  academicYear?: string;
+  semester?: string;
+}): string {
+  const canonical = [
+    normalizeCompositeSegment(params.teacherKey),
+    normalizeCompositeSegment(params.classStableId),
+    normalizeCompositeSegment(params.subjectStableId),
+    normalizeCompositeSegment(params.academicYear),
+    normalizeCompositeSegment(params.semester || 'Ganjil'),
+  ].join('||');
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let h3 = 0x85ebca6b;
+  for (let i = 0; i < canonical.length; i += 1) {
+    const ch = canonical.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i * 31), 0x85ebca6b);
+    h3 = Math.imul(h3 ^ (ch * 17 + i), 0xc2b2ae35);
+  }
+
+  const chars: string[] = [];
+  for (let idx = 0; idx < 12; idx += 1) {
+    const mixed =
+      Math.imul(h1 ^ (idx * 0x27d4eb2d), 0x165667b1) ^
+      Math.imul(h2 + idx * 97, 0x9e3779b1) ^
+      (h3 >>> (idx % 16));
+    const unsigned = mixed >>> 0;
+    chars.push(SHORT_ID_ALPHABET[unsigned % 36]);
+    h1 = Math.imul(h1 ^ unsigned, 0x01000193);
+  }
+
+  const hasDigit = chars.some((c) => c >= '0' && c <= '9');
+  const hasLetter = chars.some((c) => c >= 'a' && c <= 'z');
+  if (!hasDigit) {
+    chars[2] = String((h2 >>> 0) % 10);
+  }
+  if (!hasLetter) {
+    chars[7] = SHORT_ID_ALPHABET[10 + ((h3 >>> 0) % 26)];
+  }
+  return chars.join('');
+}
+
+export function resolveSubjectShortId(
+  sub: Pick<Subject, 'id' | 'classId' | 'shortId' | 'masterSubjectId' | 'teacherEmail' | 'createdBy' | 'name'>,
+  cls?: Pick<SchoolClass, 'id' | 'masterClassId' | 'academicYear' | 'semester'> | null,
+): string {
+  const existing = (sub.shortId || '').trim().toLowerCase();
+  if (SHORT_SHARE_ID_REGEX.test(existing)) {
+    return existing;
+  }
+  const teacherKey =
+    (sub.createdBy || '').trim() ||
+    (sub.teacherEmail || '').trim().toLowerCase() ||
+    'guru';
+  const classStableId =
+    (cls?.masterClassId || '').trim() ||
+    (cls?.id || sub.classId || '').trim() ||
+    sub.id;
+  const subjectStableId =
+    (sub.masterSubjectId || '').trim() ||
+    sub.id ||
+    sub.name;
+  return buildSubjectShortId({
+    teacherKey,
+    classStableId,
+    subjectStableId,
+    academicYear: cls?.academicYear || '',
+    semester: cls?.semester || 'Ganjil',
+  });
+}
+
+export function getSharedReportUrl(shortId: string): string {
+  if (typeof window === 'undefined') return `/${shortId}`;
+  return `${window.location.origin}/${shortId}`;
+}
+
+export function extractShortShareIdFromPathname(pathname: string): string | null {
+  const match = pathname.trim().match(/^\/([a-z0-9]{12})\/?$/);
+  return match ? match[1] : null;
 }
 
 const INDONESIAN_DAYS = [

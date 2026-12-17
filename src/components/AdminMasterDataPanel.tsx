@@ -83,7 +83,6 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const masterStudentsScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(masterStudentsScrollRef);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
 
@@ -215,6 +214,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
       return true;
     });
   }, [activeMasterStudents, archivedMasterStudents, filterMasterClassId]);
+
+  useStickyTableScroll(
+    masterStudentsScrollRef,
+    `${masterTab}:${filteredMasterStudents.length > 0}`,
+  );
 
   const parseBulkRows = (text: string) => {
     const lines = text
@@ -1037,21 +1041,22 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   </p>
                 </div>
               ) : (
-                <div
-                  ref={masterStudentsScrollRef}
-                  className="overflow-auto max-h-[max(15rem,calc(100dvh-10rem))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
-                >
-                  <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                    <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
-                      <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        <th className={`hidden sm:table-cell py-2.5 px-3 w-12 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>No</th>
-                        <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>NIS</th>
-                        <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>Nama Lengkap</th>
-                        <th className={`py-2.5 px-3 w-14 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>L/P</th>
-                        <th className={`py-2.5 px-3 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>Kelas</th>
-                        <th className={`py-2.5 px-3 text-right w-24 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5))}`}>Aksi</th>
-                      </tr>
-                    </thead>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                  <div
+                    ref={masterStudentsScrollRef}
+                    className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
+                  >
+                    <table className="w-full text-left border-separate border-spacing-0 text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
+                      <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
+                        <tr className="bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                          <th className={`hidden sm:table-cell py-3 px-3 w-12 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>No</th>
+                          <th className={`py-3 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>NIS</th>
+                          <th className={`py-3 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>Nama Lengkap</th>
+                          <th className={`py-3 px-3 w-14 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>L/P</th>
+                          <th className={`py-3 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>Kelas</th>
+                          <th className={`py-3 px-3 text-right w-24 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5))}`}>Aksi</th>
+                        </tr>
+                      </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {filteredMasterStudents.map((stu, idx) => {
                         const mc = masterClassMap[stu.masterClassId];
@@ -1122,6 +1127,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       })}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>

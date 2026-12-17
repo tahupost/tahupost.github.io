@@ -3,8 +3,12 @@ import {
   ArrowUpRight,
   BookOpen,
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Eye,
+  EyeOff,
   FolderKanban,
   Layers,
   RefreshCw,
@@ -19,6 +23,7 @@ import {
   SchoolClass,
   Subject,
   formatAcademicYearWithSemester,
+  resolveSubjectShortId,
 } from '../types/academic';
 
 interface Props {
@@ -81,6 +86,8 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [periodFilter, setPeriodFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [revealedShortIds, setRevealedShortIds] = useState<Record<string, boolean>>({});
+  const [copiedShortId, setCopiedShortId] = useState<string | null>(null);
 
   const loadAllSubjects = useCallback(async () => {
     if (classes.length === 0) {
@@ -361,38 +368,97 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
                         </p>
                       ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                          {subs.map((sub) => (
-                            <div
-                              key={sub.id}
-                              className="p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <BookOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                    {sub.name}
-                                  </p>
-                                  {sub.isVocationalB5 && (
-                                    <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
-                                      B5
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                  Pengampu: {sub.teacherName || '-'} · KKM{' '}
-                                  <span className="font-mono font-semibold">{sub.kkm}</span>
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onOpenWorkspaceClass(cls.id, sub.id, 'grades')}
-                                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-400 dark:hover:border-teal-600 text-[11px] font-semibold text-teal-700 dark:text-teal-400 cursor-pointer shrink-0"
-                                title="Buka Penilaian Mapel Ini"
+                          {subs.map((sub) => {
+                            const shortId = resolveSubjectShortId(sub, cls);
+                            const cardKey = `${cls.id}:${sub.id}`;
+                            const isRevealed = Boolean(revealedShortIds[cardKey]);
+                            const isCopied = copiedShortId === cardKey;
+                            return (
+                              <div
+                                key={sub.id}
+                                className="p-2.5 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex flex-col justify-between gap-2"
                               >
-                                Nilai
-                              </button>
-                            </div>
-                          ))}
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <BookOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                        {sub.name}
+                                      </p>
+                                      {sub.isVocationalB5 && (
+                                        <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
+                                          B5
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                      Pengampu: {sub.teacherName || '-'} · KKM{' '}
+                                      <span className="font-mono font-semibold">{sub.kkm}</span>
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenWorkspaceClass(cls.id, sub.id, 'grades')}
+                                    className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-400 dark:hover:border-teal-600 text-[11px] font-semibold text-teal-700 dark:text-teal-400 cursor-pointer shrink-0"
+                                    title="Buka Penilaian Mapel Ini"
+                                  >
+                                    Nilai
+                                  </button>
+                                </div>
+
+                                <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                                      ID:
+                                    </span>
+                                    <code className="font-mono font-semibold text-slate-700 dark:text-slate-200 tracking-wider select-all truncate">
+                                      {isRevealed ? shortId : '••••••••••••'}
+                                    </code>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {isRevealed && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          void navigator.clipboard?.writeText(shortId);
+                                          setCopiedShortId(cardKey);
+                                          window.setTimeout(() => {
+                                            setCopiedShortId((prev) => (prev === cardKey ? null : prev));
+                                          }, 1600);
+                                        }}
+                                        className="p-1 rounded-md text-slate-500 hover:text-teal-700 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                                        title="Salin ID Mapel"
+                                      >
+                                        {isCopied ? (
+                                          <Check className="w-3 h-3 text-emerald-600" />
+                                        ) : (
+                                          <Copy className="w-3 h-3" />
+                                        )}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setRevealedShortIds((prev) => ({
+                                          ...prev,
+                                          [cardKey]: !prev[cardKey],
+                                        }))
+                                      }
+                                      className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                                      title={isRevealed ? 'Sembunyikan ID' : 'Tampilkan ID'}
+                                      aria-label={isRevealed ? 'Sembunyikan ID' : 'Tampilkan ID'}
+                                    >
+                                      {isRevealed ? (
+                                        <EyeOff className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Eye className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

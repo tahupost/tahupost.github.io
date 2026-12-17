@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   BookOpen,
   Camera,
   CheckCircle2,
+  ClipboardList,
   Edit3,
   FileText,
   FolderPlus,
@@ -11,6 +13,7 @@ import {
   Plus,
   Save,
   Search,
+  Share2,
   SlidersHorizontal,
   Target,
   Trash2,
@@ -65,6 +68,7 @@ interface Props {
   activities: LearningActivity[];
   grades: Record<string, Record<string, number | null>>;
   onReload: () => Promise<void>;
+  onOpenShareModal?: () => void;
 }
 
 export const GradesModule: React.FC<Props> = ({
@@ -75,13 +79,19 @@ export const GradesModule: React.FC<Props> = ({
   activities,
   grades,
   onReload,
+  onOpenShareModal,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(tableScrollRef);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
-  const [viewMode, setViewMode] = useState<'table' | 'quick'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'quick' | 'missing'>('table');
+  useStickyTableScroll(
+    tableScrollRef,
+    `${viewMode}:${students.length > 0}:${activities.length > 0}`,
+  );
+  const [missingStatusFilter, setMissingStatusFilter] = useState<'all' | 'unsubmitted' | 'below_kkm'>('all');
+  const [missingActivityFilter, setMissingActivityFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [draftGrades, setDraftGrades] = useState<Record<string, Record<string, number | null>>>({});
   const [dirtyStudents, setDirtyStudents] = useState<Set<string>>(new Set());
@@ -203,6 +213,122 @@ export const GradesModule: React.FC<Props> = ({
       (s) => s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q),
     );
   }, [students, searchQuery]);
+
+  const orderedActivitiesWithGroup = useMemo(() => {
+    const list: { activity: LearningActivity; groupLabel: string }[] = [];
+    chapters.forEach((ch) => {
+      const chActs = chapterActivitiesMap[ch.id] || [];
+      chActs.forEach((act) => {
+        list.push({
+          activity: act,
+          groupLabel: formatBabText(ch.title),
+        });
+      });
+    });
+    midActivities.forEach((act) => {
+      list.push({ activity: act, groupLabel: 'Mid Semester (UTS)' });
+    });
+    semesterActivities.forEach((act) => {
+      list.push({ activity: act, groupLabel: 'Semester (UAS)' });
+    });
+    return list;
+  }, [chapters, chapterActivitiesMap, midActivities, semesterActivities]);
+
+  const missingTrackerData = useMemo(() => {
+    type MissingIssueKind = 'empty' | 'zero' | 'below_kkm';
+    interface StudentIssueItem {
+      activity: LearningActivity;
+      groupLabel: string;
+      score: number | null;
+      kind: MissingIssueKind;
+    }
+
+    const allStudentsWithIssues: {
+      student: Student;
+      issues: StudentIssueItem[];
+      emptyOrZeroCount: number;
+      belowKkmCount: number;
+    }[] = [];
+
+    let totalUnsubmitted = 0;
+    let totalBelowKkm = 0;
+
+    students.forEach((stu) => {
+      const stuScores = grades[stu.id] || {};
+      const issues: StudentIssueItem[] = [];
+      let emptyOrZeroCount = 0;
+      let belowKkmCount = 0;
+
+      orderedActivitiesWithGroup.forEach(({ activity, groupLabel }) => {
+        const raw = stuScores[activity.id];
+        if (raw === null || raw === undefined) {
+          issues.push({ activity, groupLabel, score: null, kind: 'empty' });
+          emptyOrZeroCount += 1;
+          totalUnsubmitted += 1;
+        } else if (raw === 0) {
+          issues.push({ activity, groupLabel, score: 0, kind: 'zero' });
+          emptyOrZeroCount += 1;
+          totalUnsubmitted += 1;
+        } else if (raw < kkm) {
+          issues.push({ activity, groupLabel, score: raw, kind: 'below_kkm' });
+          belowKkmCount += 1;
+          totalBelowKkm += 1;
+        }
+      });
+
+      if (issues.length > 0) {
+        allStudentsWithIssues.push({
+          student: stu,
+          issues,
+          emptyOrZeroCount,
+          belowKkmCount,
+        });
+      }
+    });
+
+    const q = searchQuery.trim().toLowerCase();
+    const visibleRows = allStudentsWithIssues
+      .filter((entry) => {
+        if (!q) return true;
+        return (
+          entry.student.name.toLowerCase().includes(q) ||
+          entry.student.nis.toLowerCase().includes(q)
+        );
+      })
+      .map((entry) => {
+        const filteredIssues = entry.issues.filter((item) => {
+          const matchAct =
+            missingActivityFilter === 'all' || item.activity.id === missingActivityFilter;
+          const matchStatus =
+            missingStatusFilter === 'all'
+              ? true
+              : missingStatusFilter === 'unsubmitted'
+                ? item.kind === 'empty' || item.kind === 'zero'
+                : item.kind === 'below_kkm';
+          return matchAct && matchStatus;
+        });
+        return {
+          ...entry,
+          filteredIssues,
+        };
+      })
+      .filter((entry) => entry.filteredIssues.length > 0);
+
+    return {
+      studentsWithAnyIssueCount: allStudentsWithIssues.length,
+      totalUnsubmitted,
+      totalBelowKkm,
+      visibleRows,
+    };
+  }, [
+    students,
+    grades,
+    orderedActivitiesWithGroup,
+    kkm,
+    searchQuery,
+    missingActivityFilter,
+    missingStatusFilter,
+  ]);
 
   const handleScoreChange = (studentId: string, activityId: string, rawVal: string) => {
     let parsed: number | null = null;
@@ -636,6 +762,18 @@ export const GradesModule: React.FC<Props> = ({
           >
             + Semester
           </button>
+
+          {onOpenShareModal && (
+            <button
+              type="button"
+              onClick={onOpenShareModal}
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              title="Bagikan Shortlink Laporan Siswa"
+            >
+              <Share2 className="w-4 h-4" />
+              Bagikan
+            </button>
+          )}
         </div>
       </div>
 
@@ -739,7 +877,7 @@ export const GradesModule: React.FC<Props> = ({
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
             <button
               type="button"
               onClick={() => setViewMode('table')}
@@ -761,6 +899,23 @@ export const GradesModule: React.FC<Props> = ({
               }`}
             >
               Input & Edit Nilai
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('missing')}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'missing'
+                  ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              Belum Setor &amp; &lt; KKM
+              {missingTrackerData.studentsWithAnyIssueCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums">
+                  {missingTrackerData.studentsWithAnyIssueCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -905,6 +1060,250 @@ export const GradesModule: React.FC<Props> = ({
             })}
           </div>
         </div>
+      ) : viewMode === 'missing' ? (
+        /* Missing Submissions & Below-KKM Student Task Tracker */
+        <div className="space-y-4">
+          {/* Summary Strip & Filters */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Siswa Perlu Tindak Lanjut
+                </p>
+                <p className="text-xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1">
+                  {missingTrackerData.studentsWithAnyIssueCount}
+                  <span className="text-xs font-normal text-slate-500 ml-1.5">
+                    / {students.length} siswa
+                  </span>
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  Tugas Kosong / Nilai 0
+                </p>
+                <p className="text-xl font-bold font-mono text-amber-800 dark:text-amber-300 mt-1">
+                  {missingTrackerData.totalUnsubmitted}
+                  <span className="text-xs font-normal ml-1.5">item tugas</span>
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/50">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-800 dark:text-rose-300">
+                  Nilai Di Bawah KKM (&lt; {kkm})
+                </p>
+                <p className="text-xl font-bold font-mono text-rose-700 dark:text-rose-300 mt-1">
+                  {missingTrackerData.totalBelowKkm}
+                  <span className="text-xs font-normal ml-1.5">item tugas</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all' as const, label: 'Semua Kendala' },
+                  { id: 'unsubmitted' as const, label: 'Belum Setor (Kosong / 0)' },
+                  { id: 'below_kkm' as const, label: `Nilai < KKM (${kkm})` },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMissingStatusFilter(opt.id)}
+                    className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      missingStatusFilter === opt.id
+                        ? 'bg-slate-900 dark:bg-teal-700 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="w-full md:w-72">
+                <SeamlessSelect
+                  ariaLabel="Filter berdasarkan tugas"
+                  variant="subtle"
+                  value={missingActivityFilter}
+                  onChange={setMissingActivityFilter}
+                  placeholder="Semua Aktivitas Penilaian"
+                  options={[
+                    { value: 'all', label: 'Semua Tugas & Penilaian' },
+                    ...orderedActivitiesWithGroup.map(({ activity, groupLabel }) => ({
+                      value: activity.id,
+                      label: `${activity.title} · ${groupLabel}`,
+                    })),
+                  ]}
+                />
+              </div>
+            </div>
+          </div>
+
+          {missingTrackerData.visibleRows.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
+              <CheckCircle2 className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto mb-3" />
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Tidak ada tugas kosong atau nilai di bawah KKM pada filter ini
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Semua siswa yang ditampilkan sudah menyetor dan memenuhi ketuntasan KKM {kkm}.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {missingTrackerData.visibleRows.map(({ student, filteredIssues }) => {
+                const unsubmittedCount = filteredIssues.filter(
+                  (i) => i.kind === 'empty' || i.kind === 'zero',
+                ).length;
+                const belowCount = filteredIssues.filter((i) => i.kind === 'below_kkm').length;
+                return (
+                  <div
+                    key={student.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                            {student.name}
+                          </h3>
+                          {student.nis && (
+                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                              NIS: {student.nis}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
+                          {unsubmittedCount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              <AlertTriangle className="w-3 h-3" />
+                              {unsubmittedCount} Belum Setor (Kosong / 0)
+                            </span>
+                          )}
+                          {belowCount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                              <AlertCircle className="w-3 h-3" />
+                              {belowCount} Di Bawah KKM (&lt; {kkm})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openStudentScoreEditor(student)}
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 self-start sm:self-center"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Lengkapi Nilai Siswa
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                      {filteredIssues.map(({ activity, groupLabel, score, kind }) => {
+                        const isUnsubmitted = kind === 'empty' || kind === 'zero';
+                        const typeLabel =
+                          activity.activityType === 'Lain-lain' && activity.customTypeLabel
+                            ? activity.customTypeLabel
+                            : activity.activityType;
+                        const hasDocText = Boolean(activity.docText && activity.docText.trim());
+                        const hasAnyDoc = hasDocText || Boolean(activity.hasPhoto);
+                        return (
+                          <div
+                            key={activity.id}
+                            className={`p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2.5 ${
+                              isUnsubmitted
+                                ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60'
+                                : 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/60'
+                            }`}
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                                    {activity.title}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                                    {groupLabel} · {typeLabel}
+                                  </p>
+                                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                                    {activity.dayName}, {formatShortDateId(activity.date)}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`shrink-0 px-2 py-1 rounded-lg font-mono text-[11px] font-bold ${
+                                    kind === 'empty'
+                                      ? 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                      : kind === 'zero'
+                                        ? 'bg-amber-200/80 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200'
+                                        : 'bg-rose-200/80 dark:bg-rose-900/70 text-rose-900 dark:text-rose-200'
+                                  }`}
+                                >
+                                  {kind === 'empty' ? 'Kosong' : `Nilai ${score}`}
+                                </span>
+                              </div>
+
+                              {/* Detail Dokumentasi Tugas */}
+                              <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 space-y-1">
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                                    <FileText className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
+                                    Dokumentasi Tugas
+                                  </span>
+                                  {activity.hasPhoto && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400">
+                                      <Camera className="w-3 h-3 shrink-0" />
+                                      Ada Foto
+                                    </span>
+                                  )}
+                                </div>
+                                {hasDocText ? (
+                                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 whitespace-pre-line">
+                                    {activity.docText}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] italic text-slate-400 dark:text-slate-500">
+                                    {activity.hasPhoto
+                                      ? 'Dokumentasi berupa lampiran foto tugas.'
+                                      : 'Belum ada catatan dokumentasi pada tugas ini.'}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => void openDetailModal(activity)}
+                                className="flex-1 min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-500 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                                title={
+                                  hasAnyDoc
+                                    ? 'Buka detail & dokumentasi lengkap tugas ini'
+                                    : 'Buka detail tugas ini'
+                                }
+                              >
+                                <Info className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
+                                {hasAnyDoc ? 'Lihat Dokumentasi' : 'Detail Tugas'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openActivityScoreEditor(activity)}
+                                className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                                title="Edit nilai pada kolom tugas ini"
+                              >
+                                <Edit3 className="w-3 h-3 shrink-0" />
+                                Edit Nilai
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : (
         /* Full Grouped Spreadsheet Gradebook Table (Read-Only Protected) */
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
@@ -924,7 +1323,7 @@ export const GradesModule: React.FC<Props> = ({
                   </th>
                   <th
                     rowSpan={2}
-                    className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+                    className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] sticky-col-shadow transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
                   >
                     Nama Siswa
                   </th>
@@ -1163,7 +1562,7 @@ export const GradesModule: React.FC<Props> = ({
                       </td>
                       <td
                         onClick={() => handleSelectTableCell(idx, 1)}
-                        className={`sticky left-0 sm:left-[40px] z-10 py-2 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                        className={`sticky left-0 sm:left-[40px] z-10 py-2 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] sticky-col-shadow cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
                       >
                         <p
                           title={stu.name}

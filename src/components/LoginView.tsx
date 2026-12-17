@@ -48,7 +48,7 @@ export const LoginView: React.FC = () => {
 
   if (authStatus === 'connection_error' && firebaseUser) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))]">
         <div className="max-w-lg w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm">
           <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-5">
             <WifiOff className="w-6 h-6" />
@@ -94,7 +94,7 @@ export const LoginView: React.FC = () => {
 
   if (authStatus === 'unauthorized' && firebaseUser) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))]">
         <div className="max-w-lg w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 shadow-sm">
           <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 dark:text-amber-400 mb-5">
             <ShieldAlert className="w-6 h-6" />
@@ -124,7 +124,7 @@ export const LoginView: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-center">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pt-[env(safe-area-inset-top,0px)] flex flex-col justify-center">
       <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm">
           {/* Left Panel: Auth & Features */}

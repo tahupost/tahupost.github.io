@@ -27,6 +27,7 @@ import {
   AttendanceSession,
   AttendanceStatus,
   Chapter,
+  CombinedWeights,
   DataChangeAction,
   DataChangeBatchItem,
   DataChangeEntityType,
@@ -41,8 +42,16 @@ import {
   MasterStudent,
   MasterStudentMergeRule,
   MasterSubject,
+  SHORT_SHARE_ID_REGEX,
   SchoolClass,
   SchoolExcelFormat,
+  SharedAcademicLink,
+  SharedActivitySnapshot,
+  SharedAttendanceSessionSnapshot,
+  SharedChapterSnapshot,
+  SharedReportMeta,
+  SharedReportVisibility,
+  SharedStudentSnapshot,
   StaffAccount,
   StaffRole,
   Student,
@@ -52,9 +61,11 @@ import {
   UserLastContext,
   UserLoginLog,
   buildDeterministicDocId,
+  buildSubjectShortId,
   createClientId,
   formatBabText,
   parseLearningObjectives,
+  resolveSubjectShortId,
   stripBabPrefix,
 } from '../types/academic';
 
@@ -616,10 +627,13 @@ export async function saveSubject(
     let beforeData: Record<string, unknown> | null = null;
     let shouldUpdateExisting = Boolean(input.id);
 
+    const classSnap = await getDoc(doc(db, 'classes', classId));
+    const classData = classSnap.exists() ? (classSnap.data() as Partial<SchoolClass>) : null;
+
     if (input.id) {
-      if (!skipAudit) {
-        const snap = await getDoc(ref);
-        beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        beforeData = snap.data() as Record<string, unknown>;
       }
     } else {
       const ownSubjectsSnap = await getDocs(
@@ -636,15 +650,36 @@ export async function saveSubject(
       }
     }
 
+    const existingShortId =
+      typeof beforeData?.shortId === 'string' &&
+      SHORT_SHARE_ID_REGEX.test(beforeData.shortId.trim().toLowerCase())
+        ? beforeData.shortId.trim().toLowerCase()
+        : '';
+
+    const resolvedShortId =
+      existingShortId ||
+      buildSubjectShortId({
+        teacherKey: String(beforeData?.createdBy || teacherIdentityKey || uid),
+        classStableId: (classData?.masterClassId || '').trim() || classId,
+        subjectStableId: (input.masterSubjectId || '').trim() || id,
+        academicYear: (classData?.academicYear || '').trim(),
+        semester: (classData?.semester || 'Ganjil').trim(),
+      });
+
+    const finalPayload = {
+      ...payload,
+      shortId: resolvedShortId,
+    };
+
     if (shouldUpdateExisting) {
       await updateDoc(ref, {
-        ...payload,
+        ...finalPayload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         classId,
-        ...payload,
+        ...finalPayload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -660,8 +695,8 @@ export async function saveSubject(
           : `Menambahkan mapel ${payload.name} (KKM ${payload.kkm})`,
         targetCollectionPath: `classes/${classId}/subjects`,
         targetDocId: id,
-        beforeData,
-        afterData: { classId, ...payload },
+        beforeData: beforeData,
+        afterData: { classId, ...finalPayload },
       });
     }
     return id;
@@ -3087,4 +3122,321 @@ export async function listAllClassesSubjectsMap(
     });
   }
   return result;
+}
+
+// ==================== SHARED STUDENT REPORT LINKS ====================
+
+function toSharedStudents(list: Student[]): SharedStudentSnapshot[] {
+  return list.slice(0, 300).map((s) => ({
+    id: s.id,
+    nis: (s.nis || '').slice(0, FIELD_LIMITS.nisMax),
+    name: (s.name || '').slice(0, FIELD_LIMITS.studentNameMax),
+    gender: s.gender === 'P' ? 'P' : 'L',
+    orderIndex: Number(s.orderIndex) || 0,
+    ...(s.className ? { className: s.className.slice(0, FIELD_LIMITS.classNameMax) } : {}),
+    ...(s.majorName ? { majorName: s.majorName.slice(0, FIELD_LIMITS.majorNameMax) } : {}),
+  }));
+}
+
+function toSharedChapters(list: Chapter[]): SharedChapterSnapshot[] {
+  return list.slice(0, 100).map((c) => ({
+    id: c.id,
+    title: formatBabText(c.title || '').slice(0, FIELD_LIMITS.chapterTitleMax),
+    learningObjective: (c.learningObjective || '').slice(0, FIELD_LIMITS.learningObjectiveMax),
+    orderIndex: Number(c.orderIndex) || 0,
+  }));
+}
+
+function toSharedActivities(list: LearningActivity[]): SharedActivitySnapshot[] {
+  return list.slice(0, 300).map((a) => ({
+    id: a.id,
+    chapterId: a.chapterId || '',
+    category: a.category,
+    title: (a.title || '').slice(0, FIELD_LIMITS.activityTitleMax),
+    date: a.date || '',
+    dayName: a.dayName || '',
+    activityType: a.activityType,
+    customTypeLabel: (a.customTypeLabel || '').slice(0, FIELD_LIMITS.customTypeMax),
+    orderIndex: Number(a.orderIndex) || 0,
+  }));
+}
+
+function toSharedSessions(list: AttendanceSession[]): SharedAttendanceSessionSnapshot[] {
+  return list.slice(0, 300).map((sess) => ({
+    id: sess.id,
+    meetingNumber: Number(sess.meetingNumber) || 1,
+    date: sess.date || '',
+    dayName: sess.dayName || '',
+    topic: (sess.topic || '').slice(0, FIELD_LIMITS.topicMax),
+    records: sess.records || {},
+  }));
+}
+
+function toSharedGrades(
+  gradesMap: Record<string, Record<string, number | null>>,
+): Record<string, Record<string, number | null>> {
+  const clean: Record<string, Record<string, number | null>> = {};
+  Object.entries(gradesMap)
+    .slice(0, 300)
+    .forEach(([stuId, scoreObj]) => {
+      const stuClean: Record<string, number | null> = {};
+      Object.entries(scoreObj || {}).forEach(([actId, val]) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) {
+          stuClean[actId] = Math.min(100, Math.max(0, val));
+        }
+      });
+      clean[stuId] = stuClean;
+    });
+  return clean;
+}
+
+export async function getSharedAcademicLink(
+  shortId: string,
+): Promise<SharedAcademicLink | null> {
+  const normalized = shortId.trim().toLowerCase();
+  if (!SHORT_SHARE_ID_REGEX.test(normalized)) return null;
+  const path = `sharedAcademicLinks/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'sharedAcademicLinks', normalized));
+    if (!snap.exists()) return null;
+    return snap.data() as SharedAcademicLink;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function getPublicSharedAcademicLink(
+  shortId: string,
+): Promise<{ status: 'ok'; data: SharedAcademicLink } | { status: 'not_found' | 'error'; message?: string }> {
+  const normalized = shortId.trim().toLowerCase();
+  if (!SHORT_SHARE_ID_REGEX.test(normalized)) {
+    return { status: 'not_found' };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'sharedAcademicLinks', normalized));
+    if (!snap.exists()) {
+      return { status: 'not_found' };
+    }
+    const data = snap.data() as SharedAcademicLink;
+    if (!data.enabled) {
+      return { status: 'not_found' };
+    }
+    return { status: 'ok', data };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'permission-denied' || code === 'not-found') {
+      return { status: 'not_found' };
+    }
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Gagal memuat tautan laporan siswa.',
+    };
+  }
+}
+
+export interface SaveSharedAcademicLinkInput {
+  schoolClass: SchoolClass;
+  subject: Subject;
+  enabled: boolean;
+  visibility: SharedReportVisibility;
+  weights?: CombinedWeights;
+  students?: Student[];
+  chapters?: Chapter[];
+  activities?: LearningActivity[];
+  grades?: Record<string, Record<string, number | null>>;
+  sessions?: AttendanceSession[];
+  combinedStudents?: Student[];
+  combinedChapters?: Chapter[];
+  combinedActivities?: LearningActivity[];
+  combinedGrades?: Record<string, Record<string, number | null>>;
+  combinedSessions?: AttendanceSession[];
+}
+
+export async function saveSharedAcademicLink(
+  input: SaveSharedAcademicLinkInput,
+): Promise<SharedAcademicLink> {
+  const uid = requireUid();
+  const shortId = resolveSubjectShortId(input.subject, input.schoolClass);
+  const path = `sharedAcademicLinks/${shortId}`;
+  const ref = doc(db, 'sharedAcademicLinks', shortId);
+
+  const weights: CombinedWeights = input.weights || {
+    attendance: 15,
+    daily: 35,
+    midSemester: 25,
+    semester: 25,
+  };
+
+  const hasAnyVisibility =
+    input.visibility.attendance || input.visibility.grades || input.visibility.combined;
+  const needGradesData = input.enabled && (input.visibility.grades || input.visibility.combined);
+  const needAttendanceData = input.enabled && (input.visibility.attendance || input.visibility.combined);
+  const needStudentsData = input.enabled && hasAnyVisibility;
+
+  try {
+    const [
+      resolvedStudents,
+      resolvedChapters,
+      resolvedActivities,
+      resolvedGrades,
+      resolvedSessions,
+    ] = await Promise.all([
+      needStudentsData
+        ? input.students !== undefined
+          ? Promise.resolve(input.students)
+          : listStudents(input.schoolClass.id)
+        : Promise.resolve([] as Student[]),
+      needGradesData
+        ? input.chapters !== undefined
+          ? Promise.resolve(input.chapters)
+          : listChapters(input.schoolClass.id, input.subject.id)
+        : Promise.resolve([] as Chapter[]),
+      needGradesData
+        ? input.activities !== undefined
+          ? Promise.resolve(input.activities)
+          : listActivities(input.schoolClass.id, input.subject.id)
+        : Promise.resolve([] as LearningActivity[]),
+      needGradesData
+        ? input.grades !== undefined
+          ? Promise.resolve(input.grades)
+          : listStudentGrades(input.schoolClass.id, input.subject.id)
+        : Promise.resolve({} as Record<string, Record<string, number | null>>),
+      needAttendanceData
+        ? input.sessions !== undefined
+          ? Promise.resolve(input.sessions)
+          : listAttendanceSessions(input.schoolClass.id, input.subject.id)
+        : Promise.resolve([] as AttendanceSession[]),
+    ]);
+
+    const meta: SharedReportMeta = {
+      className: (input.schoolClass.name || '').trim().slice(0, FIELD_LIMITS.classNameMax),
+      majorName: (input.schoolClass.majorName || input.subject.majorName || '')
+        .trim()
+        .slice(0, FIELD_LIMITS.majorNameMax),
+      academicYear: (input.schoolClass.academicYear || '').trim().slice(0, FIELD_LIMITS.academicYearMax),
+      semester: (input.schoolClass.semester || 'Ganjil').trim().slice(0, 20),
+      subjectName: (input.subject.name || 'Mata Pelajaran').trim().slice(0, FIELD_LIMITS.subjectNameMax),
+      teacherName: (input.subject.teacherName || '').trim().slice(0, FIELD_LIMITS.displayNameMax),
+      kkm: Math.min(100, Math.max(0, Number(input.subject.kkm) || 75)),
+      weights: {
+        attendance: Number(weights.attendance) || 0,
+        daily: Number(weights.daily) || 0,
+        midSemester: Number(weights.midSemester) || 0,
+        semester: Number(weights.semester) || 0,
+      },
+    };
+
+    const studentsSnap = toSharedStudents(resolvedStudents);
+    const chaptersSnap = needGradesData ? toSharedChapters(resolvedChapters) : [];
+    const activitiesSnap = needGradesData ? toSharedActivities(resolvedActivities) : [];
+    const gradesSnap = needGradesData ? toSharedGrades(resolvedGrades) : {};
+    const sessionsSnap = needAttendanceData ? toSharedSessions(resolvedSessions) : [];
+
+    const hasDistinctCombined =
+      input.enabled &&
+      input.visibility.combined &&
+      Boolean(input.combinedStudents && input.combinedStudents.length > 0);
+
+    const combinedPayload = hasDistinctCombined
+      ? {
+          combinedStudents: toSharedStudents(input.combinedStudents || resolvedStudents),
+          combinedChapters: toSharedChapters(input.combinedChapters || resolvedChapters),
+          combinedActivities: toSharedActivities(input.combinedActivities || resolvedActivities),
+          combinedGrades: toSharedGrades(input.combinedGrades || resolvedGrades),
+          combinedSessions: toSharedSessions(input.combinedSessions || resolvedSessions),
+        }
+      : {
+          combinedStudents: [],
+          combinedChapters: [],
+          combinedActivities: [],
+          combinedGrades: {},
+          combinedSessions: [],
+        };
+
+    const existingSnap = await getDoc(ref);
+    const ownerUid = (
+      existingSnap.exists()
+        ? String((existingSnap.data() as Partial<SharedAcademicLink>).ownerUid || '')
+        : input.subject.createdBy || uid
+    ).trim() || uid;
+
+    const basePayload = {
+      shortId,
+      classId: input.schoolClass.id,
+      subjectId: input.subject.id,
+      ownerUid,
+      enabled: Boolean(input.enabled),
+      visibility: {
+        attendance: Boolean(input.visibility.attendance),
+        grades: Boolean(input.visibility.grades),
+        combined: Boolean(input.visibility.combined),
+      },
+      meta,
+      students: studentsSnap,
+      chapters: chaptersSnap,
+      activities: activitiesSnap,
+      grades: gradesSnap,
+      sessions: sessionsSnap,
+      ...combinedPayload,
+    };
+
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        enabled: basePayload.enabled,
+        visibility: basePayload.visibility,
+        meta: basePayload.meta,
+        students: basePayload.students,
+        chapters: basePayload.chapters,
+        activities: basePayload.activities,
+        grades: basePayload.grades,
+        sessions: basePayload.sessions,
+        combinedStudents: basePayload.combinedStudents,
+        combinedChapters: basePayload.combinedChapters,
+        combinedActivities: basePayload.combinedActivities,
+        combinedGrades: basePayload.combinedGrades,
+        combinedSessions: basePayload.combinedSessions,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...basePayload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Backfill shortId onto subject doc if missing
+    if (!input.subject.shortId || !SHORT_SHARE_ID_REGEX.test(input.subject.shortId)) {
+      try {
+        await updateDoc(doc(db, 'classes', input.schoolClass.id, 'subjects', input.subject.id), {
+          shortId,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-fatal if teacher lacks update or already synced
+      }
+    }
+
+    return basePayload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function syncActiveSharedAcademicLink(
+  input: Omit<SaveSharedAcademicLinkInput, 'enabled' | 'visibility'>,
+): Promise<void> {
+  const shortId = resolveSubjectShortId(input.subject, input.schoolClass);
+  try {
+    const existing = await getSharedAcademicLink(shortId);
+    if (!existing || !existing.enabled) return;
+    await saveSharedAcademicLink({
+      ...input,
+      enabled: true,
+      visibility: existing.visibility,
+      weights: input.weights || existing.meta?.weights,
+    });
+  } catch {
+    // Silent background sync: never interrupt user save workflow
+  }
 }

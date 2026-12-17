@@ -1,12 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
+  Copy,
   Database,
   Edit3,
+  Eye,
+  EyeOff,
   FolderPlus,
   GitMerge,
   Layers,
   Plus,
+  Share2,
   Trash2,
   Upload,
   UserPlus,
@@ -42,6 +47,7 @@ import {
   getDefaultAcademicPeriod,
   isGeneralMajorClass,
   isGradeXClass,
+  resolveSubjectShortId,
 } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import {
@@ -83,6 +89,7 @@ interface Props {
     tab?: 'classes' | 'subjects' | 'students' | 'merge',
   ) => void;
   onOpenAllTeacherClasses?: () => void;
+  onOpenShareSubject?: (schoolClass: SchoolClass, subject: Subject) => void;
 }
 
 interface MergeCandidateGroup {
@@ -131,14 +138,15 @@ export const ClassSubjectManager: React.FC<Props> = ({
   onReloadSubjectData,
   onOpenMasterDashboard,
   onOpenAllTeacherClasses,
+  onOpenShareSubject,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(tableScrollRef);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
 
   const [activeTab, setActiveTab] = useState<'subjects' | 'students'>('subjects');
+  useStickyTableScroll(tableScrollRef, `${activeTab}:${students.length > 0}`);
 
   // ==================== WORKSPACE CLASS MODAL STATE ====================
   const [classModalOpen, setClassModalOpen] = useState(false);
@@ -162,6 +170,8 @@ export const ClassSubjectManager: React.FC<Props> = ({
   const [teacherName, setTeacherName] = useState('');
   const [kkm, setKkm] = useState(75);
   const [savingSubject, setSavingSubject] = useState(false);
+  const [revealedShortIds, setRevealedShortIds] = useState<Record<string, boolean>>({});
+  const [copiedShortId, setCopiedShortId] = useState<string | null>(null);
 
   // ==================== LEGACY STUDENT MODAL STATE ====================
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -972,10 +982,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {subjects.map((sub) => {
                           const isActiveSub = sub.id === selectedSubjectId;
+                          const shortId = resolveSubjectShortId(sub, selectedClass);
+                          const isRevealed = Boolean(revealedShortIds[sub.id]);
+                          const isCopied = copiedShortId === sub.id;
                           return (
                             <div
                               key={sub.id}
-                              className={`p-4 rounded-xl border transition-colors flex flex-col justify-between gap-3 ${
+                              className={`p-4 rounded-xl border transition-colors flex flex-col justify-between gap-2.5 ${
                                 isActiveSub
                                   ? 'border-teal-300 dark:border-teal-700 bg-teal-50/40 dark:bg-teal-950/20'
                                   : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -1000,7 +1013,17 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                       : ''}
                                   </p>
                                 </button>
-                                <div className="flex items-center gap-0.5">
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  {onOpenShareSubject && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenShareSubject(selectedClass, sub)}
+                                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+                                      title="Bagikan Laporan Siswa"
+                                    >
+                                      <Share2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => openEditSubject(sub)}
@@ -1016,6 +1039,58 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                     title="Hapus Mapel"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* 12-Character Relasi ID (hidden by default) */}
+                              <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                                    ID:
+                                  </span>
+                                  <code className="font-mono font-semibold text-slate-700 dark:text-slate-200 tracking-wider select-all truncate">
+                                    {isRevealed ? shortId : '••••••••••••'}
+                                  </code>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {isRevealed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void navigator.clipboard?.writeText(shortId);
+                                        setCopiedShortId(sub.id);
+                                        window.setTimeout(() => {
+                                          setCopiedShortId((prev) => (prev === sub.id ? null : prev));
+                                        }, 1600);
+                                      }}
+                                      className="p-1 rounded-md text-slate-500 hover:text-teal-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                      title="Salin ID Mapel"
+                                    >
+                                      {isCopied ? (
+                                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedShortIds((prev) => ({
+                                        ...prev,
+                                        [sub.id]: !prev[sub.id],
+                                      }))
+                                    }
+                                    className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    title={isRevealed ? 'Sembunyikan ID' : 'Tampilkan ID'}
+                                    aria-label={isRevealed ? 'Sembunyikan ID' : 'Tampilkan ID'}
+                                  >
+                                    {isRevealed ? (
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Eye className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                 </div>
                               </div>

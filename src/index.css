@@ -8,6 +8,14 @@
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
 
+  html {
+    background-color: var(--status-bar-bg, #f8fafc);
+  }
+
+  html.dark {
+    background-color: var(--status-bar-bg, #020617);
+  }
+
   body {
     font-family: var(--font-body);
     overflow-x: hidden;
@@ -37,7 +45,18 @@
 .academic-scroll {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
   touch-action: pan-x pan-y;
+}
+
+@layer components {
+  [data-scrolled-x="true"] .sticky-col-shadow {
+    box-shadow: 4px 0 8px -4px rgba(15, 23, 42, 0.14);
+  }
+
+  .dark [data-scrolled-x="true"] .sticky-col-shadow {
+    box-shadow: 4px 0 8px -4px rgba(0, 0, 0, 0.45);
+  }
 }
 
 /* Lock background scroll & prevent scroll-chaining whenever any popup/modal/drawer/dropdown is open */
@@ -66,7 +85,7 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
 
 /* Safe-area spacing for curved high-end smartphone displays, notches, and fullscreen */
 .safe-header {
-  padding-top: max(0.4375rem, env(safe-area-inset-top, 0px));
+  padding-top: calc(0.4375rem + env(safe-area-inset-top, 0px));
   padding-bottom: 0.5625rem;
   padding-left: max(0.875rem, env(safe-area-inset-left, 0px));
   padding-right: max(0.875rem, env(safe-area-inset-right, 0px));
@@ -81,7 +100,7 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
 
 @media (max-width: 1023px) {
   .safe-header[data-fullscreen="true"] {
-    padding-top: max(0.4375rem, env(safe-area-inset-top, 0px));
+    padding-top: calc(0.4375rem + env(safe-area-inset-top, 0px));
     padding-bottom: 0.5625rem;
     padding-left: max(1rem, calc(env(safe-area-inset-left, 0px) + 0.25rem));
     padding-right: max(1rem, calc(env(safe-area-inset-right, 0px) + 0.25rem));

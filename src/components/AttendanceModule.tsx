@@ -5,6 +5,7 @@ import {
   CheckCheck,
   Edit3,
   Search,
+  Share2,
   Trash2,
   UserCheck,
   X,
@@ -53,6 +54,7 @@ interface Props {
   students: Student[];
   subjects: Subject[];
   onReload: () => Promise<void>;
+  onOpenShareModal?: () => void;
 }
 
 const STATUS_CONFIG: Record<
@@ -126,10 +128,11 @@ export const AttendanceModule: React.FC<Props> = ({
   students,
   subjects,
   onReload,
+  onOpenShareModal,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(tableScrollRef);
+  useStickyTableScroll(tableScrollRef, `${students.length > 0}:${sessions.length > 0}`);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
   const [searchQuery, setSearchQuery] = useState('');
@@ -425,14 +428,27 @@ export const AttendanceModule: React.FC<Props> = ({
             Bobot skor: Hadir (1), Sakit (0.8), Izin (0.7), Alpa (0), Bolos (0)
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNewAttendanceForm}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <CalendarPlus className="w-4 h-4" />
-          Input Kehadiran Baru
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenShareModal && currentSubject && (
+            <button
+              type="button"
+              onClick={onOpenShareModal}
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              title="Bagikan Shortlink Laporan Siswa"
+            >
+              <Share2 className="w-4 h-4" />
+              Bagikan
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openNewAttendanceForm}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <CalendarPlus className="w-4 h-4" />
+            Input Kehadiran Baru
+          </button>
+        </div>
       </div>
 
       {/* Legend & Search Bar */}
@@ -655,7 +671,7 @@ export const AttendanceModule: React.FC<Props> = ({
                     No
                   </th>
                   <th
-                    className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-2 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+                    className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-2 px-2.5 sm:px-3 font-semibold border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] sticky-col-shadow transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
                   >
                     Nama Siswa
                   </th>
@@ -763,7 +779,7 @@ export const AttendanceModule: React.FC<Props> = ({
                       </td>
                       <td
                         onClick={() => selectCell(idx, 1, true)}
-                        className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] shadow-[4px_0_8px_-4px_rgba(15,23,42,0.12)] dark:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.45)] cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                        className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] sticky-col-shadow cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
                       >
                         <p
                           title={stu.name}

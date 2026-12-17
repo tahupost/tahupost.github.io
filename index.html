@@ -4,9 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>SIAKAD Presisi — Nilai, Daftar Hadir & Ekspor Excel Sekolah</title>
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="apple-touch-icon" href="./favicon.svg" />
-    <meta name="theme-color" content="#0f766e" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="SIAKAD" />
+    <script>
+      (function () {
+        try {
+          var isDark = localStorage.getItem('siakad_theme') === 'dark';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          var initialColor = isDark ? '#0f172a' : '#ffffff';
+          root.style.setProperty('--status-bar-bg', initialColor);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', initialColor);
+        } catch (e) {}
+      })();
+    </script>
     <meta name="description" content="Sistem informasi akademik untuk pengelolaan data induk kelas, jurusan, mapel & siswa, penilaian per BAB yang aman dari salah sentuh, daftar hadir otomatis, rekap gabungan, dan ekspor format Excel resmi sekolah." />
     <meta property="og:title" content="SIAKAD Presisi — Nilai, Daftar Hadir & Ekspor Excel Sekolah" />
     <meta property="og:description" content="Sistem informasi akademik untuk pengelolaan data induk kelas, jurusan, mapel & siswa, penilaian per BAB yang aman dari salah sentuh, daftar hadir otomatis, rekap gabungan, dan ekspor format Excel resmi sekolah." />

@@ -36,6 +36,8 @@ import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
+import { ShareReportModal } from './components/ShareReportModal';
+import { SharedStudentView } from './components/SharedStudentView';
 import {
   AdminViewMode,
   AuthProvider,
@@ -61,7 +63,9 @@ import {
   listStudents,
   listSubjects,
   saveUserLastContext,
+  syncActiveSharedAcademicLink,
 } from './services/academicService';
+import { syncStatusBarWithHeader } from './utils/statusBarSync';
 import {
   AttendanceSession,
   Chapter,
@@ -77,6 +81,7 @@ import {
   Subject,
   computeAttendanceSummary,
   computeAverage,
+  extractShortShareIdFromPathname,
   formatAcademicYearWithSemester,
   isGeneralMajorClass,
   isGradeXClass,
@@ -173,6 +178,11 @@ function AcademicWorkspace() {
 
   const [siblingRecapData, setSiblingRecapData] = useState<AggregatedRecapPayload | null>(null);
   const [creatorDisplayMap, setCreatorDisplayMap] = useState<Record<string, ClassCreatorInfo>>({});
+  const [shareModalTarget, setShareModalTarget] = useState<{
+    schoolClass: SchoolClass;
+    subject: Subject;
+  } | null>(null);
+  const pendingShareSyncRef = useRef(false);
 
   // Per-user last opened/managed class & subject memory (instant localStorage + Firestore cloud sync)
   const lastContextStorageKey = useMemo(() => {
@@ -382,6 +392,7 @@ function AcademicWorkspace() {
     } catch {
       // ignore
     }
+    syncStatusBarWithHeader();
   }, [darkMode]);
 
   // Fullscreen listener
@@ -625,6 +636,11 @@ function AcademicWorkspace() {
     void loadSubjectData();
   }, [loadSubjectData]);
 
+  const reloadSubjectDataAndSyncShare = useCallback(async () => {
+    pendingShareSyncRef.current = true;
+    await loadSubjectData();
+  }, [loadSubjectData]);
+
   // Dynamically resolve class & subject labels from Master Data by stable ID
   // so Master Class / Major / Subject renames never break or hide workspace links.
   const resolvedClasses = useMemo(() => {
@@ -836,7 +852,7 @@ function AcademicWorkspace() {
 
   const combinedScopeKey = useMemo(() => {
     if (
-      (activeTab !== 'combined' && activeTab !== 'excel') ||
+      (activeTab !== 'combined' && activeTab !== 'excel' && !shareModalTarget) ||
       !selectedClass ||
       !selectedSubject ||
       combinedScope.sourceMasterClassIds.length === 0
@@ -853,6 +869,7 @@ function AcademicWorkspace() {
     ].join('|');
   }, [
     activeTab,
+    shareModalTarget,
     selectedClass,
     selectedSubject,
     combinedScope.sourceMasterClassIds,
@@ -1049,10 +1066,59 @@ function AcademicWorkspace() {
     sessions,
   ]);
 
-  const effectiveCombinedRecap =
-    siblingRecapData && siblingRecapData.key === combinedScopeKey
-      ? siblingRecapData
-      : { chapters, activities, grades, sessions };
+  const effectiveCombinedRecap = useMemo(
+    () =>
+      siblingRecapData && siblingRecapData.key === combinedScopeKey
+        ? siblingRecapData
+        : { chapters, activities, grades, sessions },
+    [siblingRecapData, combinedScopeKey, chapters, activities, grades, sessions],
+  );
+
+  useEffect(() => {
+    if (!pendingShareSyncRef.current || !selectedClass || !selectedSubject) return;
+    pendingShareSyncRef.current = false;
+    void syncActiveSharedAcademicLink({
+      schoolClass: selectedClass,
+      subject: selectedSubject,
+      weights,
+      students,
+      chapters,
+      activities,
+      grades,
+      sessions,
+      combinedStudents:
+        combinedScope.sourceMasterClassIds.length > 0
+          ? combinedScope.combinedStudents
+          : undefined,
+      combinedChapters:
+        combinedScope.sourceMasterClassIds.length > 0
+          ? effectiveCombinedRecap.chapters
+          : undefined,
+      combinedActivities:
+        combinedScope.sourceMasterClassIds.length > 0
+          ? effectiveCombinedRecap.activities
+          : undefined,
+      combinedGrades:
+        combinedScope.sourceMasterClassIds.length > 0
+          ? effectiveCombinedRecap.grades
+          : undefined,
+      combinedSessions:
+        combinedScope.sourceMasterClassIds.length > 0
+          ? effectiveCombinedRecap.sessions
+          : undefined,
+    });
+  }, [
+    chapters,
+    activities,
+    grades,
+    sessions,
+    selectedClass,
+    selectedSubject,
+    weights,
+    students,
+    combinedScope.combinedStudents,
+    effectiveCombinedRecap,
+  ]);
 
   const overviewStats = useMemo(() => {
     const attScores = students
@@ -1340,6 +1406,7 @@ function AcademicWorkspace() {
       <div className={`flex-1 flex flex-col min-w-0 ${isFullscreen ? 'self-start min-h-full' : ''}`}>
         {/* Top Bar (Curved-screen & Fullscreen safe-area aware) */}
         <header
+          data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
           className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
         >
@@ -1741,6 +1808,9 @@ function AcademicWorkspace() {
                   onOpenAllTeacherClasses={
                     isAdmin ? () => setActiveTab('teacherClasses') : undefined
                   }
+                  onOpenShareSubject={(cls, sub) =>
+                    setShareModalTarget({ schoolClass: cls, subject: sub })
+                  }
                 />
               )}
 
@@ -1772,7 +1842,13 @@ function AcademicWorkspace() {
                     chapters={chapters}
                     activities={activities}
                     grades={grades}
-                    onReload={loadSubjectData}
+                    onReload={reloadSubjectDataAndSyncShare}
+                    onOpenShareModal={() =>
+                      setShareModalTarget({
+                        schoolClass: selectedClass,
+                        subject: selectedSubject,
+                      })
+                    }
                   />
                 ) : (
                   renderSubjectRequiredNotice('Penilaian Pembelajaran')
@@ -1789,7 +1865,16 @@ function AcademicWorkspace() {
                     sessions={sessions}
                     students={students}
                     subjects={resolvedSubjects}
-                    onReload={loadSubjectData}
+                    onReload={reloadSubjectDataAndSyncShare}
+                    onOpenShareModal={
+                      selectedSubject
+                        ? () =>
+                            setShareModalTarget({
+                              schoolClass: selectedClass,
+                              subject: selectedSubject,
+                            })
+                        : undefined
+                    }
                   />
                 ) : (
                   renderSubjectRequiredNotice('Daftar Hadir')
@@ -1805,7 +1890,45 @@ function AcademicWorkspace() {
                     grades={effectiveCombinedRecap.grades}
                     sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
-                    onChangeWeights={setWeights}
+                    onChangeWeights={(nextWeights) => {
+                      setWeights(nextWeights);
+                      void syncActiveSharedAcademicLink({
+                        schoolClass: selectedClass,
+                        subject: selectedSubject,
+                        weights: nextWeights,
+                        students,
+                        chapters,
+                        activities,
+                        grades,
+                        sessions,
+                        combinedStudents:
+                          combinedScope.sourceMasterClassIds.length > 0
+                            ? combinedScope.combinedStudents
+                            : undefined,
+                        combinedChapters:
+                          combinedScope.sourceMasterClassIds.length > 0
+                            ? effectiveCombinedRecap.chapters
+                            : undefined,
+                        combinedActivities:
+                          combinedScope.sourceMasterClassIds.length > 0
+                            ? effectiveCombinedRecap.activities
+                            : undefined,
+                        combinedGrades:
+                          combinedScope.sourceMasterClassIds.length > 0
+                            ? effectiveCombinedRecap.grades
+                            : undefined,
+                        combinedSessions:
+                          combinedScope.sourceMasterClassIds.length > 0
+                            ? effectiveCombinedRecap.sessions
+                            : undefined,
+                      });
+                    }}
+                    onOpenShareModal={() =>
+                      setShareModalTarget({
+                        schoolClass: selectedClass,
+                        subject: selectedSubject,
+                      })
+                    }
                   />
                 ) : (
                   renderSubjectRequiredNotice('Rekap Gabungan')
@@ -2060,11 +2183,54 @@ function AcademicWorkspace() {
           </div>
         </div>
       )}
+
+      <ShareReportModal
+        isOpen={Boolean(shareModalTarget)}
+        schoolClass={shareModalTarget?.schoolClass || null}
+        subject={shareModalTarget?.subject || null}
+        weights={weights}
+        workspaceSnapshot={
+          selectedClass && selectedSubject
+            ? {
+                classId: selectedClass.id,
+                subjectId: selectedSubject.id,
+                students,
+                chapters,
+                activities,
+                grades,
+                sessions,
+                ...(combinedScope.sourceMasterClassIds.length > 0
+                  ? {
+                      combinedStudents: combinedScope.combinedStudents,
+                      combinedChapters: effectiveCombinedRecap.chapters,
+                      combinedActivities: effectiveCombinedRecap.activities,
+                      combinedGrades: effectiveCombinedRecap.grades,
+                      combinedSessions: effectiveCombinedRecap.sessions,
+                    }
+                  : {}),
+              }
+            : null
+        }
+        onClose={() => setShareModalTarget(null)}
+      />
     </div>
   );
 }
 
 export default function App() {
+  const sharedShortId =
+    typeof window !== 'undefined'
+      ? extractShortShareIdFromPathname(window.location.pathname)
+      : null;
+
+  if (sharedShortId) {
+    return (
+      <ErrorBoundary>
+        <SharedStudentView shortId={sharedShortId} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <AuthProvider>
