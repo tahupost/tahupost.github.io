@@ -163,7 +163,7 @@ export function syncStatusBarWithHeader(): string | null {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null;
 
   const isDarkClass = document.documentElement.classList.contains('dark');
-  const fallbackBase = isDarkClass ? '#020617' : '#f8fafc';
+  const fallbackBase = isDarkClass ? '#0f172a' : '#ffffff';
 
   const activeTarget = findActiveHeaderElement();
   const layers = activeTarget ? collectBackgroundLayers(activeTarget) : [];

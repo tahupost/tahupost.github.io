@@ -139,15 +139,30 @@ export function useStickyTableScroll(
       return Boolean(target.closest('[data-horizontal-strip="true"]'));
     };
 
+    const getOuterScrollTop = (scroller: HTMLElement | null): number => {
+      if (!scroller) return window.scrollY;
+      if (
+        scroller === document.scrollingElement ||
+        scroller === document.documentElement
+      ) {
+        return window.scrollY;
+      }
+      return scroller.scrollTop;
+    };
+
+    const isAnchorCssSticky = (): boolean => {
+      if (!anchorEl) return false;
+      return window.getComputedStyle(anchorEl).position === 'sticky';
+    };
+
     const getDockMetrics = () => {
-      const thead = el.querySelector('thead');
       const targetDockTop = getDashboardHeaderBottom() + TABLE_HEADER_CLEARANCE_PX;
-      const dockNode = anchorEl || thead || el;
+      const dockNode = anchorEl || el;
       const anchorTop = dockNode.getBoundingClientRect().top;
       const distanceToDock = anchorTop - targetDockTop;
       const outer = findOuterVerticalScroller(el);
       const remainingDown = getOuterRemainingDown(outer);
-      return { distanceToDock, remainingDown };
+      return { distanceToDock, remainingDown, targetDockTop, anchorTop, outer };
     };
 
     const isTableHeaderDocked = (): boolean => {
@@ -161,7 +176,11 @@ export function useStickyTableScroll(
     const scrollOuterDownClamped = (deltaY: number): number => {
       if (deltaY <= 0) return 0;
       const { distanceToDock, remainingDown } = getDockMetrics();
-      if (distanceToDock <= 2 || remainingDown <= 2) return 0;
+      if (distanceToDock < -0.5 && !isAnchorCssSticky()) {
+        scrollOuterVertically(el, distanceToDock);
+        return 0;
+      }
+      if (distanceToDock <= 1 || remainingDown <= 1) return 0;
       const step = Math.min(deltaY, distanceToDock, remainingDown);
       if (step > 0) {
         scrollOuterVertically(el, step);
@@ -260,7 +279,9 @@ export function useStickyTableScroll(
       // Phase 1: before header / preview box docks at clearance gap below dashboard header
       if (dy > 0) {
         const { distanceToDock, remainingDown } = getDockMetrics();
-        if (distanceToDock > 2 && remainingDown > 2) {
+        if (distanceToDock < -0.5 && !isAnchorCssSticky()) {
+          scrollOuterVertically(el, distanceToDock);
+        } else if (distanceToDock > 1 && remainingDown > 1) {
           e.preventDefault();
           const outerStep = Math.min(dy, distanceToDock, remainingDown);
           scrollOuterVertically(el, outerStep);
@@ -447,6 +468,38 @@ export function useStickyTableScroll(
       }
     };
 
+    // Outer-scroller clearance guard: even when the user initiates a fast wheel/touch fling
+    // above the table, never allow the table card to overshoot past the 16px gap below <header>.
+    let lastOuterScrollTop = getOuterScrollTop(findOuterVerticalScroller(el));
+    let isClampingOuter = false;
+
+    const handleOuterScroll = () => {
+      if (isClampingOuter) return;
+      const outer = findOuterVerticalScroller(el);
+      const currTop = getOuterScrollTop(outer);
+      const movedDown = currTop > lastOuterScrollTop + 0.5;
+      lastOuterScrollTop = currTop;
+
+      if (isAnchorCssSticky()) return;
+      const headerBottom = getDashboardHeaderBottom();
+      if (headerBottom <= 0) return;
+
+      const { distanceToDock } = getDockMetrics();
+      if (distanceToDock < -0.5) {
+        const overshoot = -distanceToDock;
+        isClampingOuter = true;
+        scrollOuterVertically(el, -overshoot);
+        lastOuterScrollTop = getOuterScrollTop(outer);
+        if (movedDown && el.scrollHeight > el.clientHeight + 1) {
+          el.scrollTop += overshoot;
+          syncScrollAttributes();
+        }
+        window.requestAnimationFrame(() => {
+          isClampingOuter = false;
+        });
+      }
+    };
+
     // Optional outer chrome listeners (e.g. Excel preview box header, formula bar, sheet tabs)
     // so dragging/wheeling over the preview box chrome shares the exact same docking + gap clamp.
     const handleAnchorWheel = (e: WheelEvent) => {
@@ -507,12 +560,16 @@ export function useStickyTableScroll(
       // When scrolling UP (`stepY < 0`) on outer chrome, let native browser scroll handle it with full inertia
     };
 
+    const fullscreenScroller = el.closest('[data-fullscreen-scroller="true"]');
+
     el.addEventListener('wheel', handleWheel, { passive: false });
     el.addEventListener('touchstart', handleTouchStart, { passive: true });
     el.addEventListener('touchmove', handleTouchMove, { passive: false });
     el.addEventListener('touchend', handleTouchEnd, { passive: true });
     el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     el.addEventListener('scroll', handleInnerScroll, { passive: true });
+    window.addEventListener('scroll', handleOuterScroll, { passive: true });
+    fullscreenScroller?.addEventListener('scroll', handleOuterScroll, { passive: true });
     window.addEventListener('resize', syncScrollAttributes);
 
     if (anchorEl && anchorEl !== el) {
@@ -532,6 +589,8 @@ export function useStickyTableScroll(
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchEnd);
       el.removeEventListener('scroll', handleInnerScroll);
+      window.removeEventListener('scroll', handleOuterScroll);
+      fullscreenScroller?.removeEventListener('scroll', handleOuterScroll);
       window.removeEventListener('resize', syncScrollAttributes);
       el.style.overscrollBehaviorY = '';
 

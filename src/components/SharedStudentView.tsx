@@ -23,11 +23,15 @@ import {
   SharedAcademicLink,
   computeAttendanceSummary,
   computeAverage,
+  computeSemesterAverage,
   formatAcademicYearWithSemester,
   formatAdaptiveStudentName,
   formatBabText,
   formatShortDateId,
   getCompletionStatus,
+  isDailyActivity,
+  isMidSemesterActivity,
+  isSemesterExamActivity,
 } from '../types/academic';
 
 interface Props {
@@ -142,29 +146,28 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     [link],
   );
 
+  const dailyActivities = useMemo(
+    () => sortedActivities.filter((a) => isDailyActivity(a)),
+    [sortedActivities],
+  );
+
   const chapterActsMap = useMemo(() => {
     const map: Record<string, typeof sortedActivities> = {};
     sortedChapters.forEach((c) => {
       map[c.id] = [];
     });
-    sortedActivities
-      .filter((a) => a.category === 'chapter_activity')
-      .forEach((a) => {
-        if (map[a.chapterId]) map[a.chapterId].push(a);
-      });
+    dailyActivities.forEach((a) => {
+      if (map[a.chapterId]) map[a.chapterId].push(a);
+    });
     return map;
-  }, [sortedChapters, sortedActivities]);
+  }, [sortedChapters, dailyActivities]);
 
   const midActivities = useMemo(
-    () => sortedActivities.filter((a) => a.category === 'mid_semester'),
+    () => sortedActivities.filter((a) => isMidSemesterActivity(a)),
     [sortedActivities],
   );
   const semActivities = useMemo(
-    () => sortedActivities.filter((a) => a.category === 'semester'),
-    [sortedActivities],
-  );
-  const dailyActivities = useMemo(
-    () => sortedActivities.filter((a) => a.category === 'chapter_activity'),
+    () => sortedActivities.filter((a) => isSemesterExamActivity(a)),
     [sortedActivities],
   );
 
@@ -225,9 +228,9 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       midSemester: 25,
       semester: 25,
     };
-    const dailyActs = combinedSource.activities.filter((a) => a.category === 'chapter_activity');
-    const midActs = combinedSource.activities.filter((a) => a.category === 'mid_semester');
-    const semActs = combinedSource.activities.filter((a) => a.category === 'semester');
+    const dailyActs = combinedSource.activities.filter((a) => isDailyActivity(a));
+    const midActs = combinedSource.activities.filter((a) => isMidSemesterActivity(a));
+    const semActs = combinedSource.activities.filter((a) => isSemesterExamActivity(a));
     const q = searchQuery.trim().toLowerCase();
 
     return combinedSource.students
@@ -243,6 +246,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
         const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
         const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
+        const semesterAvg = computeSemesterAverage(midAvg, semAvg);
 
         let weightedSum = 0;
         let activeWeight = 0;
@@ -274,6 +278,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
           dailyAvg,
           midAvg,
           semAvg,
+          semesterAvg,
           finalScore,
           completion,
         };
@@ -347,7 +352,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       {/* Top Bar */}
       <header
         data-app-header="true"
-        className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800"
+        className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -472,7 +477,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
             ) : (
               <div
                 ref={tableScrollRef}
-                className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
+                className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
               >
                 <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                   <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -575,7 +580,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
             ) : (
               <div
                 ref={tableScrollRef}
-                className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
+                className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
               >
                 <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                   <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -604,6 +609,12 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                           </th>
                         );
                       })}
+                      <th
+                        colSpan={2}
+                        className="py-2.5 px-3 text-center font-bold bg-slate-200/70 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700"
+                      >
+                        Rekap Harian
+                      </th>
                       {midActivities.length > 0 && (
                         <th
                           colSpan={midActivities.length}
@@ -622,9 +633,9 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                       )}
                       <th
                         colSpan={2}
-                        className="py-2.5 px-3 text-center font-bold bg-slate-200/70 dark:bg-slate-800"
+                        className="py-2.5 px-3 text-center font-bold bg-indigo-50/70 dark:bg-indigo-950/50"
                       >
-                        Rekap Harian
+                        Rekap Semester
                       </th>
                     </tr>
                     <tr className="bg-slate-50 dark:bg-slate-900">
@@ -652,6 +663,12 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                           </React.Fragment>
                         );
                       })}
+                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[82px]">
+                        Rata Harian
+                      </th>
+                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[96px]">
+                        Ketuntasan
+                      </th>
                       {midActivities.map((act) => (
                         <th
                           key={act.id}
@@ -668,10 +685,10 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                           {act.title}
                         </th>
                       ))}
-                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[82px]">
-                        Rata Harian
+                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[92px] bg-indigo-50/40 dark:bg-indigo-950/30">
+                        Rata Semester
                       </th>
-                      <th className="py-2 px-2.5 text-center font-bold min-w-[96px]">
+                      <th className="py-2 px-2.5 text-center font-bold min-w-[96px] bg-indigo-50/40 dark:bg-indigo-950/30">
                         Ketuntasan
                       </th>
                     </tr>
@@ -681,6 +698,10 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                       const stuScores = link.grades[stu.id] || {};
                       const dailyAvg = computeAverage(dailyActivities.map((a) => stuScores[a.id]));
                       const dailyStatus = getCompletionStatus(dailyAvg, kkm);
+                      const midAvg = computeAverage(midActivities.map((a) => stuScores[a.id]));
+                      const semAvg = computeAverage(semActivities.map((a) => stuScores[a.id]));
+                      const semesterAvg = computeSemesterAverage(midAvg, semAvg);
+                      const semesterStatus = getCompletionStatus(semesterAvg, kkm);
 
                       return (
                         <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
@@ -691,7 +712,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                             <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
                             </p>
-                            {stu.nis && (
+                            {stu.nis?.trim() && (
                               <p className="text-[10px] font-mono text-slate-400">{stu.nis}</p>
                             )}
                           </td>
@@ -741,6 +762,24 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                               </React.Fragment>
                             );
                           })}
+                          <td className="py-2 px-2.5 text-center font-mono font-bold border-r border-slate-100 dark:border-slate-800">
+                            {dailyAvg !== null ? dailyAvg : '-'}
+                          </td>
+                          <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-slate-800">
+                            {dailyStatus === 'Belum Dinilai' ? (
+                              <span className="text-xs text-slate-400">-</span>
+                            ) : dailyStatus === 'Tuntas' ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Tuntas
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                                <AlertCircle className="w-3.5 h-3.5" />
+                                Tidak Tuntas
+                              </span>
+                            )}
+                          </td>
                           {midActivities.map((act) => {
                             const val = stuScores[act.id];
                             return (
@@ -771,13 +810,13 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                               </td>
                             );
                           })}
-                          <td className="py-2 px-2.5 text-center font-mono font-bold border-r border-slate-100 dark:border-slate-800">
-                            {dailyAvg !== null ? dailyAvg : '-'}
+                          <td className="py-2 px-2.5 text-center font-mono font-bold text-indigo-800 dark:text-indigo-300 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20">
+                            {semesterAvg !== null ? semesterAvg : '-'}
                           </td>
-                          <td className="py-2 px-2.5 text-center">
-                            {dailyStatus === 'Belum Dinilai' ? (
+                          <td className="py-2 px-2.5 text-center bg-indigo-50/30 dark:bg-indigo-950/20">
+                            {semesterStatus === 'Belum Dinilai' ? (
                               <span className="text-xs text-slate-400">-</span>
-                            ) : dailyStatus === 'Tuntas' ? (
+                            ) : semesterStatus === 'Tuntas' ? (
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 Tuntas
@@ -816,7 +855,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
               <div
                 ref={tableScrollRef}
-                className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
+                className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
               >
                 <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                   <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -846,6 +885,9 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                       </th>
                       <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[78px]">
                         UAS
+                      </th>
+                      <th className="py-3 px-2.5 text-center font-semibold bg-indigo-50/60 dark:bg-indigo-950/50 border-r border-slate-200 dark:border-slate-700 min-w-[95px]">
+                        Rata Semester
                       </th>
                       <th className="py-3 px-3 text-center font-bold bg-teal-50 dark:bg-teal-950/50 border-r border-slate-200 dark:border-slate-700 min-w-[95px]">
                         Nilai Akhir
@@ -892,6 +934,9 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                         </td>
                         <td className="py-2.5 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
                           {row.semAvg !== null ? row.semAvg : '-'}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center font-mono font-semibold text-indigo-800 dark:text-indigo-300 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20">
+                          {row.semesterAvg !== null ? row.semesterAvg : '-'}
                         </td>
                         <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 bg-teal-50/30 dark:bg-teal-950/20">
                           {row.finalScore !== null ? row.finalScore : '-'}

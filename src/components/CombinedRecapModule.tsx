@@ -25,9 +25,13 @@ import {
   Subject,
   computeAttendanceSummary,
   computeAverage,
+  computeSemesterAverage,
   formatAdaptiveStudentName,
   formatBabText,
   getCompletionStatus,
+  isDailyActivity,
+  isMidSemesterActivity,
+  isSemesterExamActivity,
 } from '../types/academic';
 
 interface Props {
@@ -65,15 +69,15 @@ export const CombinedRecapModule: React.FC<Props> = ({
   const totalWeight = weights.attendance + weights.daily + weights.midSemester + weights.semester;
 
   const midActs = useMemo(
-    () => activities.filter((a) => a.category === 'mid_semester'),
+    () => activities.filter((a) => isMidSemesterActivity(a)),
     [activities],
   );
   const semActs = useMemo(
-    () => activities.filter((a) => a.category === 'semester'),
+    () => activities.filter((a) => isSemesterExamActivity(a)),
     [activities],
   );
   const dailyActs = useMemo(
-    () => activities.filter((a) => a.category === 'chapter_activity'),
+    () => activities.filter((a) => isDailyActivity(a)),
     [activities],
   );
 
@@ -91,6 +95,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
       const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
       const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
+      const semesterAvg = computeSemesterAverage(midAvg, semAvg);
 
       // Weighted Final Score using available components normalized by active weight sum
       let weightedSum = 0;
@@ -123,6 +128,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
         dailyAvg,
         midAvg,
         semAvg,
+        semesterAvg,
         finalScore,
         completion,
       };
@@ -326,7 +332,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div
           ref={tableScrollRef}
-          className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
+          className="overflow-auto max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
         >
           <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
             <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -381,12 +387,17 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   UAS
                 </th>
                 <th
-                  className={`py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50 dark:bg-teal-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 8 + chapters.length))}`}
+                  className={`py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-indigo-50/60 dark:bg-indigo-950/50 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 8 + chapters.length))}`}
+                >
+                  Rata Semester
+                </th>
+                <th
+                  className={`py-3 px-3 text-center font-bold border-r border-slate-200 dark:border-slate-700 whitespace-nowrap bg-teal-50 dark:bg-teal-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 9 + chapters.length))}`}
                 >
                   Nilai Akhir
                 </th>
                 <th
-                  className={`py-3 px-3 text-center font-semibold whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 9 + chapters.length))}`}
+                  className={`py-3 px-3 text-center font-semibold whitespace-nowrap transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 10 + chapters.length))}`}
                 >
                   Ketuntasan
                 </th>
@@ -396,7 +407,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
               {filteredRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10 + chapters.length}
+                    colSpan={11 + chapters.length}
                     className="py-10 text-center text-sm text-slate-500"
                   >
                     Tidak ada data siswa yang cocok.
@@ -429,9 +440,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                         >
                           {formatAdaptiveStudentName(row.student.name, adaptiveNameTier)}
                         </p>
-                        <p className="text-[11px] font-mono text-slate-400 truncate">
-                          {row.student.nis || '-'}
-                        </p>
+                        {row.student.nis?.trim() && (
+                          <p className="text-[11px] font-mono text-slate-400 truncate">
+                            {row.student.nis}
+                          </p>
+                        )}
                       </td>
                       <td
                         onClick={() => selectCell(idx, 2, true)}
@@ -483,13 +496,19 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       </td>
                       <td
                         onClick={() => selectCell(idx, baseCol + 3, true)}
-                        className={`py-2 px-3 text-center font-mono font-bold text-teal-800 dark:text-teal-300 border-r border-slate-100 dark:border-slate-800 bg-teal-50/40 dark:bg-teal-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 3))}`}
+                        className={`py-2 px-2.5 text-center font-mono font-semibold text-indigo-800 dark:text-indigo-300 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 3))}`}
+                      >
+                        {row.semesterAvg !== null ? row.semesterAvg : '-'}
+                      </td>
+                      <td
+                        onClick={() => selectCell(idx, baseCol + 4, true)}
+                        className={`py-2 px-3 text-center font-mono font-bold text-teal-800 dark:text-teal-300 border-r border-slate-100 dark:border-slate-800 bg-teal-50/40 dark:bg-teal-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 4))}`}
                       >
                         {row.finalScore !== null ? row.finalScore : '-'}
                       </td>
                       <td
-                        onClick={() => selectCell(idx, baseCol + 4, true)}
-                        className={`py-2 px-3 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 4))}`}
+                        onClick={() => selectCell(idx, baseCol + 5, true)}
+                        className={`py-2 px-3 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 5))}`}
                       >
                         {row.completion === 'Belum Dinilai' ? (
                           <span className="text-xs text-slate-400">-</span>

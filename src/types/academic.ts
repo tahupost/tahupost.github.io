@@ -917,6 +917,35 @@ export function computeAverage(values: (number | null | undefined)[]): number | 
   return Math.round((sum / valid.length) * 10) / 10;
 }
 
+export function isMidSemesterActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType'>,
+): boolean {
+  return act.category === 'mid_semester' || act.activityType === 'Mid Semester';
+}
+
+export function isSemesterExamActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType'>,
+): boolean {
+  return act.category === 'semester' || act.activityType === 'Semester';
+}
+
+export function isDailyActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType'>,
+): boolean {
+  return (
+    act.category === 'chapter_activity' &&
+    !isMidSemesterActivity(act) &&
+    !isSemesterExamActivity(act)
+  );
+}
+
+export function computeSemesterAverage(
+  midAvg: number | null,
+  semAvg: number | null,
+): number | null {
+  return computeAverage([midAvg, semAvg]);
+}
+
 export function getCompletionStatus(score: number | null, threshold = 75): 'Tuntas' | 'Tidak Tuntas' | 'Belum Dinilai' {
   if (score === null || Number.isNaN(score)) return 'Belum Dinilai';
   return score >= threshold ? 'Tuntas' : 'Tidak Tuntas';

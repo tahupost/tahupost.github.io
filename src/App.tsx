@@ -83,6 +83,7 @@ import {
   Subject,
   computeAttendanceSummary,
   computeAverage,
+  isDailyActivity,
   resolveSharedRouteFromLocation,
   formatAcademicYearWithSemester,
   isGeneralMajorClass,
@@ -412,7 +413,11 @@ function AcademicWorkspace() {
   useEffect(() => {
     const allowPwa = authReady && authStatus === 'authorized';
     setPwaInstallabilityEnabled(allowPwa);
+    const rafId = window.requestAnimationFrame(() => {
+      syncStatusBarWithHeader();
+    });
     return () => {
+      window.cancelAnimationFrame(rafId);
       setPwaInstallabilityEnabled(false);
     };
   }, [authReady, authStatus]);
@@ -1164,7 +1169,7 @@ function AcademicWorkspace() {
       .filter((v): v is number => v !== null);
     const avgAtt = computeAverage(attScores);
 
-    const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
+    const dailyActs = activities.filter((a) => isDailyActivity(a));
     const dailyAvgs = students
       .map((s) => computeAverage(dailyActs.map((a) => grades[s.id]?.[a.id])))
       .filter((v): v is number => v !== null);
@@ -1446,7 +1451,7 @@ function AcademicWorkspace() {
         <header
           data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white/95 dark:bg-slate-900/95 lg:bg-white lg:dark:bg-slate-900 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
+          className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
         >
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">

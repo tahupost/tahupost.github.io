@@ -51,12 +51,16 @@ import {
   Subject,
   compressImageToDataUrl,
   computeAverage,
+  computeSemesterAverage,
   formatAdaptiveStudentName,
   formatBabText,
   formatShortDateId,
   getCompletionStatus,
   getIndonesianDayName,
   getTodayIsoDate,
+  isDailyActivity,
+  isMidSemesterActivity,
+  isSemesterExamActivity,
   parseLearningObjectives,
 } from '../types/academic';
 
@@ -166,27 +170,30 @@ export const GradesModule: React.FC<Props> = ({
 
   const kkm = subject.kkm || 75;
 
+  const dailyActivities = useMemo(
+    () => activities.filter((a) => isDailyActivity(a)),
+    [activities],
+  );
+
   const chapterActivitiesMap = useMemo(() => {
     const map: Record<string, LearningActivity[]> = {};
     chapters.forEach((ch) => {
       map[ch.id] = [];
     });
-    activities
-      .filter((a) => a.category === 'chapter_activity')
-      .forEach((a) => {
-        if (map[a.chapterId]) {
-          map[a.chapterId].push(a);
-        }
-      });
+    dailyActivities.forEach((a) => {
+      if (map[a.chapterId]) {
+        map[a.chapterId].push(a);
+      }
+    });
     return map;
-  }, [chapters, activities]);
+  }, [chapters, dailyActivities]);
 
   const midActivities = useMemo(
-    () => activities.filter((a) => a.category === 'mid_semester'),
+    () => activities.filter((a) => isMidSemesterActivity(a)),
     [activities],
   );
   const semesterActivities = useMemo(
-    () => activities.filter((a) => a.category === 'semester'),
+    () => activities.filter((a) => isSemesterExamActivity(a)),
     [activities],
   );
 
@@ -198,12 +205,14 @@ export const GradesModule: React.FC<Props> = ({
       chapterRanges[ch.id] = { start: cursor, end: cursor + len - 1 };
       cursor += len;
     });
+    const dailyRecapStart = cursor;
+    cursor += 2;
     const midStart = cursor;
     cursor += midActivities.length;
     const semStart = cursor;
     cursor += semesterActivities.length;
-    const recapStart = cursor;
-    return { chapterRanges, midStart, semStart, recapStart };
+    const semRecapStart = cursor;
+    return { chapterRanges, dailyRecapStart, midStart, semStart, semRecapStart };
   }, [chapters, chapterActivitiesMap, midActivities.length, semesterActivities.length]);
 
   const filteredStudents = useMemo(() => {
@@ -1309,7 +1318,7 @@ export const GradesModule: React.FC<Props> = ({
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
           <div
             ref={tableScrollRef}
-            className="overflow-auto max-h-[max(16rem,calc(100dvh-9.5rem))] lg:max-h-[max(18rem,calc(100dvh-6.25rem))] academic-scroll"
+            className="overflow-auto max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
           >
             <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
@@ -1354,6 +1363,13 @@ export const GradesModule: React.FC<Props> = ({
                     );
                   })}
 
+                  <th
+                    colSpan={2}
+                    className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart, colRanges.dailyRecapStart + 1))}`}
+                  >
+                    Rekap Nilai Harian
+                  </th>
+
                   {midActivities.length > 0 && (
                     <th
                       colSpan={midActivities.length}
@@ -1374,9 +1390,9 @@ export const GradesModule: React.FC<Props> = ({
 
                   <th
                     colSpan={2}
-                    className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.recapStart, colRanges.recapStart + 1))}`}
+                    className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 bg-indigo-50/70 dark:bg-indigo-950/60 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart, colRanges.semRecapStart + 1))}`}
                   >
-                    Rekap Nilai Harian
+                    Rekap Nilai Semester
                   </th>
                 </tr>
 
@@ -1443,6 +1459,17 @@ export const GradesModule: React.FC<Props> = ({
                       </React.Fragment>
                     );
                   })}
+
+                  <th
+                    className={`py-2 px-2.5 min-w-[90px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart))}`}
+                  >
+                    Rata Harian
+                  </th>
+                  <th
+                    className={`py-2 px-2.5 min-w-[110px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart + 1))}`}
+                  >
+                    Status
+                  </th>
 
                   {midActivities.map((act, mIdx) => (
                     <th
@@ -1529,12 +1556,12 @@ export const GradesModule: React.FC<Props> = ({
                   ))}
 
                   <th
-                    className={`py-2 px-2.5 min-w-[90px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.recapStart))}`}
+                    className={`py-2 px-2.5 min-w-[96px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-indigo-50/50 dark:bg-indigo-950/40 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart))}`}
                   >
-                    Rata Harian
+                    Rata Semester
                   </th>
                   <th
-                    className={`py-2 px-2.5 min-w-[110px] text-center font-semibold transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.recapStart + 1))}`}
+                    className={`py-2 px-2.5 min-w-[110px] text-center font-semibold bg-indigo-50/50 dark:bg-indigo-950/40 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart + 1))}`}
                   >
                     Status
                   </th>
@@ -1544,8 +1571,10 @@ export const GradesModule: React.FC<Props> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredStudents.map((stu, idx) => {
                   const stuScores = draftGrades[stu.id] || {};
-                  const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
-                  const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
+                  const dailyAvg = computeAverage(dailyActivities.map((a) => stuScores[a.id]));
+                  const midAvg = computeAverage(midActivities.map((a) => stuScores[a.id]));
+                  const semAvg = computeAverage(semesterActivities.map((a) => stuScores[a.id]));
+                  const semesterAvg = computeSemesterAverage(midAvg, semAvg);
                   const kind0 = getCrosshairKind(activeCell, idx, 0);
                   const kind1 = getCrosshairKind(activeCell, idx, 1);
 
@@ -1570,9 +1599,11 @@ export const GradesModule: React.FC<Props> = ({
                         >
                           {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
                         </p>
-                        <p className="text-[11px] text-slate-400 font-mono truncate">
-                          {stu.nis || '-'}
-                        </p>
+                        {stu.nis?.trim() && (
+                          <p className="text-[11px] text-slate-400 font-mono truncate">
+                            {stu.nis}
+                          </p>
+                        )}
                       </td>
 
                       {chapters.map((ch) => {
@@ -1619,6 +1650,19 @@ export const GradesModule: React.FC<Props> = ({
                           </React.Fragment>
                         );
                       })}
+
+                      <td
+                        onClick={() => handleSelectTableCell(idx, colRanges.dailyRecapStart)}
+                        className={`py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart))}`}
+                      >
+                        {dailyAvg !== null ? dailyAvg : '-'}
+                      </td>
+                      <td
+                        onClick={() => handleSelectTableCell(idx, colRanges.dailyRecapStart + 1)}
+                        className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart + 1))}`}
+                      >
+                        {renderKetuntasan(dailyAvg)}
+                      </td>
 
                       {midActivities.map((act, mIdx) => {
                         const val = stuScores[act.id];
@@ -1669,16 +1713,16 @@ export const GradesModule: React.FC<Props> = ({
                       })}
 
                       <td
-                        onClick={() => handleSelectTableCell(idx, colRanges.recapStart)}
-                        className={`py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.recapStart))}`}
+                        onClick={() => handleSelectTableCell(idx, colRanges.semRecapStart)}
+                        className={`py-2 px-2.5 text-center font-mono font-bold text-indigo-900 dark:text-indigo-200 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart))}`}
                       >
-                        {dailyAvg !== null ? dailyAvg : '-'}
+                        {semesterAvg !== null ? semesterAvg : '-'}
                       </td>
                       <td
-                        onClick={() => handleSelectTableCell(idx, colRanges.recapStart + 1)}
-                        className={`py-2 px-2.5 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.recapStart + 1))}`}
+                        onClick={() => handleSelectTableCell(idx, colRanges.semRecapStart + 1)}
+                        className={`py-2 px-2.5 text-center bg-indigo-50/30 dark:bg-indigo-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart + 1))}`}
                       >
-                        {renderKetuntasan(dailyAvg)}
+                        {renderKetuntasan(semesterAvg)}
                       </td>
                     </tr>
                   );
@@ -2275,8 +2319,12 @@ export const GradesModule: React.FC<Props> = ({
                             {idx + 1}. {stu.name}
                           </p>
                           <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
-                            <span className="font-mono">{stu.nis || '-'}</span>
-                            <span>·</span>
+                            {stu.nis?.trim() && (
+                              <>
+                                <span className="font-mono">{stu.nis}</span>
+                                <span>·</span>
+                              </>
+                            )}
                             {renderKetuntasan(parsedNum)}
                           </div>
                         </div>
@@ -2335,7 +2383,8 @@ export const GradesModule: React.FC<Props> = ({
             <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
               <div>
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                  Ruang Edit Nilai Siswa · NIS {scoreModalStudent.nis || '-'}
+                  Ruang Edit Nilai Siswa
+                  {scoreModalStudent.nis?.trim() ? ` · NIS ${scoreModalStudent.nis}` : ''}
                 </p>
                 <h3 className="text-lg font-bold font-display mt-0.5">
                   {scoreModalStudent.name}
@@ -2538,9 +2587,11 @@ export const GradesModule: React.FC<Props> = ({
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                     {selectedTableContext.student.name}
                   </p>
-                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                    NIS: {selectedTableContext.student.nis || '-'}
-                  </p>
+                  {selectedTableContext.student.nis?.trim() && (
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      NIS: {selectedTableContext.student.nis}
+                    </p>
+                  )}
                 </div>
               </div>
 

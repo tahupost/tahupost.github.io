@@ -9,11 +9,11 @@
   }
 
   html {
-    background-color: var(--status-bar-bg, #f8fafc);
+    background-color: var(--status-bar-bg, #ffffff);
   }
 
   html.dark {
-    background-color: var(--status-bar-bg, #020617);
+    background-color: var(--status-bar-bg, #0f172a);
   }
 
   body {

@@ -51,11 +51,15 @@ import {
   Subject,
   computeAttendanceSummary,
   computeAverage,
+  computeSemesterAverage,
   createClientId,
   formatAcademicYearWithSemester,
   formatBabText,
   getCompletionStatus,
   getTodayIsoDate,
+  isDailyActivity,
+  isMidSemesterActivity,
+  isSemesterExamActivity,
   parseLearningObjectives,
   stripBabPrefix,
 } from '../types/academic';
@@ -119,7 +123,8 @@ const COL_SERIES_OPTIONS: DataOption[] = [
   { key: 'series:materi', label: 'Materi (Judul Bab tanpa kata "Bab" · Sheet Materi)' },
   { key: 'student:name', label: 'Nama Siswa (otomatis ke bawah)' },
   { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Lain-lain / Skor Kehadiran)' },
-  { key: 'midSemAvg', label: 'Rata-rata Nilai Mid & Semester (UTS + UAS)' },
+  { key: 'dailyAvg', label: 'Rata-rata Nilai Harian (Bab · tanpa UTS & UAS)' },
+  { key: 'midSemAvg', label: 'Rata-rata Nilai Semester (UTS & UAS)' },
 ];
 
 const ROW_SERIES_OPTIONS: DataOption[] = [
@@ -804,15 +809,15 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
   // Compute student values including non-test practice avg, other avg, attendance score, midAvg, semAvg, and per-chapter avg
   const studentComputedMap = useMemo(() => {
-    const dailyActs = activities.filter((a) => a.category === 'chapter_activity');
-    const practiceActs = activities.filter(
+    const dailyActs = activities.filter((a) => isDailyActivity(a));
+    const practiceActs = dailyActs.filter(
       (a) =>
         a.activityType === 'Tugas Praktik' ||
         /praktik/i.test(a.customTypeLabel || ''),
     );
-    const otherActs = activities.filter((a) => a.activityType === 'Lain-lain');
-    const midActs = activities.filter((a) => a.category === 'mid_semester');
-    const semActs = activities.filter((a) => a.category === 'semester');
+    const otherActs = dailyActs.filter((a) => a.activityType === 'Lain-lain');
+    const midActs = activities.filter((a) => isMidSemesterActivity(a));
+    const semActs = activities.filter((a) => isSemesterExamActivity(a));
 
     const map: Record<string, Record<string, string | number>> = {};
 
@@ -854,7 +859,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
       const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
       const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
-      const midSemAvg = computeAverage([midAvg, semAvg]);
+      const midSemAvg = computeSemesterAverage(midAvg, semAvg);
 
       let weightedSum = 0;
       let activeWeight = 0;
@@ -2486,7 +2491,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
           {/* Right: Precision Visual Excel / Google Sheets Grid with Real Merged Cells */}
           <div
             ref={previewBoxRef}
-            className="lg:col-span-7 lg:sticky lg:top-[calc(5rem+env(safe-area-inset-top,0px))] flex flex-col max-h-[max(22rem,calc(100dvh-9.5rem))] lg:max-h-[max(24rem,calc(100dvh-6.25rem))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+            className="lg:col-span-7 lg:sticky lg:top-[calc(5rem+env(safe-area-inset-top,0px))] flex flex-col max-h-[max(20rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(24rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
           >
             <div className="shrink-0 p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
