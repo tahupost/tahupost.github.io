@@ -1293,7 +1293,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     Admin belum menambahkan daftar Kelas Induk. Hubungi Administrator untuk mengisi Data Induk Kelas, Jurusan, dan Siswa terlebih dahulu.
                   </div>
                 </div>
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setClassModalOpen(false)}
@@ -1442,7 +1442,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
                 </div>
 
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setClassModalOpen(false)}
@@ -1501,7 +1501,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     Admin belum menambahkan daftar Mata Pelajaran Induk. Hubungi Administrator untuk mengisi Data Induk Mata Pelajaran terlebih dahulu.
                   </div>
                 </div>
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setSubjectModalOpen(false)}
@@ -1603,7 +1603,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 </div>
                 </div>
 
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setSubjectModalOpen(false)}
@@ -1692,7 +1692,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 />
               </div>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setStudentModalOpen(false)}
@@ -1755,7 +1755,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
               />
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setBulkOpen(false)}
@@ -1818,7 +1818,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     Memeriksa kelas jurusan Kelas X yang memiliki mapel &amp; guru pengampu sama...
                   </div>
                 </div>
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setMergeModalOpen(false)}
@@ -1838,7 +1838,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     Belum ditemukan 2 atau lebih kelas jurusan berbeda di Kelas X yang memiliki <strong>mata pelajaran</strong> dan <strong>guru pengampu</strong> yang sama. Pastikan Anda sudah menambahkan minimal 2 kelas jurusan Kelas X dengan mata pelajaran dan pengampu yang sama terlebih dahulu.
                   </div>
                 </div>
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setMergeModalOpen(false)}
@@ -1968,7 +1968,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
                 </div>
 
-                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+                <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setMergeModalOpen(false)}

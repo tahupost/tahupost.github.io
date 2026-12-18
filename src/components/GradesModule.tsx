@@ -1794,7 +1794,7 @@ export const GradesModule: React.FC<Props> = ({
                 </p>
               </div>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setChapterModalOpen(false)}
@@ -1988,7 +1988,7 @@ export const GradesModule: React.FC<Props> = ({
 
               </div>
 
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setActivityModalOpen(false)}
@@ -2066,7 +2066,7 @@ export const GradesModule: React.FC<Props> = ({
                 );
               })()}
             </div>
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
               <button
                 type="button"
                 onClick={() => setObjectiveViewerChapter(null)}
@@ -2135,7 +2135,7 @@ export const GradesModule: React.FC<Props> = ({
               )}
             </div>
 
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end">
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
               <button
                 type="button"
                 onClick={() => setDocModalActivity(null)}
@@ -2258,7 +2258,7 @@ export const GradesModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-slate-900">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -2398,7 +2398,7 @@ export const GradesModule: React.FC<Props> = ({
                   })}
               </div>
 
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
                 <button
                   type="button"
                   onClick={() => setScoreModalActivity(null)}
@@ -2573,7 +2573,7 @@ export const GradesModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/60">
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
                 <button
                   type="button"
                   onClick={() => setScoreModalStudent(null)}
@@ -2682,7 +2682,7 @@ export const GradesModule: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:justify-end gap-2">
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:justify-end gap-2">
               {selectedTableContext.activity && (
                 <button
                   type="button"

@@ -1537,7 +1537,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 />
               </div>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMClassModalOpen(false)}
@@ -1628,7 +1628,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </span>
               </label>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMSubModalOpen(false)}
@@ -1727,7 +1727,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 />
               </div>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMStudentModalOpen(false)}
@@ -1802,7 +1802,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
               />
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMBulkOpen(false)}
@@ -1967,7 +1967,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               </label>
             </div>
 
-            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <button
                 type="button"
                 onClick={() => setMergeModalOpen(false)}
@@ -2120,7 +2120,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             </div>
             </div>
 
-            <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2">
+            <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
               <button
                 type="button"
                 disabled={promotingStudents}
