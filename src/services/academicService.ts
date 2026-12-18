@@ -397,6 +397,42 @@ export async function removeStaffAccount(emailId: string): Promise<void> {
 
 // ==================== CLASSES & SUBJECTS ====================
 
+export function getClassTimestampMs(ts: unknown): number {
+  if (!ts) return 0;
+  try {
+    if (typeof ts === 'object' && ts !== null) {
+      if ('toMillis' in ts && typeof (ts as { toMillis: unknown }).toMillis === 'function') {
+        return (ts as { toMillis: () => number }).toMillis();
+      }
+      if ('toDate' in ts && typeof (ts as { toDate: unknown }).toDate === 'function') {
+        return (ts as { toDate: () => Date }).toDate().getTime();
+      }
+      if ('seconds' in ts && typeof (ts as { seconds: unknown }).seconds === 'number') {
+        const secs = (ts as { seconds: number }).seconds;
+        const nanos =
+          'nanoseconds' in ts && typeof (ts as { nanoseconds: unknown }).nanoseconds === 'number'
+            ? (ts as { nanoseconds: number }).nanoseconds
+            : 0;
+        return secs * 1000 + Math.floor(nanos / 1_000_000);
+      }
+    }
+    if (ts instanceof Date) return ts.getTime();
+    if (typeof ts === 'number') return ts;
+  } catch {
+    return 0;
+  }
+  return 0;
+}
+
+export function sortClassesNewestFirst(items: SchoolClass[]): SchoolClass[] {
+  return [...items].sort((a, b) => {
+    const ta = getClassTimestampMs(a.createdAt) || getClassTimestampMs(a.updatedAt);
+    const tb = getClassTimestampMs(b.createdAt) || getClassTimestampMs(b.updatedAt);
+    if (tb !== ta) return tb - ta;
+    return a.name.localeCompare(b.name, 'id');
+  });
+}
+
 export async function listClasses(
   staff: StaffAccount | null,
   isAdminOverride?: boolean,
@@ -410,21 +446,31 @@ export async function listClasses(
           staff?.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
     if (isAdminUser) {
-      const q = query(collection(db, path), orderBy('name'), limit(100));
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) }));
+      try {
+        const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+        const snap = await getDocs(q);
+        return sortClassesNewestFirst(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
+        );
+      } catch {
+        const qFallback = query(collection(db, path), limit(200));
+        const snap = await getDocs(qFallback);
+        return sortClassesNewestFirst(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
+        );
+      }
     }
 
     const uid = requireUid();
     const q = query(
       collection(db, path),
       where('createdBy', '==', uid),
-      limit(100),
+      limit(200),
     );
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    return sortClassesNewestFirst(
+      snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }

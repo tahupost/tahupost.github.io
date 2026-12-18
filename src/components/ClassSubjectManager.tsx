@@ -30,6 +30,7 @@ import {
   saveSchoolClass,
   saveStudent,
   saveSubject,
+  sortClassesNewestFirst,
 } from '../services/academicService';
 import {
   AcademicSemester,
@@ -243,33 +244,9 @@ export const ClassSubjectManager: React.FC<Props> = ({
     return cls.createdBy ? `Pengguna (${cls.createdBy.slice(0, 6)}...)` : '';
   };
 
-  const getClassTimestampMs = (ts: unknown): number => {
-    if (!ts) return 0;
-    try {
-      if (typeof ts === 'object' && ts !== null && 'toMillis' in ts) {
-        return (ts as { toMillis: () => number }).toMillis();
-      }
-      if (typeof ts === 'object' && ts !== null && 'toDate' in ts) {
-        return (ts as { toDate: () => Date }).toDate().getTime();
-      }
-      if (ts instanceof Date) return ts.getTime();
-      if (typeof ts === 'number') return ts;
-    } catch {
-      return 0;
-    }
-    return 0;
-  };
-
   const displayedClasses = useMemo(() => {
-    if (!isAdmin) return classes;
-    return [...classes]
-      .sort((a, b) => {
-        const ta = getClassTimestampMs(a.createdAt) || getClassTimestampMs(a.updatedAt);
-        const tb = getClassTimestampMs(b.createdAt) || getClassTimestampMs(b.updatedAt);
-        if (tb !== ta) return tb - ta;
-        return a.name.localeCompare(b.name, 'id');
-      })
-      .slice(0, 5);
+    const sorted = sortClassesNewestFirst(classes);
+    return isAdmin ? sorted.slice(0, 5) : sorted;
   }, [classes, isAdmin]);
 
   // ==================== WORKSPACE CLASS HANDLERS ====================

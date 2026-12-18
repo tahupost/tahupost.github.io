@@ -64,6 +64,7 @@ import {
   listStudents,
   listSubjects,
   saveUserLastContext,
+  sortClassesNewestFirst,
   syncActiveSharedAcademicLink,
   updateSubjectCombinedWeights,
 } from './services/academicService';
@@ -687,7 +688,7 @@ function AcademicWorkspace() {
   const resolvedClasses = useMemo(() => {
     const majorById = Object.fromEntries(masterMajors.map((mj) => [mj.id, mj]));
     const masterClassById = Object.fromEntries(masterClasses.map((mc) => [mc.id, mc]));
-    return classes.map((c) => {
+    const resolved = classes.map((c) => {
       if (!c.masterClassId || c.majorName?.includes(',')) return c;
       const mc = masterClassById[c.masterClassId];
       if (!mc) return c;
@@ -701,6 +702,7 @@ function AcademicWorkspace() {
         homeroomTeacher: mc.homeroomTeacher || c.homeroomTeacher,
       };
     });
+    return sortClassesNewestFirst(resolved);
   }, [classes, masterClasses, masterMajors]);
 
   const resolvedSubjects = useMemo(() => {
@@ -1585,7 +1587,7 @@ function AcademicWorkspace() {
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className="w-9 h-9 sm:w-10 sm:h-10 aspect-square flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               title={darkMode ? 'Mode Terang' : 'Mode Gelap'}
               aria-label={darkMode ? 'Mode Terang' : 'Mode Gelap'}
             >
