@@ -184,6 +184,8 @@ export interface MasterStudent {
   gradeLevel: GradeLevel;
   majorId: string;
   majorName: string;
+  nextMajorId?: string;
+  nextMajorName?: string;
   nis: string;
   name: string;
   gender: 'L' | 'P';
@@ -468,6 +470,180 @@ export function isGeneralMajorClass(
   return (!mId && !mName) || /^umum$/i.test(mName);
 }
 
+export type OtoTrackCode = 'TKR' | 'TAB';
+
+export const OTO_TRACK_CODES: OtoTrackCode[] = ['TKR', 'TAB'];
+
+export function isGradeXOtoClass(
+  cls?: Pick<MasterClass, 'gradeLevel' | 'name' | 'majorId' | 'majorName'> | null,
+  majorMap?: Record<string, MasterMajor>,
+): boolean {
+  if (!cls || cls.gradeLevel !== 'X') return false;
+  const linkedMajor = cls.majorId ? majorMap?.[cls.majorId] : undefined;
+  const tokens = [
+    cls.name || '',
+    cls.majorName || '',
+    linkedMajor?.code || '',
+    linkedMajor?.name || '',
+  ].join(' ');
+  return /\boto\b|otomotif/i.test(tokens);
+}
+
+export function resolveOtoTrackCode(
+  input?:
+    | string
+    | {
+        code?: string;
+        name?: string;
+        majorName?: string;
+        nextMajorId?: string;
+        nextMajorName?: string;
+      }
+    | null,
+): OtoTrackCode | null {
+  if (!input) return null;
+  const text =
+    typeof input === 'string'
+      ? input
+      : [
+          input.code || '',
+          input.name || '',
+          input.majorName || '',
+          input.nextMajorName || '',
+          input.nextMajorId || '',
+        ].join(' ');
+  if (/\btkr\b|tkro|kendaraan\s+ringan/i.test(text)) return 'TKR';
+  if (/\btab\b|alat\s+berat/i.test(text)) return 'TAB';
+  return null;
+}
+
+export function getStudentOtoTrack(
+  stu: Pick<MasterStudent, 'nextMajorId' | 'nextMajorName'>,
+  majorMap?: Record<string, MasterMajor>,
+): OtoTrackCode | null {
+  if (stu.nextMajorId && majorMap?.[stu.nextMajorId]) {
+    const fromMajor = resolveOtoTrackCode({
+      code: majorMap[stu.nextMajorId].code,
+      name: majorMap[stu.nextMajorId].name,
+    });
+    if (fromMajor) return fromMajor;
+  }
+  return resolveOtoTrackCode({
+    nextMajorId: stu.nextMajorId,
+    nextMajorName: stu.nextMajorName,
+  });
+}
+
+function normalizeClassMajorToken(
+  cls: Pick<MasterClass, 'name' | 'majorId' | 'majorName'>,
+  majorMap?: Record<string, MasterMajor>,
+): string {
+  const linked = cls.majorId ? majorMap?.[cls.majorId] : undefined;
+  const code = (linked?.code || '').trim().toLowerCase();
+  if (code) return code;
+  const mName = (linked?.name || cls.majorName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (mName) return mName;
+  return (cls.name || '')
+    .trim()
+    .replace(/^(?:kelas\s+)?(?:xii|xi|x|12|11|10)\b[\s\-_/]*/i, '')
+    .replace(/\s+(?:\d+|[a-z])$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function extractParallelSuffix(className: string): string {
+  const match = (className || '').trim().match(/\s+(\d+|[a-z])$/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+export function findOtoGradeXITargetClass(
+  track: OtoTrackCode,
+  activeMasterClasses: MasterClass[],
+  majorMap?: Record<string, MasterMajor>,
+): MasterClass | null {
+  const gradeXI = activeMasterClasses.filter(
+    (c) => c.active !== false && c.gradeLevel === 'XI',
+  );
+  return (
+    gradeXI.find((c) => {
+      const linked = c.majorId ? majorMap?.[c.majorId] : undefined;
+      return (
+        resolveOtoTrackCode({
+          code: linked?.code,
+          name: linked?.name,
+          majorName: c.majorName,
+        }) === track || resolveOtoTrackCode(c.name) === track
+      );
+    }) || null
+  );
+}
+
+export function resolveOtoMajorOption(
+  track: OtoTrackCode,
+  activeMasterClasses: MasterClass[],
+  activeMasterMajors: MasterMajor[],
+): {
+  track: OtoTrackCode;
+  majorId: string;
+  majorName: string;
+  targetClass: MasterClass | null;
+} {
+  const majorMap: Record<string, MasterMajor> = {};
+  activeMasterMajors.forEach((m) => {
+    majorMap[m.id] = m;
+  });
+  const targetClass = findOtoGradeXITargetClass(track, activeMasterClasses, majorMap);
+  const matchedMajor =
+    (targetClass?.majorId ? majorMap[targetClass.majorId] : undefined) ||
+    activeMasterMajors.find(
+      (m) => resolveOtoTrackCode({ code: m.code, name: m.name }) === track,
+    );
+  return {
+    track,
+    majorId: matchedMajor?.id || targetClass?.majorId || track,
+    majorName: matchedMajor?.name || targetClass?.majorName || track,
+    targetClass,
+  };
+}
+
+export function findSameMajorNextGradeClass(
+  src: MasterClass,
+  activeMasterClasses: MasterClass[],
+  majorMap?: Record<string, MasterMajor>,
+): MasterClass | null {
+  const nextGrade: GradeLevel | null =
+    src.gradeLevel === 'X' ? 'XI' : src.gradeLevel === 'XI' ? 'XII' : null;
+  if (!nextGrade) return null;
+  if (isGradeXOtoClass(src, majorMap)) return null;
+
+  const candidates = activeMasterClasses.filter(
+    (c) => c.active !== false && c.gradeLevel === nextGrade,
+  );
+  if (candidates.length === 0) return null;
+
+  const srcIsGeneral = isGeneralMajorClass(src);
+  const srcToken = normalizeClassMajorToken(src, majorMap);
+  const srcMajorName = (src.majorName || '').trim().toLowerCase();
+
+  const sameMajor = candidates.filter((c) => {
+    if (srcIsGeneral) return isGeneralMajorClass(c);
+    if (src.majorId && c.majorId && src.majorId === c.majorId) return true;
+    if (srcMajorName && (c.majorName || '').trim().toLowerCase() === srcMajorName) return true;
+    const candToken = normalizeClassMajorToken(c, majorMap);
+    return Boolean(srcToken && candToken && srcToken === candToken);
+  });
+
+  if (sameMajor.length === 0) return null;
+  if (sameMajor.length === 1) return sameMajor[0];
+
+  const srcSuffix = extractParallelSuffix(src.name);
+  if (srcSuffix) {
+    const suffixMatch = sameMajor.find((c) => extractParallelSuffix(c.name) === srcSuffix);
+    if (suffixMatch) return suffixMatch;
+  }
+  return sameMajor[0];
+}
+
 export interface ExcelMappingPreset {
   id: string;
   name: string;
@@ -515,6 +691,7 @@ export type DataChangeEntityType =
   | 'masterMajor'
   | 'masterMergeRule'
   | 'studentPromotion'
+  | 'studentMajorTransfer'
   | 'schoolClass'
   | 'subject'
   | 'student'

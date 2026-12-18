@@ -23,6 +23,8 @@ import {
   isFirestoreOfflineError,
   isFirestorePermissionError,
 } from '../lib/firebase';
+import { clearAllFirestoreCache, syncCacheScopeUid } from '../lib/firestoreCache';
+import { trackFirestoreRead, trackFirestoreWrite } from '../lib/firestoreUsageTracker';
 import { recordUserLogin, setAuditActorContext } from '../services/academicService';
 import {
   OperatorFeatureKey,
@@ -82,6 +84,7 @@ function getOperatorViewModeStorageKey(email?: string | null): string {
 async function fetchStaffDocResilient(emailLower: string) {
   const staffRef = doc(db, 'staffAccounts', emailLower);
   try {
+    trackFirestoreRead('Auth & Profil', 'fetchStaffProfile', 1, `staffAccounts/${emailLower}`);
     return await getDoc(staffRef);
   } catch (firstErr) {
     if (!isFirestoreOfflineError(firstErr)) {
@@ -91,6 +94,7 @@ async function fetchStaffDocResilient(emailLower: string) {
     try {
       await enableNetwork(db);
       await new Promise((resolve) => setTimeout(resolve, 900));
+      trackFirestoreRead('Auth & Profil', 'fetchStaffProfileRetry', 1, `staffAccounts/${emailLower}`);
       return await getDoc(staffRef);
     } catch (retryErr) {
       if (!isFirestoreOfflineError(retryErr)) {
@@ -122,6 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isConfigured = isFirebaseConfigured && !firebaseInitError && Boolean(auth && db);
 
   const resolveStaffProfile = useCallback(async (user: User | null) => {
+    syncCacheScopeUid(user?.uid);
     if (!user || !user.email || !db) {
       setStaffProfile(null);
       setConnectionError(null);
@@ -199,6 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           updatedAt: serverTimestamp(),
         };
         await setDoc(staffRef, newAdminProfile);
+        trackFirestoreWrite('Auth & Profil', 'bootstrapAdminStaffDoc', 1, `staffAccounts/${emailLower}`);
         await setDoc(doc(db, 'admins', user.uid), {
           email: emailLower,
           displayName: newAdminProfile.displayName,
@@ -206,6 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        trackFirestoreWrite('Auth & Profil', 'bootstrapAdminDoc', 1, `admins/${user.uid}`);
         const resolvedAdmin: StaffAccount = { id: emailLower, ...newAdminProfile };
         setStaffProfile(resolvedAdmin);
         setAuditActorContext({
@@ -309,6 +316,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessionStorage.removeItem(`siakad_login_logged_${firebaseUser.uid}`);
     }
     setAuditActorContext(null);
+    clearAllFirestoreCache();
+    syncCacheScopeUid(null);
     if (!auth) return;
     await signOut(auth);
   };

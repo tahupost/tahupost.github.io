@@ -10,6 +10,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
+import { trackFirestoreRead } from './firestoreUsageTracker';
 
 const firebaseConfig = {
   apiKey: (import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
@@ -164,13 +165,18 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+let connectionTestedThisSession = false;
+
 export async function testConnection(): Promise<void> {
-  if (!dbInstance) return;
+  if (!dbInstance || connectionTestedThisSession) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  connectionTestedThisSession = true;
   try {
+    trackFirestoreRead('Auth & Profil', 'testConnection', 1, 'test/connection');
     await getDocFromServer(doc(dbInstance, 'test', 'connection'));
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
+      connectionTestedThisSession = false;
       console.warn(
         'Koneksi awal ke Cloud Firestore belum merespons. Aplikasi akan mencoba menghubungkan ulang saat jaringan tersedia.',
       );

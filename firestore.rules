@@ -436,13 +436,15 @@ service cloud.firestore {
         'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis', 'name',
         'gender', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis', 'name',
-        'gender', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nextMajorId', 'nextMajorName',
+        'nis', 'name', 'gender', 'orderIndex', 'active', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
         isValidId(data.masterClassId) &&
         data.gradeLevel in ['X', 'XI', 'XII', 'Lainnya'] &&
         data.majorId is string && data.majorId.size() <= 128 &&
         data.majorName is string && data.majorName.size() <= 80 &&
+        (!('nextMajorId' in data) || (data.nextMajorId is string && data.nextMajorId.size() <= 128)) &&
+        (!('nextMajorName' in data) || (data.nextMajorName is string && data.nextMajorName.size() <= 80)) &&
         data.nis is string && data.nis.size() <= 40 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.gender in ['L', 'P'] &&
@@ -527,7 +529,7 @@ service cloud.firestore {
         data.action in ['create', 'update', 'delete', 'batch'] &&
         data.entityType in [
           'masterClass', 'masterSubject', 'masterStudent', 'masterMajor', 'masterMergeRule',
-          'studentPromotion', 'schoolClass', 'subject', 'student', 'chapter',
+          'studentPromotion', 'studentMajorTransfer', 'schoolClass', 'subject', 'student', 'chapter',
           'activity', 'studentGrades', 'attendanceSession'
         ] &&
         data.entityLabel is string && data.entityLabel.size() >= 1 && data.entityLabel.size() <= 160 &&
@@ -1033,8 +1035,8 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis',
-          'name', 'gender', 'orderIndex', 'active', 'updatedAt'
+          'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nextMajorId', 'nextMajorName',
+          'nis', 'name', 'gender', 'orderIndex', 'active', 'updatedAt'
         ]);
       allow delete: if isValidId(studentId) && canManageMasterStudents();
     }

@@ -29,6 +29,7 @@ import {
   saveChapter,
   saveStudentGradesBatch,
 } from '../services/academicService';
+import { areNumberMapsEqual } from '../lib/firestoreCache';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import {
   getBodyCellCrosshairClass,
@@ -471,6 +472,12 @@ export const GradesModule: React.FC<Props> = ({
           }
         }
       });
+      const currentScores = grades[scoreModalStudent.id] || {};
+      if (areNumberMapsEqual(currentScores, nextScores)) {
+        setSaveMessage(`Tidak ada perubahan nilai untuk ${scoreModalStudent.name}.`);
+        setScoreModalStudent(null);
+        return;
+      }
       await saveStudentGradesBatch(classId, subject.id, [
         {
           studentId: scoreModalStudent.id,

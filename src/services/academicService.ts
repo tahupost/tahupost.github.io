@@ -22,6 +22,24 @@ import {
   handleFirestoreError,
 } from '../lib/firebase';
 import {
+  CACHE_TTL,
+  areNumberMapsEqual,
+  getCachedArrayItem,
+  getCachedValue,
+  getOrFetchCached,
+  invalidateCacheKey,
+  invalidateCachePrefix,
+  patchCachedByPrefix,
+  patchCachedValue,
+  setCachedValue,
+} from '../lib/firestoreCache';
+import {
+  trackFirestoreDelete,
+  trackFirestoreRead,
+  trackFirestoreSkippedNoOpWrite,
+  trackFirestoreWrite,
+} from '../lib/firestoreUsageTracker';
+import {
   AcademicSemester,
   ActivityDocumentation,
   AttendanceSession,
@@ -57,14 +75,17 @@ import {
   StaffRole,
   Student,
   StudentGradeRecord,
-  StudentPromotionMapping,
   Subject,
   UserLastContext,
   UserLoginLog,
   buildDeterministicDocId,
   buildSubjectShortId,
   createClientId,
+  findOtoGradeXITargetClass,
+  findSameMajorNextGradeClass,
   formatBabText,
+  getStudentOtoTrack,
+  isGradeXOtoClass,
   normalizeCombinedWeights,
   parseLearningObjectives,
   resolveSubjectShortId,
@@ -202,6 +223,8 @@ async function recordDataChange(params: {
       undoneAt: null,
       createdAt: serverTimestamp(),
     });
+    trackFirestoreWrite('Riwayat', 'recordDataChange', 1, `changeLogs/${id}`);
+    invalidateCachePrefix('changeLogs:');
     return id;
   } catch (err) {
     console.warn('Gagal mencatat riwayat perubahan data:', err);
@@ -255,91 +278,141 @@ export async function recordUserLogin(input: {
       deviceInfo,
       createdAt: serverTimestamp(),
     });
+    trackFirestoreWrite('Auth & Profil', 'recordUserLogin', 1, `loginLogs/${id}`);
+    invalidateCachePrefix('loginLogs:');
   } catch (err) {
     console.warn('Gagal mencatat riwayat login:', err);
   }
 }
 
-export async function listLoginLogs(isAdminView: boolean, maxRows = 150): Promise<UserLoginLog[]> {
+export async function listLoginLogs(
+  isAdminView: boolean,
+  maxRows = 150,
+  forceRefresh = false,
+): Promise<UserLoginLog[]> {
   const path = 'loginLogs';
-  try {
-    const q = isAdminView
-      ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(maxRows))
-      : query(
-          collection(db, path),
-          where('userId', '==', requireUid()),
-          orderBy('createdAt', 'desc'),
-          limit(maxRows),
-        );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
-  } catch (err) {
-    // Fallback without orderBy if composite index isn't created yet
-    try {
-      const qFallback = isAdminView
-        ? query(collection(db, path), limit(Math.max(maxRows, 100)))
-        : query(collection(db, path), where('userId', '==', requireUid()), limit(Math.max(maxRows, 100)));
-      const snap = await getDocs(qFallback);
-      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
-      return rows
-        .sort((a, b) => {
-          const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-          const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-          return tb - ta;
-        })
-        .slice(0, maxRows);
-    } catch {
-      handleFirestoreError(err, OperationType.LIST, path);
-    }
-  }
+  const uid = isAdminView ? 'all' : requireUid();
+  const cacheKey = `loginLogs:${isAdminView ? 'admin' : uid}:${maxRows}`;
+
+  return getOrFetchCached({
+    key: cacheKey,
+    ttlMs: CACHE_TTL.HISTORY_LOGS,
+    feature: 'Riwayat',
+    operation: 'listLoginLogs',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminView
+          ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(maxRows))
+          : query(
+              collection(db, path),
+              where('userId', '==', uid),
+              orderBy('createdAt', 'desc'),
+              limit(maxRows),
+            );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Riwayat', 'listLoginLogs', snap.size, path);
+        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
+      } catch (err) {
+        // Fallback without orderBy if composite index isn't created yet
+        try {
+          const fallbackLimit = Math.min(Math.max(maxRows, 10), 100);
+          const qFallback = isAdminView
+            ? query(collection(db, path), limit(fallbackLimit))
+            : query(collection(db, path), where('userId', '==', uid), limit(fallbackLimit));
+          const snap = await getDocs(qFallback);
+          trackFirestoreRead('Riwayat', 'listLoginLogsFallback', snap.size, path);
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<UserLoginLog, 'id'>) }));
+          return rows
+            .sort((a, b) => {
+              const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+              const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+              return tb - ta;
+            })
+            .slice(0, maxRows);
+        } catch {
+          handleFirestoreError(err, OperationType.LIST, path);
+        }
+      }
+    },
+  });
 }
 
-export async function listChangeLogs(isAdminView: boolean, maxRows = 50): Promise<DataChangeLog[]> {
+export async function listChangeLogs(
+  isAdminView: boolean,
+  maxRows = 50,
+  forceRefresh = false,
+): Promise<DataChangeLog[]> {
   const path = 'changeLogs';
-  try {
-    const q = isAdminView
-      ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(maxRows))
-      : query(
-          collection(db, path),
-          where('actorUid', '==', requireUid()),
-          orderBy('createdAt', 'desc'),
-          limit(maxRows),
-        );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
-  } catch (err) {
-    try {
-      const qFallback = isAdminView
-        ? query(collection(db, path), limit(Math.max(maxRows, 100)))
-        : query(collection(db, path), where('actorUid', '==', requireUid()), limit(Math.max(maxRows, 100)));
-      const snap = await getDocs(qFallback);
-      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
-      return rows
-        .sort((a, b) => {
-          const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-          const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
-          return tb - ta;
-        })
-        .slice(0, maxRows);
-    } catch {
-      handleFirestoreError(err, OperationType.LIST, path);
-    }
-  }
+  const uid = isAdminView ? 'all' : requireUid();
+  const cacheKey = `changeLogs:${isAdminView ? 'admin' : uid}:${maxRows}`;
+
+  return getOrFetchCached({
+    key: cacheKey,
+    ttlMs: CACHE_TTL.HISTORY_LOGS,
+    feature: 'Riwayat',
+    operation: 'listChangeLogs',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminView
+          ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(maxRows))
+          : query(
+              collection(db, path),
+              where('actorUid', '==', uid),
+              orderBy('createdAt', 'desc'),
+              limit(maxRows),
+            );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Riwayat', 'listChangeLogs', snap.size, path);
+        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
+      } catch (err) {
+        try {
+          const fallbackLimit = Math.min(Math.max(maxRows, 20), 100);
+          const qFallback = isAdminView
+            ? query(collection(db, path), limit(fallbackLimit))
+            : query(collection(db, path), where('actorUid', '==', uid), limit(fallbackLimit));
+          const snap = await getDocs(qFallback);
+          trackFirestoreRead('Riwayat', 'listChangeLogsFallback', snap.size, path);
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DataChangeLog, 'id'>) }));
+          return rows
+            .sort((a, b) => {
+              const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+              const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+              return tb - ta;
+            })
+            .slice(0, maxRows);
+        } catch {
+          handleFirestoreError(err, OperationType.LIST, path);
+        }
+      }
+    },
+  });
 }
 
 // ==================== STAFF ACCOUNTS (ADMIN) ====================
 
-export async function listStaffAccounts(): Promise<StaffAccount[]> {
+export async function listStaffAccounts(forceRefresh = false): Promise<StaffAccount[]> {
   const path = 'staffAccounts';
-  try {
-    const q = query(collection(db, path), limit(100));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<StaffAccount, 'id'>) }))
-      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: 'staffAccounts:all',
+    ttlMs: CACHE_TTL.STAFF_ACCOUNTS,
+    feature: 'Auth & Profil',
+    operation: 'listStaffAccounts',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(collection(db, path), limit(100));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Auth & Profil', 'listStaffAccounts', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<StaffAccount, 'id'>) }))
+          .sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function upsertStaffAccount(input: {
@@ -361,33 +434,49 @@ export async function upsertStaffAccount(input: {
     input.role === 'operator' ? sanitizeOperatorFeatures(input.operatorFeatures) : [];
 
   try {
-    const existing = input.isEdit ? await getDoc(ref) : null;
-    if (existing && existing.exists()) {
+    const cachedExisting = getCachedArrayItem<StaffAccount>('staffAccounts:', emailNorm);
+    const existingExists =
+      cachedExisting !== null
+        ? true
+        : input.isEdit
+          ? (trackFirestoreRead('Auth & Profil', 'getStaffAccount', 1, path), (await getDoc(ref)).exists())
+          : false;
+    const cleanPayload = {
+      displayName: input.displayName.trim().slice(0, FIELD_LIMITS.displayNameMax),
+      nip: input.nip.trim().slice(0, FIELD_LIMITS.nipMax),
+      role: input.role,
+      active: input.active,
+      canAccessAllClasses: input.canAccessAllClasses,
+      allowedClassIds: input.allowedClassIds.slice(0, 50),
+      operatorFeatures: sanitizedOperatorFeatures,
+    };
+    if (existingExists) {
       await updateDoc(ref, {
-        displayName: input.displayName.trim().slice(0, FIELD_LIMITS.displayNameMax),
-        nip: input.nip.trim().slice(0, FIELD_LIMITS.nipMax),
-        role: input.role,
-        active: input.active,
-        canAccessAllClasses: input.canAccessAllClasses,
-        allowedClassIds: input.allowedClassIds.slice(0, 50),
-        operatorFeatures: sanitizedOperatorFeatures,
+        ...cleanPayload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Auth & Profil', 'updateStaffAccount', 1, path);
     } else {
       await setDoc(ref, {
         email: emailNorm,
-        displayName: input.displayName.trim().slice(0, FIELD_LIMITS.displayNameMax),
-        nip: input.nip.trim().slice(0, FIELD_LIMITS.nipMax),
-        role: input.role,
-        active: input.active,
-        canAccessAllClasses: input.canAccessAllClasses,
-        allowedClassIds: input.allowedClassIds.slice(0, 50),
-        operatorFeatures: sanitizedOperatorFeatures,
+        ...cleanPayload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Auth & Profil', 'createStaffAccount', 1, path);
     }
+    patchCachedValue<StaffAccount[]>('staffAccounts:all', (prev) => {
+      const nextItem: StaffAccount = {
+        ...(cachedExisting || { createdBy: uid }),
+        id: emailNorm,
+        email: emailNorm,
+        ...cleanPayload,
+      };
+      const filtered = prev.filter((item) => item.id !== emailNorm);
+      return [...filtered, nextItem].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
+    });
+    invalidateCachePrefix('creatorDisplayMap:');
   } catch (err) {
     handleFirestoreError(err, input.isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
   }
@@ -397,6 +486,11 @@ export async function removeStaffAccount(emailId: string): Promise<void> {
   const path = `staffAccounts/${emailId}`;
   try {
     await deleteDoc(doc(db, 'staffAccounts', emailId));
+    trackFirestoreDelete('Auth & Profil', 'removeStaffAccount', 1, path);
+    patchCachedValue<StaffAccount[]>('staffAccounts:all', (prev) =>
+      prev.filter((item) => item.id !== emailId),
+    );
+    invalidateCachePrefix('creatorDisplayMap:');
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -443,44 +537,58 @@ export function sortClassesNewestFirst(items: SchoolClass[]): SchoolClass[] {
 export async function listClasses(
   staff: StaffAccount | null,
   isAdminOverride?: boolean,
+  forceRefresh = false,
 ): Promise<SchoolClass[]> {
   const path = 'classes';
-  try {
-    const isAdminUser =
-      typeof isAdminOverride === 'boolean'
-        ? isAdminOverride
-        : staff?.role === 'admin' ||
-          staff?.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const isAdminUser =
+    typeof isAdminOverride === 'boolean'
+      ? isAdminOverride
+      : staff?.role === 'admin' ||
+        staff?.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const scopeKey = isAdminUser ? 'admin' : requireUid();
+  const cacheKey = `classes:${scopeKey}`;
 
-    if (isAdminUser) {
+  return getOrFetchCached({
+    key: cacheKey,
+    ttlMs: CACHE_TTL.CLASSES_LIST,
+    feature: 'Kelas & Mapel',
+    operation: 'listClasses',
+    forceRefresh,
+    fetcher: async () => {
       try {
-        const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
-        const snap = await getDocs(q);
-        return sortClassesNewestFirst(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
-        );
-      } catch {
-        const qFallback = query(collection(db, path), limit(200));
-        const snap = await getDocs(qFallback);
-        return sortClassesNewestFirst(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
-        );
-      }
-    }
+        if (isAdminUser) {
+          try {
+            const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+            const snap = await getDocs(q);
+            trackFirestoreRead('Kelas & Mapel', 'listClasses', snap.size, path);
+            return sortClassesNewestFirst(
+              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
+            );
+          } catch {
+            const qFallback = query(collection(db, path), limit(200));
+            const snap = await getDocs(qFallback);
+            trackFirestoreRead('Kelas & Mapel', 'listClassesFallback', snap.size, path);
+            return sortClassesNewestFirst(
+              snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
+            );
+          }
+        }
 
-    const uid = requireUid();
-    const q = query(
-      collection(db, path),
-      where('createdBy', '==', uid),
-      limit(200),
-    );
-    const snap = await getDocs(q);
-    return sortClassesNewestFirst(
-      snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+        const q = query(
+          collection(db, path),
+          where('createdBy', '==', scopeKey),
+          limit(200),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Kelas & Mapel', 'listClasses', snap.size, path);
+        return sortClassesNewestFirst(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolClass, 'id'>) })),
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveSchoolClass(
@@ -524,22 +632,30 @@ export async function saveSchoolClass(
   };
 
   try {
-    let beforeSnapData: Record<string, unknown> | null = null;
-    let shouldUpdateExisting = Boolean(input.id);
+    const cachedBefore = getCachedArrayItem<SchoolClass>('classes:', id);
+    let beforeSnapData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    let shouldUpdateExisting = Boolean(input.id) || Boolean(cachedBefore);
 
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeSnapData) {
+        trackFirestoreRead('Kelas & Mapel', 'getClassForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeSnapData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
-    } else {
-      const ownClassesSnap = await getDocs(
-        query(collection(db, 'classes'), where('createdBy', '==', uid), limit(100)),
-      );
-      const matchedExisting = ownClassesSnap.docs.find((d) => d.id === id);
-      if (matchedExisting) {
-        shouldUpdateExisting = true;
-        beforeSnapData = matchedExisting.data() as Record<string, unknown>;
+    } else if (!cachedBefore) {
+      // Single point lookup instead of scanning 100 classes
+      try {
+        trackFirestoreRead('Kelas & Mapel', 'checkClassExists', 1, path);
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          shouldUpdateExisting = true;
+          beforeSnapData = snap.data() as Record<string, unknown>;
+        }
+      } catch {
+        // Non-existent doc lookup may trigger rules evaluation if not owner; fall back to create
+        shouldUpdateExisting = false;
       }
     }
 
@@ -548,6 +664,7 @@ export async function saveSchoolClass(
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Kelas & Mapel', 'updateSchoolClass', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -555,7 +672,21 @@ export async function saveSchoolClass(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Kelas & Mapel', 'createSchoolClass', 1, path);
     }
+
+    const nowTs = Date.now();
+    patchCachedByPrefix<SchoolClass[]>('classes:', (prev) => {
+      const existingItem = prev.find((c) => c.id === id);
+      const nextItem: SchoolClass = {
+        ...(existingItem || { createdBy: uid, createdAt: nowTs }),
+        id,
+        ...payload,
+        updatedAt: nowTs,
+      };
+      return sortClassesNewestFirst([...prev.filter((c) => c.id !== id), nextItem]);
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: shouldUpdateExisting ? 'update' : 'create',
@@ -580,12 +711,24 @@ export async function deleteSchoolClass(classId: string, skipAudit = false): Pro
   const path = `classes/${classId}`;
   const ref = doc(db, 'classes', classId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<SchoolClass>('classes:', classId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Kelas & Mapel', 'getClassForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Kelas & Mapel', 'deleteSchoolClass', 1, path);
+    patchCachedByPrefix<SchoolClass[]>('classes:', (prev) => prev.filter((c) => c.id !== classId));
+    invalidateCachePrefix(`subjects:${classId}:`);
+    invalidateCachePrefix(`students:${classId}`);
+    invalidateCachePrefix(`chapters:${classId}:`);
+    invalidateCachePrefix(`activities:${classId}:`);
+    invalidateCachePrefix(`studentGrades:${classId}:`);
+    invalidateCachePrefix(`attendanceSessions:${classId}:`);
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -606,23 +749,37 @@ export async function deleteSchoolClass(classId: string, skipAudit = false): Pro
 export async function listSubjects(
   classId: string,
   isAdminUser = false,
+  forceRefresh = false,
 ): Promise<Subject[]> {
   const path = `classes/${classId}/subjects`;
-  try {
-    const q = isAdminUser
-      ? query(collection(db, 'classes', classId, 'subjects'), limit(100))
-      : query(
-          collection(db, 'classes', classId, 'subjects'),
-          where('createdBy', '==', requireUid()),
-          limit(100),
-        );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  const scopeKey = isAdminUser ? 'admin' : requireUid();
+  const cacheKey = `subjects:${classId}:${scopeKey}`;
+
+  return getOrFetchCached({
+    key: cacheKey,
+    ttlMs: CACHE_TTL.SUBJECTS_LIST,
+    feature: 'Kelas & Mapel',
+    operation: 'listSubjects',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, 'classes', classId, 'subjects'), limit(100))
+          : query(
+              collection(db, 'classes', classId, 'subjects'),
+              where('createdBy', '==', scopeKey),
+              limit(100),
+            );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Kelas & Mapel', 'listSubjects', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveSubject(
@@ -678,29 +835,37 @@ export async function saveSubject(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    let shouldUpdateExisting = Boolean(input.id);
+    const cachedSubject = getCachedArrayItem<Subject>(`subjects:${classId}:`, id);
+    let beforeData: Record<string, unknown> | null = cachedSubject
+      ? ({ ...cachedSubject } as Record<string, unknown>)
+      : null;
+    let shouldUpdateExisting = Boolean(input.id) || Boolean(cachedSubject);
 
-    const classSnap = await getDoc(doc(db, 'classes', classId));
-    const classData = classSnap.exists() ? (classSnap.data() as Partial<SchoolClass>) : null;
+    let classData: Partial<SchoolClass> | null = getCachedArrayItem<SchoolClass>('classes:', classId);
+    if (!classData) {
+      trackFirestoreRead('Kelas & Mapel', 'getClassForSubjectShortId', 1, `classes/${classId}`);
+      const classSnap = await getDoc(doc(db, 'classes', classId));
+      classData = classSnap.exists() ? (classSnap.data() as Partial<SchoolClass>) : null;
+    }
 
     if (input.id) {
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        beforeData = snap.data() as Record<string, unknown>;
+      if (!beforeData) {
+        trackFirestoreRead('Kelas & Mapel', 'getSubjectForAudit', 1, path);
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          beforeData = snap.data() as Record<string, unknown>;
+        }
       }
-    } else {
-      const ownSubjectsSnap = await getDocs(
-        query(
-          collection(db, 'classes', classId, 'subjects'),
-          where('createdBy', '==', uid),
-          limit(100),
-        ),
-      );
-      const matchedExisting = ownSubjectsSnap.docs.find((d) => d.id === id);
-      if (matchedExisting) {
-        shouldUpdateExisting = true;
-        beforeData = matchedExisting.data() as Record<string, unknown>;
+    } else if (!cachedSubject) {
+      try {
+        trackFirestoreRead('Kelas & Mapel', 'checkSubjectExists', 1, path);
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          shouldUpdateExisting = true;
+          beforeData = snap.data() as Record<string, unknown>;
+        }
+      } catch {
+        shouldUpdateExisting = false;
       }
     }
 
@@ -730,6 +895,7 @@ export async function saveSubject(
         ...finalPayload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Kelas & Mapel', 'updateSubject', 1, path);
     } else {
       await setDoc(ref, {
         classId,
@@ -738,7 +904,22 @@ export async function saveSubject(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Kelas & Mapel', 'createSubject', 1, path);
     }
+
+    patchCachedByPrefix<Subject[]>(`subjects:${classId}:`, (prev) => {
+      const existingItem = prev.find((s) => s.id === id);
+      const nextItem: Subject = {
+        ...(existingItem || { classId, createdBy: uid }),
+        id,
+        classId,
+        ...finalPayload,
+      };
+      return [...prev.filter((s) => s.id !== id), nextItem].sort((a, b) =>
+        a.name.localeCompare(b.name, 'id'),
+      );
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: shouldUpdateExisting ? 'update' : 'create',
@@ -780,12 +961,29 @@ export async function updateSubjectCombinedWeights(
     throw new Error('Total komposisi bobot nilai akhir harus tepat 100%.');
   }
   const path = `classes/${classId}/subjects/${subjectId}`;
+  const cachedSub = getCachedArrayItem<Subject>(`subjects:${classId}:`, subjectId);
+  if (cachedSub?.combinedWeights) {
+    const prev = normalizeCombinedWeights(cachedSub.combinedWeights);
+    if (
+      prev.attendance === cleanWeights.attendance &&
+      prev.daily === cleanWeights.daily &&
+      prev.midSemester === cleanWeights.midSemester &&
+      prev.semester === cleanWeights.semester
+    ) {
+      trackFirestoreSkippedNoOpWrite('Rekap Gabungan', 'updateSubjectCombinedWeights', 1, path);
+      return cleanWeights;
+    }
+  }
   const ref = doc(db, 'classes', classId, 'subjects', subjectId);
   try {
     await updateDoc(ref, {
       combinedWeights: cleanWeights,
       updatedAt: serverTimestamp(),
     });
+    trackFirestoreWrite('Rekap Gabungan', 'updateSubjectCombinedWeights', 1, path);
+    patchCachedByPrefix<Subject[]>(`subjects:${classId}:`, (prev) =>
+      prev.map((s) => (s.id === subjectId ? { ...s, combinedWeights: cleanWeights } : s)),
+    );
     return cleanWeights;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -796,12 +994,24 @@ export async function deleteSubject(classId: string, subjectId: string, skipAudi
   const path = `classes/${classId}/subjects/${subjectId}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<Subject>(`subjects:${classId}:`, subjectId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Kelas & Mapel', 'getSubjectForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Kelas & Mapel', 'deleteSubject', 1, path);
+    patchCachedByPrefix<Subject[]>(`subjects:${classId}:`, (prev) =>
+      prev.filter((s) => s.id !== subjectId),
+    );
+    invalidateCacheKey(`chapters:${classId}:${subjectId}`);
+    invalidateCacheKey(`activities:${classId}:${subjectId}`);
+    invalidateCacheKey(`studentGrades:${classId}:${subjectId}`);
+    invalidateCacheKey(`attendanceSessions:${classId}:${subjectId}`);
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -821,21 +1031,31 @@ export async function deleteSubject(classId: string, subjectId: string, skipAudi
 
 // ==================== STUDENTS ====================
 
-export async function listStudents(classId: string): Promise<Student[]> {
+export async function listStudents(classId: string, forceRefresh = false): Promise<Student[]> {
   const path = `classes/${classId}/students`;
-  try {
-    const q = query(
-      collection(db, 'classes', classId, 'students'),
-      where('classId', '==', classId),
-      limit(150),
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))
-      .sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: `students:${classId}`,
+    ttlMs: CACHE_TTL.STUDENTS_LIST,
+    feature: 'Kelas & Mapel',
+    operation: 'listStudents',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'classes', classId, 'students'),
+          where('classId', '==', classId),
+          limit(150),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Kelas & Mapel', 'listStudents', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))
+          .sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveStudent(
@@ -862,9 +1082,13 @@ export async function saveStudent(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
+    const cachedBefore = getCachedArrayItem<Student>(`students:${classId}`, id);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeData) {
+        trackFirestoreRead('Kelas & Mapel', 'getStudentForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
@@ -872,6 +1096,7 @@ export async function saveStudent(
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Kelas & Mapel', 'updateStudent', 1, path);
     } else {
       await setDoc(ref, {
         classId,
@@ -880,7 +1105,20 @@ export async function saveStudent(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Kelas & Mapel', 'createStudent', 1, path);
     }
+    patchCachedValue<Student[]>(`students:${classId}`, (prev) => {
+      const existingItem = prev.find((s) => s.id === id);
+      const nextItem: Student = {
+        ...(existingItem || { classId, createdBy: uid }),
+        id,
+        classId,
+        ...payload,
+      };
+      return [...prev.filter((s) => s.id !== id), nextItem].sort(
+        (a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'),
+      );
+    });
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -912,6 +1150,7 @@ export async function bulkImportStudents(
   try {
     const batch = writeBatch(db);
     const batchItems: DataChangeBatchItem[] = [];
+    const createdStudents: Student[] = [];
     const targetRows = rows.slice(0, 100);
     targetRows.forEach((row, idx) => {
       const id = createClientId('stu');
@@ -929,6 +1168,7 @@ export async function bulkImportStudents(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      createdStudents.push({ id, ...itemData, createdBy: uid });
       batchItems.push({
         collectionPath: path,
         docId: id,
@@ -937,6 +1177,12 @@ export async function bulkImportStudents(
       });
     });
     await batch.commit();
+    trackFirestoreWrite('Kelas & Mapel', 'bulkImportStudents', targetRows.length, path);
+    patchCachedValue<Student[]>(`students:${classId}`, (prev) =>
+      [...prev, ...createdStudents].sort(
+        (a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'),
+      ),
+    );
     if (!skipAudit && batchItems.length > 0) {
       await recordDataChange({
         action: 'batch',
@@ -959,12 +1205,20 @@ export async function deleteStudent(classId: string, studentId: string, skipAudi
   const path = `classes/${classId}/students/${studentId}`;
   const ref = doc(db, 'classes', classId, 'students', studentId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<Student>(`students:${classId}`, studentId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Kelas & Mapel', 'getStudentForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Kelas & Mapel', 'deleteStudent', 1, path);
+    patchCachedValue<Student[]>(`students:${classId}`, (prev) =>
+      prev.filter((s) => s.id !== studentId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -984,22 +1238,36 @@ export async function deleteStudent(classId: string, studentId: string, skipAudi
 
 // ==================== CHAPTERS (BAB) & LEARNING ACTIVITIES ====================
 
-export async function listChapters(classId: string, subjectId: string): Promise<Chapter[]> {
+export async function listChapters(
+  classId: string,
+  subjectId: string,
+  forceRefresh = false,
+): Promise<Chapter[]> {
   const path = `classes/${classId}/subjects/${subjectId}/chapters`;
-  try {
-    const q = query(
-      collection(db, 'classes', classId, 'subjects', subjectId, 'chapters'),
-      where('classId', '==', classId),
-      where('subjectId', '==', subjectId),
-      limit(100),
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Chapter, 'id'>) }))
-      .sort((a, b) => a.orderIndex - b.orderIndex);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: `chapters:${classId}:${subjectId}`,
+    ttlMs: CACHE_TTL.CHAPTERS_ACTIVITIES,
+    feature: 'Penilaian',
+    operation: 'listChapters',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'classes', classId, 'subjects', subjectId, 'chapters'),
+          where('classId', '==', classId),
+          where('subjectId', '==', subjectId),
+          limit(100),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Penilaian', 'listChapters', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Chapter, 'id'>) }))
+          .sort((a, b) => a.orderIndex - b.orderIndex);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveChapter(
@@ -1020,9 +1288,13 @@ export async function saveChapter(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
+    const cachedBefore = getCachedArrayItem<Chapter>(`chapters:${classId}:${subjectId}`, id);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeData) {
+        trackFirestoreRead('Penilaian', 'getChapterForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
@@ -1030,6 +1302,7 @@ export async function saveChapter(
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Penilaian', 'updateChapter', 1, path);
     } else {
       await setDoc(ref, {
         classId,
@@ -1039,7 +1312,19 @@ export async function saveChapter(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Penilaian', 'createChapter', 1, path);
     }
+    patchCachedValue<Chapter[]>(`chapters:${classId}:${subjectId}`, (prev) => {
+      const existingItem = prev.find((c) => c.id === id);
+      const nextItem: Chapter = {
+        ...(existingItem || { classId, subjectId, createdBy: uid }),
+        id,
+        classId,
+        subjectId,
+        ...payload,
+      };
+      return [...prev.filter((c) => c.id !== id), nextItem].sort((a, b) => a.orderIndex - b.orderIndex);
+    });
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -1069,12 +1354,20 @@ export async function deleteChapter(
   const path = `classes/${classId}/subjects/${subjectId}/chapters/${chapterId}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'chapters', chapterId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<Chapter>(`chapters:${classId}:${subjectId}`, chapterId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Penilaian', 'getChapterForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Penilaian', 'deleteChapter', 1, path);
+    patchCachedValue<Chapter[]>(`chapters:${classId}:${subjectId}`, (prev) =>
+      prev.filter((c) => c.id !== chapterId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -1095,22 +1388,33 @@ export async function deleteChapter(
 export async function listActivities(
   classId: string,
   subjectId: string,
+  forceRefresh = false,
 ): Promise<LearningActivity[]> {
   const path = `classes/${classId}/subjects/${subjectId}/activities`;
-  try {
-    const q = query(
-      collection(db, 'classes', classId, 'subjects', subjectId, 'activities'),
-      where('classId', '==', classId),
-      where('subjectId', '==', subjectId),
-      limit(200),
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<LearningActivity, 'id'>) }))
-      .sort((a, b) => a.orderIndex - b.orderIndex || a.date.localeCompare(b.date));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: `activities:${classId}:${subjectId}`,
+    ttlMs: CACHE_TTL.CHAPTERS_ACTIVITIES,
+    feature: 'Penilaian',
+    operation: 'listActivities',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'classes', classId, 'subjects', subjectId, 'activities'),
+          where('classId', '==', classId),
+          where('subjectId', '==', subjectId),
+          limit(200),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Penilaian', 'listActivities', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LearningActivity, 'id'>) }))
+          .sort((a, b) => a.orderIndex - b.orderIndex || a.date.localeCompare(b.date));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveActivity(
@@ -1153,9 +1457,13 @@ export async function saveActivity(
       orderIndex: input.orderIndex,
     };
 
-    let beforeData: Record<string, unknown> | null = null;
+    const cachedBefore = getCachedArrayItem<LearningActivity>(`activities:${classId}:${subjectId}`, id);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeData) {
+        trackFirestoreRead('Penilaian', 'getActivityForAudit', 1, path);
         const snap = await getDoc(actRef);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
@@ -1163,6 +1471,7 @@ export async function saveActivity(
         ...actPayload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Penilaian', 'updateActivity', 1, path);
     } else {
       await setDoc(actRef, {
         classId,
@@ -1172,30 +1481,75 @@ export async function saveActivity(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Penilaian', 'createActivity', 1, path);
     }
 
+    patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) => {
+      const existingItem = prev.find((a) => a.id === id);
+      const nextItem: LearningActivity = {
+        ...(existingItem || { classId, subjectId, createdBy: uid }),
+        id,
+        classId,
+        subjectId,
+        ...actPayload,
+      };
+      return [...prev.filter((a) => a.id !== id), nextItem].sort(
+        (a, b) => a.orderIndex - b.orderIndex || a.date.localeCompare(b.date),
+      );
+    });
+
     if (input.docPhotoDataUrl !== undefined || input.docText.trim().length > 0) {
-      const existingDoc = await getDoc(docRef);
-      if (existingDoc.exists()) {
+      const docCacheKey = `activityDoc:${classId}:${subjectId}:${id}`;
+      const cachedDoc = getCachedValue<ActivityDocumentation | null>(docCacheKey);
+      let existingDocData: ActivityDocumentation | null = null;
+      let docExists = false;
+
+      if (cachedDoc.hit) {
+        existingDocData = cachedDoc.value;
+        docExists = existingDocData !== null;
+      } else {
+        trackFirestoreRead('Penilaian', 'getActivityDocBeforeSave', 1, docRef.path);
+        const existingDoc = await getDoc(docRef);
+        docExists = existingDoc.exists();
+        existingDocData = docExists ? (existingDoc.data() as ActivityDocumentation) : null;
+      }
+
+      const nextDocText = input.docText.trim().slice(0, FIELD_LIMITS.docTextFullMax);
+      const nextPhoto = (
+        input.docPhotoDataUrl ?? existingDocData?.docPhotoDataUrl ?? ''
+      ).slice(0, FIELD_LIMITS.photoDataUrlMax);
+
+      if (docExists) {
         await updateDoc(docRef, {
-          docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextFullMax),
-          docPhotoDataUrl: (input.docPhotoDataUrl ?? (existingDoc.data().docPhotoDataUrl as string) ?? '').slice(
-            0,
-            FIELD_LIMITS.photoDataUrlMax,
-          ),
+          docText: nextDocText,
+          docPhotoDataUrl: nextPhoto,
           updatedBy: uid,
           updatedAt: serverTimestamp(),
         });
+        trackFirestoreWrite('Penilaian', 'updateActivityDoc', 1, docRef.path);
       } else if (input.docPhotoDataUrl || input.docText.trim().length > 0) {
         await setDoc(docRef, {
           activityId: id,
-          docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextFullMax),
-          docPhotoDataUrl: (input.docPhotoDataUrl || '').slice(0, FIELD_LIMITS.photoDataUrlMax),
+          docText: nextDocText,
+          docPhotoDataUrl: nextPhoto,
           updatedBy: uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        trackFirestoreWrite('Penilaian', 'createActivityDoc', 1, docRef.path);
       }
+
+      setCachedValue<ActivityDocumentation | null>(
+        docCacheKey,
+        {
+          activityId: id,
+          docText: nextDocText,
+          docPhotoDataUrl: nextPhoto,
+          updatedBy: uid,
+        },
+        CACHE_TTL.ACTIVITY_DOC,
+        1,
+      );
     }
 
     if (!skipAudit) {
@@ -1223,15 +1577,29 @@ export async function getActivityDocumentation(
   classId: string,
   subjectId: string,
   activityId: string,
+  forceRefresh = false,
 ): Promise<ActivityDocumentation | null> {
   const path = `classes/${classId}/subjects/${subjectId}/activityDocs/${activityId}`;
-  try {
-    const snap = await getDoc(doc(db, 'classes', classId, 'subjects', subjectId, 'activityDocs', activityId));
-    if (!snap.exists()) return null;
-    return snap.data() as ActivityDocumentation;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+  return getOrFetchCached({
+    key: `activityDoc:${classId}:${subjectId}:${activityId}`,
+    ttlMs: CACHE_TTL.ACTIVITY_DOC,
+    feature: 'Penilaian',
+    operation: 'getActivityDocumentation',
+    forceRefresh,
+    estimateDocs: () => 1,
+    fetcher: async () => {
+      try {
+        const snap = await getDoc(
+          doc(db, 'classes', classId, 'subjects', subjectId, 'activityDocs', activityId),
+        );
+        trackFirestoreRead('Penilaian', 'getActivityDocumentation', 1, path);
+        if (!snap.exists()) return null;
+        return snap.data() as ActivityDocumentation;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+  });
 }
 
 export async function deleteActivity(
@@ -1243,12 +1611,24 @@ export async function deleteActivity(
   const path = `classes/${classId}/subjects/${subjectId}/activities/${activityId}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'activities', activityId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<LearningActivity>(
+      `activities:${classId}:${subjectId}`,
+      activityId,
+    );
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Penilaian', 'getActivityForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Penilaian', 'deleteActivity', 1, path);
+    patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
+      prev.filter((a) => a.id !== activityId),
+    );
+    invalidateCacheKey(`activityDoc:${classId}:${subjectId}:${activityId}`);
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -1271,23 +1651,34 @@ export async function deleteActivity(
 export async function listStudentGrades(
   classId: string,
   subjectId: string,
+  forceRefresh = false,
 ): Promise<Record<string, Record<string, number | null>>> {
   const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
-  try {
-    const q = query(
-      collection(db, 'classes', classId, 'subjects', subjectId, 'studentGrades'),
-      limit(150),
-    );
-    const snap = await getDocs(q);
-    const result: Record<string, Record<string, number | null>> = {};
-    snap.docs.forEach((d) => {
-      const data = d.data() as StudentGradeRecord;
-      result[d.id] = data.scores || {};
-    });
-    return result;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: `studentGrades:${classId}:${subjectId}`,
+    ttlMs: CACHE_TTL.GRADES_ATTENDANCE,
+    feature: 'Penilaian',
+    operation: 'listStudentGrades',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'classes', classId, 'subjects', subjectId, 'studentGrades'),
+          limit(150),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Penilaian', 'listStudentGrades', snap.size, path);
+        const result: Record<string, Record<string, number | null>> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() as StudentGradeRecord;
+          result[d.id] = data.scores || {};
+        });
+        return result;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveStudentGradesBatch(
@@ -1299,13 +1690,57 @@ export async function saveStudentGradesBatch(
   if (updates.length === 0) return;
   const uid = requireUid();
   const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
+  const cacheKey = `studentGrades:${classId}:${subjectId}`;
+  const cachedMapRes = getCachedValue<Record<string, Record<string, number | null>>>(cacheKey);
+  const cachedMap = cachedMapRes.hit ? cachedMapRes.value : null;
+
+  // Incremental diffing: sanitize & skip any student whose scores did not actually change
+  const effectiveUpdates: {
+    studentId: string;
+    cleanScores: Record<string, number | null>;
+    exists: boolean;
+    beforeScores: Record<string, number | null> | null;
+  }[] = [];
+
+  for (const item of updates) {
+    const cleanScores: Record<string, number | null> = {};
+    Object.entries(item.scores).forEach(([k, v]) => {
+      if (typeof v === 'number' && !Number.isNaN(v)) {
+        cleanScores[k] = Math.min(100, Math.max(0, v));
+      }
+    });
+
+    const cachedPrev = cachedMap?.[item.studentId];
+    const actuallyExists = item.exists || cachedPrev !== undefined;
+    if (actuallyExists && cachedPrev !== undefined && areNumberMapsEqual(cachedPrev, cleanScores)) {
+      trackFirestoreSkippedNoOpWrite('Penilaian', 'saveStudentGradesBatch', 1, `${path}/${item.studentId}`);
+      continue;
+    }
+
+    effectiveUpdates.push({
+      studentId: item.studentId,
+      cleanScores,
+      exists: actuallyExists,
+      beforeScores: cachedPrev !== undefined ? { ...cachedPrev } : null,
+    });
+  }
+
+  if (effectiveUpdates.length === 0) return;
 
   try {
+    // Only read from Firestore for audit if cache missed for an existing doc (saves N reads on warm cache)
     const beforeSnapshots = !skipAudit
       ? await Promise.all(
-          updates.map(async (item) => {
+          effectiveUpdates.map(async (item) => {
             if (!item.exists) return null;
+            if (item.beforeScores !== null) {
+              return {
+                studentId: item.studentId,
+                scores: item.beforeScores,
+              } as Record<string, unknown>;
+            }
             const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'studentGrades', item.studentId);
+            trackFirestoreRead('Penilaian', 'getGradeForAudit', 1, ref.path);
             const snap = await getDoc(ref);
             return snap.exists() ? (snap.data() as Record<string, unknown>) : null;
           }),
@@ -1314,8 +1749,8 @@ export async function saveStudentGradesBatch(
 
     const batchItems: DataChangeBatchItem[] = [];
     const CHUNK_SIZE = 400;
-    for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
-      const chunk = updates.slice(i, i + CHUNK_SIZE);
+    for (let i = 0; i < effectiveUpdates.length; i += CHUNK_SIZE) {
+      const chunk = effectiveUpdates.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(db);
       chunk.forEach((item, localIdx) => {
         const globalIdx = i + localIdx;
@@ -1328,23 +1763,17 @@ export async function saveStudentGradesBatch(
           'studentGrades',
           item.studentId,
         );
-        const cleanScores: Record<string, number | null> = {};
-        Object.entries(item.scores).forEach(([k, v]) => {
-          if (typeof v === 'number' && !Number.isNaN(v)) {
-            cleanScores[k] = Math.min(100, Math.max(0, v));
-          }
-        });
 
         if (item.exists) {
           batch.update(ref, {
-            scores: cleanScores,
+            scores: item.cleanScores,
             updatedBy: uid,
             updatedAt: serverTimestamp(),
           });
         } else {
           batch.set(ref, {
             studentId: item.studentId,
-            scores: cleanScores,
+            scores: item.cleanScores,
             updatedBy: uid,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -1358,14 +1787,24 @@ export async function saveStudentGradesBatch(
             beforeData: beforeSnapshots[globalIdx] || null,
             afterData: {
               studentId: item.studentId,
-              scores: cleanScores,
+              scores: item.cleanScores,
               updatedBy: uid,
             },
           });
         }
       });
       await batch.commit();
+      trackFirestoreWrite('Penilaian', 'saveStudentGradesBatch', chunk.length, path);
     }
+
+    // Incrementally patch in-memory grades cache so caller never needs to re-read whole collection
+    patchCachedValue<Record<string, Record<string, number | null>>>(cacheKey, (prev) => {
+      const next = { ...prev };
+      effectiveUpdates.forEach((item) => {
+        next[item.studentId] = { ...item.cleanScores };
+      });
+      return next;
+    });
 
     if (!skipAudit && batchItems.length > 0) {
       await recordDataChange({
@@ -1390,25 +1829,36 @@ export async function saveStudentGradesBatch(
 export async function listAttendanceSessions(
   classId: string,
   subjectId: string,
+  forceRefresh = false,
 ): Promise<AttendanceSession[]> {
   const path = `classes/${classId}/subjects/${subjectId}/attendanceSessions`;
-  try {
-    const q = query(
-      collection(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions'),
-      where('classId', '==', classId),
-      where('subjectId', '==', subjectId),
-      limit(200),
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceSession, 'id'>) }))
-      .sort(
-        (a, b) =>
-          a.date.localeCompare(b.date) || a.meetingNumber - b.meetingNumber,
-      );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: `attendanceSessions:${classId}:${subjectId}`,
+    ttlMs: CACHE_TTL.GRADES_ATTENDANCE,
+    feature: 'Daftar Hadir',
+    operation: 'listAttendanceSessions',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions'),
+          where('classId', '==', classId),
+          where('subjectId', '==', subjectId),
+          limit(200),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Daftar Hadir', 'listAttendanceSessions', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceSession, 'id'>) }))
+          .sort(
+            (a, b) =>
+              a.date.localeCompare(b.date) || a.meetingNumber - b.meetingNumber,
+          );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveAttendanceSession(
@@ -1438,9 +1888,16 @@ export async function saveAttendanceSession(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
+    const cachedBefore = getCachedArrayItem<AttendanceSession>(
+      `attendanceSessions:${classId}:${subjectId}`,
+      id,
+    );
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeData) {
+        trackFirestoreRead('Daftar Hadir', 'getAttendanceForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
@@ -1448,6 +1905,7 @@ export async function saveAttendanceSession(
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Daftar Hadir', 'updateAttendanceSession', 1, path);
     } else {
       await setDoc(ref, {
         classId,
@@ -1457,7 +1915,23 @@ export async function saveAttendanceSession(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Daftar Hadir', 'createAttendanceSession', 1, path);
     }
+
+    patchCachedValue<AttendanceSession[]>(`attendanceSessions:${classId}:${subjectId}`, (prev) => {
+      const existingItem = prev.find((s) => s.id === id);
+      const nextItem: AttendanceSession = {
+        ...(existingItem || { classId, subjectId, createdBy: uid }),
+        id,
+        classId,
+        subjectId,
+        ...payload,
+      };
+      return [...prev.filter((s) => s.id !== id), nextItem].sort(
+        (a, b) => a.date.localeCompare(b.date) || a.meetingNumber - b.meetingNumber,
+      );
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -1487,12 +1961,23 @@ export async function deleteAttendanceSession(
   const path = `classes/${classId}/subjects/${subjectId}/attendanceSessions/${sessionId}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions', sessionId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<AttendanceSession>(
+      `attendanceSessions:${classId}:${subjectId}`,
+      sessionId,
+    );
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Daftar Hadir', 'getAttendanceForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Daftar Hadir', 'deleteAttendanceSession', 1, path);
+    patchCachedValue<AttendanceSession[]>(`attendanceSessions:${classId}:${subjectId}`, (prev) =>
+      prev.filter((s) => s.id !== sessionId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -1525,21 +2010,32 @@ function sanitizeMappings(mappings: ExcelTemplateConfig['mappings']): ExcelTempl
 export async function listExcelPresets(
   classId: string,
   subjectId: string,
+  forceRefresh = false,
 ): Promise<ExcelMappingPreset[]> {
   const path = `classes/${classId}/subjects/${subjectId}/excelPresets`;
-  try {
-    const q = query(
-      collection(db, 'classes', classId, 'subjects', subjectId, 'excelPresets'),
-      limit(50),
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<ExcelMappingPreset, 'id'>),
-    }));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  return getOrFetchCached({
+    key: `excelPresets:${classId}:${subjectId}`,
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'listExcelPresets',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'classes', classId, 'subjects', subjectId, 'excelPresets'),
+          limit(50),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Ekspor Excel', 'listExcelPresets', snap.size, path);
+        return snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExcelMappingPreset, 'id'>),
+        }));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveExcelPreset(
@@ -1552,31 +2048,35 @@ export async function saveExcelPreset(
   const path = `classes/${classId}/subjects/${subjectId}/excelPresets/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'excelPresets', id);
   const cleanMappings = sanitizeMappings(input.mappings);
+  const payload = {
+    name: input.name.trim().slice(0, FIELD_LIMITS.presetNameMax),
+    sheetName: input.sheetName.trim().slice(0, 100),
+    mode: input.mode,
+    startRow: input.startRow,
+    matchByColumn: input.matchByColumn.trim().slice(0, 10),
+    mappings: cleanMappings,
+  };
 
   try {
     if (input.id) {
       await updateDoc(ref, {
-        name: input.name.trim().slice(0, FIELD_LIMITS.presetNameMax),
-        sheetName: input.sheetName.trim().slice(0, 100),
-        mode: input.mode,
-        startRow: input.startRow,
-        matchByColumn: input.matchByColumn.trim().slice(0, 10),
-        mappings: cleanMappings,
+        ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Ekspor Excel', 'updateExcelPreset', 1, path);
     } else {
       await setDoc(ref, {
-        name: input.name.trim().slice(0, FIELD_LIMITS.presetNameMax),
-        sheetName: input.sheetName.trim().slice(0, 100),
-        mode: input.mode,
-        startRow: input.startRow,
-        matchByColumn: input.matchByColumn.trim().slice(0, 10),
-        mappings: cleanMappings,
+        ...payload,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Ekspor Excel', 'createExcelPreset', 1, path);
     }
+    patchCachedValue<ExcelMappingPreset[]>(`excelPresets:${classId}:${subjectId}`, (prev) => {
+      const nextItem: ExcelMappingPreset = { id, ...payload, createdBy: uid };
+      return [...prev.filter((p) => p.id !== id), nextItem];
+    });
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -1591,6 +2091,10 @@ export async function deleteExcelPreset(
   const path = `classes/${classId}/subjects/${subjectId}/excelPresets/${presetId}`;
   try {
     await deleteDoc(doc(db, 'classes', classId, 'subjects', subjectId, 'excelPresets', presetId));
+    trackFirestoreDelete('Ekspor Excel', 'deleteExcelPreset', 1, path);
+    patchCachedValue<ExcelMappingPreset[]>(`excelPresets:${classId}:${subjectId}`, (prev) =>
+      prev.filter((p) => p.id !== presetId),
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1601,20 +2105,32 @@ export async function deleteExcelPreset(
 export async function getExcelTemplate(
   classId: string,
   subjectId: string,
+  forceRefresh = false,
 ): Promise<ExcelTemplateConfig | null> {
   const path = `classes/${classId}/subjects/${subjectId}/excelTemplates/default`;
-  try {
-    const snap = await getDoc(
-      doc(db, 'classes', classId, 'subjects', subjectId, 'excelTemplates', 'default'),
-    );
-    if (!snap.exists()) return null;
-    return {
-      id: snap.id,
-      ...(snap.data() as Omit<ExcelTemplateConfig, 'id'>),
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+  return getOrFetchCached({
+    key: `excelTemplate:${classId}:${subjectId}`,
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'getExcelTemplate',
+    forceRefresh,
+    estimateDocs: () => 1,
+    fetcher: async () => {
+      try {
+        trackFirestoreRead('Ekspor Excel', 'getExcelTemplate', 1, path);
+        const snap = await getDoc(
+          doc(db, 'classes', classId, 'subjects', subjectId, 'excelTemplates', 'default'),
+        );
+        if (!snap.exists()) return null;
+        return {
+          id: snap.id,
+          ...(snap.data() as Omit<ExcelTemplateConfig, 'id'>),
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+  });
 }
 
 export async function saveExcelTemplate(
@@ -1625,9 +2141,24 @@ export async function saveExcelTemplate(
   const uid = requireUid();
   const path = `classes/${classId}/subjects/${subjectId}/excelTemplates/default`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'excelTemplates', 'default');
+  const cacheKey = `excelTemplate:${classId}:${subjectId}`;
 
   try {
-    const existing = await getDoc(ref);
+    const cached = getCachedValue<ExcelTemplateConfig | null>(cacheKey);
+    let docExists: boolean;
+    let existingCreatedBy = uid;
+    if (cached.hit) {
+      docExists = cached.value !== null;
+      if (cached.value?.createdBy) existingCreatedBy = cached.value.createdBy;
+    } else {
+      trackFirestoreRead('Ekspor Excel', 'checkExcelTemplateExists', 1, path);
+      const existing = await getDoc(ref);
+      docExists = existing.exists();
+      if (docExists) {
+        existingCreatedBy = String((existing.data() as Partial<ExcelTemplateConfig>).createdBy || uid);
+      }
+    }
+
     const payload = {
       fileName: input.fileName.trim().slice(0, FIELD_LIMITS.excelFileNameMax),
       fileBase64: input.fileBase64.slice(0, FIELD_LIMITS.excelFileBase64Max),
@@ -1639,11 +2170,12 @@ export async function saveExcelTemplate(
       publishedForTeachers: Boolean(input.publishedForTeachers),
     };
 
-    if (existing.exists()) {
+    if (docExists) {
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Ekspor Excel', 'updateExcelTemplate', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -1651,7 +2183,15 @@ export async function saveExcelTemplate(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Ekspor Excel', 'createExcelTemplate', 1, path);
     }
+
+    setCachedValue<ExcelTemplateConfig>(
+      cacheKey,
+      { id: 'default', ...payload, createdBy: existingCreatedBy },
+      CACHE_TTL.EXCEL_FORMATS,
+      1,
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -1661,26 +2201,38 @@ export async function saveExcelTemplate(
 
 export async function listSchoolExcelFormats(
   isAdminUser: boolean,
+  forceRefresh = false,
 ): Promise<SchoolExcelFormat[]> {
   const path = 'schoolExcelFormats';
-  try {
-    const q = isAdminUser
-      ? query(collection(db, 'schoolExcelFormats'), limit(50))
-      : query(
-          collection(db, 'schoolExcelFormats'),
-          where('publishedForTeachers', '==', true),
-          limit(50),
-        );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SchoolExcelFormat, 'id'>),
-      }))
-      .sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  const scope = isAdminUser ? 'all' : 'pub';
+  return getOrFetchCached({
+    key: `schoolExcelFormats:${scope}`,
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'listSchoolExcelFormats',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, 'schoolExcelFormats'), limit(50))
+          : query(
+              collection(db, 'schoolExcelFormats'),
+              where('publishedForTeachers', '==', true),
+              limit(50),
+            );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Ekspor Excel', 'listSchoolExcelFormats', snap.size, path);
+        return snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SchoolExcelFormat, 'id'>),
+          }))
+          .sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveSchoolExcelFormat(
@@ -1692,7 +2244,16 @@ export async function saveSchoolExcelFormat(
   const ref = doc(db, 'schoolExcelFormats', id);
 
   try {
-    const existing = input.id ? await getDoc(ref) : null;
+    const cachedExisting = input.id
+      ? getCachedArrayItem<SchoolExcelFormat>('schoolExcelFormats:', id)
+      : null;
+    let docExists = Boolean(cachedExisting);
+    if (input.id && !cachedExisting) {
+      trackFirestoreRead('Ekspor Excel', 'checkSchoolExcelFormatExists', 1, path);
+      const existing = await getDoc(ref);
+      docExists = existing.exists();
+    }
+
     const payload = {
       schoolName: (input.schoolName.trim() || 'Format Standar Sekolah').slice(
         0,
@@ -1708,11 +2269,12 @@ export async function saveSchoolExcelFormat(
       publishedForTeachers: Boolean(input.publishedForTeachers),
     };
 
-    if (existing && existing.exists()) {
+    if (docExists) {
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Ekspor Excel', 'updateSchoolExcelFormat', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -1720,7 +2282,22 @@ export async function saveSchoolExcelFormat(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Ekspor Excel', 'createSchoolExcelFormat', 1, path);
     }
+
+    const savedItem: SchoolExcelFormat = {
+      id,
+      ...payload,
+      createdBy: cachedExisting?.createdBy || uid,
+    };
+    patchCachedByPrefix<SchoolExcelFormat[]>('schoolExcelFormats:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':pub') && !savedItem.publishedForTeachers) {
+        return filtered;
+      }
+      return [...filtered, savedItem].sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'id'));
+    });
+
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -1731,6 +2308,10 @@ export async function deleteSchoolExcelFormat(formatId: string): Promise<void> {
   const path = `schoolExcelFormats/${formatId}`;
   try {
     await deleteDoc(doc(db, 'schoolExcelFormats', formatId));
+    trackFirestoreDelete('Ekspor Excel', 'deleteSchoolExcelFormat', 1, path);
+    patchCachedByPrefix<SchoolExcelFormat[]>('schoolExcelFormats:', (prev) =>
+      prev.filter((item) => item.id !== formatId),
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -1738,19 +2319,33 @@ export async function deleteSchoolExcelFormat(formatId: string): Promise<void> {
 
 // ==================== ADMIN MASTER DATA (JURUSAN, MAPEL, KELAS, SISWA) ====================
 
-export async function listMasterMajors(isAdminUser: boolean): Promise<MasterMajor[]> {
+export async function listMasterMajors(
+  isAdminUser: boolean,
+  forceRefresh = false,
+): Promise<MasterMajor[]> {
   const path = 'masterMajors';
-  try {
-    const q = isAdminUser
-      ? query(collection(db, path), limit(100))
-      : query(collection(db, path), where('active', '==', true), limit(100));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterMajor, 'id'>) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  const scope = isAdminUser ? 'all' : 'act';
+  return getOrFetchCached({
+    key: `masterMajors:${scope}`,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Data Induk',
+    operation: 'listMasterMajors',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, path), limit(100))
+          : query(collection(db, path), where('active', '==', true), limit(100));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Data Induk', 'listMasterMajors', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterMajor, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveMasterMajor(
@@ -1776,12 +2371,23 @@ export async function saveMasterMajor(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    const snap = await getDoc(ref);
-    const shouldUpdate = Boolean(input.id) || snap.exists();
-    if (shouldUpdate && snap.exists()) {
-      beforeData = snap.data() as Record<string, unknown>;
+    const cachedExisting = getCachedArrayItem<MasterMajor>('masterMajors:', id);
+    let beforeData: Record<string, unknown> | null = cachedExisting
+      ? ({ ...cachedExisting } as Record<string, unknown>)
+      : null;
+    let docExists = Boolean(cachedExisting);
+    if (!cachedExisting) {
+      trackFirestoreRead('Data Induk', 'checkMasterMajorExists', 1, path);
+      const snap = await getDoc(ref);
+      docExists = snap.exists();
+      if (docExists) {
+        beforeData = snap.data() as Record<string, unknown>;
+      }
+    }
+
+    if (docExists) {
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+      trackFirestoreWrite('Data Induk', 'updateMasterMajor', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -1789,7 +2395,20 @@ export async function saveMasterMajor(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Data Induk', 'createMasterMajor', 1, path);
     }
+
+    const savedItem: MasterMajor = {
+      id,
+      ...payload,
+      createdBy: cachedExisting?.createdBy || uid,
+    };
+    patchCachedByPrefix<MasterMajor[]>('masterMajors:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':act') && savedItem.active === false) return filtered;
+      return [...filtered, savedItem].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -1814,12 +2433,20 @@ export async function deleteMasterMajor(majorId: string, skipAudit = false): Pro
   const path = `masterMajors/${majorId}`;
   const ref = doc(db, 'masterMajors', majorId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<MasterMajor>('masterMajors:', majorId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Data Induk', 'getMasterMajorForDelete', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Data Induk', 'deleteMasterMajor', 1, path);
+    patchCachedByPrefix<MasterMajor[]>('masterMajors:', (prev) =>
+      prev.filter((item) => item.id !== majorId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -1837,19 +2464,33 @@ export async function deleteMasterMajor(majorId: string, skipAudit = false): Pro
   }
 }
 
-export async function listMasterSubjects(isAdminUser: boolean): Promise<MasterSubject[]> {
+export async function listMasterSubjects(
+  isAdminUser: boolean,
+  forceRefresh = false,
+): Promise<MasterSubject[]> {
   const path = 'masterSubjects';
-  try {
-    const q = isAdminUser
-      ? query(collection(db, path), limit(200))
-      : query(collection(db, path), where('active', '==', true), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterSubject, 'id'>) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  const scope = isAdminUser ? 'all' : 'act';
+  return getOrFetchCached({
+    key: `masterSubjects:${scope}`,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Data Induk',
+    operation: 'listMasterSubjects',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, path), limit(200))
+          : query(collection(db, path), where('active', '==', true), limit(200));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Data Induk', 'listMasterSubjects', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterSubject, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveMasterSubject(
@@ -1875,12 +2516,23 @@ export async function saveMasterSubject(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    const snap = await getDoc(ref);
-    const shouldUpdate = Boolean(input.id) || snap.exists();
-    if (shouldUpdate && snap.exists()) {
-      beforeData = snap.data() as Record<string, unknown>;
+    const cachedExisting = getCachedArrayItem<MasterSubject>('masterSubjects:', id);
+    let beforeData: Record<string, unknown> | null = cachedExisting
+      ? ({ ...cachedExisting } as Record<string, unknown>)
+      : null;
+    let docExists = Boolean(cachedExisting);
+    if (!cachedExisting) {
+      trackFirestoreRead('Data Induk', 'checkMasterSubjectExists', 1, path);
+      const snap = await getDoc(ref);
+      docExists = snap.exists();
+      if (docExists) {
+        beforeData = snap.data() as Record<string, unknown>;
+      }
+    }
+
+    if (docExists) {
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+      trackFirestoreWrite('Data Induk', 'updateMasterSubject', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -1888,7 +2540,20 @@ export async function saveMasterSubject(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Data Induk', 'createMasterSubject', 1, path);
     }
+
+    const savedItem: MasterSubject = {
+      id,
+      ...payload,
+      createdBy: cachedExisting?.createdBy || uid,
+    };
+    patchCachedByPrefix<MasterSubject[]>('masterSubjects:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':act') && savedItem.active === false) return filtered;
+      return [...filtered, savedItem].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -1913,12 +2578,20 @@ export async function deleteMasterSubject(subjectId: string, skipAudit = false):
   const path = `masterSubjects/${subjectId}`;
   const ref = doc(db, 'masterSubjects', subjectId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<MasterSubject>('masterSubjects:', subjectId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Data Induk', 'getMasterSubjectForDelete', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Data Induk', 'deleteMasterSubject', 1, path);
+    patchCachedByPrefix<MasterSubject[]>('masterSubjects:', (prev) =>
+      prev.filter((item) => item.id !== subjectId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -1936,24 +2609,43 @@ export async function deleteMasterSubject(subjectId: string, skipAudit = false):
   }
 }
 
-export async function listMasterClasses(isAdminUser: boolean): Promise<MasterClass[]> {
+const MASTER_GRADE_ORDER: Record<GradeLevel, number> = { X: 0, XI: 1, XII: 2, Lainnya: 3 };
+
+function sortMasterClassesList(list: MasterClass[]): MasterClass[] {
+  return [...list].sort(
+    (a, b) =>
+      (MASTER_GRADE_ORDER[a.gradeLevel] ?? 3) - (MASTER_GRADE_ORDER[b.gradeLevel] ?? 3) ||
+      a.name.localeCompare(b.name, 'id'),
+  );
+}
+
+export async function listMasterClasses(
+  isAdminUser: boolean,
+  forceRefresh = false,
+): Promise<MasterClass[]> {
   const path = 'masterClasses';
-  try {
-    const q = isAdminUser
-      ? query(collection(db, path), limit(200))
-      : query(collection(db, path), where('active', '==', true), limit(200));
-    const snap = await getDocs(q);
-    const gradeOrder: Record<GradeLevel, number> = { X: 0, XI: 1, XII: 2, Lainnya: 3 };
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterClass, 'id'>) }))
-      .sort(
-        (a, b) =>
-          (gradeOrder[a.gradeLevel] ?? 3) - (gradeOrder[b.gradeLevel] ?? 3) ||
-          a.name.localeCompare(b.name, 'id'),
-      );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  const scope = isAdminUser ? 'all' : 'act';
+  return getOrFetchCached({
+    key: `masterClasses:${scope}`,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Data Induk',
+    operation: 'listMasterClasses',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, path), limit(200))
+          : query(collection(db, path), where('active', '==', true), limit(200));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Data Induk', 'listMasterClasses', snap.size, path);
+        return sortMasterClassesList(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MasterClass, 'id'>) })),
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveMasterClass(
@@ -1989,12 +2681,23 @@ export async function saveMasterClass(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    const snap = await getDoc(ref);
-    const shouldUpdate = Boolean(input.id) || snap.exists();
-    if (shouldUpdate && snap.exists()) {
-      beforeData = snap.data() as Record<string, unknown>;
+    const cachedExisting = getCachedArrayItem<MasterClass>('masterClasses:', id);
+    let beforeData: Record<string, unknown> | null = cachedExisting
+      ? ({ ...cachedExisting } as Record<string, unknown>)
+      : null;
+    let docExists = Boolean(cachedExisting);
+    if (!cachedExisting) {
+      trackFirestoreRead('Data Induk', 'checkMasterClassExists', 1, path);
+      const snap = await getDoc(ref);
+      docExists = snap.exists();
+      if (docExists) {
+        beforeData = snap.data() as Record<string, unknown>;
+      }
+    }
+
+    if (docExists) {
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+      trackFirestoreWrite('Data Induk', 'updateMasterClass', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -2002,7 +2705,20 @@ export async function saveMasterClass(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Data Induk', 'createMasterClass', 1, path);
     }
+
+    const savedItem: MasterClass = {
+      id,
+      ...payload,
+      createdBy: cachedExisting?.createdBy || uid,
+    };
+    patchCachedByPrefix<MasterClass[]>('masterClasses:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':act') && savedItem.active === false) return filtered;
+      return sortMasterClassesList([...filtered, savedItem]);
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -2027,12 +2743,20 @@ export async function deleteMasterClass(classId: string, skipAudit = false): Pro
   const path = `masterClasses/${classId}`;
   const ref = doc(db, 'masterClasses', classId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<MasterClass>('masterClasses:', classId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Data Induk', 'getMasterClassForDelete', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Data Induk', 'deleteMasterClass', 1, path);
+    patchCachedByPrefix<MasterClass[]>('masterClasses:', (prev) =>
+      prev.filter((item) => item.id !== classId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -2050,19 +2774,180 @@ export async function deleteMasterClass(classId: string, skipAudit = false): Pro
   }
 }
 
-export async function listMasterStudents(isAdminUser: boolean): Promise<MasterStudent[]> {
+function sortMasterStudentsList(list: MasterStudent[]): MasterStudent[] {
+  return [...list].sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
+}
+
+export async function listMasterStudents(
+  isAdminUser: boolean,
+  forceRefresh = false,
+): Promise<MasterStudent[]> {
   const path = 'masterStudents';
-  try {
-    const q = isAdminUser
-      ? query(collection(db, path), limit(1000))
-      : query(collection(db, path), where('active', '==', true), limit(1000));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterStudent, 'id'>) }))
-      .sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
+  const scope = isAdminUser ? 'all' : 'act';
+  return getOrFetchCached({
+    key: `masterStudents:${scope}`,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Data Induk',
+    operation: 'listMasterStudents',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, path), limit(1000))
+          : query(collection(db, path), where('active', '==', true), limit(1000));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Data Induk', 'listMasterStudents', snap.size, path);
+        const allList = sortMasterStudentsList(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MasterStudent, 'id'>) })),
+        );
+
+        // Warm per-class caches so subsequent selective queries incur 0 reads
+        const byClass = new Map<string, MasterStudent[]>();
+        allList.forEach((stu) => {
+          const mcId = stu.masterClassId || '';
+          if (!mcId) return;
+          const bucket = byClass.get(mcId) || [];
+          bucket.push(stu);
+          byClass.set(mcId, bucket);
+        });
+        byClass.forEach((rows, mcId) => {
+          setCachedValue(
+            `masterStudentsByClass:${scope}:${mcId}`,
+            rows,
+            CACHE_TTL.MASTER_CATALOG,
+            rows.length,
+          );
+        });
+
+        return allList;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+/**
+ * Selective masterStudents loader: only fetches students belonging to the
+ * requested masterClassIds instead of reading the entire school roster (up to 1,000 docs).
+ * Reuses full masterStudents cache or per-class cache whenever warm.
+ */
+export async function listMasterStudentsByClassIds(
+  masterClassIds: string[],
+  isAdminUser: boolean,
+  forceRefresh = false,
+): Promise<MasterStudent[]> {
+  const uniqueClassIds = Array.from(new Set(masterClassIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueClassIds.length === 0) return [];
+
+  const scope = isAdminUser ? 'all' : 'act';
+
+  // Fast path 1: Full school masterStudents cache is already warm
+  if (!forceRefresh) {
+    const fullCache = getCachedValue<MasterStudent[]>(`masterStudents:${scope}`);
+    if (fullCache.hit) {
+      const targetSet = new Set(uniqueClassIds);
+      return fullCache.value.filter((stu) => targetSet.has(stu.masterClassId));
+    }
   }
+
+  // Fast path 2: Collect per-class cache hits and identify only uncached class IDs
+  const collected: MasterStudent[] = [];
+  const missingClassIds: string[] = [];
+
+  for (const mcId of uniqueClassIds) {
+    if (!forceRefresh) {
+      const perClassHit = getCachedValue<MasterStudent[]>(`masterStudentsByClass:${scope}:${mcId}`);
+      if (perClassHit.hit) {
+        collected.push(...perClassHit.value);
+        continue;
+      }
+    }
+    missingClassIds.push(mcId);
+  }
+
+  if (missingClassIds.length === 0) {
+    return sortMasterStudentsList(collected);
+  }
+
+  const path = 'masterStudents';
+  const sortedMissing = [...missingClassIds].sort();
+  const batchKey = `masterStudentsBatch:${scope}:${sortedMissing.join(',')}`;
+
+  const fetchedMissing = await getOrFetchCached({
+    key: batchKey,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Data Induk',
+    operation: 'listMasterStudentsByClassIds',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const rows: MasterStudent[] = [];
+        // Firestore 'in' operator supports up to 30 values per query
+        for (let i = 0; i < sortedMissing.length; i += 30) {
+          const chunk = sortedMissing.slice(i, i + 30);
+          let snap;
+          try {
+            const q = isAdminUser
+              ? query(collection(db, path), where('masterClassId', 'in', chunk), limit(500))
+              : query(
+                  collection(db, path),
+                  where('masterClassId', 'in', chunk),
+                  where('active', '==', true),
+                  limit(500),
+                );
+            snap = await getDocs(q);
+          } catch (innerErr) {
+            // Fallback without composite index if (masterClassId + active) index isn't provisioned yet
+            const code = (innerErr as { code?: string })?.code || '';
+            if (!isAdminUser && (code === 'failed-precondition' || String(innerErr).includes('index'))) {
+              const fallbackQ = query(
+                collection(db, path),
+                where('masterClassId', 'in', chunk),
+                limit(500),
+              );
+              snap = await getDocs(fallbackQ);
+            } else {
+              throw innerErr;
+            }
+          }
+          trackFirestoreRead('Data Induk', 'listMasterStudentsByClassIds', snap.size, path);
+          snap.docs.forEach((d) => {
+            const item = { id: d.id, ...(d.data() as Omit<MasterStudent, 'id'>) };
+            if (isAdminUser || item.active !== false) {
+              rows.push(item);
+            }
+          });
+        }
+
+        // Populate per-class caches (including empty classes so they won't re-query!)
+        const grouped = new Map<string, MasterStudent[]>();
+        sortedMissing.forEach((mcId) => grouped.set(mcId, []));
+        rows.forEach((stu) => {
+          const list = grouped.get(stu.masterClassId);
+          if (list) list.push(stu);
+        });
+        grouped.forEach((list, mcId) => {
+          const sorted = sortMasterStudentsList(list);
+          setCachedValue(
+            `masterStudentsByClass:${scope}:${mcId}`,
+            sorted,
+            CACHE_TTL.MASTER_CATALOG,
+            Math.max(1, sorted.length),
+          );
+        });
+
+        return rows;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+
+  // Deduplicate by student id and sort
+  const byId = new Map<string, MasterStudent>();
+  [...collected, ...fetchedMissing].forEach((stu) => byId.set(stu.id, stu));
+  return sortMasterStudentsList(Array.from(byId.values()));
 }
 
 export async function saveMasterStudent(
@@ -2072,6 +2957,8 @@ export async function saveMasterStudent(
     gradeLevel: GradeLevel;
     majorId: string;
     majorName: string;
+    nextMajorId?: string;
+    nextMajorName?: string;
     nis: string;
     name: string;
     gender: 'L' | 'P';
@@ -2090,6 +2977,8 @@ export async function saveMasterStudent(
     gradeLevel: input.gradeLevel,
     majorId: (input.majorId || '').trim().slice(0, 128),
     majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+    nextMajorId: (input.nextMajorId || '').trim().slice(0, 128),
+    nextMajorName: (input.nextMajorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
     nis: input.nis.trim().slice(0, FIELD_LIMITS.nisMax),
     name: input.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
     gender: input.gender,
@@ -2098,13 +2987,21 @@ export async function saveMasterStudent(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
+    const cachedBefore = input.id
+      ? getCachedArrayItem<MasterStudent>('masterStudents:', id) ||
+        getCachedArrayItem<MasterStudent>('masterStudentsByClass:', id)
+      : null;
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeData) {
+        trackFirestoreRead('Data Induk', 'getMasterStudentForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+      trackFirestoreWrite('Data Induk', 'updateMasterStudent', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -2112,7 +3009,31 @@ export async function saveMasterStudent(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Data Induk', 'createMasterStudent', 1, path);
     }
+
+    const savedItem: MasterStudent = {
+      id,
+      ...payload,
+      createdBy: cachedBefore?.createdBy || uid,
+    };
+    patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':act') && savedItem.active === false) return filtered;
+      return sortMasterStudentsList([...filtered, savedItem]);
+    });
+    patchCachedByPrefix<MasterStudent[]>('masterStudentsByClass:', (prev, key) => {
+      const parts = key.split(':');
+      const scope = parts[1];
+      const keyMcId = parts.slice(2).join(':');
+      const filtered = prev.filter((item) => item.id !== id);
+      if (keyMcId === savedItem.masterClassId && !(scope === 'act' && savedItem.active === false)) {
+        return sortMasterStudentsList([...filtered, savedItem]);
+      }
+      return filtered;
+    });
+    invalidateCachePrefix('masterStudentsBatch:');
+
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -2140,7 +3061,13 @@ export async function bulkImportMasterStudents(
     majorId: string;
     majorName: string;
   },
-  rows: { nis: string; name: string; gender: 'L' | 'P' }[],
+  rows: {
+    nis: string;
+    name: string;
+    gender: 'L' | 'P';
+    nextMajorId?: string;
+    nextMajorName?: string;
+  }[],
   startOrderIndex: number,
   skipAudit = false,
 ): Promise<void> {
@@ -2149,6 +3076,7 @@ export async function bulkImportMasterStudents(
   try {
     const batch = writeBatch(db);
     const batchItems: DataChangeBatchItem[] = [];
+    const createdItems: MasterStudent[] = [];
     rows.slice(0, 150).forEach((row, idx) => {
       const id = createClientId('mstu');
       const ref = doc(db, 'masterStudents', id);
@@ -2157,6 +3085,8 @@ export async function bulkImportMasterStudents(
         gradeLevel: input.gradeLevel,
         majorId: (input.majorId || '').trim().slice(0, 128),
         majorName: (input.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+        nextMajorId: (row.nextMajorId || '').trim().slice(0, 128),
+        nextMajorName: (row.nextMajorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
         nis: row.nis.trim().slice(0, FIELD_LIMITS.nisMax),
         name: row.name.trim().slice(0, FIELD_LIMITS.studentNameMax),
         gender: row.gender,
@@ -2169,6 +3099,7 @@ export async function bulkImportMasterStudents(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      createdItems.push({ id, ...itemData, createdBy: uid });
       batchItems.push({
         collectionPath: 'masterStudents',
         docId: id,
@@ -2176,7 +3107,20 @@ export async function bulkImportMasterStudents(
         afterData: itemData,
       });
     });
+    if (createdItems.length === 0) return;
     await batch.commit();
+    trackFirestoreWrite('Data Induk', 'bulkImportMasterStudents', createdItems.length, path);
+
+    patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev) =>
+      sortMasterStudentsList([...prev, ...createdItems]),
+    );
+    patchCachedByPrefix<MasterStudent[]>('masterStudentsByClass:', (prev, key) => {
+      const keyMcId = key.split(':').slice(2).join(':');
+      if (keyMcId !== input.masterClassId.trim()) return prev;
+      return sortMasterStudentsList([...prev, ...createdItems]);
+    });
+    invalidateCachePrefix('masterStudentsBatch:');
+
     if (!skipAudit && batchItems.length > 0) {
       await recordDataChange({
         action: 'batch',
@@ -2199,12 +3143,28 @@ export async function deleteMasterStudent(studentId: string, skipAudit = false):
   const path = `masterStudents/${studentId}`;
   const ref = doc(db, 'masterStudents', studentId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore =
+      getCachedArrayItem<MasterStudent>('masterStudents:', studentId) ||
+      getCachedArrayItem<MasterStudent>('masterStudentsByClass:', studentId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Data Induk', 'getMasterStudentForDelete', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Data Induk', 'deleteMasterStudent', 1, path);
+
+    patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev) =>
+      prev.filter((item) => item.id !== studentId),
+    );
+    patchCachedByPrefix<MasterStudent[]>('masterStudentsByClass:', (prev) =>
+      prev.filter((item) => item.id !== studentId),
+    );
+    invalidateCachePrefix('masterStudentsBatch:');
+
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -2224,25 +3184,41 @@ export async function deleteMasterStudent(studentId: string, skipAudit = false):
 
 // ==================== ADMIN STUDENT MERGE RULES (PER KELAS & MAPEL) ====================
 
+function sortMasterMergeRulesList(list: MasterStudentMergeRule[]): MasterStudentMergeRule[] {
+  return [...list].sort(
+    (a, b) =>
+      a.targetMasterClassName.localeCompare(b.targetMasterClassName, 'id') ||
+      a.masterSubjectName.localeCompare(b.masterSubjectName, 'id'),
+  );
+}
+
 export async function listMasterMergeRules(
   isAdminUser: boolean,
+  forceRefresh = false,
 ): Promise<MasterStudentMergeRule[]> {
   const path = 'masterStudentMergeRules';
-  try {
-    const q = isAdminUser
-      ? query(collection(db, path), limit(200))
-      : query(collection(db, path), where('active', '==', true), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<MasterStudentMergeRule, 'id'>) }))
-      .sort(
-        (a, b) =>
-          a.targetMasterClassName.localeCompare(b.targetMasterClassName, 'id') ||
-          a.masterSubjectName.localeCompare(b.masterSubjectName, 'id'),
-      );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
-  }
+  const scope = isAdminUser ? 'all' : 'act';
+  return getOrFetchCached({
+    key: `masterMergeRules:${scope}`,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Data Induk',
+    operation: 'listMasterMergeRules',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, path), limit(200))
+          : query(collection(db, path), where('active', '==', true), limit(200));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Data Induk', 'listMasterMergeRules', snap.size, path);
+        return sortMasterMergeRulesList(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MasterStudentMergeRule, 'id'>) })),
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
 }
 
 export async function saveMasterMergeRule(
@@ -2283,13 +3259,20 @@ export async function saveMasterMergeRule(
   };
 
   try {
-    let beforeData: Record<string, unknown> | null = null;
+    const cachedBefore = input.id
+      ? getCachedArrayItem<MasterStudentMergeRule>('masterMergeRules:', id)
+      : null;
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
     if (input.id) {
-      if (!skipAudit) {
+      if (!skipAudit && !beforeData) {
+        trackFirestoreRead('Data Induk', 'getMasterMergeRuleForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
       await updateDoc(ref, { ...payload, updatedAt: serverTimestamp() });
+      trackFirestoreWrite('Data Induk', 'updateMasterMergeRule', 1, path);
     } else {
       await setDoc(ref, {
         ...payload,
@@ -2297,7 +3280,20 @@ export async function saveMasterMergeRule(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Data Induk', 'createMasterMergeRule', 1, path);
     }
+
+    const savedItem: MasterStudentMergeRule = {
+      id,
+      ...payload,
+      createdBy: cachedBefore?.createdBy || uid,
+    };
+    patchCachedByPrefix<MasterStudentMergeRule[]>('masterMergeRules:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':act') && savedItem.active === false) return filtered;
+      return sortMasterMergeRulesList([...filtered, savedItem]);
+    });
+
     if (!skipAudit) {
       await recordDataChange({
         action: input.id ? 'update' : 'create',
@@ -2322,12 +3318,20 @@ export async function deleteMasterMergeRule(ruleId: string, skipAudit = false): 
   const path = `masterStudentMergeRules/${ruleId}`;
   const ref = doc(db, 'masterStudentMergeRules', ruleId);
   try {
-    let beforeData: Record<string, unknown> | null = null;
-    if (!skipAudit) {
+    const cachedBefore = getCachedArrayItem<MasterStudentMergeRule>('masterMergeRules:', ruleId);
+    let beforeData: Record<string, unknown> | null = cachedBefore
+      ? ({ ...cachedBefore } as Record<string, unknown>)
+      : null;
+    if (!skipAudit && !beforeData) {
+      trackFirestoreRead('Data Induk', 'getMasterMergeRuleForDelete', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
     await deleteDoc(ref);
+    trackFirestoreDelete('Data Induk', 'deleteMasterMergeRule', 1, path);
+    patchCachedByPrefix<MasterStudentMergeRule[]>('masterMergeRules:', (prev) =>
+      prev.filter((item) => item.id !== ruleId),
+    );
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -2347,16 +3351,40 @@ export async function deleteMasterMergeRule(ruleId: string, skipAudit = false): 
 
 // ==================== USER LAST CONTEXT PREFERENCES ====================
 
-export async function getUserLastContext(userId: string): Promise<UserLastContext | null> {
+function areStringMapsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
+export async function getUserLastContext(
+  userId: string,
+  forceRefresh = false,
+): Promise<UserLastContext | null> {
   if (!userId) return null;
   const path = `userPreferences/${userId}`;
-  try {
-    const snap = await getDoc(doc(db, 'userPreferences', userId));
-    if (!snap.exists()) return null;
-    return snap.data() as UserLastContext;
-  } catch {
-    return null;
-  }
+  return getOrFetchCached({
+    key: `userPref:${userId}`,
+    ttlMs: CACHE_TTL.USER_PREF,
+    feature: 'Preferensi',
+    operation: 'getUserLastContext',
+    forceRefresh,
+    estimateDocs: () => 1,
+    fetcher: async () => {
+      try {
+        trackFirestoreRead('Preferensi', 'getUserLastContext', 1, path);
+        const snap = await getDoc(doc(db, 'userPreferences', userId));
+        if (!snap.exists()) return null;
+        return snap.data() as UserLastContext;
+      } catch {
+        return null;
+      }
+    },
+  });
 }
 
 export async function saveUserLastContext(
@@ -2369,6 +3397,7 @@ export async function saveUserLastContext(
   },
 ): Promise<void> {
   if (!userId) return;
+  const path = `userPreferences/${userId}`;
   const ref = doc(db, 'userPreferences', userId);
   const cleanMap: Record<string, string> = {};
   Object.entries(input.subjectByClass || {})
@@ -2386,13 +3415,36 @@ export async function saveUserLastContext(
     clientUpdatedAt: Number(input.clientUpdatedAt) || Date.now(),
   };
 
+  // Skip no-op writes if cached preference already matches the desired context
+  const cacheKey = `userPref:${userId}`;
+  const cached = getCachedValue<UserLastContext | null>(cacheKey);
+  if (
+    cached.hit &&
+    cached.value &&
+    (cached.value.lastClassId || '') === payload.lastClassId &&
+    (cached.value.lastSubjectId || '') === payload.lastSubjectId &&
+    areStringMapsEqual(cached.value.subjectByClass || {}, payload.subjectByClass)
+  ) {
+    trackFirestoreSkippedNoOpWrite('Preferensi', 'saveUserLastContext', 1);
+    return;
+  }
+
   try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
+    let docExists: boolean;
+    if (cached.hit) {
+      docExists = cached.value !== null;
+    } else {
+      trackFirestoreRead('Preferensi', 'checkUserPrefExists', 1, path);
+      const existing = await getDoc(ref);
+      docExists = existing.exists();
+    }
+
+    if (docExists) {
       await updateDoc(ref, {
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Preferensi', 'updateUserLastContext', 1, path);
     } else {
       await setDoc(ref, {
         userId,
@@ -2400,7 +3452,10 @@ export async function saveUserLastContext(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Preferensi', 'createUserLastContext', 1, path);
     }
+
+    setCachedValue<UserLastContext>(cacheKey, { userId, ...payload }, CACHE_TTL.USER_PREF, 1);
   } catch {
     // Best-effort cloud sync alongside localStorage
   }
@@ -2830,7 +3885,31 @@ export async function syncMasterClassDependents(params: {
     });
     if (chunkWrites > 0) {
       await batch.commit();
+      trackFirestoreWrite('Data Induk', 'syncMasterClassStudents', chunkWrites, 'masterStudents');
     }
+  }
+
+  if (updatedStudents > 0) {
+    const cleanMajorId = (majorId || '').trim().slice(0, 128);
+    const cleanMajorName = (majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax);
+    patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev) =>
+      prev.map((stu) =>
+        stu.masterClassId === masterClassId
+          ? { ...stu, gradeLevel, majorId: cleanMajorId, majorName: cleanMajorName }
+          : stu,
+      ),
+    );
+    patchCachedByPrefix<MasterStudent[]>('masterStudentsByClass:', (prev, key) => {
+      const keyMcId = key.split(':').slice(2).join(':');
+      if (keyMcId !== masterClassId) return prev;
+      return prev.map((stu) => ({
+        ...stu,
+        gradeLevel,
+        majorId: cleanMajorId,
+        majorName: cleanMajorName,
+      }));
+    });
+    invalidateCachePrefix('masterStudentsBatch:');
   }
 
   const allWorkspaceClasses = await listClasses(null, isAdminUser);
@@ -2864,27 +3943,128 @@ export async function syncMasterClassDependents(params: {
     });
     if (chunkWrites > 0) {
       await batch.commit();
+      trackFirestoreWrite('Kelas & Mapel', 'syncMasterClassWorkspaceClasses', chunkWrites, 'classes');
     }
+  }
+
+  if (updatedClasses > 0) {
+    invalidateCachePrefix('classes:');
   }
 
   return { updatedStudents, updatedClasses };
 }
 
+export async function saveOtoStudentTracks(params: {
+  updates: {
+    student: MasterStudent;
+    nextMajorId: string;
+    nextMajorName: string;
+  }[];
+}): Promise<{ updatedCount: number }> {
+  requireUid();
+  const { updates } = params;
+  const changed = updates.filter((item) => {
+    const nextId = item.nextMajorId.trim().slice(0, 128);
+    const nextName = item.nextMajorName.trim().slice(0, FIELD_LIMITS.majorNameMax);
+    return (
+      (item.student.nextMajorId || '').trim() !== nextId ||
+      (item.student.nextMajorName || '').trim() !== nextName
+    );
+  });
+
+  if (changed.length === 0) {
+    return { updatedCount: 0 };
+  }
+
+  const batchItems: DataChangeBatchItem[] = [];
+  for (let i = 0; i < changed.length; i += 400) {
+    const chunk = changed.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach(({ student, nextMajorId, nextMajorName }) => {
+      const cleanId = nextMajorId.trim().slice(0, 128);
+      const cleanName = nextMajorName.trim().slice(0, FIELD_LIMITS.majorNameMax);
+      const beforeData: Record<string, unknown> = {
+        nextMajorId: student.nextMajorId || '',
+        nextMajorName: student.nextMajorName || '',
+      };
+      const afterData: Record<string, unknown> = {
+        nextMajorId: cleanId,
+        nextMajorName: cleanName,
+      };
+      batch.update(doc(db, 'masterStudents', student.id), {
+        ...afterData,
+        updatedAt: serverTimestamp(),
+      });
+      batchItems.push({
+        collectionPath: 'masterStudents',
+        docId: student.id,
+        beforeData,
+        afterData,
+      });
+    });
+    await batch.commit();
+    trackFirestoreWrite('Data Induk', 'saveOtoStudentTracks', chunk.length, 'masterStudents');
+  }
+
+  const trackPatchById = new Map(
+    changed.map((c) => [
+      c.student.id,
+      {
+        nextMajorId: c.nextMajorId.trim().slice(0, 128),
+        nextMajorName: c.nextMajorName.trim().slice(0, FIELD_LIMITS.majorNameMax),
+      },
+    ]),
+  );
+  patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev) =>
+    prev.map((stu) => {
+      const p = trackPatchById.get(stu.id);
+      return p ? { ...stu, ...p } : stu;
+    }),
+  );
+  patchCachedByPrefix<MasterStudent[]>('masterStudentsByClass:', (prev) =>
+    prev.map((stu) => {
+      const p = trackPatchById.get(stu.id);
+      return p ? { ...stu, ...p } : stu;
+    }),
+  );
+  invalidateCachePrefix('masterStudentsBatch:');
+
+  const LOG_CHUNK = 240;
+  const totalParts = Math.ceil(batchItems.length / LOG_CHUNK);
+  for (let i = 0; i < batchItems.length; i += LOG_CHUNK) {
+    const slice = batchItems.slice(i, i + LOG_CHUNK);
+    const partLabel =
+      totalParts > 1 ? ` (Bagian ${Math.floor(i / LOG_CHUNK) + 1}/${totalParts})` : '';
+    await recordDataChange({
+      action: 'batch',
+      entityType: 'masterStudent',
+      entityLabel: `Penjurusan Kelas X OTO${partLabel}`,
+      summary: `Mengatur jurusan lanjutan (TKR/TAB) untuk ${changed.length} siswa Kelas X OTO${partLabel}`,
+      targetCollectionPath: 'masterStudents',
+      targetDocId: '',
+      beforeData: null,
+      afterData: null,
+      batchItems: slice,
+    });
+  }
+
+  return { updatedCount: changed.length };
+}
+
 export async function promoteMasterStudents(params: {
   masterClasses: MasterClass[];
+  masterMajors: MasterMajor[];
   masterStudents: MasterStudent[];
-  mappings: StudentPromotionMapping[];
 }): Promise<{ movedCount: number; graduatedCount: number }> {
   requireUid();
-  const { masterClasses, masterStudents, mappings } = params;
+  const { masterClasses, masterMajors, masterStudents } = params;
+  const activeMasterClasses = masterClasses.filter((mc) => mc.active !== false);
   const classMap = new Map<string, MasterClass>();
-  masterClasses.forEach((mc) => classMap.set(mc.id, mc));
+  activeMasterClasses.forEach((mc) => classMap.set(mc.id, mc));
 
-  const mappingBySource = new Map<string, StudentPromotionMapping>();
-  mappings.forEach((m) => {
-    if (m.action !== 'keep') {
-      mappingBySource.set(m.sourceMasterClassId, m);
-    }
+  const majorMap: Record<string, MasterMajor> = {};
+  masterMajors.forEach((mm) => {
+    majorMap[mm.id] = mm;
   });
 
   const activeStudents = masterStudents.filter((s) => s.active !== false);
@@ -2896,26 +4076,32 @@ export async function promoteMasterStudents(params: {
       gradeLevel?: GradeLevel;
       majorId?: string;
       majorName?: string;
+      nextMajorId?: string;
+      nextMajorName?: string;
       active?: boolean;
     };
   }[] = [];
 
   let movedCount = 0;
   let graduatedCount = 0;
+  const unassignedOtoNames: string[] = [];
+  const missingTargetLabels = new Set<string>();
 
   activeStudents.forEach((stu) => {
-    const mapRule = mappingBySource.get(stu.masterClassId);
-    if (!mapRule) return;
+    const srcCls = classMap.get(stu.masterClassId);
+    if (!srcCls) return;
 
     const beforeData: Record<string, unknown> = {
       masterClassId: stu.masterClassId,
       gradeLevel: stu.gradeLevel,
       majorId: stu.majorId || '',
       majorName: stu.majorName || '',
+      nextMajorId: stu.nextMajorId || '',
+      nextMajorName: stu.nextMajorName || '',
       active: stu.active !== false,
     };
 
-    if (mapRule.action === 'graduate') {
+    if (srcCls.gradeLevel === 'XII') {
       const patch = { active: false };
       updateJobs.push({ id: stu.id, patch });
       batchItems.push({
@@ -2925,14 +4111,55 @@ export async function promoteMasterStudents(params: {
         afterData: { ...beforeData, ...patch },
       });
       graduatedCount += 1;
-    } else if (mapRule.action === 'move' && mapRule.targetMasterClassId) {
-      const targetCls = classMap.get(mapRule.targetMasterClassId);
-      if (!targetCls || targetCls.id === stu.masterClassId) return;
+      return;
+    }
+
+    if (isGradeXOtoClass(srcCls, majorMap)) {
+      const track = getStudentOtoTrack(stu, majorMap);
+      if (!track) {
+        unassignedOtoNames.push(stu.name);
+        return;
+      }
+      const targetCls = findOtoGradeXITargetClass(track, activeMasterClasses, majorMap);
+      if (!targetCls) {
+        missingTargetLabels.add(`XI ${track}`);
+        return;
+      }
       const patch = {
         masterClassId: targetCls.id,
         gradeLevel: targetCls.gradeLevel,
         majorId: (targetCls.majorId || '').trim().slice(0, 128),
         majorName: (targetCls.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+        nextMajorId: '',
+        nextMajorName: '',
+      };
+      updateJobs.push({ id: stu.id, patch });
+      batchItems.push({
+        collectionPath: 'masterStudents',
+        docId: stu.id,
+        beforeData,
+        afterData: { ...beforeData, ...patch },
+      });
+      movedCount += 1;
+      return;
+    }
+
+    if (srcCls.gradeLevel === 'X' || srcCls.gradeLevel === 'XI') {
+      const targetCls = findSameMajorNextGradeClass(srcCls, activeMasterClasses, majorMap);
+      if (!targetCls) {
+        const nextGrade = srcCls.gradeLevel === 'X' ? 'XI' : 'XII';
+        missingTargetLabels.add(
+          `${nextGrade}${srcCls.majorName ? ` ${srcCls.majorName}` : ''}`,
+        );
+        return;
+      }
+      const patch = {
+        masterClassId: targetCls.id,
+        gradeLevel: targetCls.gradeLevel,
+        majorId: (targetCls.majorId || '').trim().slice(0, 128),
+        majorName: (targetCls.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+        nextMajorId: '',
+        nextMajorName: '',
       };
       updateJobs.push({ id: stu.id, patch });
       batchItems.push({
@@ -2945,8 +4172,20 @@ export async function promoteMasterStudents(params: {
     }
   });
 
+  if (unassignedOtoNames.length > 0) {
+    throw new Error(
+      `Masih ada ${unassignedOtoNames.length} siswa Kelas X OTO yang belum diatur jurusan lanjutannya (TKR/TAB). Atur terlebih dahulu sebelum menjalankan kenaikan kelas.`,
+    );
+  }
+
+  if (missingTargetLabels.size > 0) {
+    throw new Error(
+      `Kelas tujuan tingkat berikutnya belum tersedia: ${Array.from(missingTargetLabels).join(', ')}. Buat kelas tersebut terlebih dahulu di tab Kelas.`,
+    );
+  }
+
   if (updateJobs.length === 0) {
-    throw new Error('Tidak ada siswa aktif pada kelas yang dipilih untuk dipindahkan atau diluluskan.');
+    throw new Error('Tidak ada siswa aktif pada jenjang X–XII yang dapat diproses kenaikan kelas.');
   }
 
   for (let i = 0; i < updateJobs.length; i += 400) {
@@ -2959,18 +4198,33 @@ export async function promoteMasterStudents(params: {
       });
     });
     await batch.commit();
+    trackFirestoreWrite('Data Induk', 'promoteMasterStudents', chunk.length, 'masterStudents');
   }
+
+  const promoPatchById = new Map(updateJobs.map((j) => [j.id, j.patch]));
+  patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev, key) => {
+    const next = prev
+      .map((stu) => {
+        const p = promoPatchById.get(stu.id);
+        return p ? { ...stu, ...p } : stu;
+      })
+      .filter((stu) => !(key.endsWith(':act') && stu.active === false));
+    return sortMasterStudentsList(next);
+  });
+  invalidateCachePrefix('masterStudentsByClass:');
+  invalidateCachePrefix('masterStudentsBatch:');
 
   const LOG_CHUNK = 240;
   const totalParts = Math.ceil(batchItems.length / LOG_CHUNK);
   for (let i = 0; i < batchItems.length; i += LOG_CHUNK) {
     const slice = batchItems.slice(i, i + LOG_CHUNK);
-    const partLabel = totalParts > 1 ? ` (Bagian ${Math.floor(i / LOG_CHUNK) + 1}/${totalParts})` : '';
+    const partLabel =
+      totalParts > 1 ? ` (Bagian ${Math.floor(i / LOG_CHUNK) + 1}/${totalParts})` : '';
     await recordDataChange({
       action: 'batch',
       entityType: 'studentPromotion',
       entityLabel: `Kenaikan Kelas${partLabel}`,
-      summary: `Memindahkan ${movedCount} siswa naik kelas dan meluluskan/mengarsipkan ${graduatedCount} siswa tingkat akhir${partLabel}`,
+      summary: `Menaikkan ${movedCount} siswa 1 tingkat sesuai jurusannya dan meluluskan/mengarsipkan ${graduatedCount} siswa kelas XII${partLabel}`,
       targetCollectionPath: 'masterStudents',
       targetDocId: '',
       beforeData: null,
@@ -2980,6 +4234,145 @@ export async function promoteMasterStudents(params: {
   }
 
   return { movedCount, graduatedCount };
+}
+
+export async function transferMasterStudentsMajor(params: {
+  studentIds: string[];
+  targetMasterClass: MasterClass;
+  masterStudents: MasterStudent[];
+  masterClasses: MasterClass[];
+  masterMajors: MasterMajor[];
+  nextMajorId?: string;
+  nextMajorName?: string;
+}): Promise<{ transferredCount: number }> {
+  requireUid();
+  const {
+    studentIds,
+    targetMasterClass,
+    masterStudents,
+    masterClasses,
+    masterMajors,
+    nextMajorId = '',
+    nextMajorName = '',
+  } = params;
+
+  const selectedSet = new Set(studentIds);
+  const classMap = new Map<string, MasterClass>();
+  masterClasses.forEach((mc) => classMap.set(mc.id, mc));
+
+  const majorMap: Record<string, MasterMajor> = {};
+  masterMajors.forEach((mm) => {
+    majorMap[mm.id] = mm;
+  });
+
+  const targetIsXOto = isGradeXOtoClass(targetMasterClass, majorMap);
+  const cleanNextMajorId = targetIsXOto ? nextMajorId.trim().slice(0, 128) : '';
+  const cleanNextMajorName = targetIsXOto
+    ? nextMajorName.trim().slice(0, FIELD_LIMITS.majorNameMax)
+    : '';
+
+  const targets = masterStudents.filter(
+    (s) =>
+      s.active !== false &&
+      selectedSet.has(s.id) &&
+      s.masterClassId !== targetMasterClass.id,
+  );
+
+  if (targets.length === 0) {
+    throw new Error('Pilih minimal satu siswa aktif yang akan dipindahkan ke jurusan tujuan.');
+  }
+
+  for (const stu of targets) {
+    if (
+      stu.gradeLevel !== 'Lainnya' &&
+      targetMasterClass.gradeLevel !== 'Lainnya' &&
+      stu.gradeLevel !== targetMasterClass.gradeLevel
+    ) {
+      throw new Error(
+        `Siswa ${stu.name} berada di tingkat ${stu.gradeLevel}. Pindah jurusan hanya dilakukan pada tingkat yang sama.`,
+      );
+    }
+  }
+
+  const existingInTargetCount = masterStudents.filter(
+    (s) => s.active !== false && s.masterClassId === targetMasterClass.id,
+  ).length;
+
+  const batchItems: DataChangeBatchItem[] = [];
+  const sourceClassNames = new Set<string>();
+
+  for (let i = 0; i < targets.length; i += 400) {
+    const chunk = targets.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((stu, idx) => {
+      const srcCls = classMap.get(stu.masterClassId);
+      if (srcCls?.name) sourceClassNames.add(srcCls.name);
+
+      const beforeData: Record<string, unknown> = {
+        masterClassId: stu.masterClassId,
+        gradeLevel: stu.gradeLevel,
+        majorId: stu.majorId || '',
+        majorName: stu.majorName || '',
+        nextMajorId: stu.nextMajorId || '',
+        nextMajorName: stu.nextMajorName || '',
+        orderIndex: stu.orderIndex,
+      };
+      const patch = {
+        masterClassId: targetMasterClass.id,
+        gradeLevel: targetMasterClass.gradeLevel,
+        majorId: (targetMasterClass.majorId || '').trim().slice(0, 128),
+        majorName: (targetMasterClass.majorName || '').trim().slice(0, FIELD_LIMITS.majorNameMax),
+        nextMajorId: cleanNextMajorId,
+        nextMajorName: cleanNextMajorName,
+        orderIndex: existingInTargetCount + i + idx + 1,
+      };
+      batch.update(doc(db, 'masterStudents', stu.id), {
+        ...patch,
+        updatedAt: serverTimestamp(),
+      });
+      batchItems.push({
+        collectionPath: 'masterStudents',
+        docId: stu.id,
+        beforeData,
+        afterData: patch,
+      });
+    });
+    await batch.commit();
+    trackFirestoreWrite('Data Induk', 'transferMasterStudentsMajor', chunk.length, 'masterStudents');
+  }
+
+  const transferPatchById = new Map(
+    batchItems.map((item) => [item.docId, item.afterData as Partial<MasterStudent>]),
+  );
+  patchCachedByPrefix<MasterStudent[]>('masterStudents:', (prev) =>
+    sortMasterStudentsList(
+      prev.map((stu) => {
+        const p = transferPatchById.get(stu.id);
+        return p ? { ...stu, ...p } : stu;
+      }),
+    ),
+  );
+  invalidateCachePrefix('masterStudentsByClass:');
+  invalidateCachePrefix('masterStudentsBatch:');
+
+  const fromLabel = Array.from(sourceClassNames).join(', ') || 'kelas asal';
+  const studentPreview =
+    targets.length === 1 ? targets[0].name : `${targets.length} siswa`;
+  await recordDataChange({
+    action: 'batch',
+    entityType: 'studentMajorTransfer',
+    entityLabel: `Pindah Jurusan (${studentPreview})`,
+    summary: `Memindahkan ${studentPreview} dari ${fromLabel} ke ${targetMasterClass.name}${
+      targetIsXOto && cleanNextMajorName ? ` (Pilihan ${cleanNextMajorName})` : ''
+    }`,
+    targetCollectionPath: 'masterStudents',
+    targetDocId: '',
+    beforeData: null,
+    afterData: null,
+    batchItems,
+  });
+
+  return { transferredCount: targets.length };
 }
 
 function splitCollectionPathAndDocRef(collectionPath: string, docId: string) {
@@ -3031,6 +4424,10 @@ export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
         }
       });
       await batch.commit();
+      const delCount = chunk.filter((item) => !item.beforeData).length;
+      const updCount = chunk.length - delCount;
+      if (delCount > 0) trackFirestoreDelete('Riwayat', 'undoBatchDelete', delCount, log.targetCollectionPath);
+      if (updCount > 0) trackFirestoreWrite('Riwayat', 'undoBatchUpdate', updCount, log.targetCollectionPath);
     }
   } else if (log.action === 'create') {
     if (!log.targetCollectionPath || !log.targetDocId) {
@@ -3038,6 +4435,7 @@ export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
     }
     const ref = splitCollectionPathAndDocRef(log.targetCollectionPath, log.targetDocId);
     await deleteDoc(ref);
+    trackFirestoreDelete('Riwayat', 'undoCreateDelete', 1, `${log.targetCollectionPath}/${log.targetDocId}`);
   } else if (log.action === 'update') {
     if (!log.targetCollectionPath || !log.targetDocId || !log.beforeData) {
       throw new Error('Data sebelumnya tidak tersedia untuk di-undo.');
@@ -3056,6 +4454,7 @@ export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
       ...cleanPatch,
       updatedAt: serverTimestamp(),
     });
+    trackFirestoreWrite('Riwayat', 'undoUpdateRestore', 1, `${log.targetCollectionPath}/${log.targetDocId}`);
   } else if (log.action === 'delete') {
     if (!log.targetCollectionPath || !log.targetDocId || !log.beforeData) {
       throw new Error('Snapshot data yang dihapus tidak tersedia untuk dipulihkan.');
@@ -3076,6 +4475,7 @@ export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
     restorePayload.createdAt = serverTimestamp();
     restorePayload.updatedAt = serverTimestamp();
     await setDoc(ref, restorePayload);
+    trackFirestoreWrite('Riwayat', 'undoDeleteRestore', 1, `${log.targetCollectionPath}/${log.targetDocId}`);
   }
 
   await updateDoc(doc(db, 'changeLogs', log.id), {
@@ -3083,6 +4483,40 @@ export async function undoDataChangeLog(log: DataChangeLog): Promise<void> {
     undoneBy: uid,
     undoneAt: serverTimestamp(),
   });
+  trackFirestoreWrite('Riwayat', 'markChangeLogUndone', 1, `changeLogs/${log.id}`);
+
+  // Invalidate affected domain caches so restored state is immediately consistent
+  invalidateCachePrefix('changeLogs:');
+  const p = log.targetCollectionPath || '';
+  if (p.includes('masterStudents')) {
+    invalidateCachePrefix('masterStudents:');
+    invalidateCachePrefix('masterStudentsByClass:');
+    invalidateCachePrefix('masterStudentsBatch:');
+  } else if (p.includes('masterClasses')) {
+    invalidateCachePrefix('masterClasses:');
+  } else if (p.includes('masterSubjects')) {
+    invalidateCachePrefix('masterSubjects:');
+  } else if (p.includes('masterMajors')) {
+    invalidateCachePrefix('masterMajors:');
+  } else if (p.includes('masterStudentMergeRules')) {
+    invalidateCachePrefix('masterMergeRules:');
+  } else if (p.includes('/studentGrades')) {
+    invalidateCachePrefix('studentGrades:');
+  } else if (p.includes('/attendanceSessions')) {
+    invalidateCachePrefix('attendanceSessions:');
+  } else if (p.includes('/activities')) {
+    invalidateCachePrefix('activities:');
+  } else if (p.includes('/chapters')) {
+    invalidateCachePrefix('chapters:');
+  } else if (p.includes('/students')) {
+    invalidateCachePrefix('students:');
+  } else if (p.includes('/subjects')) {
+    invalidateCachePrefix('subjects:');
+  } else if (p === 'classes') {
+    invalidateCachePrefix('classes:');
+  } else if (p.includes('staffAccounts')) {
+    invalidateCachePrefix('staffAccounts:');
+  }
 }
 
 export interface ClassCreatorInfo {
@@ -3091,106 +4525,128 @@ export interface ClassCreatorInfo {
   role?: StaffRole;
 }
 
+/**
+ * Optimized creator UID -> display name map:
+ * - Caches result for 10 minutes.
+ * - Reuses cached staffAccounts + small admins query (limit 30).
+ * - Eliminates the old 200-doc changeLogs & 200-doc loginLogs scans!
+ * - Only performs small fallback lookups (loginLogs limit 25 + max 5 cached subject lists)
+ *   if specific class creator UIDs are still unresolved.
+ */
 export async function listCreatorDisplayMap(
   classList?: SchoolClass[],
+  forceRefresh = false,
 ): Promise<Record<string, ClassCreatorInfo>> {
-  const uidMap: Record<string, ClassCreatorInfo> = {};
-  const emailToStaff: Record<string, { displayName: string; role: StaffRole }> = {};
+  const uniqueCreatorUids = Array.from(
+    new Set((classList || []).map((c) => (c.createdBy || '').trim()).filter(Boolean)),
+  ).sort();
+  const cacheKey = `creatorDisplayMap:${uniqueCreatorUids.join(',') || 'base'}`;
 
-  const [staffRes, adminsRes, loginRes, changeRes] = await Promise.allSettled([
-    getDocs(query(collection(db, 'staffAccounts'), limit(100))),
-    getDocs(query(collection(db, 'admins'), limit(50))),
-    getDocs(query(collection(db, 'loginLogs'), limit(200))),
-    getDocs(query(collection(db, 'changeLogs'), limit(200))),
-  ]);
+  return getOrFetchCached({
+    key: cacheKey,
+    ttlMs: CACHE_TTL.CREATOR_MAP,
+    feature: 'Kelas & Mapel',
+    operation: 'listCreatorDisplayMap',
+    forceRefresh,
+    fetcher: async () => {
+      const uidMap: Record<string, ClassCreatorInfo> = {};
+      const emailToStaff: Record<string, { displayName: string; role: StaffRole }> = {};
 
-  if (staffRes.status === 'fulfilled') {
-    staffRes.value.docs.forEach((d) => {
-      const data = d.data() as Partial<StaffAccount>;
-      const emailKey = (data.email || d.id || '').trim().toLowerCase();
-      if (emailKey && data.displayName) {
-        emailToStaff[emailKey] = {
-          displayName: data.displayName,
-          role: (data.role as StaffRole) || 'guru',
-        };
-      }
-    });
-  }
+      const [staffRes, adminsRes] = await Promise.allSettled([
+        listStaffAccounts(forceRefresh),
+        getDocs(query(collection(db, 'admins'), limit(30))),
+      ]);
 
-  const registerUid = (uid: string, name?: string, email?: string, role?: StaffRole) => {
-    const cleanUid = (uid || '').trim();
-    if (!cleanUid) return;
-    const emailNorm = (email || '').trim().toLowerCase();
-    const staffInfo = emailNorm ? emailToStaff[emailNorm] : undefined;
-    const resolvedName = (staffInfo?.displayName || name || emailNorm || '').trim();
-    const resolvedRole = staffInfo?.role || role;
-    if (!uidMap[cleanUid] && (resolvedName || emailNorm)) {
-      uidMap[cleanUid] = {
-        name: resolvedName || emailNorm,
-        email: emailNorm || undefined,
-        role: resolvedRole,
-      };
-    } else if (uidMap[cleanUid] && staffInfo && uidMap[cleanUid].name !== staffInfo.displayName) {
-      uidMap[cleanUid] = {
-        name: staffInfo.displayName,
-        email: emailNorm || uidMap[cleanUid].email,
-        role: staffInfo.role,
-      };
-    }
-  };
-
-  if (adminsRes.status === 'fulfilled') {
-    adminsRes.value.docs.forEach((d) => {
-      const data = d.data() as { displayName?: string; email?: string };
-      registerUid(d.id, data.displayName, data.email, 'admin');
-    });
-  }
-
-  if (loginRes.status === 'fulfilled') {
-    loginRes.value.docs.forEach((d) => {
-      const data = d.data() as Partial<UserLoginLog>;
-      registerUid(data.userId || '', data.displayName, data.email, data.role);
-    });
-  }
-
-  if (changeRes.status === 'fulfilled') {
-    changeRes.value.docs.forEach((d) => {
-      const data = d.data() as Partial<DataChangeLog>;
-      registerUid(data.actorUid || '', data.actorName, data.actorEmail, data.actorRole);
-    });
-  }
-
-  if (classList && classList.length > 0) {
-    const missingClasses = classList
-      .filter((c) => c.createdBy && !uidMap[c.createdBy])
-      .slice(0, 15);
-    if (missingClasses.length > 0) {
-      await Promise.allSettled(
-        missingClasses.map(async (cls) => {
-          const subSnap = await getDocs(
-            query(collection(db, 'classes', cls.id, 'subjects'), limit(20)),
-          );
-          const creatorSub =
-            subSnap.docs
-              .map((d) => d.data() as Partial<Subject>)
-              .find((s) => s.createdBy === cls.createdBy && (s.teacherName || s.teacherEmail)) ||
-            subSnap.docs
-              .map((d) => d.data() as Partial<Subject>)
-              .find((s) => s.teacherName || s.teacherEmail);
-          if (creatorSub) {
-            registerUid(cls.createdBy, creatorSub.teacherName, creatorSub.teacherEmail);
+      if (staffRes.status === 'fulfilled') {
+        staffRes.value.forEach((acc) => {
+          const emailKey = (acc.email || acc.id || '').trim().toLowerCase();
+          if (emailKey && acc.displayName) {
+            emailToStaff[emailKey] = {
+              displayName: acc.displayName,
+              role: (acc.role as StaffRole) || 'guru',
+            };
           }
-        }),
-      );
-    }
-  }
+        });
+      }
 
-  return uidMap;
+      const registerUid = (uid: string, name?: string, email?: string, role?: StaffRole) => {
+        const cleanUid = (uid || '').trim();
+        if (!cleanUid) return;
+        const emailNorm = (email || '').trim().toLowerCase();
+        const staffInfo = emailNorm ? emailToStaff[emailNorm] : undefined;
+        const resolvedName = (staffInfo?.displayName || name || emailNorm || '').trim();
+        const resolvedRole = staffInfo?.role || role;
+        if (!uidMap[cleanUid] && (resolvedName || emailNorm)) {
+          uidMap[cleanUid] = {
+            name: resolvedName || emailNorm,
+            email: emailNorm || undefined,
+            role: resolvedRole,
+          };
+        } else if (uidMap[cleanUid] && staffInfo && uidMap[cleanUid].name !== staffInfo.displayName) {
+          uidMap[cleanUid] = {
+            name: staffInfo.displayName,
+            email: emailNorm || uidMap[cleanUid].email,
+            role: staffInfo.role,
+          };
+        }
+      };
+
+      if (adminsRes.status === 'fulfilled') {
+        trackFirestoreRead('Kelas & Mapel', 'listAdminsForCreatorMap', adminsRes.value.size, 'admins');
+        adminsRes.value.docs.forEach((d) => {
+          const data = d.data() as { displayName?: string; email?: string };
+          registerUid(d.id, data.displayName, data.email, 'admin');
+        });
+      }
+
+      // Only query a compact slice of recent loginLogs if there are unresolved class creator UIDs
+      const hasUnresolvedUids = uniqueCreatorUids.some((uid) => !uidMap[uid]);
+      if (hasUnresolvedUids || uniqueCreatorUids.length === 0) {
+        try {
+          const recentLogins = await listLoginLogs(true, 25, forceRefresh);
+          recentLogins.forEach((log) => {
+            registerUid(log.userId || '', log.displayName, log.email, log.role);
+          });
+        } catch {
+          // Ignore if non-admin lacks loginLogs access
+        }
+      }
+
+      // Final tiny fallback: inspect cached subjects for at most 5 still-missing unique creators
+      if (classList && classList.length > 0) {
+        const seenMissingCreators = new Set<string>();
+        const missingClasses: SchoolClass[] = [];
+        for (const cls of classList) {
+          if (cls.createdBy && !uidMap[cls.createdBy] && !seenMissingCreators.has(cls.createdBy)) {
+            seenMissingCreators.add(cls.createdBy);
+            missingClasses.push(cls);
+            if (missingClasses.length >= 5) break;
+          }
+        }
+        if (missingClasses.length > 0) {
+          await Promise.allSettled(
+            missingClasses.map(async (cls) => {
+              const subs = await listSubjects(cls.id, true);
+              const creatorSub =
+                subs.find((s) => s.createdBy === cls.createdBy && (s.teacherName || s.teacherEmail)) ||
+                subs.find((s) => s.teacherName || s.teacherEmail);
+              if (creatorSub) {
+                registerUid(cls.createdBy, creatorSub.teacherName, creatorSub.teacherEmail);
+              }
+            }),
+          );
+        }
+      }
+
+      return uidMap;
+    },
+  });
 }
 
 export async function listAllClassesSubjectsMap(
   classIds: string[],
   isAdminUser = true,
+  forceRefresh = false,
 ): Promise<Record<string, Subject[]>> {
   const result: Record<string, Subject[]> = {};
   const uniqueIds = Array.from(new Set(classIds.filter(Boolean)));
@@ -3199,7 +4655,7 @@ export async function listAllClassesSubjectsMap(
     const settled = await Promise.allSettled(
       chunk.map(async (clsId) => ({
         clsId,
-        subs: await listSubjects(clsId, isAdminUser),
+        subs: await listSubjects(clsId, isAdminUser, forceRefresh),
       })),
     );
     settled.forEach((res) => {
@@ -3279,46 +4735,71 @@ function toSharedGrades(
 
 export async function getSharedAcademicLink(
   shortId: string,
+  forceRefresh = false,
 ): Promise<SharedAcademicLink | null> {
   const normalized = shortId.trim().toLowerCase();
   if (!SHORT_SHARE_ID_REGEX.test(normalized)) return null;
   const path = `sharedAcademicLinks/${normalized}`;
-  try {
-    const snap = await getDoc(doc(db, 'sharedAcademicLinks', normalized));
-    if (!snap.exists()) return null;
-    return snap.data() as SharedAcademicLink;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
-  }
+  return getOrFetchCached({
+    key: `sharedLink:${normalized}`,
+    ttlMs: CACHE_TTL.SHARED_LINK,
+    feature: 'Berbagi Laporan',
+    operation: 'getSharedAcademicLink',
+    forceRefresh,
+    estimateDocs: () => 1,
+    fetcher: async () => {
+      try {
+        trackFirestoreRead('Berbagi Laporan', 'getSharedAcademicLink', 1, path);
+        const snap = await getDoc(doc(db, 'sharedAcademicLinks', normalized));
+        if (!snap.exists()) return null;
+        return snap.data() as SharedAcademicLink;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+  });
 }
 
 export async function getPublicSharedAcademicLink(
   shortId: string,
+  forceRefresh = false,
 ): Promise<{ status: 'ok'; data: SharedAcademicLink } | { status: 'not_found' | 'error'; message?: string }> {
   const normalized = shortId.trim().toLowerCase();
   if (!SHORT_SHARE_ID_REGEX.test(normalized)) {
     return { status: 'not_found' };
   }
-  try {
-    const snap = await getDoc(doc(db, 'sharedAcademicLinks', normalized));
-    if (!snap.exists()) {
-      return { status: 'not_found' };
-    }
-    const data = snap.data() as SharedAcademicLink;
-    if (!data.enabled) {
-      return { status: 'not_found' };
-    }
-    return { status: 'ok', data };
-  } catch (err) {
-    const code = (err as { code?: string })?.code || '';
-    if (code === 'permission-denied' || code === 'not-found') {
-      return { status: 'not_found' };
-    }
-    return {
-      status: 'error',
-      message: err instanceof Error ? err.message : 'Gagal memuat tautan laporan siswa.',
-    };
-  }
+  const path = `sharedAcademicLinks/${normalized}`;
+  return getOrFetchCached({
+    key: `publicSharedLink:${normalized}`,
+    ttlMs: CACHE_TTL.SHARED_LINK,
+    feature: 'Berbagi Laporan',
+    operation: 'getPublicSharedAcademicLink',
+    forceRefresh,
+    estimateDocs: () => 1,
+    fetcher: async () => {
+      try {
+        trackFirestoreRead('Berbagi Laporan', 'getPublicSharedAcademicLink', 1, path);
+        const snap = await getDoc(doc(db, 'sharedAcademicLinks', normalized));
+        if (!snap.exists()) {
+          return { status: 'not_found' as const };
+        }
+        const data = snap.data() as SharedAcademicLink;
+        if (!data.enabled) {
+          return { status: 'not_found' as const };
+        }
+        return { status: 'ok' as const, data };
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'permission-denied' || code === 'not-found') {
+          return { status: 'not_found' as const };
+        }
+        return {
+          status: 'error' as const,
+          message: err instanceof Error ? err.message : 'Gagal memuat tautan laporan siswa.',
+        };
+      }
+    },
+  });
 }
 
 export interface SaveSharedAcademicLinkInput {
@@ -3346,6 +4827,7 @@ export async function saveSharedAcademicLink(
   const shortId = resolveSubjectShortId(input.subject, input.schoolClass);
   const path = `sharedAcademicLinks/${shortId}`;
   const ref = doc(db, 'sharedAcademicLinks', shortId);
+  const cacheKey = `sharedLink:${shortId}`;
 
   const weights: CombinedWeights = input.weights || {
     attendance: 15,
@@ -3440,14 +4922,26 @@ export async function saveSharedAcademicLink(
           combinedSessions: [],
         };
 
-    const existingSnap = await getDoc(ref);
+    const cachedLink = getCachedValue<SharedAcademicLink | null>(cacheKey);
+    let docExists: boolean;
+    let existingOwnerUid = '';
+    if (cachedLink.hit) {
+      docExists = cachedLink.value !== null;
+      existingOwnerUid = String(cachedLink.value?.ownerUid || '');
+    } else {
+      trackFirestoreRead('Berbagi Laporan', 'checkSharedLinkExists', 1, path);
+      const existingSnap = await getDoc(ref);
+      docExists = existingSnap.exists();
+      if (docExists) {
+        existingOwnerUid = String((existingSnap.data() as Partial<SharedAcademicLink>).ownerUid || '');
+      }
+    }
+
     const ownerUid = (
-      existingSnap.exists()
-        ? String((existingSnap.data() as Partial<SharedAcademicLink>).ownerUid || '')
-        : input.subject.createdBy || uid
+      docExists ? existingOwnerUid : input.subject.createdBy || uid
     ).trim() || uid;
 
-    const basePayload = {
+    const basePayload: SharedAcademicLink = {
       shortId,
       classId: input.schoolClass.id,
       subjectId: input.subject.id,
@@ -3467,7 +4961,7 @@ export async function saveSharedAcademicLink(
       ...combinedPayload,
     };
 
-    if (existingSnap.exists()) {
+    if (docExists) {
       await updateDoc(ref, {
         enabled: basePayload.enabled,
         visibility: basePayload.visibility,
@@ -3484,13 +4978,18 @@ export async function saveSharedAcademicLink(
         combinedSessions: basePayload.combinedSessions,
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Berbagi Laporan', 'updateSharedAcademicLink', 1, path);
     } else {
       await setDoc(ref, {
         ...basePayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      trackFirestoreWrite('Berbagi Laporan', 'createSharedAcademicLink', 1, path);
     }
+
+    setCachedValue<SharedAcademicLink>(cacheKey, basePayload, CACHE_TTL.SHARED_LINK, 1);
+    invalidateCacheKey(`publicSharedLink:${shortId}`);
 
     // Backfill shortId onto subject doc if missing
     if (!input.subject.shortId || !SHORT_SHARE_ID_REGEX.test(input.subject.shortId)) {
@@ -3499,6 +4998,15 @@ export async function saveSharedAcademicLink(
           shortId,
           updatedAt: serverTimestamp(),
         });
+        trackFirestoreWrite(
+          'Kelas & Mapel',
+          'backfillSubjectShortId',
+          1,
+          `classes/${input.schoolClass.id}/subjects/${input.subject.id}`,
+        );
+        patchCachedByPrefix<Subject[]>(`subjects:${input.schoolClass.id}:`, (prev) =>
+          prev.map((s) => (s.id === input.subject.id ? { ...s, shortId } : s)),
+        );
       } catch {
         // Non-fatal if teacher lacks update or already synced
       }
@@ -3515,6 +5023,7 @@ export async function syncActiveSharedAcademicLink(
 ): Promise<void> {
   const shortId = resolveSubjectShortId(input.subject, input.schoolClass);
   try {
+    // Hits cache (including negative cache for null/disabled), avoiding extra reads on every save
     const existing = await getSharedAcademicLink(shortId);
     if (!existing || !existing.enabled) return;
     await saveSharedAcademicLink({

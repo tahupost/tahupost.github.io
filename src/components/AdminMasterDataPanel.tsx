@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
+  AlertTriangle,
+  ArrowLeftRight,
+  ArrowRight,
   ArrowUpRight,
   BookOpen,
+  CheckCircle2,
+  Compass,
   Edit3,
   GitMerge,
   Info,
   Layers,
   Plus,
+  Search,
   Trash2,
   Upload,
   UserPlus,
@@ -27,7 +33,9 @@ import {
   saveMasterMergeRule,
   saveMasterStudent,
   saveMasterSubject,
+  saveOtoStudentTracks,
   syncMasterClassDependents,
+  transferMasterStudentsMajor,
 } from '../services/academicService';
 import {
   FIELD_LIMITS,
@@ -37,9 +45,16 @@ import {
   MasterStudent,
   MasterStudentMergeRule,
   MasterSubject,
-  StudentPromotionMapping,
+  OTO_TRACK_CODES,
+  OtoTrackCode,
+  findOtoGradeXITargetClass,
+  findSameMajorNextGradeClass,
   formatAdaptiveStudentName,
+  getStudentOtoTrack,
   isGeneralMajorClass,
+  isGradeXOtoClass,
+  resolveOtoMajorOption,
+  resolveOtoTrackCode,
 } from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import {
@@ -145,6 +160,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
   const [mStuNis, setMStuNis] = useState('');
   const [mStuName, setMStuName] = useState('');
   const [mStuGender, setMStuGender] = useState<'L' | 'P'>('L');
+  const [mStuOtoTrack, setMStuOtoTrack] = useState<OtoTrackCode | ''>('');
   const [savingMStudent, setSavingMStudent] = useState(false);
   const [mBulkOpen, setMBulkOpen] = useState(false);
   const [mBulkClassId, setMBulkClassId] = useState('');
@@ -216,11 +232,28 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     return map;
   }, [masterSubjects]);
 
-  // Class Promotion (Naik Kelas)
+  // Class Promotion (Naik Kelas Ketat 1 Tingkat Jurusan Sama)
   const [promoteModalOpen, setPromoteModalOpen] = useState(false);
-  const [promoteMappings, setPromoteMappings] = useState<StudentPromotionMapping[]>([]);
   const [promotingStudents, setPromotingStudents] = useState(false);
   const [promoteNotice, setPromoteNotice] = useState('');
+
+  // X OTO Specialization Manager (TKR / TAB untuk Kelas XI)
+  const [otoTrackModalOpen, setOtoTrackModalOpen] = useState(false);
+  const [otoTrackDraft, setOtoTrackDraft] = useState<Record<string, OtoTrackCode | ''>>({});
+  const [otoTrackSearch, setOtoTrackSearch] = useState('');
+  const [otoTrackFilter, setOtoTrackFilter] = useState<'all' | 'TKR' | 'TAB' | 'unset'>('all');
+  const [savingOtoTracks, setSavingOtoTracks] = useState(false);
+  const [otoTrackNotice, setOtoTrackNotice] = useState('');
+
+  // Separate Major Transfer Menu (Pindah Jurusan Siswa)
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferSourceClassId, setTransferSourceClassId] = useState('');
+  const [transferTargetClassId, setTransferTargetClassId] = useState('');
+  const [transferTargetOtoTrack, setTransferTargetOtoTrack] = useState<OtoTrackCode | ''>('');
+  const [transferSelectedIds, setTransferSelectedIds] = useState<string[]>([]);
+  const [transferSearch, setTransferSearch] = useState('');
+  const [transferringStudents, setTransferringStudents] = useState(false);
+  const [transferNotice, setTransferNotice] = useState('');
 
   const activeMasterStudents = useMemo(
     () => masterStudents.filter((s) => s.active !== false),
@@ -231,6 +264,123 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     () => masterStudents.filter((s) => s.active === false),
     [masterStudents],
   );
+
+  const gradeXOtoClasses = useMemo(
+    () => activeMasterClasses.filter((mc) => isGradeXOtoClass(mc, masterMajorMap)),
+    [activeMasterClasses, masterMajorMap],
+  );
+
+  const gradeXOtoClassIds = useMemo(
+    () => new Set(gradeXOtoClasses.map((mc) => mc.id)),
+    [gradeXOtoClasses],
+  );
+
+  const gradeXOtoStudents = useMemo(
+    () => activeMasterStudents.filter((stu) => gradeXOtoClassIds.has(stu.masterClassId)),
+    [activeMasterStudents, gradeXOtoClassIds],
+  );
+
+  const otoUnassignedCount = useMemo(
+    () => gradeXOtoStudents.filter((stu) => !getStudentOtoTrack(stu, masterMajorMap)).length,
+    [gradeXOtoStudents, masterMajorMap],
+  );
+
+  const otoTrackOptions = useMemo(
+    () =>
+      OTO_TRACK_CODES.map((track) =>
+        resolveOtoMajorOption(track, activeMasterClasses, activeMasterMajors),
+      ),
+    [activeMasterClasses, activeMasterMajors],
+  );
+
+  const promotionPreview = useMemo(() => {
+    const gradeOrder: Record<GradeLevel, number> = { XII: 0, XI: 1, X: 2, Lainnya: 3 };
+    const sortedClasses = [...activeMasterClasses].sort(
+      (a, b) =>
+        (gradeOrder[a.gradeLevel] ?? 3) - (gradeOrder[b.gradeLevel] ?? 3) ||
+        a.name.localeCompare(b.name, 'id'),
+    );
+
+    const rows = sortedClasses.map((mc) => {
+      const studentsInClass = activeMasterStudents.filter((s) => s.masterClassId === mc.id);
+      const count = studentsInClass.length;
+
+      if (mc.gradeLevel === 'XII') {
+        return {
+          sourceClass: mc,
+          count,
+          kind: 'graduate' as const,
+          targetClass: null as MasterClass | null,
+          otoSplit: null,
+          blocker: null as string | null,
+        };
+      }
+
+      if (isGradeXOtoClass(mc, masterMajorMap)) {
+        const tkrCount = studentsInClass.filter(
+          (s) => getStudentOtoTrack(s, masterMajorMap) === 'TKR',
+        ).length;
+        const tabCount = studentsInClass.filter(
+          (s) => getStudentOtoTrack(s, masterMajorMap) === 'TAB',
+        ).length;
+        const unsetCount = count - tkrCount - tabCount;
+        const tkrClass = findOtoGradeXITargetClass('TKR', activeMasterClasses, masterMajorMap);
+        const tabClass = findOtoGradeXITargetClass('TAB', activeMasterClasses, masterMajorMap);
+        let blocker: string | null = null;
+        if (count > 0) {
+          if (unsetCount > 0) {
+            blocker = `${unsetCount} siswa belum diatur jurusan TKR/TAB`;
+          } else if (tkrCount > 0 && !tkrClass) {
+            blocker = 'Kelas XI TKR belum tersedia di Data Induk Kelas';
+          } else if (tabCount > 0 && !tabClass) {
+            blocker = 'Kelas XI TAB belum tersedia di Data Induk Kelas';
+          }
+        }
+        return {
+          sourceClass: mc,
+          count,
+          kind: 'oto_split' as const,
+          targetClass: null as MasterClass | null,
+          otoSplit: { tkrCount, tabCount, unsetCount, tkrClass, tabClass },
+          blocker,
+        };
+      }
+
+      if (mc.gradeLevel === 'X' || mc.gradeLevel === 'XI') {
+        const targetClass = findSameMajorNextGradeClass(mc, activeMasterClasses, masterMajorMap);
+        const nextGrade = mc.gradeLevel === 'X' ? 'XI' : 'XII';
+        const blocker =
+          count > 0 && !targetClass
+            ? `Kelas ${nextGrade}${mc.majorName ? ` ${mc.majorName}` : ''} belum tersedia`
+            : null;
+        return {
+          sourceClass: mc,
+          count,
+          kind: 'same_major' as const,
+          targetClass,
+          otoSplit: null,
+          blocker,
+        };
+      }
+
+      return {
+        sourceClass: mc,
+        count,
+        kind: 'unsupported' as const,
+        targetClass: null as MasterClass | null,
+        otoSplit: null,
+        blocker: null as string | null,
+      };
+    });
+
+    const totalMoving = rows.reduce((sum, r) => {
+      if (r.kind === 'same_major' || r.kind === 'oto_split') return sum + r.count;
+      return sum;
+    }, 0);
+    const totalGraduating = rows.reduce((sum, r) => (r.kind === 'graduate' ? sum + r.count : sum), 0);
+    const blockers = rows.filter((r) => Boolean(r.blocker));
+    return { rows, totalMoving, totalGraduating, blockers };
+  }, [activeMasterClasses, activeMasterStudents, masterMajorMap]);
 
   const filteredMasterStudents = useMemo(() => {
     if (filterMasterClassId === '__ARCHIVED__') {
@@ -247,18 +397,46 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     `${masterTab}:${filteredMasterStudents.length > 0}`,
   );
 
-  const parseBulkRows = (text: string) => {
+  const parseBulkRows = (text: string, isTargetXOto: boolean) => {
     const lines = text
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
     return lines.map((line) => {
       const parts = line.split(/[|,\t;]+/).map((p) => p.trim());
+      let nis = '';
+      let name = parts[0] || '';
+      let gender: 'L' | 'P' = 'L';
+      let rawTrack = '';
+
       if (parts.length >= 2 && /^\d+/.test(parts[0])) {
-        const g = parts[2]?.toUpperCase() === 'P' ? 'P' : 'L';
-        return { nis: parts[0], name: parts[1], gender: g as 'L' | 'P' };
+        nis = parts[0];
+        name = parts[1];
+        if (parts[2]?.toUpperCase() === 'P') gender = 'P';
+        else if (parts[2]?.toUpperCase() === 'L') gender = 'L';
+        else if (parts[2] && resolveOtoTrackCode(parts[2])) rawTrack = parts[2];
+        if (parts[3]) rawTrack = parts[3];
+      } else if (parts.length >= 2) {
+        if (parts[1]?.toUpperCase() === 'P' || parts[1]?.toUpperCase() === 'L') {
+          gender = parts[1].toUpperCase() === 'P' ? 'P' : 'L';
+          if (parts[2]) rawTrack = parts[2];
+        } else {
+          rawTrack = parts[1];
+        }
       }
-      return { nis: '', name: parts[0], gender: 'L' as 'L' | 'P' };
+
+      const detectedTrack = isTargetXOto ? resolveOtoTrackCode(rawTrack) : null;
+      const trackInfo = detectedTrack
+        ? resolveOtoMajorOption(detectedTrack, activeMasterClasses, activeMasterMajors)
+        : null;
+
+      return {
+        nis,
+        name,
+        gender,
+        nextMajorId: trackInfo?.majorId || '',
+        nextMajorName: trackInfo?.majorName || '',
+      };
     });
   };
 
@@ -504,12 +682,16 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
 
   // ==================== STUDENT HANDLERS ====================
   const openNewMasterStudent = () => {
-    const defaultClassId = filterMasterClassId || activeMasterClasses[0]?.id || '';
+    const defaultClassId =
+      filterMasterClassId && filterMasterClassId !== '__ARCHIVED__'
+        ? filterMasterClassId
+        : activeMasterClasses[0]?.id || '';
     setEditingMStudent(null);
     setMStuClassId(defaultClassId);
     setMStuNis('');
     setMStuName('');
     setMStuGender('L');
+    setMStuOtoTrack('');
     setMStudentModalOpen(true);
   };
 
@@ -519,6 +701,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     setMStuNis(stu.nis || '');
     setMStuName(stu.name);
     setMStuGender(stu.gender);
+    setMStuOtoTrack(getStudentOtoTrack(stu, masterMajorMap) || '');
     setMStudentModalOpen(true);
   };
 
@@ -528,6 +711,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     const mc = masterClassMap[mStuClassId];
     if (!mc) return;
     const existingInClass = masterStudents.filter((s) => s.masterClassId === mStuClassId);
+    const isXOto = isGradeXOtoClass(mc, masterMajorMap);
+    const resolvedTrack =
+      isXOto && mStuOtoTrack
+        ? resolveOtoMajorOption(mStuOtoTrack, activeMasterClasses, activeMasterMajors)
+        : null;
 
     setSavingMStudent(true);
     try {
@@ -537,6 +725,8 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
         gradeLevel: mc.gradeLevel,
         majorId: mc.majorId || '',
         majorName: mc.majorName || '',
+        nextMajorId: resolvedTrack?.majorId || '',
+        nextMajorName: resolvedTrack?.majorName || '',
         nis: mStuNis,
         name: mStuName,
         gender: mStuGender,
@@ -551,7 +741,10 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
   };
 
   const openMasterBulkImport = () => {
-    const defaultClassId = filterMasterClassId || activeMasterClasses[0]?.id || '';
+    const defaultClassId =
+      filterMasterClassId && filterMasterClassId !== '__ARCHIVED__'
+        ? filterMasterClassId
+        : activeMasterClasses[0]?.id || '';
     setMBulkClassId(defaultClassId);
     setMBulkText('');
     setMBulkOpen(true);
@@ -562,7 +755,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     if (!mBulkClassId || !mBulkText.trim()) return;
     const mc = masterClassMap[mBulkClassId];
     if (!mc) return;
-    const parsed = parseBulkRows(mBulkText);
+    const parsed = parseBulkRows(mBulkText, isGradeXOtoClass(mc, masterMajorMap));
     if (parsed.length === 0) return;
 
     const existingInClass = masterStudents.filter((s) => s.masterClassId === mBulkClassId);
@@ -599,6 +792,131 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
         await onReloadMasterData();
       },
     });
+  };
+
+  // ==================== X OTO SPECIALIZATION HANDLERS ====================
+  const openOtoTrackModal = () => {
+    const initialDraft: Record<string, OtoTrackCode | ''> = {};
+    gradeXOtoStudents.forEach((stu) => {
+      initialDraft[stu.id] = getStudentOtoTrack(stu, masterMajorMap) || '';
+    });
+    setOtoTrackDraft(initialDraft);
+    setOtoTrackSearch('');
+    setOtoTrackFilter('all');
+    setOtoTrackNotice('');
+    setOtoTrackModalOpen(true);
+  };
+
+  const handleSaveOtoTracks = async () => {
+    setSavingOtoTracks(true);
+    setOtoTrackNotice('');
+    try {
+      const updates = gradeXOtoStudents.map((stu) => {
+        const chosen = otoTrackDraft[stu.id] || '';
+        if (!chosen) {
+          return { student: stu, nextMajorId: '', nextMajorName: '' };
+        }
+        const opt = resolveOtoMajorOption(chosen, activeMasterClasses, activeMasterMajors);
+        return {
+          student: stu,
+          nextMajorId: opt.majorId,
+          nextMajorName: opt.majorName,
+        };
+      });
+      await saveOtoStudentTracks({ updates });
+      await onReloadMasterData();
+      setOtoTrackModalOpen(false);
+    } catch (err) {
+      setOtoTrackNotice(
+        err instanceof Error ? err.message : 'Gagal menyimpan pengaturan jurusan Kelas X OTO.',
+      );
+    } finally {
+      setSavingOtoTracks(false);
+    }
+  };
+
+  // ==================== MAJOR TRANSFER (PINDAH JURUSAN) HANDLERS ====================
+  const getSameGradeTransferTargets = (sourceClassId: string): MasterClass[] => {
+    const srcCls = masterClassMap[sourceClassId];
+    if (!srcCls) return [];
+    return activeMasterClasses.filter(
+      (c) => c.id !== srcCls.id && c.gradeLevel === srcCls.gradeLevel,
+    );
+  };
+
+  const openTransferModal = (preselectedStudent?: MasterStudent) => {
+    const classesWithStudents = activeMasterClasses.filter((mc) =>
+      activeMasterStudents.some((s) => s.masterClassId === mc.id),
+    );
+    const defaultSourceId =
+      preselectedStudent?.masterClassId ||
+      (filterMasterClassId &&
+      filterMasterClassId !== '__ARCHIVED__' &&
+      activeMasterStudents.some((s) => s.masterClassId === filterMasterClassId)
+        ? filterMasterClassId
+        : classesWithStudents[0]?.id || activeMasterClasses[0]?.id || '');
+
+    const targetOptions = getSameGradeTransferTargets(defaultSourceId);
+    setTransferSourceClassId(defaultSourceId);
+    setTransferTargetClassId(targetOptions[0]?.id || '');
+    setTransferTargetOtoTrack('');
+    setTransferSelectedIds(preselectedStudent ? [preselectedStudent.id] : []);
+    setTransferSearch('');
+    setTransferNotice('');
+    setTransferModalOpen(true);
+  };
+
+  const handleTransferSourceClassChange = (nextSourceId: string) => {
+    setTransferSourceClassId(nextSourceId);
+    setTransferSelectedIds([]);
+    const targets = getSameGradeTransferTargets(nextSourceId);
+    setTransferTargetClassId(targets[0]?.id || '');
+    setTransferTargetOtoTrack('');
+    setTransferNotice('');
+  };
+
+  const handleConfirmMajorTransfer = async () => {
+    const targetCls = masterClassMap[transferTargetClassId];
+    if (!targetCls) {
+      setTransferNotice('Pilih kelas jurusan tujuan terlebih dahulu.');
+      return;
+    }
+    if (transferSelectedIds.length === 0) {
+      setTransferNotice('Pilih minimal satu siswa yang akan dipindahkan jurusannya.');
+      return;
+    }
+    const targetIsXOto = isGradeXOtoClass(targetCls, masterMajorMap);
+    if (targetIsXOto && !transferTargetOtoTrack) {
+      setTransferNotice('Pilih jurusan lanjutan kelas XI (TKR atau TAB) untuk siswa yang masuk ke X OTO.');
+      return;
+    }
+    const otoOpt =
+      targetIsXOto && transferTargetOtoTrack
+        ? resolveOtoMajorOption(transferTargetOtoTrack, activeMasterClasses, activeMasterMajors)
+        : null;
+
+    setTransferringStudents(true);
+    setTransferNotice('');
+    try {
+      await transferMasterStudentsMajor({
+        studentIds: transferSelectedIds,
+        targetMasterClass: targetCls,
+        masterStudents,
+        masterClasses,
+        masterMajors,
+        nextMajorId: otoOpt?.majorId || '',
+        nextMajorName: otoOpt?.majorName || '',
+      });
+      await onReloadMasterData();
+      if (onReloadWorkspaceClasses) await onReloadWorkspaceClasses();
+      setTransferModalOpen(false);
+    } catch (err) {
+      setTransferNotice(
+        err instanceof Error ? err.message : 'Gagal memindahkan jurusan siswa.',
+      );
+    } finally {
+      setTransferringStudents(false);
+    }
   };
 
   // ==================== STUDENT MERGE RULE HANDLERS ====================
@@ -876,46 +1194,34 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
           )}
           {masterTab === 'students' && (
             <div className="flex flex-wrap items-center gap-2">
+              {gradeXOtoClasses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openOtoTrackModal}
+                  disabled={gradeXOtoStudents.length === 0}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-xs font-semibold rounded-xl hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  Jurusan X OTO
+                  {otoUnassignedCount > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-200 font-mono text-[10px] font-bold">
+                      {otoUnassignedCount} belum
+                    </span>
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openTransferModal()}
+                disabled={activeMasterStudents.length === 0 || activeMasterClasses.length < 2}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 text-xs font-semibold rounded-xl hover:bg-sky-100 dark:hover:bg-sky-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                Pindah Jurusan
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  const gradeClassesDesc = [...activeMasterClasses].sort((a, b) => {
-                    const order: Record<GradeLevel, number> = { XII: 0, XI: 1, X: 2, Lainnya: 3 };
-                    return (order[a.gradeLevel] ?? 3) - (order[b.gradeLevel] ?? 3) || a.name.localeCompare(b.name, 'id');
-                  });
-                  const findNextClass = (src: MasterClass): string => {
-                    const nextGrade: GradeLevel | null =
-                      src.gradeLevel === 'X' ? 'XI' : src.gradeLevel === 'XI' ? 'XII' : null;
-                    if (!nextGrade) return '';
-                    const candidates = activeMasterClasses.filter((c) => c.gradeLevel === nextGrade);
-                    const byMajorId = src.majorId
-                      ? candidates.find((c) => c.majorId === src.majorId)
-                      : undefined;
-                    if (byMajorId) return byMajorId.id;
-                    const byMajorName = src.majorName
-                      ? candidates.find(
-                          (c) =>
-                            c.majorName.trim().toLowerCase() === src.majorName.trim().toLowerCase(),
-                        )
-                      : undefined;
-                    return byMajorName?.id || candidates[0]?.id || '';
-                  };
-                  const initialMappings: StudentPromotionMapping[] = gradeClassesDesc.map((mc) => {
-                    const stuCount = activeMasterStudents.filter((s) => s.masterClassId === mc.id).length;
-                    if (stuCount === 0) {
-                      return { sourceMasterClassId: mc.id, action: 'keep', targetMasterClassId: '' };
-                    }
-                    if (mc.gradeLevel === 'XII') {
-                      return { sourceMasterClassId: mc.id, action: 'graduate', targetMasterClassId: '' };
-                    }
-                    const nextId = findNextClass(mc);
-                    return {
-                      sourceMasterClassId: mc.id,
-                      action: nextId ? 'move' : 'keep',
-                      targetMasterClassId: nextId,
-                    };
-                  });
-                  setPromoteMappings(initialMappings);
                   setPromoteNotice('');
                   setPromoteModalOpen(true);
                 }}
@@ -1176,13 +1482,58 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                               onClick={() => selectCell(idx, 4, true)}
                               className={`py-2.5 px-3 text-xs text-slate-700 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
                             >
-                              {mc?.name || '-'}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span>{mc?.name || '-'}</span>
+                                {mc && isGradeXOtoClass(mc, masterMajorMap) && (() => {
+                                  const track = getStudentOtoTrack(stu, masterMajorMap);
+                                  if (track === 'TKR') {
+                                    return (
+                                      <span className="px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-[10px] font-bold text-teal-800 dark:text-teal-300">
+                                        XI: TKR
+                                      </span>
+                                    );
+                                  }
+                                  if (track === 'TAB') {
+                                    return (
+                                      <span className="px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[10px] font-bold text-sky-800 dark:text-sky-300">
+                                        XI: TAB
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openOtoTrackModal();
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
+                                      title="Klik untuk atur jurusan TKR/TAB"
+                                    >
+                                      Belum pilih TKR/TAB
+                                    </button>
+                                  );
+                                })()}
+                              </div>
                             </td>
                             <td
                               onClick={() => selectCell(idx, 5, true)}
                               className={`py-2.5 px-3 text-right cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 5))}`}
                             >
                               <div className="inline-flex items-center gap-0.5">
+                                {stu.active !== false && activeMasterClasses.length >= 2 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openTransferModal(stu);
+                                    }}
+                                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                                    title="Pindah Jurusan"
+                                  >
+                                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1684,13 +2035,57 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 <SeamlessSelect
                   ariaLabel="Kelas Induk Siswa"
                   value={mStuClassId}
-                  onChange={setMStuClassId}
+                  onChange={(val) => {
+                    setMStuClassId(val);
+                    const nextMc = masterClassMap[val];
+                    if (!isGradeXOtoClass(nextMc, masterMajorMap)) {
+                      setMStuOtoTrack('');
+                    }
+                  }}
                   options={activeMasterClasses.map((mc) => ({
                     value: mc.id,
                     label: mc.name,
                   }))}
                 />
               </div>
+              {mStuClassId && isGradeXOtoClass(masterClassMap[mStuClassId], masterMajorMap) && (
+                <div className="p-3.5 rounded-xl border border-teal-200 dark:border-teal-800/70 bg-teal-50/50 dark:bg-teal-950/25 space-y-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-teal-900 dark:text-teal-200">
+                      Jurusan Lanjutan Kelas XI (Khusus X OTO)
+                    </label>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                      Menentukan kelas jurusan otomatis saat siswa naik ke kelas XI.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {otoTrackOptions.map((opt) => {
+                      const active = mStuOtoTrack === opt.track;
+                      return (
+                        <button
+                          key={opt.track}
+                          type="button"
+                          onClick={() => setMStuOtoTrack(opt.track)}
+                          className={`min-h-[42px] px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-teal-600 dark:border-teal-400 bg-teal-700 text-white shadow-xs'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-teal-400'
+                          }`}
+                        >
+                          <span className="block text-xs font-bold">{opt.track}</span>
+                          <span
+                            className={`block text-[10px] truncate mt-0.5 ${
+                              active ? 'text-teal-100' : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {opt.targetClass ? `→ ${opt.targetClass.name}` : `Kelas XI ${opt.track}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold mb-1.5">NIS / Nomor Induk</label>
                 <input
@@ -1791,14 +2186,27 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 />
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Tempel daftar siswa satu baris per siswa. Format: <span className="font-mono">NIS | Nama Siswa | L/P</span> atau cukup <span className="font-mono">Nama Siswa</span>.
+                {mBulkClassId && isGradeXOtoClass(masterClassMap[mBulkClassId], masterMajorMap) ? (
+                  <>
+                    Tempel daftar siswa satu baris per siswa. Format:{' '}
+                    <span className="font-mono">NIS | Nama Siswa | L/P | TKR/TAB</span> (kolom jurusan opsional, bisa diatur nanti di menu <strong>Jurusan X OTO</strong>).
+                  </>
+                ) : (
+                  <>
+                    Tempel daftar siswa satu baris per siswa. Format: <span className="font-mono">NIS | Nama Siswa | L/P</span> atau cukup <span className="font-mono">Nama Siswa</span>.
+                  </>
+                )}
               </p>
               <textarea
                 rows={7}
                 required
                 value={mBulkText}
                 onChange={(e) => setMBulkText(e.target.value)}
-                placeholder={`2026001 | Ahmad Fauzi | L\n2026002 | Siti Rahma | P\nBudi Pratama`}
+                placeholder={
+                  mBulkClassId && isGradeXOtoClass(masterClassMap[mBulkClassId], masterMajorMap)
+                    ? `2026001 | Ahmad Fauzi | L | TKR\n2026002 | Siti Rahma | P | TAB\nBudi Pratama | L | TKR`
+                    : `2026001 | Ahmad Fauzi | L\n2026002 | Siti Rahma | P\nBudi Pratama`
+                }
                 className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
               />
               </div>
@@ -1993,7 +2401,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
         )}
       </AnimatePresence>
 
-      {/* Modal Naik Kelas / Pindahkan Siswa */}
+      {/* ==================== MODAL KENAIKAN KELAS OTOMATIS (1 TINGKAT JURUSAN SAMA) ==================== */}
       <AnimatePresence>
         {promoteModalOpen && (
           <ModalOverlay
@@ -2003,10 +2411,10 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  Kenaikan Kelas &amp; Pemindahan Siswa
+                  Kenaikan Kelas Otomatis
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Pindahkan siswa antar jenjang (misal X → XI, XI → XII, XII → Lulus/Arsip). Kelas paling bawah yang ditinggalkan akan kosong siap diisi data siswa baru.
+                  Setiap kelas otomatis naik 1 tingkat pada jurusan yang sama (X → XI, XI → XII, XII → Lulus/Arsip). Khusus X OTO otomatis masuk ke XI TKR atau XI TAB sesuai jurusan pilihan siswa.
                 </p>
               </div>
               <button
@@ -2024,100 +2432,131 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               data-popup-scroll="true"
               className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4"
             >
-            {promoteNotice && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
-                {promoteNotice}
+              {promoteNotice && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                  {promoteNotice}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Siswa Naik 1 Tingkat</p>
+                  <p className="text-lg font-bold font-mono text-teal-700 dark:text-teal-400 mt-0.5">
+                    {promotionPreview.totalMoving} siswa
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Lulus / Arsip (Kelas XII)</p>
+                  <p className="text-lg font-bold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
+                    {promotionPreview.totalGraduating} siswa
+                  </p>
+                </div>
               </div>
-            )}
 
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              {promoteMappings.map((mapping, idx) => {
-                const srcClass = masterClassMap[mapping.sourceMasterClassId];
-                if (!srcClass) return null;
-                const count = activeMasterStudents.filter(
-                  (s) => s.masterClassId === srcClass.id,
-                ).length;
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                {promotionPreview.rows.map((row) => {
+                  const { sourceClass, count, kind, targetClass, otoSplit, blocker } = row;
+                  return (
+                    <div
+                      key={sourceClass.id}
+                      className="p-3.5 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                            {sourceClass.gradeLevel}
+                          </span>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {sourceClass.name}
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {count} siswa aktif{sourceClass.majorName ? ` · ${sourceClass.majorName}` : ''}
+                        </p>
+                      </div>
 
-                return (
-                  <div
-                    key={srcClass.id}
-                    className="p-3 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                        {srcClass.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Tingkat {srcClass.gradeLevel} · {count} siswa aktif
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                        {count === 0 ? (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                            Kosong (tidak diproses)
+                          </span>
+                        ) : kind === 'graduate' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                            <ArrowRight className="w-3.5 h-3.5" />
+                            Lulus / Diarsipkan
+                          </span>
+                        ) : kind === 'oto_split' && otoSplit ? (
+                          <div className="flex flex-col sm:items-end gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+                                  otoSplit.tkrCount > 0 && !otoSplit.tkrClass
+                                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                    : 'bg-teal-50 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300'
+                                }`}
+                              >
+                                <ArrowRight className="w-3 h-3" />
+                                {otoSplit.tkrClass ? otoSplit.tkrClass.name : 'XI TKR (belum dibuat)'}: {otoSplit.tkrCount}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+                                  otoSplit.tabCount > 0 && !otoSplit.tabClass
+                                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                    : 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300'
+                                }`}
+                              >
+                                <ArrowRight className="w-3 h-3" />
+                                {otoSplit.tabClass ? otoSplit.tabClass.name : 'XI TAB (belum dibuat)'}: {otoSplit.tabCount}
+                              </span>
+                            </div>
+                            {otoSplit.unsetCount > 0 && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  <AlertTriangle className="w-3.5 h-3.5" />
+                                  {otoSplit.unsetCount} siswa belum diatur TKR/TAB
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPromoteModalOpen(false);
+                                    openOtoTrackModal();
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Atur Jurusan X OTO
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : kind === 'same_major' ? (
+                          targetClass ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs font-semibold text-teal-800 dark:text-teal-300">
+                              <ArrowRight className="w-3.5 h-3.5" />
+                              {targetClass.name}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              {blocker}
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            Di luar jenjang X–XII
+                          </span>
+                        )}
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label={`Aksi untuk ${srcClass.name}`}
-                        value={mapping.action}
-                        onChange={(e) => {
-                          const nextAction = e.target.value as StudentPromotionMapping['action'];
-                          setPromoteMappings((prev) =>
-                            prev.map((m, i) =>
-                              i === idx
-                                ? {
-                                    ...m,
-                                    action: nextAction,
-                                    targetMasterClassId:
-                                      nextAction === 'move'
-                                        ? m.targetMasterClassId ||
-                                          activeMasterClasses.find((c) => c.id !== srcClass.id)?.id ||
-                                          ''
-                                        : '',
-                                  }
-                                : m,
-                            ),
-                          );
-                        }}
-                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100"
-                      >
-                        <option value="move">Pindah ke Kelas Tujuan</option>
-                        <option value="graduate">Luluskan / Arsipkan</option>
-                        <option value="keep">Biarkan Tetap</option>
-                      </select>
-
-                      {mapping.action === 'move' && (
-                        <select
-                          aria-label={`Kelas tujuan untuk ${srcClass.name}`}
-                          value={mapping.targetMasterClassId}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setPromoteMappings((prev) =>
-                              prev.map((m, i) =>
-                                i === idx ? { ...m, targetMasterClassId: val } : m,
-                              ),
-                            );
-                          }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
-                        >
-                          <option value="">-- Pilih Kelas Tujuan --</option>
-                          {activeMasterClasses
-                            .filter((c) => c.id !== srcClass.id)
-                            .map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name} ({c.gradeLevel})
-                              </option>
-                            ))}
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2">
-              <Info className="w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400" />
-              <span>
-                Seluruh pemindahan siswa akan tercatat dalam <strong>Riwayat Perubahan Data</strong> dan dapat dibatalkan kapan saja dengan satu klik <strong>Undo</strong>.
-              </span>
-            </div>
+              <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400" />
+                <span>
+                  Jika ada siswa yang ingin berpindah ke jurusan lain, gunakan menu terpisah <strong>Pindah Jurusan</strong>. Seluruh kenaikan kelas tercatat di <strong>Riwayat Perubahan Data</strong> dan dapat dibatalkan kapan saja dengan <strong>Undo</strong>.
+                </span>
+              </div>
             </div>
 
             <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
@@ -2131,22 +2570,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                disabled={promotingStudents}
+                disabled={
+                  promotingStudents ||
+                  promotionPreview.blockers.length > 0 ||
+                  promotionPreview.totalMoving + promotionPreview.totalGraduating === 0
+                }
                 onClick={async () => {
-                  const invalidMove = promoteMappings.find(
-                    (m) => m.action === 'move' && !m.targetMasterClassId,
-                  );
-                  if (invalidMove) {
-                    setPromoteNotice('Pilih kelas tujuan untuk semua baris yang berstatus Pindah ke Kelas Tujuan.');
-                    return;
-                  }
                   setPromotingStudents(true);
                   setPromoteNotice('');
                   try {
                     await promoteMasterStudents({
                       masterClasses,
+                      masterMajors,
                       masterStudents,
-                      mappings: promoteMappings,
                     });
                     await onReloadMasterData();
                     if (onReloadWorkspaceClasses) await onReloadWorkspaceClasses();
@@ -2166,6 +2602,519 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             </div>
           </ModalOverlay>
         )}
+      </AnimatePresence>
+
+      {/* ==================== MODAL ATUR JURUSAN KHUSUS KELAS X OTO (TKR / TAB) ==================== */}
+      <AnimatePresence>
+        {otoTrackModalOpen && (() => {
+          const tkrOpt = otoTrackOptions.find((o) => o.track === 'TKR')!;
+          const tabOpt = otoTrackOptions.find((o) => o.track === 'TAB')!;
+          const totalCount = gradeXOtoStudents.length;
+          const draftTkrCount = gradeXOtoStudents.filter((s) => otoTrackDraft[s.id] === 'TKR').length;
+          const draftTabCount = gradeXOtoStudents.filter((s) => otoTrackDraft[s.id] === 'TAB').length;
+          const draftUnsetCount = totalCount - draftTkrCount - draftTabCount;
+
+          const changedCount = gradeXOtoStudents.filter((s) => {
+            const current = getStudentOtoTrack(s, masterMajorMap) || '';
+            const next = otoTrackDraft[s.id] || '';
+            return current !== next;
+          }).length;
+
+          const filteredList = gradeXOtoStudents.filter((s) => {
+            const val = otoTrackDraft[s.id] || '';
+            if (otoTrackFilter === 'TKR' && val !== 'TKR') return false;
+            if (otoTrackFilter === 'TAB' && val !== 'TAB') return false;
+            if (otoTrackFilter === 'unset' && val !== '') return false;
+            const q = otoTrackSearch.trim().toLowerCase();
+            if (!q) return true;
+            return s.name.toLowerCase().includes(q) || (s.nis || '').toLowerCase().includes(q);
+          });
+
+          return (
+            <ModalOverlay
+              key="master-oto-track-modal"
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                    Penjurusan Khusus Kelas X OTO
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Pilih jurusan kelas XI (TKR atau TAB) untuk setiap siswa X OTO. Saat kenaikan kelas, siswa otomatis masuk ke kelas jurusannya masing-masing.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingOtoTracks}
+                  onClick={() => setOtoTrackModalOpen(false)}
+                  aria-label="Tutup"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4"
+              >
+                {otoTrackNotice && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                    {otoTrackNotice}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl border border-teal-200/80 dark:border-teal-800/70 bg-teal-50/50 dark:bg-teal-950/25">
+                    <p className="text-[11px] font-semibold text-teal-800 dark:text-teal-300">
+                      TKR {tkrOpt.targetClass ? `→ ${tkrOpt.targetClass.name}` : ''}
+                    </p>
+                    <p className="text-lg font-bold font-mono text-teal-900 dark:text-teal-200 mt-0.5">
+                      {draftTkrCount}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl border border-sky-200/80 dark:border-sky-800/70 bg-sky-50/50 dark:bg-sky-950/25">
+                    <p className="text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                      TAB {tabOpt.targetClass ? `→ ${tabOpt.targetClass.name}` : ''}
+                    </p>
+                    <p className="text-lg font-bold font-mono text-sky-900 dark:text-sky-200 mt-0.5">
+                      {draftTabCount}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Belum Diatur
+                    </p>
+                    <p
+                      className={`text-lg font-bold font-mono mt-0.5 ${
+                        draftUnsetCount > 0
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {draftUnsetCount}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={otoTrackSearch}
+                      onChange={(e) => setOtoTrackSearch(e.target.value)}
+                      placeholder="Cari nama atau NIS siswa X OTO..."
+                      className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0">
+                    {(
+                      [
+                        { id: 'all', label: `Semua (${totalCount})` },
+                        { id: 'TKR', label: `TKR (${draftTkrCount})` },
+                        { id: 'TAB', label: `TAB (${draftTabCount})` },
+                        { id: 'unset', label: `Belum (${draftUnsetCount})` },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setOtoTrackFilter(f.id)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          otoTrackFilter === f.id
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredList.length === 0 ? (
+                  <div className="py-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                    Tidak ada siswa yang cocok dengan filter ini.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    {filteredList.map((stu, idx) => {
+                      const selected = otoTrackDraft[stu.id] || '';
+                      return (
+                        <div
+                          key={stu.id}
+                          className="p-3 bg-white dark:bg-slate-900 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {idx + 1}. {stu.name}
+                            </p>
+                            {stu.nis?.trim() && (
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                NIS {stu.nis}
+                              </p>
+                            )}
+                          </div>
+                          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0">
+                            {OTO_TRACK_CODES.map((code) => {
+                              const isActive = selected === code;
+                              return (
+                                <button
+                                  key={code}
+                                  type="button"
+                                  onClick={() =>
+                                    setOtoTrackDraft((prev) => ({
+                                      ...prev,
+                                      [stu.id]: code,
+                                    }))
+                                  }
+                                  className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                                    isActive
+                                      ? code === 'TKR'
+                                        ? 'bg-teal-700 text-white shadow-xs'
+                                        : 'bg-sky-700 text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
+                                  }`}
+                                >
+                                  {code}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {changedCount > 0 ? (
+                    <strong className="text-teal-700 dark:text-teal-400">
+                      {changedCount} perubahan siap disimpan
+                    </strong>
+                  ) : draftUnsetCount === 0 && totalCount > 0 ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Semua siswa X OTO sudah memiliki jurusan XI
+                    </span>
+                  ) : (
+                    'Pilih TKR atau TAB untuk setiap siswa'
+                  )}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={savingOtoTracks}
+                    onClick={() => setOtoTrackModalOpen(false)}
+                    className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingOtoTracks || changedCount === 0}
+                    onClick={handleSaveOtoTracks}
+                    className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    {savingOtoTracks ? 'Menyimpan...' : 'Simpan Penjurusan'}
+                  </button>
+                </div>
+              </div>
+            </ModalOverlay>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* ==================== MODAL PINDAH JURUSAN SISWA (TERPISAH DARI NAIK KELAS) ==================== */}
+      <AnimatePresence>
+        {transferModalOpen && (() => {
+          const sourceCls = masterClassMap[transferSourceClassId] || null;
+          const targetCls = masterClassMap[transferTargetClassId] || null;
+          const sameGradeTargets = getSameGradeTransferTargets(transferSourceClassId);
+          const sourceIsXOto = Boolean(sourceCls && isGradeXOtoClass(sourceCls, masterMajorMap));
+          const targetIsXOto = Boolean(targetCls && isGradeXOtoClass(targetCls, masterMajorMap));
+
+          const studentsInSource = activeMasterStudents.filter(
+            (s) => s.masterClassId === transferSourceClassId,
+          );
+          const filteredSourceStudents = studentsInSource.filter((s) => {
+            const q = transferSearch.trim().toLowerCase();
+            if (!q) return true;
+            return s.name.toLowerCase().includes(q) || (s.nis || '').toLowerCase().includes(q);
+          });
+
+          const allVisibleSelected =
+            filteredSourceStudents.length > 0 &&
+            filteredSourceStudents.every((s) => transferSelectedIds.includes(s.id));
+
+          const classesWithStudents = activeMasterClasses.filter((mc) =>
+            activeMasterStudents.some((s) => s.masterClassId === mc.id),
+          );
+
+          return (
+            <ModalOverlay
+              key="master-transfer-major-modal"
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+                    Pindah Jurusan Siswa
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Pindahkan satu atau beberapa siswa ke kelas jurusan lain pada tingkat yang sama. Menu ini terpisah dari kenaikan kelas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={transferringStudents}
+                  onClick={() => setTransferModalOpen(false)}
+                  aria-label="Tutup"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4"
+              >
+                {transferNotice && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                    {transferNotice}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">Kelas Asal</label>
+                    <SeamlessSelect
+                      ariaLabel="Kelas Asal Pindah Jurusan"
+                      value={transferSourceClassId}
+                      onChange={handleTransferSourceClassChange}
+                      placeholder="Pilih kelas asal"
+                      options={classesWithStudents.map((mc) => ({
+                        value: mc.id,
+                        label: `${mc.name} (${activeMasterStudents.filter((s) => s.masterClassId === mc.id).length} siswa)`,
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">
+                      Kelas / Jurusan Tujuan{sourceCls ? ` (Tingkat ${sourceCls.gradeLevel})` : ''}
+                    </label>
+                    <SeamlessSelect
+                      ariaLabel="Kelas Tujuan Pindah Jurusan"
+                      value={transferTargetClassId}
+                      onChange={(val) => {
+                        setTransferTargetClassId(val);
+                        setTransferTargetOtoTrack('');
+                        setTransferNotice('');
+                      }}
+                      placeholder={
+                        sourceCls
+                          ? `Belum ada kelas lain di Tingkat ${sourceCls.gradeLevel}`
+                          : 'Pilih kelas tujuan'
+                      }
+                      options={sameGradeTargets.map((mc) => ({
+                        value: mc.id,
+                        label: mc.majorName ? `${mc.name} · ${mc.majorName}` : mc.name,
+                      }))}
+                    />
+                  </div>
+                </div>
+
+                {sourceIsXOto && (
+                  <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Ingin mengganti pilihan <strong>TKR ↔ TAB</strong> tanpa keluar dari kelas X OTO?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferModalOpen(false);
+                        openOtoTrackModal();
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                    >
+                      Buka Jurusan X OTO
+                    </button>
+                  </div>
+                )}
+
+                {targetIsXOto && (
+                  <div className="p-3.5 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/25 space-y-2">
+                    <label className="block text-xs font-semibold text-teal-900 dark:text-teal-200">
+                      Pilih Jurusan Lanjutan Kelas XI (Wajib untuk siswa masuk X OTO)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {otoTrackOptions.map((opt) => {
+                        const active = transferTargetOtoTrack === opt.track;
+                        return (
+                          <button
+                            key={opt.track}
+                            type="button"
+                            onClick={() => setTransferTargetOtoTrack(opt.track)}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                              active
+                                ? 'border-teal-600 dark:border-teal-400 bg-teal-700 text-white'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-teal-400'
+                            }`}
+                          >
+                            {opt.track}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {sameGradeTargets.length === 0 && sourceCls && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                    Belum ada kelas jurusan lain pada Tingkat {sourceCls.gradeLevel}. Tambahkan kelas tujuan terlebih dahulu di tab <strong>Kelas</strong>.
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Pilih Siswa ({transferSelectedIds.length} dipilih)
+                    </label>
+                    {filteredSourceStudents.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (allVisibleSelected) {
+                            const visibleIds = new Set(filteredSourceStudents.map((s) => s.id));
+                            setTransferSelectedIds((prev) =>
+                              prev.filter((id) => !visibleIds.has(id)),
+                            );
+                          } else {
+                            setTransferSelectedIds((prev) =>
+                              Array.from(
+                                new Set([...prev, ...filteredSourceStudents.map((s) => s.id)]),
+                              ),
+                            );
+                          }
+                        }}
+                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                      >
+                        {allVisibleSelected ? 'Batal Pilih Semua' : 'Pilih Semua'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={transferSearch}
+                      onChange={(e) => setTransferSearch(e.target.value)}
+                      placeholder="Cari nama atau NIS siswa..."
+                      className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    />
+                  </div>
+
+                  <div className="max-h-56 overflow-y-auto overscroll-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredSourceStudents.length === 0 ? (
+                      <p className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                        Tidak ada siswa di kelas asal ini.
+                      </p>
+                    ) : (
+                      filteredSourceStudents.map((stu) => {
+                        const checked = transferSelectedIds.includes(stu.id);
+                        const otoTrack = sourceIsXOto ? getStudentOtoTrack(stu, masterMajorMap) : null;
+                        return (
+                          <label
+                            key={stu.id}
+                            className={`flex items-center justify-between gap-2.5 px-3 py-2.5 cursor-pointer text-xs transition-colors ${
+                              checked
+                                ? 'bg-sky-50/70 dark:bg-sky-950/30'
+                                : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setTransferSelectedIds((prev) =>
+                                    prev.includes(stu.id)
+                                      ? prev.filter((id) => id !== stu.id)
+                                      : [...prev, stu.id],
+                                  )
+                                }
+                                className="w-4 h-4 accent-sky-700 shrink-0"
+                              />
+                              <span className="min-w-0">
+                                <span className="block font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {stu.name}
+                                </span>
+                                {stu.nis?.trim() && (
+                                  <span className="block text-[11px] font-mono text-slate-500">
+                                    NIS {stu.nis}
+                                  </span>
+                                )}
+                              </span>
+                            </span>
+                            {otoTrack && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                                XI: {otoTrack}
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {transferSelectedIds.length > 0 && sourceCls && targetCls && (
+                  <div className="p-3 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-xs text-sky-900 dark:text-sky-200 flex items-start gap-2">
+                    <ArrowLeftRight className="w-4 h-4 shrink-0 mt-0.5 text-sky-700 dark:text-sky-400" />
+                    <span>
+                      <strong>{transferSelectedIds.length} siswa</strong> akan dipindahkan dari{' '}
+                      <strong>{sourceCls.name}</strong> ke <strong>{targetCls.name}</strong>
+                      {targetIsXOto && transferTargetOtoTrack
+                        ? ` (jurusan XI: ${transferTargetOtoTrack})`
+                        : ''}
+                      . Tercatat di Riwayat Perubahan Data dan dapat di-<strong>Undo</strong>.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={transferringStudents}
+                  onClick={() => setTransferModalOpen(false)}
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    transferringStudents ||
+                    transferSelectedIds.length === 0 ||
+                    !transferTargetClassId ||
+                    (targetIsXOto && !transferTargetOtoTrack)
+                  }
+                  onClick={handleConfirmMajorTransfer}
+                  className="min-h-[42px] px-5 py-2 bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  {transferringStudents ? 'Memindahkan...' : 'Pindahkan Jurusan'}
+                </button>
+              </div>
+            </ModalOverlay>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

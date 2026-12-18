@@ -867,6 +867,16 @@
           "type": "string",
           "maxLength": 80
         },
+        "nextMajorId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID jurusan lanjutan kelas XI yang dipilih siswa kelas X OTO (mis. TKR atau TAB)."
+        },
+        "nextMajorName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Nama/kode jurusan lanjutan kelas XI (TKR/TAB) untuk siswa kelas X OTO."
+        },
         "nis": {
           "type": "string",
           "maxLength": 40
@@ -1106,6 +1116,7 @@
             "masterMajor",
             "masterMergeRule",
             "studentPromotion",
+            "studentMajorTransfer",
             "schoolClass",
             "subject",
             "student",

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BookOpen,
   CalendarCheck2,
   ClipboardList,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ActivityHistoryPanel } from './components/ActivityHistoryPanel';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
+import { AdminFirestoreMonitorPanel } from './components/AdminFirestoreMonitorPanel';
 import { AdminMasterDataPanel } from './components/AdminMasterDataPanel';
 import { AdminTeacherClassesPanel } from './components/AdminTeacherClassesPanel';
 import { AttendanceModule } from './components/AttendanceModule';
@@ -65,6 +67,7 @@ import {
   listMasterMajors,
   listMasterMergeRules,
   listMasterStudents,
+  listMasterStudentsByClassIds,
   listMasterSubjects,
   listStudentGrades,
   listStudents,
@@ -111,7 +114,8 @@ type NavTab =
   | 'combined'
   | 'excel'
   | 'history'
-  | 'accounts';
+  | 'accounts'
+  | 'dbMonitor';
 
 interface LocalLastContext {
   classId: string;
@@ -120,12 +124,16 @@ interface LocalLastContext {
   clientUpdatedAt: number;
 }
 
-interface AggregatedRecapPayload {
+interface RawSiblingPayload {
+  sibChapters: Chapter[];
+  sibActivities: LearningActivity[];
+  sibGrades: Record<string, Record<string, number | null>>;
+  sibSessions: AttendanceSession[];
+}
+
+interface RawSiblingRecapState {
   key: string;
-  chapters: Chapter[];
-  activities: LearningActivity[];
-  grades: Record<string, Record<string, number | null>>;
-  sessions: AttendanceSession[];
+  payloads: RawSiblingPayload[];
 }
 
 function AcademicWorkspace() {
@@ -216,13 +224,16 @@ function AcademicWorkspace() {
 
   const [weights, setWeights] = useState<CombinedWeights>({ ...DEFAULT_COMBINED_WEIGHTS });
 
-  const [siblingRecapData, setSiblingRecapData] = useState<AggregatedRecapPayload | null>(null);
+  const [rawSiblingRecap, setRawSiblingRecap] = useState<RawSiblingRecapState | null>(null);
   const [creatorDisplayMap, setCreatorDisplayMap] = useState<Record<string, ClassCreatorInfo>>({});
   const [shareModalTarget, setShareModalTarget] = useState<{
     schoolClass: SchoolClass;
     subject: Subject;
   } | null>(null);
   const pendingShareSyncRef = useRef(false);
+  const classesRef = useRef<SchoolClass[]>([]);
+  const activeSubjectLoadKeyRef = useRef<string>('');
+  const remoteContextTimerRef = useRef<number | null>(null);
 
   // Per-user last opened/managed class & subject memory (instant localStorage + Firestore cloud sync)
   const lastContextStorageKey = useMemo(() => {
@@ -274,6 +285,15 @@ function AcademicWorkspace() {
     }
   }, [lastContextStorageKey]);
 
+  useEffect(() => {
+    return () => {
+      if (remoteContextTimerRef.current !== null) {
+        window.clearTimeout(remoteContextTimerRef.current);
+        remoteContextTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const persistLastContext = useCallback(
     (next: LocalLastContext, syncRemote = true) => {
       lastContextRef.current = next;
@@ -286,12 +306,22 @@ function AcademicWorkspace() {
         (isActualAdmin && adminViewMode === 'guru') ||
         (isActualOperator && operatorViewMode === 'guru');
       if (syncRemote && firebaseUser?.uid && next.classId && !isSimulatedGuru) {
-        void saveUserLastContext(firebaseUser.uid, {
-          lastClassId: next.classId,
-          lastSubjectId: next.subjectId,
-          subjectByClass: next.subjectByClass,
-          clientUpdatedAt: next.clientUpdatedAt,
-        });
+        const uid = firebaseUser.uid;
+        if (remoteContextTimerRef.current !== null) {
+          window.clearTimeout(remoteContextTimerRef.current);
+        }
+        // Debounce remote Firestore sync so rapid class+subject auto-selection only writes once
+        remoteContextTimerRef.current = window.setTimeout(() => {
+          remoteContextTimerRef.current = null;
+          const latest = lastContextRef.current;
+          if (!latest.classId) return;
+          void saveUserLastContext(uid, {
+            lastClassId: latest.classId,
+            lastSubjectId: latest.subjectId,
+            subjectByClass: latest.subjectByClass,
+            clientUpdatedAt: latest.clientUpdatedAt,
+          });
+        }, 2500);
       }
     },
     [
@@ -382,7 +412,10 @@ function AcademicWorkspace() {
       setSessions([]);
       if (
         mode === 'guru' &&
-        (activeTab === 'master' || activeTab === 'accounts' || activeTab === 'teacherClasses')
+        (activeTab === 'master' ||
+          activeTab === 'accounts' ||
+          activeTab === 'teacherClasses' ||
+          activeTab === 'dbMonitor')
       ) {
         setActiveTab('overview');
       }
@@ -420,7 +453,7 @@ function AcademicWorkspace() {
     if (!canManageMasterData && activeTab === 'master') {
       setActiveTab('overview');
     }
-    if (!isAdmin && activeTab === 'accounts') {
+    if (!isAdmin && (activeTab === 'accounts' || activeTab === 'dbMonitor')) {
       setActiveTab('overview');
     }
     if (!canViewTeacherClasses && activeTab === 'teacherClasses') {
@@ -511,228 +544,347 @@ function AcademicWorkspace() {
     }
   };
 
-  // Load Master Data catalogs & Student Merge Rules (Admin & permitted Operator get full list incl. inactive)
-  const loadMasterData = useCallback(async () => {
+  // Load compact Master Data catalogs (Majors, Subjects, Classes, MergeRules).
+  // Full masterStudents (up to 1,000 docs) is ONLY fetched when visiting Data Induk ('master');
+  // teaching tabs load ONLY students for the active class & its merge scope via listMasterStudentsByClassIds.
+  const loadMasterData = useCallback(
+    async (forceRefresh = false) => {
+      if (authStatus !== 'authorized') return;
+      try {
+        const [majors, mSubs, mClasses, mMergeRules] = await Promise.all([
+          listMasterMajors(canManageMasterClasses, forceRefresh),
+          listMasterSubjects(canManageMasterSubjects, forceRefresh),
+          listMasterClasses(canManageMasterClasses, forceRefresh),
+          listMasterMergeRules(canManageMasterMerge, forceRefresh),
+        ]);
+        setMasterMajors(majors);
+        setMasterSubjects(mSubs);
+        setMasterClasses(mClasses);
+        setMasterMergeRules(mMergeRules);
+        if (activeTab === 'master' && canManageMasterData) {
+          const allStudents = await listMasterStudents(canManageMasterStudents, forceRefresh);
+          setMasterStudents(allStudents);
+        }
+      } catch {
+        // Master catalogs may be empty initially
+      }
+    },
+    [
+      authStatus,
+      activeTab,
+      canManageMasterData,
+      canManageMasterClasses,
+      canManageMasterSubjects,
+      canManageMasterStudents,
+      canManageMasterMerge,
+    ],
+  );
+
+  // Load compact catalogs once on login / role change (cached 10m so tab changes = 0 reads)
+  useEffect(() => {
     if (authStatus !== 'authorized') return;
-    try {
-      const [majors, mSubs, mClasses, mStudents, mMergeRules] = await Promise.all([
-        listMasterMajors(canManageMasterClasses),
-        listMasterSubjects(canManageMasterSubjects),
-        listMasterClasses(canManageMasterClasses),
-        listMasterStudents(canManageMasterStudents),
-        listMasterMergeRules(canManageMasterMerge),
-      ]);
-      setMasterMajors(majors);
-      setMasterSubjects(mSubs);
-      setMasterClasses(mClasses);
-      setMasterStudents(mStudents);
-      setMasterMergeRules(mMergeRules);
-    } catch {
-      // Master catalogs may be empty initially
-    }
+    let cancelled = false;
+    void Promise.all([
+      listMasterMajors(canManageMasterClasses),
+      listMasterSubjects(canManageMasterSubjects),
+      listMasterClasses(canManageMasterClasses),
+      listMasterMergeRules(canManageMasterMerge),
+    ])
+      .then(([majors, mSubs, mClasses, mMergeRules]) => {
+        if (cancelled) return;
+        setMasterMajors(majors);
+        setMasterSubjects(mSubs);
+        setMasterClasses(mClasses);
+        setMasterMergeRules(mMergeRules);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [
     authStatus,
     canManageMasterClasses,
     canManageMasterSubjects,
-    canManageMasterStudents,
     canManageMasterMerge,
   ]);
 
+  // Load full masterStudents ONLY when user opens Data Induk ('master')
   useEffect(() => {
-    void loadMasterData();
-  }, [loadMasterData]);
+    if (authStatus !== 'authorized' || activeTab !== 'master' || !canManageMasterData) return;
+    let cancelled = false;
+    void listMasterStudents(canManageMasterStudents)
+      .then((allStudents) => {
+        if (!cancelled) setMasterStudents(allStudents);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, activeTab, canManageMasterData, canManageMasterStudents]);
 
   // Load classes when authorized & deterministically restore last interacted class (localStorage + Firestore)
-  const loadClasses = useCallback(async () => {
-    if (authStatus !== 'authorized') return;
-    setLoadingData(true);
-    setDataLoadError(null);
-    try {
-      const isTestingGuruMode =
-        (isActualAdmin && adminViewMode === 'guru') ||
-        (isActualOperator && operatorViewMode === 'guru');
-      const canListAllClasses = isAdmin || canViewTeacherClasses;
-      const [list, remotePref] = await Promise.all([
-        listClasses(staffProfile, canListAllClasses),
-        firebaseUser?.uid && !isTestingGuruMode
-          ? getUserLastContext(firebaseUser.uid)
-          : Promise.resolve(null),
-      ]);
-
-      const localPref = readLastContext();
-      const useRemotePrimary =
-        Boolean(remotePref?.lastClassId) &&
-        ((remotePref?.clientUpdatedAt || 0) >= localPref.clientUpdatedAt || !localPref.classId);
-
-      const mergedSubjectByClass: Record<string, string> = useRemotePrimary
-        ? { ...localPref.subjectByClass, ...(remotePref?.subjectByClass || {}) }
-        : { ...(remotePref?.subjectByClass || {}), ...localPref.subjectByClass };
-
-      const mergedContext: LocalLastContext = {
-        classId: useRemotePrimary ? remotePref?.lastClassId || '' : localPref.classId,
-        subjectId: useRemotePrimary ? remotePref?.lastSubjectId || '' : localPref.subjectId,
-        subjectByClass: mergedSubjectByClass,
-        clientUpdatedAt: Math.max(localPref.clientUpdatedAt, remotePref?.clientUpdatedAt || 0),
-      };
-
-      lastContextRef.current = mergedContext;
+  const loadClasses = useCallback(
+    async (forceRefresh = false) => {
+      if (authStatus !== 'authorized') return;
+      setLoadingData(true);
+      setDataLoadError(null);
       try {
-        localStorage.setItem(lastContextStorageKey, JSON.stringify(mergedContext));
-      } catch {
-        // ignore
-      }
+        const isTestingGuruMode =
+          (isActualAdmin && adminViewMode === 'guru') ||
+          (isActualOperator && operatorViewMode === 'guru');
+        const canListAllClasses = isAdmin || canViewTeacherClasses;
+        const [list, remotePref] = await Promise.all([
+          listClasses(staffProfile, canListAllClasses, forceRefresh),
+          firebaseUser?.uid && !isTestingGuruMode
+            ? getUserLastContext(firebaseUser.uid, forceRefresh)
+            : Promise.resolve(null),
+        ]);
 
-      setClasses(list);
-      if (canListAllClasses) {
-        void listCreatorDisplayMap(list)
-          .then((map) => setCreatorDisplayMap(map))
-          .catch(() => {});
-      } else {
-        setCreatorDisplayMap({});
-      }
-      const current = selectedClassIdRef.current;
-      let resolvedClassId = '';
-      if (current && list.some((c) => c.id === current)) {
-        resolvedClassId = current;
-      } else if (mergedContext.classId && list.some((c) => c.id === mergedContext.classId)) {
-        resolvedClassId = mergedContext.classId;
-      } else if (localPref.classId && list.some((c) => c.id === localPref.classId)) {
-        resolvedClassId = localPref.classId;
-      } else {
-        resolvedClassId = list[0]?.id || '';
-      }
+        const localPref = readLastContext();
+        const useRemotePrimary =
+          Boolean(remotePref?.lastClassId) &&
+          ((remotePref?.clientUpdatedAt || 0) >= localPref.clientUpdatedAt || !localPref.classId);
 
-      selectedClassIdRef.current = resolvedClassId;
-      setSelectedClassId(resolvedClassId);
-    } catch (err) {
-      setDataLoadError(
-        isFirestoreOfflineError(err)
-          ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
-          : 'Gagal memuat daftar kelas dari database.',
-      );
-    } finally {
-      setLoadingData(false);
-    }
-  }, [
-    authStatus,
-    staffProfile,
-    isAdmin,
-    canViewTeacherClasses,
-    isActualAdmin,
-    adminViewMode,
-    isActualOperator,
-    operatorViewMode,
-    firebaseUser?.uid,
-    readLastContext,
-    lastContextStorageKey,
-  ]);
+        const mergedSubjectByClass: Record<string, string> = useRemotePrimary
+          ? { ...localPref.subjectByClass, ...(remotePref?.subjectByClass || {}) }
+          : { ...(remotePref?.subjectByClass || {}), ...localPref.subjectByClass };
+
+        const mergedContext: LocalLastContext = {
+          classId: useRemotePrimary ? remotePref?.lastClassId || '' : localPref.classId,
+          subjectId: useRemotePrimary ? remotePref?.lastSubjectId || '' : localPref.subjectId,
+          subjectByClass: mergedSubjectByClass,
+          clientUpdatedAt: Math.max(localPref.clientUpdatedAt, remotePref?.clientUpdatedAt || 0),
+        };
+
+        lastContextRef.current = mergedContext;
+        try {
+          localStorage.setItem(lastContextStorageKey, JSON.stringify(mergedContext));
+        } catch {
+          // ignore
+        }
+
+        classesRef.current = list;
+        setClasses(list);
+        if (!canListAllClasses) {
+          setCreatorDisplayMap({});
+        }
+        const current = selectedClassIdRef.current;
+        let resolvedClassId = '';
+        if (current && list.some((c) => c.id === current)) {
+          resolvedClassId = current;
+        } else if (mergedContext.classId && list.some((c) => c.id === mergedContext.classId)) {
+          resolvedClassId = mergedContext.classId;
+        } else if (localPref.classId && list.some((c) => c.id === localPref.classId)) {
+          resolvedClassId = localPref.classId;
+        } else {
+          resolvedClassId = list[0]?.id || '';
+        }
+
+        selectedClassIdRef.current = resolvedClassId;
+        setSelectedClassId(resolvedClassId);
+      } catch (err) {
+        setDataLoadError(
+          isFirestoreOfflineError(err)
+            ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
+            : 'Gagal memuat daftar kelas dari database.',
+        );
+      } finally {
+        setLoadingData(false);
+      }
+    },
+    [
+      authStatus,
+      staffProfile,
+      isAdmin,
+      canViewTeacherClasses,
+      isActualAdmin,
+      adminViewMode,
+      isActualOperator,
+      operatorViewMode,
+      firebaseUser?.uid,
+      readLastContext,
+      lastContextStorageKey,
+    ],
+  );
 
   useEffect(() => {
     void loadClasses();
   }, [loadClasses]);
 
-  // Load subjects & legacy students when selectedClassId changes & deterministically restore last subject
-  const loadClassChildren = useCallback(async () => {
-    const targetClassId = selectedClassId;
-    activeClassLoadRef.current = targetClassId;
-
-    if (authStatus !== 'authorized' || !targetClassId) {
-      setSubjects([]);
-      setLegacyStudents([]);
-      setSelectedSubjectId('');
+  // Lazy-load creatorDisplayMap ONLY when opening tabs that display creator names
+  useEffect(() => {
+    const canListAllClasses = isAdmin || canViewTeacherClasses;
+    if (
+      authStatus !== 'authorized' ||
+      !canListAllClasses ||
+      classes.length === 0 ||
+      (activeTab !== 'classes' && activeTab !== 'teacherClasses')
+    ) {
       return;
     }
-    setLoadingData(true);
-    try {
-      const [subList, stuList] = await Promise.all([
-        listSubjects(targetClassId, isAdmin || canViewTeacherClasses),
-        listStudents(targetClassId),
-      ]);
-      if (activeClassLoadRef.current !== targetClassId) return;
+    let cancelled = false;
+    void listCreatorDisplayMap(classes)
+      .then((map) => {
+        if (!cancelled) setCreatorDisplayMap(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, isAdmin, canViewTeacherClasses, activeTab, classes]);
 
-      setSubjects(subList);
-      setLegacyStudents(stuList);
+  // Load subjects & legacy students when selectedClassId changes & deterministically restore last subject.
+  // Skips querying classes/{id}/students when the class is linked to masterClassId (0 wasted reads!).
+  const loadClassChildren = useCallback(
+    async (forceRefresh = false) => {
+      const targetClassId = selectedClassId;
+      activeClassLoadRef.current = targetClassId;
 
-      const saved = lastContextRef.current;
-      const preferred =
-        saved.subjectByClass[targetClassId] ||
-        (saved.classId === targetClassId ? saved.subjectId : '');
+      if (authStatus !== 'authorized' || !targetClassId) {
+        setSubjects([]);
+        setLegacyStudents([]);
+        setSelectedSubjectId('');
+        return;
+      }
+      setLoadingData(true);
+      try {
+        const targetClass = classesRef.current.find((c) => c.id === targetClassId);
+        const needsLegacyStudents = !targetClass?.masterClassId;
 
-      let resolvedSubjectId = '';
-      setSelectedSubjectId((prev) => {
-        if (prev && subList.some((s) => s.id === prev)) {
-          resolvedSubjectId = prev;
-          return prev;
-        }
-        if (preferred && subList.some((s) => s.id === preferred)) {
-          resolvedSubjectId = preferred;
-          return preferred;
-        }
-        resolvedSubjectId = subList[0]?.id || '';
-        return resolvedSubjectId;
-      });
+        const [subList, stuList] = await Promise.all([
+          listSubjects(targetClassId, isAdmin || canViewTeacherClasses, forceRefresh),
+          needsLegacyStudents
+            ? listStudents(targetClassId, forceRefresh)
+            : Promise.resolve([] as Student[]),
+        ]);
+        if (activeClassLoadRef.current !== targetClassId) return;
 
-      if (resolvedSubjectId && saved.subjectByClass[targetClassId] !== resolvedSubjectId) {
-        persistLastContext({
-          classId: targetClassId,
-          subjectId: resolvedSubjectId,
-          subjectByClass: {
-            ...saved.subjectByClass,
-            [targetClassId]: resolvedSubjectId,
-          },
-          clientUpdatedAt: Date.now(),
+        setSubjects(subList);
+        setLegacyStudents(stuList);
+
+        const saved = lastContextRef.current;
+        const preferred =
+          saved.subjectByClass[targetClassId] ||
+          (saved.classId === targetClassId ? saved.subjectId : '');
+
+        let resolvedSubjectId = '';
+        setSelectedSubjectId((prev) => {
+          if (prev && subList.some((s) => s.id === prev)) {
+            resolvedSubjectId = prev;
+            return prev;
+          }
+          if (preferred && subList.some((s) => s.id === preferred)) {
+            resolvedSubjectId = preferred;
+            return preferred;
+          }
+          resolvedSubjectId = subList[0]?.id || '';
+          return resolvedSubjectId;
         });
+
+        if (resolvedSubjectId && saved.subjectByClass[targetClassId] !== resolvedSubjectId) {
+          persistLastContext({
+            classId: targetClassId,
+            subjectId: resolvedSubjectId,
+            subjectByClass: {
+              ...saved.subjectByClass,
+              [targetClassId]: resolvedSubjectId,
+            },
+            clientUpdatedAt: Date.now(),
+          });
+        }
+      } catch (err) {
+        if (activeClassLoadRef.current === targetClassId) {
+          setDataLoadError(
+            isFirestoreOfflineError(err)
+              ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
+              : 'Gagal memuat mata pelajaran dan siswa untuk kelas ini.',
+          );
+        }
+      } finally {
+        if (activeClassLoadRef.current === targetClassId) {
+          setLoadingData(false);
+        }
       }
-    } catch (err) {
-      if (activeClassLoadRef.current === targetClassId) {
-        setDataLoadError(
-          isFirestoreOfflineError(err)
-            ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
-            : 'Gagal memuat mata pelajaran dan siswa untuk kelas ini.',
-        );
-      }
-    } finally {
-      if (activeClassLoadRef.current === targetClassId) {
-        setLoadingData(false);
-      }
-    }
-  }, [authStatus, selectedClassId, isAdmin, canViewTeacherClasses, persistLastContext]);
+    },
+    [authStatus, selectedClassId, isAdmin, canViewTeacherClasses, persistLastContext],
+  );
 
   useEffect(() => {
     void loadClassChildren();
   }, [loadClassChildren]);
 
-  // Load subject data (chapters, activities, grades, attendanceSessions)
-  const loadSubjectData = useCallback(async () => {
-    if (authStatus !== 'authorized' || !selectedClassId || !selectedSubjectId) {
-      setChapters([]);
-      setActivities([]);
-      setGrades({});
-      setSessions([]);
-      return;
-    }
-    setLoadingData(true);
-    try {
-      const [chList, actList, gradeMap, sessList] = await Promise.all([
-        listChapters(selectedClassId, selectedSubjectId),
-        listActivities(selectedClassId, selectedSubjectId),
-        listStudentGrades(selectedClassId, selectedSubjectId),
-        listAttendanceSessions(selectedClassId, selectedSubjectId),
-      ]);
-      setChapters(chList);
-      setActivities(actList);
-      setGrades(gradeMap);
-      setSessions(sessList);
-    } catch (err) {
-      setDataLoadError(
-        isFirestoreOfflineError(err)
-          ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
-          : 'Gagal memuat data nilai dan kehadiran.',
-      );
-    } finally {
-      setLoadingData(false);
-    }
-  }, [authStatus, selectedClassId, selectedSubjectId]);
+  // Selective subject data loader: only queries the slices required by the active tab
+  // (all backed by TTL cache, so switching tabs after loading costs 0 Firestore reads).
+  const loadSubjectData = useCallback(
+    async (forceRefresh = false) => {
+      if (authStatus !== 'authorized' || !selectedClassId || !selectedSubjectId) {
+        activeSubjectLoadKeyRef.current = '';
+        setChapters([]);
+        setActivities([]);
+        setGrades({});
+        setSessions([]);
+        return;
+      }
+
+      const subjectKey = `${selectedClassId}:${selectedSubjectId}`;
+      const switchedSubject = activeSubjectLoadKeyRef.current !== subjectKey;
+      if (switchedSubject) {
+        activeSubjectLoadKeyRef.current = subjectKey;
+        setChapters([]);
+        setActivities([]);
+        setGrades({});
+        setSessions([]);
+      }
+
+      const needAll =
+        activeTab === 'overview' ||
+        activeTab === 'combined' ||
+        activeTab === 'excel' ||
+        Boolean(shareModalTarget);
+      const needGradesSlice = needAll || activeTab === 'grades';
+      const needAttendanceSlice = needAll || activeTab === 'attendance';
+
+      if (!needGradesSlice && !needAttendanceSlice && !forceRefresh) {
+        return;
+      }
+
+      setLoadingData(true);
+      try {
+        const [chList, actList, gradeMap, sessList] = await Promise.all([
+          needGradesSlice || forceRefresh
+            ? listChapters(selectedClassId, selectedSubjectId, forceRefresh)
+            : Promise.resolve(null),
+          needGradesSlice || forceRefresh
+            ? listActivities(selectedClassId, selectedSubjectId, forceRefresh)
+            : Promise.resolve(null),
+          needGradesSlice || forceRefresh
+            ? listStudentGrades(selectedClassId, selectedSubjectId, forceRefresh)
+            : Promise.resolve(null),
+          needAttendanceSlice || forceRefresh
+            ? listAttendanceSessions(selectedClassId, selectedSubjectId, forceRefresh)
+            : Promise.resolve(null),
+        ]);
+        if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+        if (chList !== null) setChapters(chList);
+        if (actList !== null) setActivities(actList);
+        if (gradeMap !== null) setGrades(gradeMap);
+        if (sessList !== null) setSessions(sessList);
+      } catch (err) {
+        if (activeSubjectLoadKeyRef.current === subjectKey) {
+          setDataLoadError(
+            isFirestoreOfflineError(err)
+              ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
+              : 'Gagal memuat data nilai dan kehadiran.',
+          );
+        }
+      } finally {
+        if (activeSubjectLoadKeyRef.current === subjectKey) {
+          setLoadingData(false);
+        }
+      }
+    },
+    [authStatus, selectedClassId, selectedSubjectId, activeTab, shareModalTarget],
+  );
 
   useEffect(() => {
     void loadSubjectData();
@@ -740,7 +892,7 @@ function AcademicWorkspace() {
 
   const reloadSubjectDataAndSyncShare = useCallback(async () => {
     pendingShareSyncRef.current = true;
-    await loadSubjectData();
+    await loadSubjectData(false);
   }, [loadSubjectData]);
 
   // Dynamically resolve class & subject labels from Master Data by stable ID
@@ -793,6 +945,90 @@ function AcademicWorkspace() {
     selectedSubject?.combinedWeights?.midSemester,
     selectedSubject?.combinedWeights?.semester,
   ]);
+
+  // Selective masterStudents loader for active teaching context:
+  // Only fetches students for the currently selected class (+ its merge scope when needed)
+  // instead of reading all 1,000 school students on every teacher login.
+  const neededMasterClassIdsKey = useMemo(() => {
+    if (activeTab === 'master' || !selectedClass?.masterClassId) return '';
+    const ids = new Set<string>([selectedClass.masterClassId]);
+    (selectedSubject?.mergedMasterClassIds || []).forEach((id) => {
+      if (id) ids.add(id);
+    });
+
+    const needCombinedClasses =
+      activeTab === 'combined' ||
+      activeTab === 'excel' ||
+      Boolean(shareModalTarget);
+
+    if (needCombinedClasses) {
+      const activeMergeRules = masterMergeRules.filter((r) => r.active !== false);
+      const selectedMasterClass =
+        masterClasses.find((mc) => mc.id === selectedClass.masterClassId) || null;
+      if (selectedSubject) {
+        const matchedRule = activeMergeRules.find((r) => {
+          const subjectMatch = selectedSubject.masterSubjectId
+            ? r.masterSubjectId === selectedSubject.masterSubjectId
+            : r.masterSubjectName.trim().toLowerCase() === selectedSubject.name.trim().toLowerCase();
+          if (!subjectMatch) return false;
+          if (r.targetMasterClassId === selectedClass.masterClassId) return true;
+          return (
+            r.applyToSourceClasses &&
+            r.sourceMasterClassIds.includes(selectedClass.masterClassId || '')
+          );
+        });
+        if (matchedRule) {
+          matchedRule.sourceMasterClassIds.forEach((id) => {
+            if (id) ids.add(id);
+          });
+        }
+      }
+      if (isGeneralMajorClass(selectedMasterClass || selectedClass)) {
+        const targetGrade =
+          selectedMasterClass?.gradeLevel ||
+          selectedClass.gradeLevel ||
+          (isGradeXClass(selectedClass) ? 'X' : 'Lainnya');
+        if (targetGrade !== 'Lainnya') {
+          masterClasses
+            .filter((mc) => mc.gradeLevel === targetGrade)
+            .forEach((mc) => ids.add(mc.id));
+        }
+      }
+    }
+
+    return Array.from(ids).sort().join(',');
+  }, [
+    activeTab,
+    shareModalTarget,
+    selectedClass,
+    selectedSubject,
+    masterMergeRules,
+    masterClasses,
+  ]);
+
+  useEffect(() => {
+    if (authStatus !== 'authorized' || !neededMasterClassIdsKey) return;
+    let cancelled = false;
+    const classIds = neededMasterClassIdsKey.split(',').filter(Boolean);
+    void listMasterStudentsByClassIds(classIds, canManageMasterStudents)
+      .then((fetched) => {
+        if (cancelled) return;
+        setMasterStudents((prev) => {
+          const fetchedClassSet = new Set(classIds);
+          const kept = prev.filter((s) => !fetchedClassSet.has(s.masterClassId));
+          const byId = new Map<string, MasterStudent>();
+          kept.forEach((s) => byId.set(s.id, s));
+          fetched.forEach((s) => byId.set(s.id, s));
+          return Array.from(byId.values()).sort(
+            (a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'),
+          );
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, neededMasterClassIdsKey, canManageMasterStudents]);
 
   // 1) Separate student roster for Kelas & Mapel, Penilaian, and Daftar Hadir:
   //    Each class/major keeps its own student list (only merged if a manual Grade X merger was applied).
@@ -964,7 +1200,9 @@ function AcademicWorkspace() {
     masterClasses,
   ]);
 
-  const combinedScopeKey = useMemo(() => {
+  // Stable fetch key for sibling class recap data: NEVER depends on chapters/activities/grades/sessions
+  // so editing a score or attendance in the active class never triggers duplicate Firestore sibling fetches.
+  const siblingFetchKey = useMemo(() => {
     if (
       (activeTab !== 'combined' && activeTab !== 'excel' && !shareModalTarget) ||
       !selectedClass ||
@@ -977,9 +1215,7 @@ function AcademicWorkspace() {
       selectedClass.id,
       selectedSubject.id,
       [...combinedScope.sourceMasterClassIds].sort().join(','),
-      chapters.length,
-      activities.length,
-      sessions.length,
+      resolvedClasses.length,
     ].join('|');
   }, [
     activeTab,
@@ -987,14 +1223,12 @@ function AcademicWorkspace() {
     selectedClass,
     selectedSubject,
     combinedScope.sourceMasterClassIds,
-    chapters.length,
-    activities.length,
-    sessions.length,
+    resolvedClasses.length,
   ]);
 
   useEffect(() => {
-    if (!combinedScopeKey || !selectedClass || !selectedSubject) {
-      setSiblingRecapData(null);
+    if (!siblingFetchKey || !selectedClass || !selectedSubject) {
+      setRawSiblingRecap(null);
       return;
     }
     let cancelled = false;
@@ -1015,12 +1249,12 @@ function AcademicWorkspace() {
       );
 
       if (siblingClasses.length === 0) {
-        if (!cancelled) setSiblingRecapData(null);
+        if (!cancelled) setRawSiblingRecap(null);
         return;
       }
 
       try {
-        const siblingPayloads = await Promise.all(
+        const fetched = await Promise.all(
           siblingClasses.map(async (sibClass) => {
             const sibSubjects = await listSubjects(sibClass.id, isAdmin);
             const matchedSibSubject = sibSubjects.find((sub) => {
@@ -1042,124 +1276,14 @@ function AcademicWorkspace() {
           }),
         );
 
-        if (cancelled) return;
-
-        const mergedChapters: Chapter[] = chapters.map((c) => ({ ...c }));
-        const mergedActivities: LearningActivity[] = activities.map((a) => ({ ...a }));
-        const mergedGrades: Record<string, Record<string, number | null>> = {};
-        Object.entries(grades).forEach(([stuId, scoreMap]) => {
-          mergedGrades[stuId] = { ...scoreMap };
-        });
-        const mergedSessions: AttendanceSession[] = sessions.map((s) => ({
-          ...s,
-          records: { ...(s.records || {}) },
-        }));
-
-        const normChTitle = (title: string) =>
-          (stripBabPrefix(title) || title).trim().toLowerCase();
-
-        for (const payload of siblingPayloads) {
-          if (!payload) continue;
-
-          const chapterMap: Record<string, string> = {};
-          payload.sibChapters.forEach((sibCh, idx) => {
-            const targetKey = normChTitle(sibCh.title);
-            const foundByTitle = mergedChapters.find((mc) => normChTitle(mc.title) === targetKey);
-            if (foundByTitle) {
-              chapterMap[sibCh.id] = foundByTitle.id;
-            } else if (mergedChapters[idx]) {
-              chapterMap[sibCh.id] = mergedChapters[idx].id;
-            } else {
-              mergedChapters.push({ ...sibCh });
-              chapterMap[sibCh.id] = sibCh.id;
-            }
-          });
-
-          const activityMap: Record<string, string> = {};
-          payload.sibActivities.forEach((sibAct) => {
-            const mappedChId = sibAct.chapterId ? chapterMap[sibAct.chapterId] || sibAct.chapterId : undefined;
-            const normActTitle = sibAct.title.trim().toLowerCase();
-
-            let matchedAct = mergedActivities.find((ma) => {
-              if (ma.category !== sibAct.category) return false;
-              if (sibAct.category === 'chapter_activity') {
-                return ma.chapterId === mappedChId && ma.title.trim().toLowerCase() === normActTitle;
-              }
-              return true;
-            });
-
-            if (!matchedAct && sibAct.category === 'chapter_activity') {
-              const sibSameChapterActs = payload.sibActivities.filter(
-                (a) => a.category === 'chapter_activity' && a.chapterId === sibAct.chapterId,
-              );
-              const sibIdx = sibSameChapterActs.findIndex((a) => a.id === sibAct.id);
-              const targetSameChapterActs = mergedActivities.filter(
-                (a) => a.category === 'chapter_activity' && a.chapterId === mappedChId,
-              );
-              if (sibIdx >= 0 && targetSameChapterActs[sibIdx]) {
-                matchedAct = targetSameChapterActs[sibIdx];
-              }
-            }
-
-            if (matchedAct) {
-              activityMap[sibAct.id] = matchedAct.id;
-            } else {
-              mergedActivities.push({
-                ...sibAct,
-                chapterId: mappedChId ?? sibAct.chapterId,
-              });
-              activityMap[sibAct.id] = sibAct.id;
-            }
-          });
-
-          Object.entries(payload.sibGrades).forEach(([stuId, scoreMap]) => {
-            if (!mergedGrades[stuId]) mergedGrades[stuId] = {};
-            Object.entries(scoreMap || {}).forEach(([oldActId, val]) => {
-              if (typeof val === 'number' && !Number.isNaN(val)) {
-                const targetActId = activityMap[oldActId] || oldActId;
-                if (
-                  mergedGrades[stuId][targetActId] === undefined ||
-                  mergedGrades[stuId][targetActId] === null
-                ) {
-                  mergedGrades[stuId][targetActId] = val;
-                }
-              }
-            });
-          });
-
-          payload.sibSessions.forEach((sibSess) => {
-            const matchedSess = mergedSessions.find(
-              (ms) => ms.meetingNumber === sibSess.meetingNumber,
-            );
-            if (matchedSess) {
-              matchedSess.records = {
-                ...(sibSess.records || {}),
-                ...(matchedSess.records || {}),
-              };
-            } else {
-              mergedSessions.push({
-                ...sibSess,
-                records: { ...(sibSess.records || {}) },
-              });
-            }
-          });
-        }
-
-        mergedSessions.sort(
-          (a, b) => a.meetingNumber - b.meetingNumber || a.date.localeCompare(b.date),
-        );
-
         if (!cancelled) {
-          setSiblingRecapData({
-            key: combinedScopeKey,
-            chapters: mergedChapters,
-            activities: mergedActivities,
-            grades: mergedGrades,
-            sessions: mergedSessions,
+          setRawSiblingRecap({
+            key: siblingFetchKey,
+            payloads: fetched.filter((p): p is RawSiblingPayload => p !== null),
           });
         }
       } catch {
-        if (!cancelled) setSiblingRecapData(null);
+        if (!cancelled) setRawSiblingRecap(null);
       }
     };
 
@@ -1168,25 +1292,130 @@ function AcademicWorkspace() {
       cancelled = true;
     };
   }, [
-    combinedScopeKey,
+    siblingFetchKey,
     selectedClass,
     selectedSubject,
     combinedScope.sourceMasterClassIds,
     resolvedClasses,
     isAdmin,
-    chapters,
-    activities,
-    grades,
-    sessions,
   ]);
 
-  const effectiveCombinedRecap = useMemo(
-    () =>
-      siblingRecapData && siblingRecapData.key === combinedScopeKey
-        ? siblingRecapData
-        : { chapters, activities, grades, sessions },
-    [siblingRecapData, combinedScopeKey, chapters, activities, grades, sessions],
-  );
+  // Pure in-memory merge of current class data + cached sibling payloads (0 Firestore calls on local edits)
+  const effectiveCombinedRecap = useMemo(() => {
+    if (!rawSiblingRecap || rawSiblingRecap.key !== siblingFetchKey || rawSiblingRecap.payloads.length === 0) {
+      return { chapters, activities, grades, sessions };
+    }
+
+    const mergedChapters: Chapter[] = chapters.map((c) => ({ ...c }));
+    const mergedActivities: LearningActivity[] = activities.map((a) => ({ ...a }));
+    const mergedGrades: Record<string, Record<string, number | null>> = {};
+    Object.entries(grades).forEach(([stuId, scoreMap]) => {
+      mergedGrades[stuId] = { ...scoreMap };
+    });
+    const mergedSessions: AttendanceSession[] = sessions.map((s) => ({
+      ...s,
+      records: { ...(s.records || {}) },
+    }));
+
+    const normChTitle = (title: string) =>
+      (stripBabPrefix(title) || title).trim().toLowerCase();
+
+    for (const payload of rawSiblingRecap.payloads) {
+      const chapterMap: Record<string, string> = {};
+      payload.sibChapters.forEach((sibCh, idx) => {
+        const targetKey = normChTitle(sibCh.title);
+        const foundByTitle = mergedChapters.find((mc) => normChTitle(mc.title) === targetKey);
+        if (foundByTitle) {
+          chapterMap[sibCh.id] = foundByTitle.id;
+        } else if (mergedChapters[idx]) {
+          chapterMap[sibCh.id] = mergedChapters[idx].id;
+        } else {
+          mergedChapters.push({ ...sibCh });
+          chapterMap[sibCh.id] = sibCh.id;
+        }
+      });
+
+      const activityMap: Record<string, string> = {};
+      payload.sibActivities.forEach((sibAct) => {
+        const mappedChId = sibAct.chapterId ? chapterMap[sibAct.chapterId] || sibAct.chapterId : undefined;
+        const normActTitle = sibAct.title.trim().toLowerCase();
+
+        let matchedAct = mergedActivities.find((ma) => {
+          if (ma.category !== sibAct.category) return false;
+          if (sibAct.category === 'chapter_activity') {
+            return ma.chapterId === mappedChId && ma.title.trim().toLowerCase() === normActTitle;
+          }
+          return true;
+        });
+
+        if (!matchedAct && sibAct.category === 'chapter_activity') {
+          const sibSameChapterActs = payload.sibActivities.filter(
+            (a) => a.category === 'chapter_activity' && a.chapterId === sibAct.chapterId,
+          );
+          const sibIdx = sibSameChapterActs.findIndex((a) => a.id === sibAct.id);
+          const targetSameChapterActs = mergedActivities.filter(
+            (a) => a.category === 'chapter_activity' && a.chapterId === mappedChId,
+          );
+          if (sibIdx >= 0 && targetSameChapterActs[sibIdx]) {
+            matchedAct = targetSameChapterActs[sibIdx];
+          }
+        }
+
+        if (matchedAct) {
+          activityMap[sibAct.id] = matchedAct.id;
+        } else {
+          mergedActivities.push({
+            ...sibAct,
+            chapterId: mappedChId ?? sibAct.chapterId,
+          });
+          activityMap[sibAct.id] = sibAct.id;
+        }
+      });
+
+      Object.entries(payload.sibGrades).forEach(([stuId, scoreMap]) => {
+        if (!mergedGrades[stuId]) mergedGrades[stuId] = {};
+        Object.entries(scoreMap || {}).forEach(([oldActId, val]) => {
+          if (typeof val === 'number' && !Number.isNaN(val)) {
+            const targetActId = activityMap[oldActId] || oldActId;
+            if (
+              mergedGrades[stuId][targetActId] === undefined ||
+              mergedGrades[stuId][targetActId] === null
+            ) {
+              mergedGrades[stuId][targetActId] = val;
+            }
+          }
+        });
+      });
+
+      payload.sibSessions.forEach((sibSess) => {
+        const matchedSess = mergedSessions.find(
+          (ms) => ms.meetingNumber === sibSess.meetingNumber,
+        );
+        if (matchedSess) {
+          matchedSess.records = {
+            ...(sibSess.records || {}),
+            ...(matchedSess.records || {}),
+          };
+        } else {
+          mergedSessions.push({
+            ...sibSess,
+            records: { ...(sibSess.records || {}) },
+          });
+        }
+      });
+    }
+
+    mergedSessions.sort(
+      (a, b) => a.meetingNumber - b.meetingNumber || a.date.localeCompare(b.date),
+    );
+
+    return {
+      chapters: mergedChapters,
+      activities: mergedActivities,
+      grades: mergedGrades,
+      sessions: mergedSessions,
+    };
+  }, [rawSiblingRecap, siblingFetchKey, chapters, activities, grades, sessions]);
 
   useEffect(() => {
     if (!pendingShareSyncRef.current || !selectedClass || !selectedSubject) return;
@@ -1286,6 +1515,7 @@ function AcademicWorkspace() {
     ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Ekspor Excel', icon: FileSpreadsheet }] : []),
     { id: 'history', label: 'Riwayat', icon: History },
     ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
+    ...(isAdmin ? [{ id: 'dbMonitor' as NavTab, label: 'Monitor Database', icon: Activity }] : []),
   ];
 
   const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = canUseTeachingWorkspace
@@ -1798,10 +2028,10 @@ function AcademicWorkspace() {
                     type="button"
                     onClick={() => {
                       setDataLoadError(null);
-                      void loadMasterData();
-                      void loadClasses();
-                      void loadClassChildren();
-                      void loadSubjectData();
+                      void loadMasterData(true);
+                      void loadClasses(true);
+                      void loadClassChildren(true);
+                      void loadSubjectData(true);
                     }}
                     className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl shrink-0 cursor-pointer"
                   >
@@ -2063,7 +2293,7 @@ function AcademicWorkspace() {
                   currentUserUid={firebaseUser?.uid || ''}
                   currentUserName={staffProfile?.displayName || ''}
                   currentUserEmail={staffProfile?.email || ''}
-                  onReloadClasses={loadClasses}
+                  onReloadClasses={() => loadClasses(true)}
                   onOpenWorkspaceClass={(clsId, subId, targetTab = 'classes') => {
                     if (!canUseTeachingWorkspace) return;
                     if (subId) {
@@ -2253,6 +2483,10 @@ function AcademicWorkspace() {
 
               {activeTab === 'accounts' && isAdmin && (
                 <AdminAccountsPanel classes={resolvedClasses} onRefreshAuth={refreshProfile} />
+              )}
+
+              {activeTab === 'dbMonitor' && isAdmin && (
+                <AdminFirestoreMonitorPanel firebaseUser={firebaseUser} />
               )}
                 </motion.div>
               </AnimatePresence>

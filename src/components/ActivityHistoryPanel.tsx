@@ -58,6 +58,7 @@ const ENTITY_LABELS: Record<DataChangeEntityType, string> = {
   masterMajor: 'Jurusan Induk',
   masterMergeRule: 'Gabung Siswa',
   studentPromotion: 'Kenaikan Kelas',
+  studentMajorTransfer: 'Pindah Jurusan',
   schoolClass: 'Kelas',
   subject: 'Mata Pelajaran',
   student: 'Siswa Kelas',
@@ -112,28 +113,63 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [confirmUndoLog, setConfirmUndoLog] = useState<DataChangeLog | null>(null);
 
-  const loadLogs = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [changes, logins] = await Promise.all([
-        listChangeLogs(isAdmin, MAX_CHANGE_LOGS),
-        listLoginLogs(isAdmin, MAX_LOGIN_LOGS),
-      ]);
-      setChangeLogs(changes.slice(0, MAX_CHANGE_LOGS));
-      setLoginLogs(logins.slice(0, MAX_LOGIN_LOGS));
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Gagal memuat riwayat aktivitas.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [isAdmin]);
+  const [loginLogsLoaded, setLoginLogsLoaded] = useState(false);
+
+  const loadChangeLogsOnly = useCallback(
+    async (forceRefresh = false) => {
+      setLoading(true);
+      setError('');
+      try {
+        const changes = await listChangeLogs(isAdmin, MAX_CHANGE_LOGS, forceRefresh);
+        setChangeLogs(changes.slice(0, MAX_CHANGE_LOGS));
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Gagal memuat riwayat perubahan data.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isAdmin],
+  );
+
+  const loadLoginLogsOnly = useCallback(
+    async (forceRefresh = false) => {
+      setLoading(true);
+      setError('');
+      try {
+        const logins = await listLoginLogs(isAdmin, MAX_LOGIN_LOGS, forceRefresh);
+        setLoginLogs(logins.slice(0, MAX_LOGIN_LOGS));
+        setLoginLogsLoaded(true);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Gagal memuat riwayat login.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [isAdmin],
+  );
 
   useEffect(() => {
-    void loadLogs();
-  }, [loadLogs]);
+    setLoginLogsLoaded(false);
+    void loadChangeLogsOnly(false);
+  }, [loadChangeLogsOnly]);
+
+  useEffect(() => {
+    if (activeSubTab === 'logins' && !loginLogsLoaded) {
+      void loadLoginLogsOnly(false);
+    }
+  }, [activeSubTab, loginLogsLoaded, loadLoginLogsOnly]);
+
+  const handleManualRefresh = async () => {
+    if (activeSubTab === 'logins') {
+      await loadLoginLogsOnly(true);
+    } else {
+      await loadChangeLogsOnly(true);
+    }
+  };
 
   const filteredChangeLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -196,7 +232,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
     try {
       await undoDataChangeLog(targetLog);
       setConfirmUndoLog(null);
-      await Promise.all([onReloadAfterUndo(), loadLogs()]);
+      await Promise.all([onReloadAfterUndo(), loadChangeLogsOnly(true)]);
       setFeedback(`Perubahan "${targetLog.entityLabel}" berhasil dikembalikan (Undo).`);
     } catch (err) {
       setError(
@@ -229,7 +265,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
 
           <button
             type="button"
-            onClick={() => void loadLogs()}
+            onClick={() => void handleManualRefresh()}
             disabled={loading}
             className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
           >
@@ -279,7 +315,9 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                   />
                 )}
                 <LogIn className="relative z-10 w-3.5 h-3.5" />
-                <span className="relative z-10">Riwayat Login ({loginLogs.length})</span>
+                <span className="relative z-10">
+                  Riwayat Login{loginLogsLoaded ? ` (${loginLogs.length})` : ''}
+                </span>
               </button>
             </div>
           </LayoutGroup>

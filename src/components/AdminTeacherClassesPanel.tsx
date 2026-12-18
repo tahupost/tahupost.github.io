@@ -89,38 +89,24 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
   const [revealedShortIds, setRevealedShortIds] = useState<Record<string, boolean>>({});
   const [copiedShortId, setCopiedShortId] = useState<string | null>(null);
 
-  const loadAllSubjects = useCallback(async () => {
-    if (classes.length === 0) {
-      setSubjectsByClass({});
-      return;
-    }
+  const loadSubjectsForIds = useCallback(async (ids: string[], forceRefresh = false) => {
+    const targetIds = Array.from(new Set(ids.filter(Boolean)));
+    if (targetIds.length === 0) return;
     setLoadingSubjects(true);
     setError('');
     try {
-      const map = await listAllClassesSubjectsMap(
-        classes.map((c) => c.id),
-        true,
-      );
-      setSubjectsByClass(map);
+      const map = await listAllClassesSubjectsMap(targetIds, true, forceRefresh);
+      setSubjectsByClass((prev) => ({ ...prev, ...map }));
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Gagal memuat mata pelajaran untuk seluruh kelas.',
+          : 'Gagal memuat mata pelajaran untuk kelas di halaman ini.',
       );
     } finally {
       setLoadingSubjects(false);
     }
-  }, [classes]);
-
-  useEffect(() => {
-    void loadAllSubjects();
-  }, [loadAllSubjects]);
-
-  const handleRefreshAll = async () => {
-    await onReloadClasses();
-    await loadAllSubjects();
-  };
+  }, []);
 
   const getCreatorName = useCallback(
     (cls: SchoolClass): string => {
@@ -192,7 +178,25 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
     return filteredClasses.slice(start, start + ITEMS_PER_PAGE);
   }, [filteredClasses, safePage]);
 
+  const paginatedClassIdsKey = useMemo(
+    () => paginatedClasses.map((c) => c.id).join(','),
+    [paginatedClasses],
+  );
+
+  useEffect(() => {
+    if (!paginatedClassIdsKey) return;
+    const ids = paginatedClassIdsKey.split(',').filter(Boolean);
+    void loadSubjectsForIds(ids, false);
+  }, [paginatedClassIdsKey, loadSubjectsForIds]);
+
+  const handleRefreshAll = async () => {
+    await onReloadClasses();
+    const ids = paginatedClasses.map((c) => c.id);
+    await loadSubjectsForIds(ids, true);
+  };
+
   const stats = useMemo(() => {
+    const loadedClassCount = Object.keys(subjectsByClass).length;
     const totalSubjects = Object.values(subjectsByClass).reduce(
       (sum, list) => sum + list.length,
       0,
@@ -201,6 +205,7 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
     return {
       totalClasses: classes.length,
       totalSubjects,
+      loadedClassCount,
       uniqueCreators,
     };
   }, [classes, subjectsByClass]);
@@ -244,9 +249,13 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
             </p>
           </div>
           <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Total Mapel</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {stats.loadedClassCount < stats.totalClasses
+                ? `Mapel (${stats.loadedClassCount}/${stats.totalClasses} kelas dimuat)`
+                : 'Total Mapel'}
+            </p>
             <p className="text-lg sm:text-xl font-bold font-mono text-teal-700 dark:text-teal-400">
-              {loadingSubjects ? '...' : stats.totalSubjects}
+              {loadingSubjects && stats.loadedClassCount === 0 ? '...' : stats.totalSubjects}
             </p>
           </div>
           <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
