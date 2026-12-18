@@ -24,7 +24,11 @@ import {
   isFirestorePermissionError,
 } from '../lib/firebase';
 import { recordUserLogin, setAuditActorContext } from '../services/academicService';
-import { StaffAccount } from '../types/academic';
+import {
+  OperatorFeatureKey,
+  StaffAccount,
+  resolveOperatorFeatures,
+} from '../types/academic';
 
 export type AuthStatus =
   | 'loading'
@@ -44,7 +48,12 @@ interface AuthContextValue {
   isActualAdmin: boolean;
   isOperator: boolean;
   isActualOperator: boolean;
+  operatorFeatures: OperatorFeatureKey[];
   canManageMasterData: boolean;
+  canViewTeacherClasses: boolean;
+  canManageExcelFormats: boolean;
+  canViewGlobalHistory: boolean;
+  canUseTeachingWorkspace: boolean;
   adminViewMode: AdminViewMode;
   setAdminViewMode: (mode: AdminViewMode) => void;
   operatorViewMode: OperatorViewMode;
@@ -315,6 +324,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     staffProfile?.role === 'admin' ||
     firebaseUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
   const isActualOperator = !isActualAdmin && staffProfile?.role === 'operator';
+  const actualOperatorFeatures = isActualOperator ? resolveOperatorFeatures(staffProfile) : [];
+  const operatorCanSwitchToGuru =
+    isActualOperator && actualOperatorFeatures.includes('workspace_teaching');
+  const effectiveOperatorViewMode: OperatorViewMode =
+    isActualOperator && operatorCanSwitchToGuru ? operatorViewMode : 'operator';
 
   const setAdminViewMode = (mode: AdminViewMode) => {
     if (!isActualAdmin) return;
@@ -329,6 +343,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setOperatorViewMode = (mode: OperatorViewMode) => {
     if (!isActualOperator) return;
+    if (mode === 'guru' && !operatorCanSwitchToGuru) return;
     setOperatorViewModeState(mode);
     try {
       const key = getOperatorViewModeStorageKey(staffProfile?.email || firebaseUser?.email);
@@ -339,8 +354,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const isAdmin = isActualAdmin && adminViewMode === 'admin';
-  const isOperator = isActualOperator && operatorViewMode === 'operator';
-  const canManageMasterData = isAdmin || isOperator;
+  const isOperator = isActualOperator && effectiveOperatorViewMode === 'operator';
+  const operatorFeatures = isOperator ? actualOperatorFeatures : [];
+
+  const hasOperatorMasterAccess =
+    operatorFeatures.includes('master_classes') ||
+    operatorFeatures.includes('master_subjects') ||
+    operatorFeatures.includes('master_students') ||
+    operatorFeatures.includes('master_merge');
+
+  const canManageMasterData = isAdmin || (isOperator && hasOperatorMasterAccess);
+  const canViewTeacherClasses =
+    isAdmin || (isOperator && operatorFeatures.includes('teacher_classes'));
+  const canManageExcelFormats =
+    isAdmin || (isOperator && operatorFeatures.includes('excel_formats'));
+  const canViewGlobalHistory =
+    isAdmin || (isOperator && operatorFeatures.includes('global_history'));
+  const canUseTeachingWorkspace =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('workspace_teaching');
 
   return (
     <AuthContext.Provider
@@ -353,10 +384,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isActualAdmin,
         isOperator,
         isActualOperator,
+        operatorFeatures,
         canManageMasterData,
+        canViewTeacherClasses,
+        canManageExcelFormats,
+        canViewGlobalHistory,
+        canUseTeachingWorkspace,
         adminViewMode,
         setAdminViewMode,
-        operatorViewMode,
+        operatorViewMode: effectiveOperatorViewMode,
         setOperatorViewMode,
         isConfigured,
         configError: firebaseInitError,

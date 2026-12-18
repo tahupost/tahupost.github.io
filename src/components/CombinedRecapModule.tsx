@@ -7,6 +7,8 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import {
   getBodyCellCrosshairClass,
   getCrosshairKind,
@@ -301,22 +303,32 @@ export const CombinedRecapModule: React.FC<Props> = ({
             className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
           />
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start">
-          {(['all', 'Tuntas', 'Tidak Tuntas'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setStatusFilter(tab)}
-              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                statusFilter === tab
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {tab === 'all' ? 'Semua' : tab}
-            </button>
-          ))}
-        </div>
+        <LayoutGroup id="combined-status-filter">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start">
+            {(['all', 'Tuntas', 'Tidak Tuntas'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setStatusFilter(tab)}
+                className={`relative min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                  statusFilter === tab
+                    ? 'text-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {statusFilter === tab && (
+                  <motion.span
+                    layoutId="combined-status-pill"
+                    transition={INDICATOR_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                  />
+                )}
+                <span className="relative z-10">{tab === 'all' ? 'Semua' : tab}</span>
+              </button>
+            ))}
+          </div>
+        </LayoutGroup>
       </div>
 
       {/* Combined Table */}
@@ -525,17 +537,14 @@ export const CombinedRecapModule: React.FC<Props> = ({
       </div>
 
       {/* Modal Pengaturan Komposisi Bobot Nilai Akhir */}
-      {showWeights && (
-        <div
-          data-popup-overlay="true"
-          onClick={() => {
-            if (!savingWeights) setShowWeights(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+      <AnimatePresence>
+        {showWeights && (
+          <ModalOverlay
+            key="weights-modal"
+            onBackdropClick={() => {
+              if (!savingWeights) setShowWeights(false);
+            }}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
               <div>
@@ -673,9 +682,9 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -11,6 +11,8 @@ import {
   Share2,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import { ModalOverlay } from './MotionPrimitives';
 import {
   getSharedAcademicLink,
   saveSharedAcademicLink,
@@ -129,7 +131,7 @@ export const ShareReportModal: React.FC<Props> = ({
     };
   }, [isOpen, shortId]);
 
-  if (!isOpen || !schoolClass || !subject) return null;
+  const showModal = Boolean(isOpen && schoolClass && subject);
 
   const selectedCount =
     (visibility.attendance ? 1 : 0) +
@@ -163,6 +165,7 @@ export const ShareReportModal: React.FC<Props> = ({
       return;
     }
 
+    if (!schoolClass || !subject) return;
     setSaving(true);
     try {
       const matchesWorkspace =
@@ -210,11 +213,14 @@ export const ShareReportModal: React.FC<Props> = ({
   };
 
   return (
-    <div
-      data-popup-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
-    >
-      <div className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl">
+    <AnimatePresence>
+      {showModal && schoolClass && subject && (
+        <ModalOverlay
+          key="share-report-modal"
+          onBackdropClick={saving ? undefined : onClose}
+          overlayClassName="bg-slate-950/60 p-4"
+          panelClassName="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl"
+        >
         <div className="shrink-0 px-5 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
@@ -442,7 +448,8 @@ export const ShareReportModal: React.FC<Props> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+        </ModalOverlay>
+      )}
+    </AnimatePresence>
   );
 };

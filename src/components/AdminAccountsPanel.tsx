@@ -1,31 +1,58 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
   Plus,
   ShieldCheck,
+  Sliders,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
   listStaffAccounts,
   removeStaffAccount,
   upsertStaffAccount,
 } from '../services/academicService';
-import { FIELD_LIMITS, SchoolClass, StaffAccount, StaffRole } from '../types/academic';
+import {
+  ALL_OPERATOR_FEATURES,
+  DEFAULT_OPERATOR_FEATURES,
+  FIELD_LIMITS,
+  OPERATOR_FEATURE_OPTIONS,
+  OperatorFeatureKey,
+  SchoolClass,
+  StaffAccount,
+  StaffRole,
+  resolveOperatorFeatures,
+} from '../types/academic';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
+import { DegreePicker } from './DegreePicker';
+import {
+  formatIndonesianNameWithDegrees,
+  parseIndonesianNameAndDegrees,
+} from '../utils/indonesianDegrees';
 
 interface Props {
   classes: SchoolClass[];
   onRefreshAuth: () => Promise<void>;
 }
 
-export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) => {
+const OPERATOR_FEATURE_GROUPS: {
+  id: 'master' | 'admin_tools' | 'teaching';
+  title: string;
+}[] = [
+  { id: 'master', title: 'Data Induk Sekolah' },
+  { id: 'admin_tools', title: 'Pemantauan & Pengelolaan Tambahan' },
+  { id: 'teaching', title: 'Ruang Kerja Mengajar' },
+];
+
+export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(tableScrollRef);
@@ -37,12 +64,19 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [email, setEmail] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const [baseName, setBaseName] = useState('');
+  const [selectedDegrees, setSelectedDegrees] = useState<string[]>([]);
   const [nip, setNip] = useState('');
   const [role, setRole] = useState<StaffRole>('guru');
   const [active, setActive] = useState(true);
-  const [canAccessAllClasses, setCanAccessAllClasses] = useState(true);
-  const [allowedClassIds, setAllowedClassIds] = useState<string[]>([]);
+  const [operatorFeatures, setOperatorFeatures] = useState<OperatorFeatureKey[]>(
+    () => [...DEFAULT_OPERATOR_FEATURES],
+  );
+
+  const formattedFullName = useMemo(
+    () => formatIndonesianNameWithDegrees(baseName, selectedDegrees),
+    [baseName, selectedDegrees],
+  );
 
   const loadAccounts = async () => {
     setLoading(true);
@@ -61,33 +95,51 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
   const openCreateModal = () => {
     setEditingAccount(null);
     setEmail('');
-    setDisplayName('');
+    setBaseName('');
+    setSelectedDegrees([]);
     setNip('');
     setRole('guru');
     setActive(true);
-    setCanAccessAllClasses(true);
-    setAllowedClassIds([]);
+    setOperatorFeatures([...DEFAULT_OPERATOR_FEATURES]);
     setErrorMsg(null);
     setModalOpen(true);
   };
 
   const openEditModal = (acc: StaffAccount) => {
+    const parsed = parseIndonesianNameAndDegrees(acc.displayName);
     setEditingAccount(acc);
     setEmail(acc.email);
-    setDisplayName(acc.displayName);
+    setBaseName(parsed.baseName);
+    setSelectedDegrees(parsed.degrees);
     setNip(acc.nip || '');
     setRole(acc.role);
     setActive(acc.active);
-    setCanAccessAllClasses(acc.canAccessAllClasses);
-    setAllowedClassIds(acc.allowedClassIds || []);
+    setOperatorFeatures(
+      acc.role === 'operator'
+        ? resolveOperatorFeatures(acc)
+        : [...DEFAULT_OPERATOR_FEATURES],
+    );
     setErrorMsg(null);
     setModalOpen(true);
   };
 
-  const toggleClassId = (classId: string) => {
-    setAllowedClassIds((prev) =>
-      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId],
+  const toggleOperatorFeature = (featureKey: OperatorFeatureKey) => {
+    setOperatorFeatures((prev) =>
+      prev.includes(featureKey)
+        ? prev.filter((item) => item !== featureKey)
+        : [...prev, featureKey],
     );
+  };
+
+  const summarizeOperatorFeatures = (acc: StaffAccount): string => {
+    const features = resolveOperatorFeatures(acc);
+    if (features.length === 0) return 'Belum ada fitur aktif';
+    if (features.length === ALL_OPERATOR_FEATURES.length) return 'Semua fitur Operator aktif';
+    const labels = features
+      .map((key) => OPERATOR_FEATURE_OPTIONS.find((opt) => opt.key === key)?.shortLabel || key)
+      .filter(Boolean);
+    if (labels.length <= 3) return labels.join(', ');
+    return `${labels.slice(0, 3).join(', ')} +${labels.length - 3} lainnya`;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -98,8 +150,19 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
       setErrorMsg('Format email Google tidak valid.');
       return;
     }
-    if (!displayName.trim()) {
+    if (!baseName.trim()) {
       setErrorMsg('Nama lengkap wajib diisi.');
+      return;
+    }
+    const combinedDisplayName = formatIndonesianNameWithDegrees(baseName, selectedDegrees);
+    if (combinedDisplayName.length > FIELD_LIMITS.displayNameMax) {
+      setErrorMsg(
+        `Total panjang nama beserta gelar maksimal ${FIELD_LIMITS.displayNameMax} karakter (saat ini ${combinedDisplayName.length} karakter).`,
+      );
+      return;
+    }
+    if (role === 'operator' && operatorFeatures.length === 0) {
+      setErrorMsg('Pilih minimal satu fitur yang dapat diakses oleh Operator.');
       return;
     }
 
@@ -107,12 +170,13 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
     try {
       await upsertStaffAccount({
         email: trimmedEmail,
-        displayName,
+        displayName: combinedDisplayName,
         nip,
         role,
         active,
         canAccessAllClasses: role === 'admin',
         allowedClassIds: [],
+        operatorFeatures: role === 'operator' ? operatorFeatures : [],
         isEdit: Boolean(editingAccount),
       });
       setModalOpen(false);
@@ -127,31 +191,31 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
 
   const handleDelete = (acc: StaffAccount) => {
     if (acc.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) return;
-      const roleLabel =
-        acc.role === 'admin'
-          ? 'Administrator'
-          : acc.role === 'operator'
-            ? 'Operator Data Induk'
-            : 'Guru Pengampu';
-      requestDelete({
-        key: `account:${acc.id}`,
-        title: 'Menghapus Akun Pengguna',
-        targetLabel: `${acc.displayName} (${acc.email})`,
-        description: `Peran: ${roleLabel}. Akses masuk akun ini akan dicabut.`,
-        onConfirm: async () => {
-          await removeStaffAccount(acc.id);
-          await loadAccounts();
-        },
-      });
-    };
+    const roleLabel =
+      acc.role === 'admin'
+        ? 'Administrator'
+        : acc.role === 'operator'
+          ? 'Operator'
+          : 'Guru Pengampu';
+    requestDelete({
+      key: `account:${acc.id}`,
+      title: 'Menghapus Akun Pengguna',
+      targetLabel: `${acc.displayName} (${acc.email})`,
+      description: `Peran: ${roleLabel}. Akses masuk akun ini akan dicabut.`,
+      onConfirm: async () => {
+        await removeStaffAccount(acc.id);
+        await loadAccounts();
+      },
+    });
+  };
 
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-              Manajemen Akun Admin, Operator & Guru Pengampu
-            </h2>
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
+            Manajemen Akun Admin, Operator &amp; Guru Pengampu
+          </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             Hanya akun Google yang didaftarkan di sini yang dapat masuk ke sistem penilaian dan daftar hadir.
           </p>
@@ -198,10 +262,10 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
             <table className="w-full text-left border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
               <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
                 <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  <th className="py-3 px-4">Nama & NIP</th>
+                  <th className="py-3 px-4">Nama &amp; NIP</th>
                   <th className="py-3 px-4">Email Google</th>
                   <th className="py-3 px-4">Peran</th>
-                  <th className="py-3 px-4">Akses Kelas</th>
+                  <th className="py-3 px-4">Akses Fitur</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Aksi</th>
                 </tr>
@@ -226,7 +290,7 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                         {acc.email}
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                           <ShieldCheck
                             className={`w-3.5 h-3.5 ${
                               acc.role === 'admin'
@@ -239,15 +303,15 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                           {acc.role === 'admin'
                             ? 'Administrator'
                             : acc.role === 'operator'
-                              ? 'Operator Data Induk'
+                              ? 'Operator'
                               : 'Guru Pengampu'}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300">
+                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300 max-w-[260px]">
                         {acc.role === 'admin'
-                          ? 'Semua Kelas & Mapel'
+                          ? 'Akses Penuh Seluruh Sistem'
                           : acc.role === 'operator'
-                            ? 'Data Induk + Kelas Sendiri'
+                            ? summarizeOperatorFeatures(acc)
                             : 'Kelas & Mapel Sendiri'}
                       </td>
                       <td className="py-3.5 px-4">
@@ -294,19 +358,20 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
       </div>
 
       {/* Create/Edit Modal */}
-      {modalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {modalOpen && (
+          <ModalOverlay
+            key="admin-account-modal"
+            onBackdropClick={saving ? undefined : () => setModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
                   {editingAccount ? 'Edit Akun Pengguna' : 'Daftarkan Akun Manual'}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Atur email Google, identitas guru, peran, dan status akses pengguna.
+                  Atur email Google, nama, gelar akademik, peran, dan hak akses pengguna.
                 </p>
               </div>
               <button
@@ -324,130 +389,251 @@ export const AdminAccountsPanel: React.FC<Props> = ({ classes, onRefreshAuth }) 
                 data-popup-scroll="true"
                 className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
               >
-              {errorMsg && (
-                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
-                  {errorMsg}
-                </div>
-              )}
+                {errorMsg && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                    {errorMsg}
+                  </div>
+                )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Email Akun Google
-                </label>
-                <input
-                  type="email"
-                  required
-                  disabled={Boolean(editingAccount)}
-                  maxLength={FIELD_LIMITS.emailMax}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="contoh: guru.matematika@gmail.com"
-                  className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Nama Lengkap
+                    Email Akun Google
                   </label>
                   <input
-                    type="text"
+                    type="email"
                     required
-                    maxLength={FIELD_LIMITS.displayNameMax}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Nama beserta gelar"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    disabled={Boolean(editingAccount)}
+                    maxLength={FIELD_LIMITS.emailMax}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="contoh: guru.matematika@gmail.com"
+                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Nama Lengkap (Tanpa Gelar)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={FIELD_LIMITS.displayNameMax}
+                      value={baseName}
+                      onChange={(e) => setBaseName(e.target.value)}
+                      placeholder="Contoh: Ahmad Fauzi"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      NIP / Kode Guru (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={FIELD_LIMITS.nipMax}
+                      value={nip}
+                      onChange={(e) => setNip(e.target.value)}
+                      placeholder="198801..."
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    NIP / Kode Guru (Opsional)
+                    Gelar Akademik (Opsional)
                   </label>
-                  <input
-                    type="text"
-                    maxLength={FIELD_LIMITS.nipMax}
-                    value={nip}
-                    onChange={(e) => setNip(e.target.value)}
-                    placeholder="198801..."
-                    className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  <DegreePicker
+                    selectedDegrees={selectedDegrees}
+                    onChange={setSelectedDegrees}
                   />
+                  {(baseName.trim() || selectedDegrees.length > 0) && (
+                    <div className="mt-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          Pratinjau Penulisan Nama &amp; Gelar
+                        </p>
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate mt-0.5">
+                          {formattedFullName || '-'}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-[10px] font-mono shrink-0 ${
+                          formattedFullName.length > FIELD_LIMITS.displayNameMax
+                            ? 'text-rose-600 dark:text-rose-400 font-bold'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {formattedFullName.length}/{FIELD_LIMITS.displayNameMax}
+                      </span>
+                    </div>
+                  )}
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Peran Pengguna
-                  </label>
-                  <SeamlessSelect
-                    ariaLabel="Peran Pengguna"
-                    variant="subtle"
-                    value={role}
-                    onChange={(val) => setRole(val as StaffRole)}
-                    options={[
-                      { value: 'guru', label: 'Guru Pengampu' },
-                      { value: 'operator', label: 'Operator Data Induk' },
-                      { value: 'admin', label: 'Administrator' },
-                    ]}
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Peran Pengguna
+                    </label>
+                    <SeamlessSelect
+                      ariaLabel="Peran Pengguna"
+                      variant="subtle"
+                      value={role}
+                      onChange={(val) => setRole(val as StaffRole)}
+                      options={[
+                        { value: 'guru', label: 'Guru Pengampu' },
+                        { value: 'operator', label: 'Operator' },
+                        { value: 'admin', label: 'Administrator' },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Status Akun
+                    </label>
+                    <SeamlessSelect
+                      ariaLabel="Status Akun"
+                      variant="subtle"
+                      value={active ? '1' : '0'}
+                      onChange={(val) => setActive(val === '1')}
+                      options={[
+                        { value: '1', label: 'Aktif (Dapat Masuk)' },
+                        { value: '0', label: 'Nonaktif (Dibekukan)' },
+                      ]}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Status Akun
-                  </label>
-                  <SeamlessSelect
-                    ariaLabel="Status Akun"
-                    variant="subtle"
-                    value={active ? '1' : '0'}
-                    onChange={(val) => setActive(val === '1')}
-                    options={[
-                      { value: '1', label: 'Aktif (Dapat Masuk)' },
-                      { value: '0', label: 'Nonaktif (Dibekukan)' },
-                    ]}
-                  />
-                </div>
-              </div>
 
-              {role === 'guru' && (
-                <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Guru pengampu hanya dapat mengakses dan mengelola kelas serta mata pelajaran yang ditambahkan sendiri.
-                  </p>
-                </div>
-              )}
+                <AnimatePresence initial={false} mode="wait">
+                {role === 'guru' && (
+                  <motion.div
+                    key="role-guru-info"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16, ease: MOTION_EASE_OUT }}
+                    className="border-t border-slate-100 dark:border-slate-800 pt-3"
+                  >
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Guru pengampu hanya dapat mengakses dan mengelola kelas serta mata pelajaran yang ditambahkan sendiri.
+                    </p>
+                  </motion.div>
+                )}
 
-              {role === 'operator' && (
-                <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-                  <p className="text-xs text-indigo-700 dark:text-indigo-300 leading-relaxed">
-                    Operator hanya khusus mengelola Data Induk sekolah (kelas induk, mata pelajaran, daftar siswa, naik kelas, dan aturan gabung siswa), serta ruang kerja kelas &amp; mapel miliknya sendiri. Menu khusus Admin tidak dapat diakses.
-                  </p>
-                </div>
-              )}
+                {role === 'operator' && (
+                  <motion.div
+                    key="role-operator-perms"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.18, ease: MOTION_EASE_OUT }}
+                    className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sliders className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                            Hak Akses Fitur Operator ({operatorFeatures.length}/{ALL_OPERATOR_FEATURES.length})
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Tentukan fitur yang boleh diakses oleh akun Operator ini.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setOperatorFeatures([...ALL_OPERATOR_FEATURES])}
+                          className="text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          Pilih Semua
+                        </button>
+                        <span className="text-slate-300 dark:text-slate-700">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setOperatorFeatures([...DEFAULT_OPERATOR_FEATURES])}
+                          className="text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                        >
+                          Standar
+                        </button>
+                      </div>
+                    </div>
 
+                    <div className="space-y-3">
+                      {OPERATOR_FEATURE_GROUPS.map((group) => {
+                        const groupItems = OPERATOR_FEATURE_OPTIONS.filter(
+                          (opt) => opt.group === group.id,
+                        );
+                        return (
+                          <div
+                            key={group.id}
+                            className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-2"
+                          >
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              {group.title}
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              {groupItems.map((opt) => {
+                                const checked = operatorFeatures.includes(opt.key);
+                                return (
+                                  <label
+                                    key={opt.key}
+                                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                                      checked
+                                        ? 'bg-white dark:bg-slate-900 border-indigo-300 dark:border-indigo-700/80'
+                                        : 'bg-transparent border-slate-200/70 dark:border-slate-800 hover:bg-white/60 dark:hover:bg-slate-900/50'
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleOperatorFeature(opt.key)}
+                                      className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                                    />
+                                    <span className="min-w-0">
+                                      <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                                        {opt.label}
+                                      </span>
+                                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                                        {opt.description}
+                                      </span>
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+                </AnimatePresence>
               </div>
 
               <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {saving ? 'Menyimpan...' : 'Simpan Akun'}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

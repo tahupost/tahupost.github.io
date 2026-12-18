@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { DROPDOWN_MOTION } from './MotionPrimitives';
 
 export interface SeamlessSelectOption {
   value: string;
@@ -220,67 +222,74 @@ export function SeamlessSelect({
         </span>
       </button>
 
-      {open &&
-        coords &&
-        typeof document !== 'undefined' &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            ref={menuRef}
-            id={listId}
-            role="listbox"
-            aria-label={ariaLabel}
-            style={{
-              position: 'fixed',
-              top: `${coords.top}px`,
-              left: `${coords.left}px`,
-              width: `${coords.width}px`,
-            }}
-            className="z-[90] rounded-t-none rounded-b-xl border border-t-0 border-teal-600/80 dark:border-teal-500/80 bg-white dark:bg-slate-900 shadow-xl shadow-slate-950/10 dark:shadow-black/50 overflow-hidden"
-          >
-            <div className="mx-3 border-t border-slate-100 dark:border-slate-800" />
-            <div
-              data-popup-scroll="true"
-              style={{ maxHeight: `${coords.maxHeight}px` }}
-              className="py-1.5 overflow-y-auto overscroll-contain academic-scroll"
-            >
-              {options.map((opt, idx) => {
-                const isSelected = opt.value === value;
-                const isHighlighted = idx === highlightedIndex;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    disabled={opt.disabled}
-                    onClick={() => handleSelect(opt)}
-                    onMouseEnter={() => setHighlightedIndex(idx)}
-                    className={`w-full min-h-[44px] sm:min-h-[38px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                      size === 'compact' ? 'text-xs' : 'text-sm'
-                    } ${
-                      isSelected
-                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-semibold'
-                        : isHighlighted
-                          ? 'bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                    }`}
-                  >
-                    <span className="flex-1 min-w-0 leading-snug break-words">
-                      <span className="block">{opt.label}</span>
-                      {opt.sublabel && (
-                        <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                          {opt.sublabel}
+          <AnimatePresence>
+            {open && coords && (
+              <motion.div
+                key={listId}
+                ref={menuRef}
+                id={listId}
+                role="listbox"
+                aria-label={ariaLabel}
+                initial={DROPDOWN_MOTION.initial}
+                animate={DROPDOWN_MOTION.animate}
+                exit={DROPDOWN_MOTION.exit}
+                style={{
+                  position: 'fixed',
+                  top: `${coords.top}px`,
+                  left: `${coords.left}px`,
+                  width: `${coords.width}px`,
+                  transformOrigin: 'top center',
+                }}
+                className="z-[90] rounded-t-none rounded-b-xl border border-t-0 border-teal-600/80 dark:border-teal-500/80 bg-white dark:bg-slate-900 shadow-xl shadow-slate-950/10 dark:shadow-black/50 overflow-hidden"
+              >
+                <div className="mx-3 border-t border-slate-100 dark:border-slate-800" />
+                <div
+                  data-popup-scroll="true"
+                  style={{ maxHeight: `${coords.maxHeight}px` }}
+                  className="py-1.5 overflow-y-auto overscroll-contain academic-scroll"
+                >
+                  {options.map((opt, idx) => {
+                    const isSelected = opt.value === value;
+                    const isHighlighted = idx === highlightedIndex;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        disabled={opt.disabled}
+                        onClick={() => handleSelect(opt)}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        className={`w-full min-h-[44px] sm:min-h-[38px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          size === 'compact' ? 'text-xs' : 'text-sm'
+                        } ${
+                          isSelected
+                            ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-semibold'
+                            : isHighlighted
+                              ? 'bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100'
+                              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <span className="flex-1 min-w-0 leading-snug break-words">
+                          <span className="block">{opt.label}</span>
+                          {opt.sublabel && (
+                            <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
+                              {opt.sublabel}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                    {isSelected && (
-                      <Check className="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>,
+                        {isSelected && (
+                          <Check className="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body,
         )}
     </div>

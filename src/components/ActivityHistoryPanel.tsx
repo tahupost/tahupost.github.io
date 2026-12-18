@@ -13,6 +13,8 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import {
   listChangeLogs,
   listLoginLogs,
@@ -237,32 +239,50 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl w-fit">
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('changes')}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeSubTab === 'changes'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5" />
-              Perubahan Data ({changeLogs.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('logins')}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeSubTab === 'logins'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              Riwayat Login ({loginLogs.length})
-            </button>
-          </div>
+          <LayoutGroup id="history-subtabs">
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl w-fit">
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('changes')}
+                className={`relative min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  activeSubTab === 'changes'
+                    ? 'text-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {activeSubTab === 'changes' && (
+                  <motion.span
+                    layoutId="history-subtab-pill"
+                    transition={INDICATOR_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                  />
+                )}
+                <ArrowRightLeft className="relative z-10 w-3.5 h-3.5" />
+                <span className="relative z-10">Perubahan Data ({changeLogs.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('logins')}
+                className={`relative min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  activeSubTab === 'logins'
+                    ? 'text-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {activeSubTab === 'logins' && (
+                  <motion.span
+                    layoutId="history-subtab-pill"
+                    transition={INDICATOR_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                  />
+                )}
+                <LogIn className="relative z-10 w-3.5 h-3.5" />
+                <span className="relative z-10">Riwayat Login ({loginLogs.length})</span>
+              </button>
+            </div>
+          </LayoutGroup>
 
           <div className="flex flex-wrap items-center gap-2">
             {activeSubTab === 'changes' && (
@@ -309,8 +329,15 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
         )}
       </div>
 
+      <AnimatePresence mode="wait" initial={false}>
       {activeSubTab === 'changes' ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <motion.div
+          key="history-changes"
+          initial={SUBTAB_TRANSITION.initial}
+          animate={SUBTAB_TRANSITION.animate}
+          exit={SUBTAB_TRANSITION.exit}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+        >
           {loading && changeLogs.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
               Memuat riwayat perubahan data...
@@ -452,9 +479,15 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </div>
             </>
           )}
-        </div>
+        </motion.div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <motion.div
+          key="history-logins"
+          initial={SUBTAB_TRANSITION.initial}
+          animate={SUBTAB_TRANSITION.animate}
+          exit={SUBTAB_TRANSITION.exit}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+        >
           {loading && loginLogs.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
               Memuat riwayat login...
@@ -564,15 +597,17 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </div>
             </>
           )}
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
-      {confirmUndoLog && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {confirmUndoLog && (
+          <ModalOverlay
+            key="confirm-undo-modal"
+            onBackdropClick={undoingId ? undefined : () => setConfirmUndoLog(null)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
@@ -626,9 +661,9 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                 {undoingId ? 'Mengembalikan...' : 'Ya, Kembalikan (Undo)'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -13,6 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import {
   bulkImportMasterStudents,
   deleteMasterClass,
@@ -51,8 +53,13 @@ import {
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 
+type MasterTabId = 'classes' | 'subjects' | 'students' | 'merge';
+
+const ALL_MASTER_TABS: MasterTabId[] = ['classes', 'subjects', 'students', 'merge'];
+
 interface Props {
   isAdmin?: boolean;
+  allowedTabs?: MasterTabId[];
   masterMajors: MasterMajor[];
   masterSubjects: MasterSubject[];
   masterClasses: MasterClass[];
@@ -60,7 +67,7 @@ interface Props {
   masterMergeRules: MasterStudentMergeRule[];
   onReloadMasterData: () => Promise<void>;
   onReloadWorkspaceClasses?: () => Promise<void>;
-  initialTab?: 'classes' | 'subjects' | 'students' | 'merge';
+  initialTab?: MasterTabId;
 }
 
 const GRADE_LEVEL_OPTIONS: { value: GradeLevel; label: string }[] = [
@@ -72,6 +79,7 @@ const GRADE_LEVEL_OPTIONS: { value: GradeLevel; label: string }[] = [
 
 export const AdminMasterDataPanel: React.FC<Props> = ({
   isAdmin = true,
+  allowedTabs,
   masterMajors,
   masterSubjects,
   masterClasses,
@@ -86,7 +94,26 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
 
-  const [masterTab, setMasterTab] = useState<'classes' | 'subjects' | 'students' | 'merge'>(initialTab);
+  const permittedTabs = useMemo<MasterTabId[]>(() => {
+    if (!allowedTabs || allowedTabs.length === 0) return ALL_MASTER_TABS;
+    return ALL_MASTER_TABS.filter((tab) => allowedTabs.includes(tab));
+  }, [allowedTabs]);
+
+  const [masterTab, setMasterTab] = useState<MasterTabId>(() =>
+    permittedTabs.includes(initialTab) ? initialTab : permittedTabs[0] || 'classes',
+  );
+
+  useEffect(() => {
+    if (!permittedTabs.includes(masterTab) && permittedTabs.length > 0) {
+      setMasterTab(permittedTabs[0]);
+    }
+  }, [permittedTabs, masterTab]);
+
+  useEffect(() => {
+    if (permittedTabs.includes(initialTab)) {
+      setMasterTab(initialTab);
+    }
+  }, [initialTab, permittedTabs]);
 
   // Master Class
   const [mClassModalOpen, setMClassModalOpen] = useState(false);
@@ -667,107 +694,165 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
       </div>
 
       {/* Summary KPI Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => setMasterTab('classes')}
-          className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
-            masterTab === 'classes'
-              ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Kelas Induk</p>
-          <p className="text-2xl font-bold font-mono mt-1">{masterClasses.length}</p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMasterTab('subjects')}
-          className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
-            masterTab === 'subjects'
-              ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Mata Pelajaran</p>
-          <p className="text-2xl font-bold font-mono mt-1">{masterSubjects.length}</p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMasterTab('students')}
-          className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
-            masterTab === 'students'
-              ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Siswa Induk</p>
-          <p className="text-2xl font-bold font-mono mt-1">{masterStudents.length}</p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMasterTab('merge')}
-          className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
-            masterTab === 'merge'
-              ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs text-slate-500 dark:text-slate-400">Aturan Gabung Siswa</p>
-          <p className="text-2xl font-bold font-mono mt-1">{masterMergeRules.length}</p>
-        </button>
+      <div
+        className={`grid gap-3 ${
+          permittedTabs.length === 1
+            ? 'grid-cols-1 max-w-xs'
+            : permittedTabs.length === 2
+              ? 'grid-cols-2'
+              : permittedTabs.length === 3
+                ? 'grid-cols-2 lg:grid-cols-3'
+                : 'grid-cols-2 lg:grid-cols-4'
+        }`}
+      >
+        {permittedTabs.includes('classes') && (
+          <button
+            type="button"
+            onClick={() => setMasterTab('classes')}
+            className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
+              masterTab === 'classes'
+                ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-xs text-slate-500 dark:text-slate-400">Kelas Induk</p>
+            <p className="text-2xl font-bold font-mono mt-1">{masterClasses.length}</p>
+          </button>
+        )}
+        {permittedTabs.includes('subjects') && (
+          <button
+            type="button"
+            onClick={() => setMasterTab('subjects')}
+            className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
+              masterTab === 'subjects'
+                ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-xs text-slate-500 dark:text-slate-400">Mata Pelajaran</p>
+            <p className="text-2xl font-bold font-mono mt-1">{masterSubjects.length}</p>
+          </button>
+        )}
+        {permittedTabs.includes('students') && (
+          <button
+            type="button"
+            onClick={() => setMasterTab('students')}
+            className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
+              masterTab === 'students'
+                ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-xs text-slate-500 dark:text-slate-400">Siswa Induk</p>
+            <p className="text-2xl font-bold font-mono mt-1">{masterStudents.length}</p>
+          </button>
+        )}
+        {permittedTabs.includes('merge') && (
+          <button
+            type="button"
+            onClick={() => setMasterTab('merge')}
+            className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
+              masterTab === 'merge'
+                ? 'bg-teal-50/70 dark:bg-teal-950/40 border-teal-300 dark:border-teal-700'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-xs text-slate-500 dark:text-slate-400">Aturan Gabung Siswa</p>
+            <p className="text-2xl font-bold font-mono mt-1">{masterMergeRules.length}</p>
+          </button>
+        )}
       </div>
 
       {/* Main Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setMasterTab('classes')}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                masterTab === 'classes'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              Kelas ({masterClasses.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMasterTab('subjects')}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                masterTab === 'subjects'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              Mata Pelajaran ({masterSubjects.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMasterTab('students')}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                masterTab === 'students'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              Daftar Siswa ({activeMasterStudents.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMasterTab('merge')}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
-                masterTab === 'merge'
-                  ? 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-300 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <GitMerge className="w-3.5 h-3.5" />
-              Gabung Siswa ({masterMergeRules.length})
-            </button>
-          </div>
+          <LayoutGroup id="master-data-tabs">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              {permittedTabs.includes('classes') && (
+                <button
+                  type="button"
+                  onClick={() => setMasterTab('classes')}
+                  className={`relative min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    masterTab === 'classes'
+                      ? 'text-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {masterTab === 'classes' && (
+                    <motion.span
+                      layoutId="master-data-tab-pill"
+                      transition={INDICATOR_SPRING}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">Kelas ({masterClasses.length})</span>
+                </button>
+              )}
+              {permittedTabs.includes('subjects') && (
+                <button
+                  type="button"
+                  onClick={() => setMasterTab('subjects')}
+                  className={`relative min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    masterTab === 'subjects'
+                      ? 'text-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {masterTab === 'subjects' && (
+                    <motion.span
+                      layoutId="master-data-tab-pill"
+                      transition={INDICATOR_SPRING}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">Mata Pelajaran ({masterSubjects.length})</span>
+                </button>
+              )}
+              {permittedTabs.includes('students') && (
+                <button
+                  type="button"
+                  onClick={() => setMasterTab('students')}
+                  className={`relative min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    masterTab === 'students'
+                      ? 'text-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {masterTab === 'students' && (
+                    <motion.span
+                      layoutId="master-data-tab-pill"
+                      transition={INDICATOR_SPRING}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">Daftar Siswa ({activeMasterStudents.length})</span>
+                </button>
+              )}
+              {permittedTabs.includes('merge') && (
+                <button
+                  type="button"
+                  onClick={() => setMasterTab('merge')}
+                  className={`relative min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+                    masterTab === 'merge'
+                      ? 'text-teal-800 dark:text-teal-300'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {masterTab === 'merge' && (
+                    <motion.span
+                      layoutId="master-data-tab-pill"
+                      transition={INDICATOR_SPRING}
+                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <GitMerge className="w-3.5 h-3.5" />
+                    Gabung Siswa ({masterMergeRules.length})
+                  </span>
+                </button>
+              )}
+            </div>
+          </LayoutGroup>
 
           {masterTab === 'classes' && (
             <button
@@ -1226,12 +1311,12 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
       </div>
 
       {/* ==================== MODAL KELAS INDUK ==================== */}
-      {mClassModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {mClassModalOpen && (
+          <ModalOverlay
+            key="master-class-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1469,17 +1554,17 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL MAPEL INDUK ==================== */}
-      {mSubModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {mSubModalOpen && (
+          <ModalOverlay
+            key="master-subject-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1560,17 +1645,17 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL SISWA INDUK ==================== */}
-      {mStudentModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {mStudentModalOpen && (
+          <ModalOverlay
+            key="master-student-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1659,17 +1744,17 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL IMPOR BANYAK SISWA INDUK ==================== */}
-      {mBulkOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {mBulkOpen && (
+          <ModalOverlay
+            key="master-bulk-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1734,20 +1819,21 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL ATURAN GABUNG SISWA ==================== */}
-      {mergeModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <form
-            onSubmit={handleSaveMergeRule}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+      <AnimatePresence>
+        {mergeModalOpen && (
+          <ModalOverlay
+            key="master-merge-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
+            <form
+              onSubmit={handleSaveMergeRule}
+              className="flex flex-col min-h-0 flex-1"
+            >
             <div className="shrink-0 flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1902,17 +1988,18 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 {savingMergeRule ? 'Menyimpan...' : 'Simpan Aturan'}
               </button>
             </div>
-          </form>
-        </div>
-      )}
+            </form>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Naik Kelas / Pindahkan Siswa */}
-      {promoteModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {promoteModalOpen && (
+          <ModalOverlay
+            key="master-promote-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -2077,9 +2164,9 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 {promotingStudents ? 'Memproses...' : 'Jalankan Kenaikan Kelas'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

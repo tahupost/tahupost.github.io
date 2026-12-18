@@ -42,6 +42,7 @@ import {
   MasterStudent,
   MasterStudentMergeRule,
   MasterSubject,
+  OperatorFeatureKey,
   SHORT_SHARE_ID_REGEX,
   SchoolClass,
   SchoolExcelFormat,
@@ -67,6 +68,7 @@ import {
   normalizeCombinedWeights,
   parseLearningObjectives,
   resolveSubjectShortId,
+  sanitizeOperatorFeatures,
   stripBabPrefix,
 } from '../types/academic';
 
@@ -348,12 +350,15 @@ export async function upsertStaffAccount(input: {
   active: boolean;
   canAccessAllClasses: boolean;
   allowedClassIds: string[];
+  operatorFeatures?: OperatorFeatureKey[];
   isEdit: boolean;
 }): Promise<void> {
   const uid = requireUid();
   const emailNorm = input.email.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax);
   const path = `staffAccounts/${emailNorm}`;
   const ref = doc(db, 'staffAccounts', emailNorm);
+  const sanitizedOperatorFeatures =
+    input.role === 'operator' ? sanitizeOperatorFeatures(input.operatorFeatures) : [];
 
   try {
     const existing = input.isEdit ? await getDoc(ref) : null;
@@ -365,6 +370,7 @@ export async function upsertStaffAccount(input: {
         active: input.active,
         canAccessAllClasses: input.canAccessAllClasses,
         allowedClassIds: input.allowedClassIds.slice(0, 50),
+        operatorFeatures: sanitizedOperatorFeatures,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -376,6 +382,7 @@ export async function upsertStaffAccount(input: {
         active: input.active,
         canAccessAllClasses: input.canAccessAllClasses,
         allowedClassIds: input.allowedClassIds.slice(0, 50),
+        operatorFeatures: sanitizedOperatorFeatures,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

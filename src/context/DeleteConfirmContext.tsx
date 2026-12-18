@@ -7,6 +7,8 @@ import React, {
   useState,
 } from 'react';
 import { Trash2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { MOTION_EASE_OUT } from '../components/MotionPrimitives';
 
 export interface DeleteNotificationRequest {
   key: string;
@@ -110,11 +112,11 @@ export function DeleteConfirmProvider({ children }: { children: React.ReactNode 
     <DeleteConfirmContext.Provider value={{ requestDelete }}>
       {children}
 
-      {pendingItems.length > 0 && (
-        <div
-          aria-live="assertive"
-          className="fixed z-[95] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0 w-[calc(100%-1.5rem)] max-w-md space-y-2.5 pointer-events-none"
-        >
+      <div
+        aria-live="assertive"
+        className="fixed z-[95] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0 w-[calc(100%-1.5rem)] max-w-md space-y-2.5 pointer-events-none"
+      >
+        <AnimatePresence initial={false}>
           {pendingItems.map((item) => {
             const remainingMs = Math.max(0, item.expiresAt - now);
             const remainingSeconds = Math.ceil(remainingMs / 1000);
@@ -124,8 +126,13 @@ export function DeleteConfirmProvider({ children }: { children: React.ReactNode 
             );
 
             return (
-              <div
+              <motion.div
                 key={item.id}
+                layout
+                initial={{ opacity: 0, y: 16, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.97 }}
+                transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
                 role="alertdialog"
                 aria-label={item.title}
                 className="pointer-events-auto bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 rounded-2xl shadow-2xl shadow-slate-950/15 dark:shadow-black/50 overflow-hidden"
@@ -213,11 +220,11 @@ export function DeleteConfirmProvider({ children }: { children: React.ReactNode 
                     />
                   </div>
                 )}
-              </div>
+              </motion.div>
             );
           })}
-        </div>
-      )}
+        </AnimatePresence>
+      </div>
     </DeleteConfirmContext.Provider>
   );
 }

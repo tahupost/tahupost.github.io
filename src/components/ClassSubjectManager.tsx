@@ -18,6 +18,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import {
   ClassCreatorInfo,
   GradeXMergeEntry,
@@ -903,30 +905,48 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   </div>
 
                   {/* Segmented Control */}
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('subjects')}
-                      className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                        activeTab === 'subjects'
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                      }`}
-                    >
-                      Mata Pelajaran ({subjects.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('students')}
-                      className={`min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                        activeTab === 'students'
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                      }`}
-                    >
-                      Daftar Siswa ({students.length})
-                    </button>
-                  </div>
+                  <LayoutGroup id="class-subject-subtabs">
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('subjects')}
+                        className={`relative min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          activeTab === 'subjects'
+                            ? 'text-slate-900 dark:text-slate-100'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {activeTab === 'subjects' && (
+                          <motion.span
+                            layoutId="class-subject-subtab-pill"
+                            transition={INDICATOR_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                          />
+                        )}
+                        <span className="relative z-10">Mata Pelajaran ({subjects.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('students')}
+                        className={`relative min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          activeTab === 'students'
+                            ? 'text-slate-900 dark:text-slate-100'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {activeTab === 'students' && (
+                          <motion.span
+                            layoutId="class-subject-subtab-pill"
+                            transition={INDICATOR_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                          />
+                        )}
+                        <span className="relative z-10">Daftar Siswa ({students.length})</span>
+                      </button>
+                    </div>
+                  </LayoutGroup>
                 </div>
 
                 {activeTab === 'subjects' ? (
@@ -1237,12 +1257,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
         </div>
 
       {/* ==================== MODAL WORKSPACE KELAS ==================== */}
-      {classModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {classModalOpen && (
+          <ModalOverlay
+            key="class-modal"
+            onBackdropClick={savingClass ? undefined : () => setClassModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1439,17 +1460,18 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 </div>
               </form>
             )}
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL WORKSPACE MAPEL ==================== */}
-      {subjectModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {subjectModalOpen && (
+          <ModalOverlay
+            key="subject-modal"
+            onBackdropClick={savingSubject ? undefined : () => setSubjectModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1599,17 +1621,18 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 </div>
               </form>
             )}
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== LEGACY STUDENT MODALS ==================== */}
-      {studentModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {studentModalOpen && (
+          <ModalOverlay
+            key="student-modal"
+            onBackdropClick={savingStudent ? undefined : () => setStudentModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1686,16 +1709,17 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
-      {bulkOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {bulkOpen && (
+          <ModalOverlay
+            key="bulk-student-modal"
+            onBackdropClick={importingBulk ? undefined : () => setBulkOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1748,17 +1772,18 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* ==================== MODAL MERGER JURUSAN KELAS X ==================== */}
-      {mergeModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {mergeModalOpen && (
+          <ModalOverlay
+            key="grade-x-merge-modal"
+            onBackdropClick={mergingMajors ? undefined : () => setMergeModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
@@ -1962,9 +1987,9 @@ export const ClassSubjectManager: React.FC<Props> = ({
                 </div>
               </form>
             )}
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
     </div>
   );

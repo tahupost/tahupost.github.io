@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -19,6 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ModalOverlay } from './MotionPrimitives';
 import {
   deleteActivity,
   deleteChapter,
@@ -1734,12 +1736,12 @@ export const GradesModule: React.FC<Props> = ({
       )}
 
       {/* Modal Tambah/Edit Bab */}
-      {chapterModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {chapterModalOpen && (
+          <ModalOverlay
+            key="grade-chapter-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1809,17 +1811,17 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Tambah/Edit Aktivitas */}
-      {activityModalOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {activityModalOpen && (
+          <ModalOverlay
+            key="grade-activity-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -2003,17 +2005,17 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Tujuan Pembelajaran Bab */}
-      {objectiveViewerChapter && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {objectiveViewerChapter && (
+          <ModalOverlay
+            key="grade-objective-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
@@ -2073,17 +2075,17 @@ export const GradesModule: React.FC<Props> = ({
                 Tutup
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Dokumentasi Aktivitas */}
-      {docModalActivity && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {docModalActivity && (
+          <ModalOverlay
+            key="grade-doc-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
@@ -2142,35 +2144,35 @@ export const GradesModule: React.FC<Props> = ({
                 Tutup
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Detail Lengkap Aktivitas Pembelajaran (Terpisah dari Edit Nilai) */}
-      {detailModalActivity && (() => {
-        const parentChapter = detailModalActivity.chapterId
-          ? chapters.find((ch) => ch.id === detailModalActivity.chapterId) || null
-          : null;
-        const tpList = parentChapter
-          ? parseLearningObjectives(parentChapter.learningObjective)
-          : [];
-        const labelText =
-          detailModalActivity.activityType === 'Lain-lain' && detailModalActivity.customTypeLabel
-            ? detailModalActivity.customTypeLabel
-            : detailModalActivity.activityType;
-        const categoryText =
-          detailModalActivity.category === 'mid_semester'
-            ? 'Mid Semester (UTS)'
-            : detailModalActivity.category === 'semester'
-              ? 'Semester (UAS)'
-              : 'Aktivitas Pembelajaran Bab';
+      <AnimatePresence>
+        {detailModalActivity && (() => {
+          const parentChapter = detailModalActivity.chapterId
+            ? chapters.find((ch) => ch.id === detailModalActivity.chapterId) || null
+            : null;
+          const tpList = parentChapter
+            ? parseLearningObjectives(parentChapter.learningObjective)
+            : [];
+          const labelText =
+            detailModalActivity.activityType === 'Lain-lain' && detailModalActivity.customTypeLabel
+              ? detailModalActivity.customTypeLabel
+              : detailModalActivity.activityType;
+          const categoryText =
+            detailModalActivity.category === 'mid_semester'
+              ? 'Mid Semester (UTS)'
+              : detailModalActivity.category === 'semester'
+                ? 'Semester (UAS)'
+                : 'Aktivitas Pembelajaran Bab';
 
-        return (
-          <div
-            data-popup-overlay="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-          >
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+          return (
+            <ModalOverlay
+              key="grade-detail-modal"
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
               <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
@@ -2296,18 +2298,18 @@ export const GradesModule: React.FC<Props> = ({
                   Edit Nilai Kolom Ini
                 </button>
               </div>
-            </div>
-          </div>
-        );
-      })()}
+            </ModalOverlay>
+          );
+        })()}
+      </AnimatePresence>
 
       {/* Modal Khusus Edit Nilai per Kolom / Aktivitas */}
-      {scoreModalActivity && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {scoreModalActivity && (
+          <ModalOverlay
+            key="grade-score-activity-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
@@ -2414,17 +2416,17 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Khusus Edit Semua Nilai Satu Siswa */}
-      {scoreModalStudent && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl">
+      <AnimatePresence>
+        {scoreModalStudent && (
+          <ModalOverlay
+            key="grade-score-student-modal"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
             <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
@@ -2589,20 +2591,17 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
       {/* Modal Info & Aksi Sel Nilai Terpilih */}
-      {cellActionPopupOpen && selectedTableContext && (
-        <div
-          data-popup-overlay="true"
-          onClick={closeCellActionPopup}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+      <AnimatePresence>
+        {cellActionPopupOpen && selectedTableContext && (
+          <ModalOverlay
+            key="grade-cell-action-modal"
+            onBackdropClick={closeCellActionPopup}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -2711,9 +2710,9 @@ export const GradesModule: React.FC<Props> = ({
                 Edit Semua Nilai Siswa
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

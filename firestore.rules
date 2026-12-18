@@ -57,8 +57,41 @@ service cloud.firestore {
       return isSignedIn() && hasStaffDoc() && staffData().active == true && staffData().role == 'operator';
     }
 
-    function canManageMasterData() {
-      return isAdmin() || isOperator();
+    function operatorHasFeature(feature) {
+      return isOperator() && (
+        ('operatorFeatures' in staffData() && feature in staffData().operatorFeatures) ||
+        (!('operatorFeatures' in staffData()) && feature in [
+          'master_classes', 'master_subjects', 'master_students', 'master_merge', 'workspace_teaching'
+        ])
+      );
+    }
+
+    function canManageMasterClasses() {
+      return isAdmin() || operatorHasFeature('master_classes');
+    }
+
+    function canManageMasterSubjects() {
+      return isAdmin() || operatorHasFeature('master_subjects');
+    }
+
+    function canManageMasterStudents() {
+      return isAdmin() || operatorHasFeature('master_students');
+    }
+
+    function canManageMasterMerge() {
+      return isAdmin() || operatorHasFeature('master_merge');
+    }
+
+    function canViewAllTeacherClasses() {
+      return isAdmin() || operatorHasFeature('teacher_classes');
+    }
+
+    function canManageExcelFormats() {
+      return isAdmin() || operatorHasFeature('excel_formats');
+    }
+
+    function canViewGlobalHistory() {
+      return isAdmin() || operatorHasFeature('global_history');
     }
 
     function isActiveStaff() {
@@ -97,7 +130,8 @@ service cloud.firestore {
         'canAccessAllClasses', 'allowedClassIds', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'email', 'displayName', 'nip', 'role', 'active',
-        'canAccessAllClasses', 'allowedClassIds', 'createdBy', 'createdAt', 'updatedAt'
+        'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures',
+        'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       isValidEmailId(data.email) &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
@@ -107,6 +141,14 @@ service cloud.firestore {
       data.canAccessAllClasses is bool &&
       data.allowedClassIds is list && data.allowedClassIds.size() <= 50 &&
       (data.allowedClassIds.size() == 0 || (data.allowedClassIds[0] is string && data.allowedClassIds[0].size() <= 128)) &&
+      (!('operatorFeatures' in data) || (
+        data.operatorFeatures is list &&
+        data.operatorFeatures.size() <= 12 &&
+        data.operatorFeatures.hasOnly([
+          'master_classes', 'master_subjects', 'master_students', 'master_merge',
+          'teacher_classes', 'excel_formats', 'global_history', 'workspace_teaching'
+        ])
+      )) &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -585,7 +627,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'nip', 'role', 'active',
-          'canAccessAllClasses', 'allowedClassIds', 'updatedAt'
+          'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures', 'updatedAt'
         ]);
       allow delete: if isValidEmailId(emailId) && isAdmin();
     }
@@ -612,8 +654,8 @@ service cloud.firestore {
     }
 
     match /classes/{classId} {
-      allow get: if isValidId(classId) && (isAdmin() || (isActiveStaff() && existing().createdBy == request.auth.uid));
-      allow list: if isAdmin() || (isActiveStaff() && resource.data.createdBy == request.auth.uid);
+      allow get: if isValidId(classId) && (canViewAllTeacherClasses() || (isActiveStaff() && existing().createdBy == request.auth.uid));
+      allow list: if canViewAllTeacherClasses() || (isActiveStaff() && resource.data.createdBy == request.auth.uid);
       allow create: if isSignedIn() &&
         isValidId(classId) &&
         isValidSchoolClass(incoming()) &&
@@ -660,9 +702,9 @@ service cloud.firestore {
 
       match /subjects/{subjectId} {
         allow get: if isValidId(classId) && isValidId(subjectId) && (
-          isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
+          canViewAllTeacherClasses() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
         );
-        allow list: if isAdmin() || (
+        allow list: if canViewAllTeacherClasses() || (
           isClassOwner(classId) && resource.data.createdBy == request.auth.uid
         );
         allow create: if isSignedIn() &&
@@ -827,19 +869,19 @@ service cloud.firestore {
             incoming().createdBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            isAdmin() &&
+            canManageExcelFormats() &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(presetId) &&
             isValidExcelPreset(incoming()) &&
-            isAdmin() &&
+            canManageExcelFormats() &&
             incoming().createdBy == existing().createdBy &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(presetId) && isAdmin();
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(presetId) && canManageExcelFormats();
         }
 
         match /excelTemplates/{templateId} {
@@ -851,39 +893,39 @@ service cloud.firestore {
             incoming().createdBy == request.auth.uid &&
             incoming().createdAt == request.time &&
             incoming().updatedAt == request.time &&
-            isAdmin() &&
+            canManageExcelFormats() &&
             subjectExists(classId, subjectId);
           allow update: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(templateId) &&
             isValidExcelTemplate(incoming()) &&
-            isAdmin() &&
+            canManageExcelFormats() &&
             incoming().createdBy == existing().createdBy &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings', 'publishedForTeachers', 'updatedAt'
             ]);
-          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(templateId) && isAdmin();
+          allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(templateId) && canManageExcelFormats();
         }
       }
     }
 
     match /schoolExcelFormats/{formatId} {
       allow get: if isValidId(formatId) && (
-        isAdmin() || (isActiveStaff() && existing().publishedForTeachers == true)
+        canManageExcelFormats() || (isActiveStaff() && existing().publishedForTeachers == true)
       );
-      allow list: if isAdmin() || (isActiveStaff() && resource.data.publishedForTeachers == true);
+      allow list: if canManageExcelFormats() || (isActiveStaff() && resource.data.publishedForTeachers == true);
       allow create: if isSignedIn() &&
         isValidId(formatId) &&
         isValidSchoolExcelFormat(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        canManageExcelFormats();
       allow update: if isSignedIn() &&
         isValidId(formatId) &&
         isValidSchoolExcelFormat(incoming()) &&
-        isAdmin() &&
+        canManageExcelFormats() &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -891,75 +933,75 @@ service cloud.firestore {
           'schoolName', 'fileName', 'fileBase64', 'sheetName', 'mode',
           'startRow', 'matchByColumn', 'mappings', 'publishedForTeachers', 'updatedAt'
         ]);
-      allow delete: if isValidId(formatId) && isAdmin();
+      allow delete: if isValidId(formatId) && canManageExcelFormats();
     }
 
     match /masterMajors/{majorId} {
       allow get: if isValidId(majorId) && (
-        canManageMasterData() || (isActiveStaff() && existing().active == true)
+        canManageMasterClasses() || (isActiveStaff() && existing().active == true)
       );
-      allow list: if canManageMasterData() || (isActiveStaff() && resource.data.active == true);
+      allow list: if canManageMasterClasses() || (isActiveStaff() && resource.data.active == true);
       allow create: if isSignedIn() &&
         isValidId(majorId) &&
         isValidMasterMajor(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        canManageMasterData();
+        canManageMasterClasses();
       allow update: if isSignedIn() &&
         isValidId(majorId) &&
         isValidMasterMajor(incoming()) &&
-        canManageMasterData() &&
+        canManageMasterClasses() &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'code', 'active', 'updatedAt'
         ]);
-      allow delete: if isValidId(majorId) && canManageMasterData();
+      allow delete: if isValidId(majorId) && canManageMasterClasses();
     }
 
     match /masterSubjects/{subjectId} {
       allow get: if isValidId(subjectId) && (
-        canManageMasterData() || (isActiveStaff() && existing().active == true)
+        canManageMasterSubjects() || (isActiveStaff() && existing().active == true)
       );
-      allow list: if canManageMasterData() || (isActiveStaff() && resource.data.active == true);
+      allow list: if canManageMasterSubjects() || (isActiveStaff() && resource.data.active == true);
       allow create: if isSignedIn() &&
         isValidId(subjectId) &&
         isValidMasterSubject(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        canManageMasterData();
+        canManageMasterSubjects();
       allow update: if isSignedIn() &&
         isValidId(subjectId) &&
         isValidMasterSubject(incoming()) &&
-        canManageMasterData() &&
+        canManageMasterSubjects() &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'isVocationalB5', 'defaultKkm', 'active', 'updatedAt'
         ]);
-      allow delete: if isValidId(subjectId) && canManageMasterData();
+      allow delete: if isValidId(subjectId) && canManageMasterSubjects();
     }
 
     match /masterClasses/{classId} {
       allow get: if isValidId(classId) && (
-        canManageMasterData() || (isActiveStaff() && existing().active == true)
+        canManageMasterClasses() || (isActiveStaff() && existing().active == true)
       );
-      allow list: if canManageMasterData() || (isActiveStaff() && resource.data.active == true);
+      allow list: if canManageMasterClasses() || (isActiveStaff() && resource.data.active == true);
       allow create: if isSignedIn() &&
         isValidId(classId) &&
         isValidMasterClass(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        canManageMasterData();
+        canManageMasterClasses();
       allow update: if isSignedIn() &&
         isValidId(classId) &&
         isValidMasterClass(incoming()) &&
-        canManageMasterData() &&
+        canManageMasterClasses() &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -967,26 +1009,26 @@ service cloud.firestore {
           'name', 'gradeLevel', 'majorId', 'majorName', 'academicYear',
           'semester', 'homeroomTeacher', 'active', 'updatedAt'
         ]);
-      allow delete: if isValidId(classId) && canManageMasterData();
+      allow delete: if isValidId(classId) && canManageMasterClasses();
     }
 
     match /masterStudents/{studentId} {
       allow get: if isValidId(studentId) && (
-        canManageMasterData() || (isActiveStaff() && existing().active == true)
+        canManageMasterStudents() || (isActiveStaff() && existing().active == true)
       );
-      allow list: if canManageMasterData() || (isActiveStaff() && resource.data.active == true);
+      allow list: if canManageMasterStudents() || (isActiveStaff() && resource.data.active == true);
       allow create: if isSignedIn() &&
         isValidId(studentId) &&
         isValidMasterStudent(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        canManageMasterData() &&
+        canManageMasterStudents() &&
         exists(/databases/$(database)/documents/masterClasses/$(incoming().masterClassId));
       allow update: if isSignedIn() &&
         isValidId(studentId) &&
         isValidMasterStudent(incoming()) &&
-        canManageMasterData() &&
+        canManageMasterStudents() &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -994,27 +1036,27 @@ service cloud.firestore {
           'masterClassId', 'gradeLevel', 'majorId', 'majorName', 'nis',
           'name', 'gender', 'orderIndex', 'active', 'updatedAt'
         ]);
-      allow delete: if isValidId(studentId) && canManageMasterData();
+      allow delete: if isValidId(studentId) && canManageMasterStudents();
     }
 
     match /masterStudentMergeRules/{ruleId} {
       allow get: if isValidId(ruleId) && (
-        canManageMasterData() || (isActiveStaff() && existing().active == true)
+        canManageMasterMerge() || (isActiveStaff() && existing().active == true)
       );
-      allow list: if canManageMasterData() || (isActiveStaff() && resource.data.active == true);
+      allow list: if canManageMasterMerge() || (isActiveStaff() && resource.data.active == true);
       allow create: if isSignedIn() &&
         isValidId(ruleId) &&
         isValidMasterStudentMergeRule(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        canManageMasterData() &&
+        canManageMasterMerge() &&
         exists(/databases/$(database)/documents/masterClasses/$(incoming().targetMasterClassId)) &&
         exists(/databases/$(database)/documents/masterSubjects/$(incoming().masterSubjectId));
       allow update: if isSignedIn() &&
         isValidId(ruleId) &&
         isValidMasterStudentMergeRule(incoming()) &&
-        canManageMasterData() &&
+        canManageMasterMerge() &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -1022,7 +1064,7 @@ service cloud.firestore {
           'targetMasterClassId', 'targetMasterClassName', 'masterSubjectId', 'masterSubjectName',
           'sourceMasterClassIds', 'sourceMajorIds', 'applyToSourceClasses', 'active', 'updatedAt'
         ]);
-      allow delete: if isValidId(ruleId) && canManageMasterData();
+      allow delete: if isValidId(ruleId) && canManageMasterMerge();
     }
 
     match /userPreferences/{userId} {
@@ -1049,9 +1091,9 @@ service cloud.firestore {
 
     match /loginLogs/{logId} {
       allow get: if isValidId(logId) && (
-        isAdmin() || (isActiveStaff() && existing().userId == request.auth.uid)
+        canViewGlobalHistory() || (isActiveStaff() && existing().userId == request.auth.uid)
       );
-      allow list: if isAdmin() || (isActiveStaff() && resource.data.userId == request.auth.uid);
+      allow list: if canViewGlobalHistory() || (isActiveStaff() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn() &&
         isValidId(logId) &&
         isActiveStaff() &&
@@ -1064,9 +1106,9 @@ service cloud.firestore {
 
     match /changeLogs/{logId} {
       allow get: if isValidId(logId) && (
-        isAdmin() || (isActiveStaff() && existing().actorUid == request.auth.uid)
+        canViewGlobalHistory() || (isActiveStaff() && existing().actorUid == request.auth.uid)
       );
-      allow list: if isAdmin() || (isActiveStaff() && resource.data.actorUid == request.auth.uid);
+      allow list: if canViewGlobalHistory() || (isActiveStaff() && resource.data.actorUid == request.auth.uid);
       allow create: if isSignedIn() &&
         isValidId(logId) &&
         isActiveStaff() &&

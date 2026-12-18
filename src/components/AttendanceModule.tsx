@@ -10,6 +10,8 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import { ModalOverlay } from './MotionPrimitives';
 import {
   deleteAttendanceSession,
   listAttendanceSessions,
@@ -873,12 +875,14 @@ export const AttendanceModule: React.FC<Props> = ({
       )}
 
       {/* Modal Input / Edit Kehadiran */}
-      {formOpen && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-3 sm:p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+      <AnimatePresence>
+        {formOpen && (
+          <ModalOverlay
+            key="attendance-form-modal"
+            onBackdropClick={savingSession ? undefined : () => setFormOpen(false)}
+            overlayClassName="bg-slate-950/50 p-3 sm:p-4"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
+          >
             <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
@@ -1067,9 +1071,9 @@ export const AttendanceModule: React.FC<Props> = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

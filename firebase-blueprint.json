@@ -34,6 +34,10 @@
           "type": "array",
           "description": "Daftar ID kelas yang diampu jika akses terbatas."
         },
+        "operatorFeatures": {
+          "type": "array",
+          "description": "Daftar kunci fitur yang diizinkan Admin untuk akun Operator (master_classes, master_subjects, master_students, master_merge, teacher_classes, excel_formats, global_history, workspace_teaching)."
+        },
         "createdBy": {
           "type": "string",
           "maxLength": 128

@@ -1,5 +1,128 @@
 export type StaffRole = 'admin' | 'guru' | 'operator';
 
+export type OperatorFeatureKey =
+  | 'master_classes'
+  | 'master_subjects'
+  | 'master_students'
+  | 'master_merge'
+  | 'teacher_classes'
+  | 'excel_formats'
+  | 'global_history'
+  | 'workspace_teaching';
+
+export interface OperatorFeatureOption {
+  key: OperatorFeatureKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+  group: 'master' | 'admin_tools' | 'teaching';
+}
+
+export const ALL_OPERATOR_FEATURES: OperatorFeatureKey[] = [
+  'master_classes',
+  'master_subjects',
+  'master_students',
+  'master_merge',
+  'teacher_classes',
+  'excel_formats',
+  'global_history',
+  'workspace_teaching',
+];
+
+export const DEFAULT_OPERATOR_FEATURES: OperatorFeatureKey[] = [
+  'master_classes',
+  'master_subjects',
+  'master_students',
+  'master_merge',
+  'workspace_teaching',
+];
+
+export const OPERATOR_FEATURE_OPTIONS: OperatorFeatureOption[] = [
+  {
+    key: 'master_classes',
+    label: 'Data Induk Kelas & Jurusan',
+    shortLabel: 'Kelas Induk',
+    description: 'Tambah, ubah, dan hapus daftar kelas induk serta jurusan sekolah.',
+    group: 'master',
+  },
+  {
+    key: 'master_subjects',
+    label: 'Data Induk Mata Pelajaran',
+    shortLabel: 'Mapel Induk',
+    description: 'Kelola daftar mata pelajaran induk beserta KKM dan kategori B5.',
+    group: 'master',
+  },
+  {
+    key: 'master_students',
+    label: 'Data Induk Siswa & Naik Kelas',
+    shortLabel: 'Siswa Induk',
+    description: 'Kelola daftar siswa induk, impor massal, serta kenaikan kelas.',
+    group: 'master',
+  },
+  {
+    key: 'master_merge',
+    label: 'Aturan Gabung Siswa',
+    shortLabel: 'Gabung Siswa',
+    description: 'Atur penggabungan daftar siswa lintas kelas/jurusan pada mapel tertentu.',
+    group: 'master',
+  },
+  {
+    key: 'teacher_classes',
+    label: 'Pantau Data Kelas & Mapel Guru',
+    shortLabel: 'Kelas Guru',
+    description: 'Melihat direktori seluruh kelas kerja dan mapel yang dikelola para guru.',
+    group: 'admin_tools',
+  },
+  {
+    key: 'excel_formats',
+    label: 'Kelola Format Ekspor Excel Sekolah',
+    shortLabel: 'Format Excel',
+    description: 'Unggah, petakan kolom, dan publikasikan template Excel resmi sekolah.',
+    group: 'admin_tools',
+  },
+  {
+    key: 'global_history',
+    label: 'Riwayat Aktivitas Semua Pengguna',
+    shortLabel: 'Riwayat Global',
+    description: 'Melihat log login dan riwayat perubahan data seluruh akun.',
+    group: 'admin_tools',
+  },
+  {
+    key: 'workspace_teaching',
+    label: 'Ruang Kerja Mengajar (Mode Guru)',
+    shortLabel: 'Mode Mengajar',
+    description: 'Akses kelas sendiri, penilaian, daftar hadir, rekap gabungan, dan ekspor Excel.',
+    group: 'teaching',
+  },
+];
+
+export function sanitizeOperatorFeatures(raw?: unknown): OperatorFeatureKey[] {
+  if (!Array.isArray(raw)) return [];
+  const validSet = new Set<string>(ALL_OPERATOR_FEATURES);
+  const seen = new Set<OperatorFeatureKey>();
+  const result: OperatorFeatureKey[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && validSet.has(item)) {
+      const key = item as OperatorFeatureKey;
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(key);
+      }
+    }
+  }
+  return result;
+}
+
+export function resolveOperatorFeatures(
+  staff?: Pick<StaffAccount, 'role' | 'operatorFeatures'> | null,
+): OperatorFeatureKey[] {
+  if (!staff || staff.role !== 'operator') return [];
+  if (Array.isArray(staff.operatorFeatures)) {
+    return sanitizeOperatorFeatures(staff.operatorFeatures);
+  }
+  return [...DEFAULT_OPERATOR_FEATURES];
+}
+
 export interface StaffAccount {
   id: string; // normalized lowercase email
   email: string;
@@ -9,6 +132,7 @@ export interface StaffAccount {
   active: boolean;
   canAccessAllClasses: boolean;
   allowedClassIds: string[];
+  operatorFeatures?: OperatorFeatureKey[];
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;

@@ -36,6 +36,12 @@ import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
 import { SeamlessSelect } from './components/SeamlessSelect';
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
+import {
+  INDICATOR_SPRING,
+  MOTION_EASE_OUT,
+  PAGE_TRANSITION_VARIANTS,
+} from './components/MotionPrimitives';
 import { ShareReportModal } from './components/ShareReportModal';
 import { SharedStudentView } from './components/SharedStudentView';
 import { NotFoundView } from './components/NotFoundView';
@@ -132,7 +138,12 @@ function AcademicWorkspace() {
     isActualAdmin,
     isOperator,
     isActualOperator,
+    operatorFeatures,
     canManageMasterData,
+    canViewTeacherClasses,
+    canManageExcelFormats,
+    canViewGlobalHistory,
+    canUseTeachingWorkspace,
     adminViewMode,
     setAdminViewMode,
     operatorViewMode,
@@ -141,7 +152,23 @@ function AcademicWorkspace() {
     refreshProfile,
   } = useAuth();
 
+  const canManageMasterClasses = isAdmin || (isOperator && operatorFeatures.includes('master_classes'));
+  const canManageMasterSubjects = isAdmin || (isOperator && operatorFeatures.includes('master_subjects'));
+  const canManageMasterStudents = isAdmin || (isOperator && operatorFeatures.includes('master_students'));
+  const canManageMasterMerge = isAdmin || (isOperator && operatorFeatures.includes('master_merge'));
+  const allowedMasterTabs = useMemo<('classes' | 'subjects' | 'students' | 'merge')[]>(() => {
+    const tabs: ('classes' | 'subjects' | 'students' | 'merge')[] = [];
+    if (canManageMasterClasses) tabs.push('classes');
+    if (canManageMasterSubjects) tabs.push('subjects');
+    if (canManageMasterStudents) tabs.push('students');
+    if (canManageMasterMerge) tabs.push('merge');
+    return tabs;
+  }, [canManageMasterClasses, canManageMasterSubjects, canManageMasterStudents, canManageMasterMerge]);
+  const canAccessExcelModule = canUseTeachingWorkspace || canManageExcelFormats;
+  const showOperatorViewSwitcher = isActualOperator && canUseTeachingWorkspace;
+
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [tabDirection, setTabDirection] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -378,7 +405,10 @@ function AcademicWorkspace() {
       setActivities([]);
       setGrades({});
       setSessions([]);
-      if (mode === 'guru' && activeTab === 'master') {
+      if (
+        mode === 'guru' &&
+        (activeTab === 'master' || activeTab === 'teacherClasses')
+      ) {
         setActiveTab('overview');
       }
       setOperatorViewMode(mode);
@@ -390,10 +420,32 @@ function AcademicWorkspace() {
     if (!canManageMasterData && activeTab === 'master') {
       setActiveTab('overview');
     }
-    if (!isAdmin && (activeTab === 'accounts' || activeTab === 'teacherClasses')) {
+    if (!isAdmin && activeTab === 'accounts') {
       setActiveTab('overview');
     }
-  }, [canManageMasterData, isAdmin, activeTab]);
+    if (!canViewTeacherClasses && activeTab === 'teacherClasses') {
+      setActiveTab('overview');
+    }
+    if (
+      !canUseTeachingWorkspace &&
+      (activeTab === 'classes' ||
+        activeTab === 'grades' ||
+        activeTab === 'attendance' ||
+        activeTab === 'combined')
+    ) {
+      setActiveTab(canManageMasterData ? 'master' : 'overview');
+    }
+    if (!canAccessExcelModule && activeTab === 'excel') {
+      setActiveTab(canManageMasterData ? 'master' : 'overview');
+    }
+  }, [
+    canManageMasterData,
+    isAdmin,
+    canViewTeacherClasses,
+    canUseTeachingWorkspace,
+    canAccessExcelModule,
+    activeTab,
+  ]);
 
   // Theme sync
   useEffect(() => {
@@ -459,16 +511,16 @@ function AcademicWorkspace() {
     }
   };
 
-  // Load Master Data catalogs & Student Merge Rules (Admin & Operator get full list incl. inactive)
+  // Load Master Data catalogs & Student Merge Rules (Admin & permitted Operator get full list incl. inactive)
   const loadMasterData = useCallback(async () => {
     if (authStatus !== 'authorized') return;
     try {
       const [majors, mSubs, mClasses, mStudents, mMergeRules] = await Promise.all([
-        listMasterMajors(canManageMasterData),
-        listMasterSubjects(canManageMasterData),
-        listMasterClasses(canManageMasterData),
-        listMasterStudents(canManageMasterData),
-        listMasterMergeRules(canManageMasterData),
+        listMasterMajors(canManageMasterClasses),
+        listMasterSubjects(canManageMasterSubjects),
+        listMasterClasses(canManageMasterClasses),
+        listMasterStudents(canManageMasterStudents),
+        listMasterMergeRules(canManageMasterMerge),
       ]);
       setMasterMajors(majors);
       setMasterSubjects(mSubs);
@@ -478,7 +530,13 @@ function AcademicWorkspace() {
     } catch {
       // Master catalogs may be empty initially
     }
-  }, [authStatus, canManageMasterData]);
+  }, [
+    authStatus,
+    canManageMasterClasses,
+    canManageMasterSubjects,
+    canManageMasterStudents,
+    canManageMasterMerge,
+  ]);
 
   useEffect(() => {
     void loadMasterData();
@@ -493,8 +551,9 @@ function AcademicWorkspace() {
       const isTestingGuruMode =
         (isActualAdmin && adminViewMode === 'guru') ||
         (isActualOperator && operatorViewMode === 'guru');
+      const canListAllClasses = isAdmin || canViewTeacherClasses;
       const [list, remotePref] = await Promise.all([
-        listClasses(staffProfile, isAdmin),
+        listClasses(staffProfile, canListAllClasses),
         firebaseUser?.uid && !isTestingGuruMode
           ? getUserLastContext(firebaseUser.uid)
           : Promise.resolve(null),
@@ -524,7 +583,7 @@ function AcademicWorkspace() {
       }
 
       setClasses(list);
-      if (isAdmin) {
+      if (canListAllClasses) {
         void listCreatorDisplayMap(list)
           .then((map) => setCreatorDisplayMap(map))
           .catch(() => {});
@@ -558,6 +617,7 @@ function AcademicWorkspace() {
     authStatus,
     staffProfile,
     isAdmin,
+    canViewTeacherClasses,
     isActualAdmin,
     adminViewMode,
     isActualOperator,
@@ -585,7 +645,7 @@ function AcademicWorkspace() {
     setLoadingData(true);
     try {
       const [subList, stuList] = await Promise.all([
-        listSubjects(targetClassId, isAdmin),
+        listSubjects(targetClassId, isAdmin || canViewTeacherClasses),
         listStudents(targetClassId),
       ]);
       if (activeClassLoadRef.current !== targetClassId) return;
@@ -636,7 +696,7 @@ function AcademicWorkspace() {
         setLoadingData(false);
       }
     }
-  }, [authStatus, selectedClassId, isAdmin, persistLastContext]);
+  }, [authStatus, selectedClassId, isAdmin, canViewTeacherClasses, persistLastContext]);
 
   useEffect(() => {
     void loadClassChildren();
@@ -1218,23 +1278,46 @@ function AcademicWorkspace() {
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     ...(canManageMasterData ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
-    { id: 'classes', label: 'Kelas & Mapel', icon: Layers },
-    ...(isAdmin ? [{ id: 'teacherClasses' as NavTab, label: 'Data Kelas Guru', icon: FolderKanban }] : []),
-    { id: 'grades', label: 'Penilaian', icon: ClipboardList },
-    { id: 'attendance', label: 'Daftar Hadir', icon: CalendarCheck2 },
-    { id: 'combined', label: 'Rekap Gabungan', icon: BookOpen },
-    { id: 'excel', label: 'Ekspor Excel', icon: FileSpreadsheet },
+    ...(canUseTeachingWorkspace ? [{ id: 'classes' as NavTab, label: 'Kelas & Mapel', icon: Layers }] : []),
+    ...(canViewTeacherClasses ? [{ id: 'teacherClasses' as NavTab, label: 'Data Kelas Guru', icon: FolderKanban }] : []),
+    ...(canUseTeachingWorkspace ? [{ id: 'grades' as NavTab, label: 'Penilaian', icon: ClipboardList }] : []),
+    ...(canUseTeachingWorkspace ? [{ id: 'attendance' as NavTab, label: 'Daftar Hadir', icon: CalendarCheck2 }] : []),
+    ...(canUseTeachingWorkspace ? [{ id: 'combined' as NavTab, label: 'Rekap Gabungan', icon: BookOpen }] : []),
+    ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Ekspor Excel', icon: FileSpreadsheet }] : []),
     { id: 'history', label: 'Riwayat', icon: History },
     ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
   ];
 
-  const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'classes', label: 'Kelas', icon: Layers },
-    { id: 'grades', label: 'Nilai', icon: ClipboardList },
-    { id: 'attendance', label: 'Hadir', icon: CalendarCheck2 },
-    { id: 'combined', label: 'Gabungan', icon: BookOpen },
-    { id: 'excel', label: 'Excel', icon: FileSpreadsheet },
-  ];
+  const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = canUseTeachingWorkspace
+    ? [
+        { id: 'classes', label: 'Kelas', icon: Layers },
+        { id: 'grades', label: 'Nilai', icon: ClipboardList },
+        { id: 'attendance', label: 'Hadir', icon: CalendarCheck2 },
+        { id: 'combined', label: 'Gabungan', icon: BookOpen },
+        { id: 'excel', label: 'Excel', icon: FileSpreadsheet },
+      ]
+    : [
+        { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+        ...(canManageMasterData ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
+        ...(canViewTeacherClasses ? [{ id: 'teacherClasses' as NavTab, label: 'Kelas Guru', icon: FolderKanban }] : []),
+        ...(canManageExcelFormats ? [{ id: 'excel' as NavTab, label: 'Excel', icon: FileSpreadsheet }] : []),
+        { id: 'history', label: 'Riwayat', icon: History },
+      ];
+
+  const navigateToTab = (nextTab: NavTab) => {
+    if (nextTab === activeTab) return;
+    const prevMobileIdx = mobileTabs.findIndex((t) => t.id === activeTab);
+    const nextMobileIdx = mobileTabs.findIndex((t) => t.id === nextTab);
+    if (prevMobileIdx !== -1 && nextMobileIdx !== -1) {
+      setTabDirection(nextMobileIdx > prevMobileIdx ? 1 : -1);
+    } else {
+      setTabDirection(0);
+    }
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined' && window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  };
 
   const renderSubjectRequiredNotice = (targetLabel: string) => (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-xl mx-auto mt-4">
@@ -1247,8 +1330,8 @@ function AcademicWorkspace() {
       </p>
       <button
         type="button"
-        onClick={() => setActiveTab('classes')}
-        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl cursor-pointer"
+        onClick={() => navigateToTab('classes')}
+        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white text-sm font-semibold rounded-xl transition-all cursor-pointer"
       >
         <Layers className="w-4 h-4" />
         Atur Kelas & Mapel
@@ -1265,7 +1348,7 @@ function AcademicWorkspace() {
     >
       {/* Desktop Left Sidebar */}
       <aside
-        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen flex-col shrink-0 bg-white dark:bg-slate-900 transition-all duration-200 ${
+        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
         }`}
       >
@@ -1273,7 +1356,7 @@ function AcademicWorkspace() {
           {!sidebarCollapsed && (
             <button
               type="button"
-              onClick={() => setActiveTab('overview')}
+              onClick={() => navigateToTab('overview')}
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
               <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
@@ -1287,7 +1370,7 @@ function AcademicWorkspace() {
           <button
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer mx-auto"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer mx-auto"
             title={sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
           >
             {sidebarCollapsed ? (
@@ -1298,28 +1381,38 @@ function AcademicWorkspace() {
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto academic-scroll border-r border-slate-200 dark:border-slate-800">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                title={sidebarCollapsed ? item.label : undefined}
-                className={`w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-100'
-                } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span>{item.label}</span>}
-              </button>
-            );
-          })}
-        </nav>
+        <LayoutGroup id="desktop-sidebar-nav">
+          <nav className="flex-1 p-3 space-y-1 overflow-y-auto academic-scroll border-r border-slate-200 dark:border-slate-800">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateToTab(item.id)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`relative w-full min-h-[42px] flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'text-teal-800 dark:text-teal-300 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-100'
+                  } ${sidebarCollapsed ? 'justify-center px-0' : ''}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="desktop-nav-active-bg"
+                      transition={INDICATOR_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-teal-50 dark:bg-teal-950/50"
+                    />
+                  )}
+                  <Icon className="relative z-10 w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="relative z-10">{item.label}</span>}
+                </button>
+              );
+            })}
+          </nav>
+        </LayoutGroup>
 
         <div className="p-3 border-t border-r border-slate-200 dark:border-slate-800 space-y-2">
           {!sidebarCollapsed && staffProfile && (
@@ -1332,10 +1425,8 @@ function AcademicWorkspace() {
                   {isAdmin
                     ? 'Administrator'
                     : isOperator
-                      ? 'Operator Data Induk'
-                      : isActualAdmin || isActualOperator
-                        ? 'Guru Pengampu (Mode Uji)'
-                        : 'Guru Pengampu'}
+                      ? 'Operator'
+                      : 'Guru Pengampu'}
                 </p>
               </div>
               {isActualAdmin && (
@@ -1364,7 +1455,7 @@ function AcademicWorkspace() {
                   </button>
                 </div>
               )}
-              {isActualOperator && (
+              {showOperatorViewSwitcher && (
                 <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
                   <button
                     type="button"
@@ -1400,7 +1491,7 @@ function AcademicWorkspace() {
               }
               title={
                 adminViewMode === 'admin'
-                  ? 'Mode Admin · Klik untuk Uji Mode Guru Pengampu'
+                  ? 'Mode Admin · Klik untuk Beralih ke Mode Guru Pengampu'
                   : 'Mode Guru Pengampu · Klik untuk Kembali ke Mode Admin'
               }
               className={`w-full min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
@@ -1416,7 +1507,7 @@ function AcademicWorkspace() {
               )}
             </button>
           )}
-          {sidebarCollapsed && isActualOperator && (
+          {sidebarCollapsed && showOperatorViewSwitcher && (
             <button
               type="button"
               onClick={() =>
@@ -1426,7 +1517,7 @@ function AcademicWorkspace() {
               }
               title={
                 operatorViewMode === 'operator'
-                  ? 'Mode Operator Data Induk · Klik untuk Uji Mode Guru Pengampu'
+                  ? 'Mode Operator · Klik untuk Beralih ke Mode Guru Pengampu'
                   : 'Mode Guru Pengampu · Klik untuk Kembali ke Mode Operator'
               }
               className={`w-full min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
@@ -1480,109 +1571,151 @@ function AcademicWorkspace() {
             </span>
 
             {/* Desktop Class & Subject Contextual Switcher */}
-            <div className="hidden lg:flex items-center gap-2">
-              <SeamlessSelect
-                ariaLabel="Pilih Kelas"
-                size="compact"
-                variant="subtle"
-                value={selectedClassId}
-                onChange={handleSelectClass}
-                placeholder="Belum ada kelas"
-                className="min-w-[180px] max-w-[270px]"
-                options={resolvedClasses.map((c) => ({
-                  value: c.id,
-                  label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
-                }))}
-              />
+            {canUseTeachingWorkspace ? (
+              <div className="hidden lg:flex items-center gap-2">
+                <SeamlessSelect
+                  ariaLabel="Pilih Kelas"
+                  size="compact"
+                  variant="subtle"
+                  value={selectedClassId}
+                  onChange={handleSelectClass}
+                  placeholder="Belum ada kelas"
+                  className="min-w-[180px] max-w-[270px]"
+                  options={resolvedClasses.map((c) => ({
+                    value: c.id,
+                    label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
+                  }))}
+                />
 
-              <span className="text-slate-300 dark:text-slate-700">/</span>
+                <span className="text-slate-300 dark:text-slate-700">/</span>
 
-              <SeamlessSelect
-                ariaLabel="Pilih Mata Pelajaran"
-                size="compact"
-                variant="subtle"
-                value={selectedSubjectId}
-                onChange={handleSelectSubject}
-                disabled={resolvedSubjects.length === 0}
-                placeholder="Belum ada mapel"
-                className="min-w-[188px] max-w-[250px]"
-                options={resolvedSubjects.map((sub) => ({
-                  value: sub.id,
-                  label: `Mapel: ${sub.name}`,
-                }))}
-              />
-            </div>
+                <SeamlessSelect
+                  ariaLabel="Pilih Mata Pelajaran"
+                  size="compact"
+                  variant="subtle"
+                  value={selectedSubjectId}
+                  onChange={handleSelectSubject}
+                  disabled={resolvedSubjects.length === 0}
+                  placeholder="Belum ada mapel"
+                  className="min-w-[188px] max-w-[250px]"
+                  options={resolvedSubjects.map((sub) => ({
+                    value: sub.id,
+                    label: `Mapel: ${sub.name}`,
+                  }))}
+                />
+              </div>
+            ) : (
+              <span className="hidden lg:inline font-bold font-display text-sm text-slate-700 dark:text-slate-200 truncate">
+                {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
+              </span>
+            )}
           </div>
 
           {/* Right: Admin/Operator/Guru Mode Switcher + Theme Toggle + Fullscreen App Toggle */}
           <div className="flex items-center gap-1.5 shrink-0">
             {isActualAdmin && (
-              <div
-                role="group"
-                aria-label="Pengalih Mode Admin dan Guru Pengampu"
-                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSwitchAdminViewMode('admin')}
-                  title="Tampilan & Akses Administrator"
-                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    adminViewMode === 'admin'
-                      ? 'bg-teal-700 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+              <LayoutGroup id="header-admin-mode">
+                <div
+                  role="group"
+                  aria-label="Pengalih Mode Admin dan Guru Pengampu"
+                  className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span>Admin</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchAdminViewMode('guru')}
-                  title="Tampilan & Akses Guru Pengampu (Inspeksi & Pengujian)"
-                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    adminViewMode === 'guru'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span>Guru</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchAdminViewMode('admin')}
+                    title="Tampilan & Akses Administrator"
+                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      adminViewMode === 'admin'
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {adminViewMode === 'admin' && (
+                      <motion.span
+                        layoutId="header-admin-mode-pill"
+                        transition={INDICATOR_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-lg bg-teal-700 shadow-xs"
+                      />
+                    )}
+                    <ShieldCheck className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="relative z-10">Admin</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchAdminViewMode('guru')}
+                    title="Tampilan & Akses Guru Pengampu"
+                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      adminViewMode === 'guru'
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {adminViewMode === 'guru' && (
+                      <motion.span
+                        layoutId="header-admin-mode-pill"
+                        transition={INDICATOR_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-lg bg-amber-600 shadow-xs"
+                      />
+                    )}
+                    <UserCheck className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="relative z-10">Guru</span>
+                  </button>
+                </div>
+              </LayoutGroup>
             )}
-            {isActualOperator && (
-              <div
-                role="group"
-                aria-label="Pengalih Mode Operator dan Guru Pengampu"
-                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSwitchOperatorViewMode('operator')}
-                  title="Tampilan & Akses Operator Data Induk"
-                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    operatorViewMode === 'operator'
-                      ? 'bg-indigo-700 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+            {showOperatorViewSwitcher && (
+              <LayoutGroup id="header-operator-mode">
+                <div
+                  role="group"
+                  aria-label="Pengalih Mode Operator dan Guru Pengampu"
+                  className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
                 >
-                  <Database className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span>Operator</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchOperatorViewMode('guru')}
-                  title="Tampilan & Akses Guru Pengampu"
-                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    operatorViewMode === 'guru'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                  <span>Guru</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchOperatorViewMode('operator')}
+                    title="Tampilan & Akses Operator"
+                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      operatorViewMode === 'operator'
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {operatorViewMode === 'operator' && (
+                      <motion.span
+                        layoutId="header-operator-mode-pill"
+                        transition={INDICATOR_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-lg bg-indigo-700 shadow-xs"
+                      />
+                    )}
+                    <Database className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="relative z-10">Operator</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchOperatorViewMode('guru')}
+                    title="Tampilan & Akses Guru Pengampu"
+                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      operatorViewMode === 'guru'
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {operatorViewMode === 'guru' && (
+                      <motion.span
+                        layoutId="header-operator-mode-pill"
+                        transition={INDICATOR_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-lg bg-amber-600 shadow-xs"
+                      />
+                    )}
+                    <UserCheck className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                    <span className="relative z-10">Guru</span>
+                  </button>
+                </div>
+              </LayoutGroup>
             )}
             <button
               type="button"
@@ -1616,33 +1749,35 @@ function AcademicWorkspace() {
         </header>
 
         {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
-        <div className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
-          <SeamlessSelect
-            ariaLabel="Pilih Kelas Mobile"
-            size="compact"
-            value={selectedClassId}
-            onChange={handleSelectClass}
-            placeholder="Belum ada kelas"
-            className="min-w-0 [&>button]:min-h-[44px]"
-            options={resolvedClasses.map((c) => ({
-              value: c.id,
-              label: `${c.name} · ${c.academicYear} (${c.semester || 'Ganjil'})`,
-            }))}
-          />
-          <SeamlessSelect
-            ariaLabel="Pilih Mapel Mobile"
-            size="compact"
-            value={selectedSubjectId}
-            onChange={handleSelectSubject}
-            disabled={resolvedSubjects.length === 0}
-            placeholder="Belum ada mapel"
-            className="min-w-0 [&>button]:min-h-[44px]"
-            options={resolvedSubjects.map((sub) => ({
-              value: sub.id,
-              label: sub.name,
-            }))}
-          />
-        </div>
+        {canUseTeachingWorkspace && (
+          <div className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
+            <SeamlessSelect
+              ariaLabel="Pilih Kelas Mobile"
+              size="compact"
+              value={selectedClassId}
+              onChange={handleSelectClass}
+              placeholder="Belum ada kelas"
+              className="min-w-0 [&>button]:min-h-[44px]"
+              options={resolvedClasses.map((c) => ({
+                value: c.id,
+                label: `${c.name} · ${c.academicYear} (${c.semester || 'Ganjil'})`,
+              }))}
+            />
+            <SeamlessSelect
+              ariaLabel="Pilih Mapel Mobile"
+              size="compact"
+              value={selectedSubjectId}
+              onChange={handleSelectSubject}
+              disabled={resolvedSubjects.length === 0}
+              placeholder="Belum ada mapel"
+              className="min-w-0 [&>button]:min-h-[44px]"
+              options={resolvedSubjects.map((sub) => ({
+                value: sub.id,
+                label: sub.name,
+              }))}
+            />
+          </div>
+        )}
 
         {/* Workspace Viewport */}
         <main className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
@@ -1676,6 +1811,16 @@ function AcademicWorkspace() {
                 </div>
               )}
 
+              <AnimatePresence mode="wait" initial={false} custom={tabDirection}>
+                <motion.div
+                  key={activeTab}
+                  custom={tabDirection}
+                  variants={PAGE_TRANSITION_VARIANTS}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="w-full"
+                >
               {activeTab === 'overview' && (
                 <div className="space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -1705,21 +1850,23 @@ function AcademicWorkspace() {
                       {canManageMasterData && (
                         <button
                           type="button"
-                          onClick={() => setActiveTab('master')}
-                          className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer"
+                          onClick={() => navigateToTab('master')}
+                          className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-[0.98] text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition-all cursor-pointer"
                         >
                           <Database className="w-4 h-4 text-teal-700 dark:text-teal-400" />
                           Data Induk Sekolah
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('classes')}
-                        className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
-                      >
-                        <Layers className="w-4 h-4" />
-                        Kelola Kelas & Mapel
-                      </button>
+                      {canUseTeachingWorkspace && (
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('classes')}
+                          className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                        >
+                          <Layers className="w-4 h-4" />
+                          Kelola Kelas &amp; Mapel
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1767,53 +1914,87 @@ function AcademicWorkspace() {
 
                   {/* Quick Module Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('grades')}
-                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <ClipboardList className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                      <h3 className="text-base font-bold font-display">Penilaian Akademik</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, dan UAS dengan tampilan tabel adaptif dan kontrol riwayat perubahan.
-                      </p>
-                    </button>
+                    {canUseTeachingWorkspace && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('grades')}
+                          className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                        >
+                          <ClipboardList className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                          <h3 className="text-base font-bold font-display">Penilaian Akademik</h3>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                            Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, dan UAS dengan tampilan tabel adaptif dan kontrol riwayat perubahan.
+                          </p>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('attendance')}
-                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <CalendarCheck2 className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                      <h3 className="text-base font-bold font-display">Daftar Hadir & Grafik</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Catat kehadiran per pertemuan terpisah per kelas dengan daftar siswa tersinkronisasi dari Data Induk, lengkap dengan ringkasan skor dan predikat.
-                      </p>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('attendance')}
+                          className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                        >
+                          <CalendarCheck2 className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                          <h3 className="text-base font-bold font-display">Daftar Hadir &amp; Grafik</h3>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                            Catat kehadiran per pertemuan terpisah per kelas dengan daftar siswa tersinkronisasi dari Data Induk, lengkap dengan ringkasan skor dan predikat.
+                          </p>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('combined')}
-                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <BookOpen className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                      <h3 className="text-base font-bold font-display">Rekap Gabungan</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Gabungkan skor kehadiran, rata-rata Bab, UTS, dan UAS dengan bobot fleksibel serta dukungan penggabungan siswa lintas kelas sesuai aturan Data Induk.
-                      </p>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('combined')}
+                          className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                        >
+                          <BookOpen className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                          <h3 className="text-base font-bold font-display">Rekap Gabungan</h3>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                            Gabungkan skor kehadiran, rata-rata Bab, UTS, dan UAS dengan bobot fleksibel serta dukungan penggabungan siswa lintas kelas sesuai aturan Data Induk.
+                          </p>
+                        </button>
+                      </>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('excel')}
-                      className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <FileSpreadsheet className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                      <h3 className="text-base font-bold font-display">Ekspor Format Excel</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        Pilih format Excel resmi sekolah, sesuaikan sumber nilai dan cakupan gabungan siswa, lalu unduh salinan utuh tanpa merusak rumus asli.
-                      </p>
-                    </button>
+                    {!canUseTeachingWorkspace && canManageMasterData && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('master')}
+                        className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                      >
+                        <Database className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                        <h3 className="text-base font-bold font-display">Data Induk Sekolah</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                          Kelola data induk kelas, mata pelajaran, siswa, kenaikan kelas, dan aturan gabung siswa sesuai izin yang diberikan Admin.
+                        </p>
+                      </button>
+                    )}
+
+                    {!canUseTeachingWorkspace && canViewTeacherClasses && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('teacherClasses')}
+                        className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                      >
+                        <FolderKanban className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                        <h3 className="text-base font-bold font-display">Data Kelas Guru</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                          Pantau seluruh kelas kerja beserta mata pelajaran yang telah dibuat para guru pengampu.
+                        </p>
+                      </button>
+                    )}
+
+                    {canAccessExcelModule && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('excel')}
+                        className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                        <h3 className="text-base font-bold font-display">Ekspor Format Excel</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                          Pilih format Excel resmi sekolah, sesuaikan sumber nilai dan cakupan gabungan siswa, lalu unduh salinan utuh tanpa merusak rumus asli.
+                        </p>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1821,6 +2002,7 @@ function AcademicWorkspace() {
               {activeTab === 'master' && canManageMasterData && (
                 <AdminMasterDataPanel
                   isAdmin={isAdmin}
+                  allowedTabs={allowedMasterTabs}
                   masterMajors={masterMajors}
                   masterSubjects={masterSubjects}
                   masterClasses={masterClasses}
@@ -1832,7 +2014,7 @@ function AcademicWorkspace() {
                 />
               )}
 
-              {activeTab === 'classes' && (
+              {activeTab === 'classes' && canUseTeachingWorkspace && (
                 <ClassSubjectManager
                   classes={resolvedClasses}
                   selectedClassId={selectedClassId}
@@ -1858,11 +2040,15 @@ function AcademicWorkspace() {
                   onSelectClassAndSubject={handleSelectClassAndSubject}
                   onReloadSubjectData={loadSubjectData}
                   onOpenMasterDashboard={(tab) => {
-                    if (tab) setMasterInitialTab(tab);
-                    setActiveTab('master');
+                    if (tab && allowedMasterTabs.includes(tab)) {
+                      setMasterInitialTab(tab);
+                    } else if (allowedMasterTabs[0]) {
+                      setMasterInitialTab(allowedMasterTabs[0]);
+                    }
+                    navigateToTab('master');
                   }}
                   onOpenAllTeacherClasses={
-                    isAdmin ? () => setActiveTab('teacherClasses') : undefined
+                    canViewTeacherClasses ? () => navigateToTab('teacherClasses') : undefined
                   }
                   onOpenShareSubject={(cls, sub) =>
                     setShareModalTarget({ schoolClass: cls, subject: sub })
@@ -1870,7 +2056,7 @@ function AcademicWorkspace() {
                 />
               )}
 
-              {activeTab === 'teacherClasses' && isAdmin && (
+              {activeTab === 'teacherClasses' && canViewTeacherClasses && (
                 <AdminTeacherClassesPanel
                   classes={resolvedClasses}
                   creatorDisplayMap={creatorDisplayMap}
@@ -1879,12 +2065,13 @@ function AcademicWorkspace() {
                   currentUserEmail={staffProfile?.email || ''}
                   onReloadClasses={loadClasses}
                   onOpenWorkspaceClass={(clsId, subId, targetTab = 'classes') => {
+                    if (!canUseTeachingWorkspace) return;
                     if (subId) {
                       handleSelectClassAndSubject(clsId, subId);
                     } else {
                       handleSelectClass(clsId);
                     }
-                    setActiveTab(targetTab);
+                    navigateToTab(targetTab);
                   }}
                 />
               )}
@@ -2003,9 +2190,10 @@ function AcademicWorkspace() {
                 ))}
 
               {activeTab === 'excel' &&
+                canAccessExcelModule &&
                 (selectedClass && selectedSubject ? (
                   <ExcelMapperModule
-                    isAdmin={isAdmin}
+                    isAdmin={canManageExcelFormats}
                     schoolClass={selectedClass}
                     subject={selectedSubject}
                     students={combinedScope.combinedStudents}
@@ -2015,7 +2203,7 @@ function AcademicWorkspace() {
                     sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
                   />
-                ) : isAdmin ? (
+                ) : canManageExcelFormats ? (
                   <ExcelMapperModule
                     isAdmin={true}
                     schoolClass={
@@ -2051,7 +2239,7 @@ function AcademicWorkspace() {
 
               {activeTab === 'history' && (
                 <ActivityHistoryPanel
-                  isAdmin={isAdmin}
+                  isAdmin={canViewGlobalHistory}
                   onReloadAfterUndo={async () => {
                     await Promise.all([
                       loadMasterData(),
@@ -2066,191 +2254,223 @@ function AcademicWorkspace() {
               {activeTab === 'accounts' && isAdmin && (
                 <AdminAccountsPanel classes={resolvedClasses} onRefreshAuth={refreshProfile} />
               )}
+                </motion.div>
+              </AnimatePresence>
             </>
           )}
         </main>
       </div>
 
-      {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, h-16) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe">
-        <div className="grid grid-cols-5 h-16 items-center">
-          {mobileTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                  active
-                    ? 'text-teal-700 dark:text-teal-400'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-semibold tracking-tight">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, vertically centered with smooth sliding top bar) */}
+      <LayoutGroup id="mobile-footer-nav">
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe">
+          <div className="flex items-stretch h-16">
+            {mobileTabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => navigateToTab(tab.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex-1 h-full flex flex-col items-center justify-center gap-1 cursor-pointer select-none transition-colors duration-200 active:scale-95 ${
+                    active
+                      ? 'text-teal-700 dark:text-teal-400'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="mobile-footer-active-indicator"
+                      transition={INDICATOR_SPRING}
+                      aria-hidden="true"
+                      className="absolute -top-px inset-x-2.5 h-[3.5px] rounded-b-full bg-teal-700 dark:bg-teal-400"
+                    />
+                  )}
+                  <Icon
+                    className={`w-5 h-5 shrink-0 transition-transform duration-200 ${
+                      active ? '-translate-y-0.5' : ''
+                    }`}
+                  />
+                  <span className="text-[10px] leading-none font-semibold tracking-tight">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </LayoutGroup>
 
       {/* Mobile Drawer Menu */}
-      {mobileMenuOpen && (
-        <div
-          data-popup-overlay="true"
-          className="lg:hidden fixed inset-0 z-50 flex"
-        >
-          <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div
-            data-popup-scroll="true"
-            className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col justify-between p-4 shadow-2xl overflow-y-auto overscroll-contain"
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            key="mobile-drawer"
+            data-popup-overlay="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
+            className="lg:hidden fixed inset-0 z-50 flex"
           >
-            <div>
-              <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center">
-                    <GraduationCap className="w-4 h-4" />
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <motion.div
+              data-popup-scroll="true"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.24, ease: MOTION_EASE_OUT }}
+              className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col justify-between p-4 shadow-2xl overflow-y-auto overscroll-contain"
+            >
+              <div>
+                <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center">
+                      <GraduationCap className="w-4 h-4" />
+                    </div>
+                    <span className="font-bold font-display text-base">SIAKAD Presisi</span>
                   </div>
-                  <span className="font-bold font-display text-base">SIAKAD Presisi</span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
+
+                <div className="mt-4 space-y-1">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          navigateToTab(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                {staffProfile && (
+                  <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 space-y-2">
+                    <div>
+                      <p className="text-xs font-bold truncate">{staffProfile.displayName}</p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {isAdmin
+                          ? 'Administrator'
+                          : isOperator
+                            ? 'Operator'
+                            : 'Guru Pengampu'}{' '}
+                        · {staffProfile.email}
+                      </p>
+                    </div>
+                    {isActualAdmin && (
+                      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSwitchAdminViewMode('admin');
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                            adminViewMode === 'admin'
+                              ? 'bg-teal-700 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          Mode Admin
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSwitchAdminViewMode('guru');
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                            adminViewMode === 'guru'
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          Mode Guru
+                        </button>
+                      </div>
+                    )}
+                    {showOperatorViewSwitcher && (
+                      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSwitchOperatorViewMode('operator');
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                            operatorViewMode === 'operator'
+                              ? 'bg-indigo-700 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <Database className="w-3.5 h-3.5" />
+                          Mode Operator
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSwitchOperatorViewMode('guru');
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                            operatorViewMode === 'guru'
+                              ? 'bg-amber-600 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          Mode Guru
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 cursor-pointer"
+                  onClick={() => void logout()}
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <LogOut className="w-4 h-4" />
+                  Keluar Akun
                 </button>
               </div>
-
-              <div className="mt-4 space-y-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium cursor-pointer ${
-                        active
-                          ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
-                          : 'text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-              {staffProfile && (
-                <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 space-y-2">
-                  <div>
-                    <p className="text-xs font-bold truncate">{staffProfile.displayName}</p>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      {isAdmin
-                        ? 'Administrator'
-                        : isOperator
-                          ? 'Operator Data Induk'
-                          : isActualAdmin || isActualOperator
-                            ? 'Guru Pengampu (Mode Uji)'
-                            : 'Guru Pengampu'}{' '}
-                      · {staffProfile.email}
-                    </p>
-                  </div>
-                  {isActualAdmin && (
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSwitchAdminViewMode('admin');
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                          adminViewMode === 'admin'
-                            ? 'bg-teal-700 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        Mode Admin
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSwitchAdminViewMode('guru');
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                          adminViewMode === 'guru'
-                            ? 'bg-amber-600 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Mode Guru
-                      </button>
-                    </div>
-                  )}
-                  {isActualOperator && (
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSwitchOperatorViewMode('operator');
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                          operatorViewMode === 'operator'
-                            ? 'bg-indigo-700 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        <Database className="w-3.5 h-3.5" />
-                        Mode Operator
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSwitchOperatorViewMode('guru');
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                          operatorViewMode === 'guru'
-                            ? 'bg-amber-600 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Mode Guru
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                Keluar Akun
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ShareReportModal
         isOpen={Boolean(shareModalTarget)}
@@ -2299,31 +2519,37 @@ export default function App() {
 
   if (route.kind === 'shared') {
     return (
-      <ErrorBoundary>
-        <SharedStudentView shortId={route.shortId} />
-      </ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <SharedStudentView shortId={route.shortId} />
+        </ErrorBoundary>
+      </MotionConfig>
     );
   }
 
   if (route.kind === 'not_found') {
     return (
-      <ErrorBoundary>
-        <NotFoundView
-          reason={route.reason}
-          requestedCode={route.requestedCode}
-          requestedPath={route.requestedPath}
-        />
-      </ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <ErrorBoundary>
+          <NotFoundView
+            reason={route.reason}
+            requestedCode={route.requestedCode}
+            requestedPath={route.requestedPath}
+          />
+        </ErrorBoundary>
+      </MotionConfig>
     );
   }
 
   return (
-    <ErrorBoundary>
-      <AuthProvider>
-        <DeleteConfirmProvider>
-          <AcademicWorkspace />
-        </DeleteConfirmProvider>
-      </AuthProvider>
-    </ErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
+        <AuthProvider>
+          <DeleteConfirmProvider>
+            <AcademicWorkspace />
+          </DeleteConfirmProvider>
+        </AuthProvider>
+      </ErrorBoundary>
+    </MotionConfig>
   );
 }

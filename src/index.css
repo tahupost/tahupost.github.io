@@ -136,5 +136,12 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
 }
 
 .pb-safe {
-  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
