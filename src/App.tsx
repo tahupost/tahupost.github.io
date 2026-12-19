@@ -1572,36 +1572,46 @@ function AcademicWorkspace() {
   return (
     <div
       data-fullscreen-scroller={isFullscreen ? 'true' : undefined}
-      className={`min-h-screen w-full flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+      className={`min-h-screen w-full flex bg-slate-50 lg:bg-white dark:bg-slate-950 lg:dark:bg-slate-900 text-slate-900 dark:text-slate-100 ${
         isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden' : ''
       }`}
     >
-      {/* Desktop Left Sidebar */}
+      {/* Desktop Left Sidebar (Seamless L-Frame Chrome) */}
       <aside
         className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
         }`}
       >
-        <div className="h-16 lg:h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div
+          className={`h-16 lg:h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 flex items-center gap-2 shrink-0 overflow-hidden ${
+            sidebarCollapsed ? 'justify-center px-2' : 'justify-between'
+          }`}
+        >
           {!sidebarCollapsed && (
             <button
               type="button"
               onClick={() => navigateToTab('overview')}
-              className="flex items-center gap-2.5 text-left cursor-pointer"
+              className="flex items-center gap-2.5 text-left cursor-pointer min-w-0 group"
             >
-              <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-[1.03]">
                 <GraduationCap className="w-4 h-4" />
               </div>
-              <span className="font-bold font-display text-base tracking-tight whitespace-nowrap">
-                SIAKAD Presisi
-              </span>
+              <div className="flex flex-col justify-center min-w-0">
+                <span className="font-bold font-display text-[15px] leading-[1.15] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                  SIAKAD Presisi
+                </span>
+                <span className="mt-0.5 text-[10.5px] font-normal leading-[1.2] text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
+                  Sistem Informasi Akademik
+                </span>
+              </div>
             </button>
           )}
           <button
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer mx-auto"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer shrink-0"
             title={sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
+            aria-label={sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
           >
             {sidebarCollapsed ? (
               <PanelLeftOpen className="w-4 h-4" />
@@ -1612,7 +1622,7 @@ function AcademicWorkspace() {
         </div>
 
         <LayoutGroup id="desktop-sidebar-nav">
-          <nav className="flex-1 p-3 space-y-1 overflow-y-auto academic-scroll border-r border-slate-200 dark:border-slate-800">
+          <nav className="flex-1 px-3 pt-1 pb-3 space-y-1 overflow-y-auto academic-scroll">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -1644,7 +1654,8 @@ function AcademicWorkspace() {
           </nav>
         </LayoutGroup>
 
-        <div className="p-3 border-t border-r border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="px-3 pb-3 pt-1 shrink-0">
+          <div className="border-t border-slate-200/80 dark:border-slate-800/80 pt-3 space-y-2">
           {!sidebarCollapsed && staffProfile && (
             <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
               <div>
@@ -1774,17 +1785,40 @@ function AcademicWorkspace() {
             <LogOut className="w-4 h-4 shrink-0" />
             {!sidebarCollapsed && <span>Keluar</span>}
           </button>
+          </div>
         </div>
       </aside>
 
       {/* Main Column */}
       <div className={`flex-1 flex flex-col min-w-0 ${isFullscreen ? 'self-start min-h-full' : ''}`}>
-        {/* Top Bar (Curved-screen & Fullscreen safe-area aware) */}
+        {/* Top Bar (Unified L-Frame on Desktop, Curved-screen & Fullscreen safe-area aware) */}
         <header
           data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 safe-header flex items-center justify-between gap-2 sm:gap-4"
+          className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip lg:overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4"
         >
+          {/* Desktop L-Frame seamless top hairline + persistent concave rounded inner corner */}
+          <div
+            aria-hidden="true"
+            className="hidden lg:block pointer-events-none absolute bottom-0 left-[17px] right-0 h-px bg-slate-200 dark:bg-slate-800"
+          />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 17 17"
+            className="hidden lg:block pointer-events-none absolute left-0 top-[calc(100%-1px)] w-[17px] h-[17px]"
+          >
+            <path
+              d="M0 0 H17 V0.5 H16.5 A16 16 0 0 0 0.5 16.5 V17 H0 Z"
+              className="fill-white dark:fill-slate-900"
+            />
+            <path
+              d="M17 0.5 H16.5 A16 16 0 0 0 0.5 16.5 V17"
+              fill="none"
+              strokeWidth="1"
+              className="stroke-slate-200 dark:stroke-slate-800"
+            />
+          </svg>
+
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
             <button
@@ -1817,7 +1851,9 @@ function AcademicWorkspace() {
                   }))}
                 />
 
-                <span className="text-slate-300 dark:text-slate-700">/</span>
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 select-none">
+                  /
+                </span>
 
                 <SeamlessSelect
                   ariaLabel="Pilih Mata Pelajaran"
@@ -1978,39 +2014,41 @@ function AcademicWorkspace() {
           </div>
         </header>
 
-        {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
-        {canUseTeachingWorkspace && (
-          <div className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
-            <SeamlessSelect
-              ariaLabel="Pilih Kelas Mobile"
-              size="compact"
-              value={selectedClassId}
-              onChange={handleSelectClass}
-              placeholder="Belum ada kelas"
-              className="min-w-0 [&>button]:min-h-[44px]"
-              options={resolvedClasses.map((c) => ({
-                value: c.id,
-                label: `${c.name} · ${c.academicYear} (${c.semester || 'Ganjil'})`,
-              }))}
-            />
-            <SeamlessSelect
-              ariaLabel="Pilih Mapel Mobile"
-              size="compact"
-              value={selectedSubjectId}
-              onChange={handleSelectSubject}
-              disabled={resolvedSubjects.length === 0}
-              placeholder="Belum ada mapel"
-              className="min-w-0 [&>button]:min-h-[44px]"
-              options={resolvedSubjects.map((sub) => ({
-                value: sub.id,
-                label: sub.name,
-              }))}
-            />
-          </div>
-        )}
+        {/* Recessed Workspace Canvas (Seamless Rounded Inner Sheet on Desktop) */}
+        <div className="flex-1 flex flex-col min-w-0 lg:min-h-[calc(100vh-4rem)] lg:bg-slate-50 lg:dark:bg-slate-950 lg:border-l lg:border-slate-200 lg:dark:border-slate-800 lg:rounded-tl-[16px]">
+          {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
+          {canUseTeachingWorkspace && (
+            <div className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
+              <SeamlessSelect
+                ariaLabel="Pilih Kelas Mobile"
+                size="compact"
+                value={selectedClassId}
+                onChange={handleSelectClass}
+                placeholder="Belum ada kelas"
+                className="min-w-0 [&>button]:min-h-[44px]"
+                options={resolvedClasses.map((c) => ({
+                  value: c.id,
+                  label: `${c.name} · ${c.academicYear} (${c.semester || 'Ganjil'})`,
+                }))}
+              />
+              <SeamlessSelect
+                ariaLabel="Pilih Mapel Mobile"
+                size="compact"
+                value={selectedSubjectId}
+                onChange={handleSelectSubject}
+                disabled={resolvedSubjects.length === 0}
+                placeholder="Belum ada mapel"
+                className="min-w-0 [&>button]:min-h-[44px]"
+                options={resolvedSubjects.map((sub) => ({
+                  value: sub.id,
+                  label: sub.name,
+                }))}
+              />
+            </div>
+          )}
 
-        {/* Workspace Viewport */}
-        <main className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+          {/* Workspace Viewport */}
+          <main className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
           {loadingData && classes.length === 0 ? (
             <div className="space-y-4">
               <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
@@ -2492,7 +2530,8 @@ function AcademicWorkspace() {
               </AnimatePresence>
             </>
           )}
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, vertically centered with smooth sliding top bar) */}
@@ -2567,11 +2606,18 @@ function AcademicWorkspace() {
             >
               <div>
                 <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0">
                       <GraduationCap className="w-4 h-4" />
                     </div>
-                    <span className="font-bold font-display text-base">SIAKAD Presisi</span>
+                    <div className="flex flex-col justify-center min-w-0">
+                      <span className="font-bold font-display text-[15px] leading-[1.15] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                        SIAKAD Presisi
+                      </span>
+                      <span className="mt-0.5 text-[10.5px] font-normal leading-[1.2] text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
+                        Sistem Informasi Akademik
+                      </span>
+                    </div>
                   </div>
                   <button
                     type="button"

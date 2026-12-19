@@ -26,9 +26,10 @@ const CLOUDINARY_CLOUD_NAME_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const CLOUDINARY_PUBLIC_ID_RE = /^[a-zA-Z0-9/_.-]{4,240}$/;
 
 const CLOUDINARY_FREE_TIER_SPEC = {
-  monthlyCredits: 25,
-  bytesPerCreditStorage: 1024 * 1024 * 1024, // 1 GB = 1 credit
-  bytesPerCreditBandwidth: 1024 * 1024 * 1024, // 1 GB = 1 credit
+  planName: 'Cloudinary Free Plan',
+  monthlyCreditsLimit: 25,
+  bytesPerStorageCredit: 1024 * 1024 * 1024, // 1 GB = 1 credit
+  bytesPerBandwidthCredit: 1024 * 1024 * 1024, // 1 GB = 1 credit
   transformationsPerCredit: 1000, // 1,000 transformations = 1 credit
 };
 
@@ -808,7 +809,186 @@ const lastTelemetryPostByUid = new Map<string, number>();
 const lastCloudinaryUploadByUid = new Map<string, number>();
 const sharedAssetRateByIp = new Map<string, { windowStart: number; count: number }>();
 
-function buildAdminMetricsResponse() {
+interface LiveCloudinaryUsageSnapshot {
+  synced: boolean;
+  syncedAt: string;
+  plan: string;
+  lastUpdated: string;
+  creditsLimit: number;
+  creditsUsage: number;
+  creditsUsedPercent: number;
+  accountStorageBytes: number;
+  accountStorageCredits: number;
+  accountBandwidthBytes: number;
+  accountBandwidthCredits: number;
+  accountTransformations: number;
+  accountTransformCredits: number;
+  accountResourcesCount: number;
+  accountObjectsCount: number;
+  accountRequestsCount: number;
+  siakadTotalFiles: number;
+  siakadTotalBytes: number;
+  siakadImageCount: number;
+  siakadImageBytes: number;
+  siakadDocumentCount: number;
+  siakadDocumentBytes: number;
+  inventoryTruncated: boolean;
+}
+
+const LIVE_CLOUDINARY_CACHE_TTL_MS = 60_000;
+const LIVE_CLOUDINARY_FORCE_COOLDOWN_MS = 5_000;
+let liveCloudinaryUsageCache: {
+  snapshot: LiveCloudinaryUsageSnapshot;
+  fetchedAt: number;
+} | null = null;
+let liveCloudinaryUsageInFlight: Promise<LiveCloudinaryUsageSnapshot | null> | null = null;
+
+function invalidateLiveCloudinaryUsageCache(): void {
+  liveCloudinaryUsageCache = null;
+}
+
+function toFiniteNonNegative(val: unknown): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+async function scanSiakadCloudinaryResources(
+  resourceType: 'image' | 'raw',
+): Promise<{ count: number; bytes: number; truncated: boolean }> {
+  let count = 0;
+  let bytes = 0;
+  let nextCursor: string | undefined;
+  let pages = 0;
+  const maxPages = 3; // Up to 1,500 files per resource type
+
+  while (pages < maxPages) {
+    pages += 1;
+    const res = (await cloudinary.api.resources({
+      resource_type: resourceType,
+      type: 'authenticated',
+      prefix: 'siakad-docs/',
+      max_results: 500,
+      ...(nextCursor ? { next_cursor: nextCursor } : {}),
+    })) as {
+      resources?: Array<{ bytes?: unknown }>;
+      next_cursor?: string;
+    };
+
+    const items = Array.isArray(res?.resources) ? res.resources : [];
+    for (const item of items) {
+      count += 1;
+      bytes += toFiniteNonNegative(item?.bytes);
+    }
+
+    if (typeof res?.next_cursor === 'string' && res.next_cursor) {
+      nextCursor = res.next_cursor;
+    } else {
+      nextCursor = undefined;
+      break;
+    }
+  }
+
+  return { count, bytes, truncated: Boolean(nextCursor) };
+}
+
+async function fetchLiveCloudinaryUsageSnapshot(
+  forceRefresh = false,
+): Promise<LiveCloudinaryUsageSnapshot | null> {
+  if (!CLOUDINARY_CFG.configured) return null;
+
+  const now = Date.now();
+  if (liveCloudinaryUsageCache) {
+    const age = now - liveCloudinaryUsageCache.fetchedAt;
+    if (!forceRefresh && age < LIVE_CLOUDINARY_CACHE_TTL_MS) {
+      return liveCloudinaryUsageCache.snapshot;
+    }
+    if (forceRefresh && age < LIVE_CLOUDINARY_FORCE_COOLDOWN_MS) {
+      return liveCloudinaryUsageCache.snapshot;
+    }
+  }
+
+  if (liveCloudinaryUsageInFlight) {
+    return liveCloudinaryUsageInFlight;
+  }
+
+  liveCloudinaryUsageInFlight = (async () => {
+    try {
+      const [usageRes, imgRes, rawRes] = await Promise.allSettled([
+        cloudinary.api.usage() as Promise<Record<string, unknown>>,
+        scanSiakadCloudinaryResources('image'),
+        scanSiakadCloudinaryResources('raw'),
+      ]);
+
+      const usage = usageRes.status === 'fulfilled' ? usageRes.value : null;
+      const img =
+        imgRes.status === 'fulfilled'
+          ? imgRes.value
+          : { count: 0, bytes: 0, truncated: false };
+      const raw =
+        rawRes.status === 'fulfilled'
+          ? rawRes.value
+          : { count: 0, bytes: 0, truncated: false };
+
+      if (!usage && imgRes.status === 'rejected' && rawRes.status === 'rejected') {
+        return liveCloudinaryUsageCache?.snapshot || null;
+      }
+
+      const creditsObj = (usage?.credits || {}) as Record<string, unknown>;
+      const storageObj = (usage?.storage || {}) as Record<string, unknown>;
+      const bandwidthObj = (usage?.bandwidth || {}) as Record<string, unknown>;
+      const transformObj = (usage?.transformations || {}) as Record<string, unknown>;
+      const objectsObj = (usage?.objects || {}) as Record<string, unknown>;
+
+      const siakadTotalFiles = img.count + raw.count;
+      const siakadTotalBytes = img.bytes + raw.bytes;
+      const accountStorageBytes = toFiniteNonNegative(storageObj.usage);
+
+      const snapshot: LiveCloudinaryUsageSnapshot = {
+        synced: true,
+        syncedAt: new Date().toISOString(),
+        plan: sanitizeText(usage?.plan, 40) || 'Free',
+        lastUpdated: sanitizeText(usage?.last_updated, 40) || '',
+        creditsLimit: toFiniteNonNegative(creditsObj.limit) || CLOUDINARY_FREE_TIER_SPEC.monthlyCreditsLimit,
+        creditsUsage: toFiniteNonNegative(creditsObj.usage),
+        creditsUsedPercent: toFiniteNonNegative(creditsObj.used_percent),
+        accountStorageBytes,
+        accountStorageCredits: toFiniteNonNegative(storageObj.credits_usage),
+        accountBandwidthBytes: toFiniteNonNegative(bandwidthObj.usage),
+        accountBandwidthCredits: toFiniteNonNegative(bandwidthObj.credits_usage),
+        accountTransformations: toFiniteNonNegative(transformObj.usage),
+        accountTransformCredits: toFiniteNonNegative(transformObj.credits_usage),
+        accountResourcesCount: toFiniteNonNegative(usage?.resources),
+        accountObjectsCount: toFiniteNonNegative(objectsObj.usage),
+        accountRequestsCount: toFiniteNonNegative(usage?.requests),
+        siakadTotalFiles,
+        siakadTotalBytes,
+        siakadImageCount: img.count,
+        siakadImageBytes: img.bytes,
+        siakadDocumentCount: raw.count,
+        siakadDocumentBytes: raw.bytes,
+        inventoryTruncated: img.truncated || raw.truncated,
+      };
+
+      // Keep local mirror aligned with actual live storage even after ephemeral Render restarts
+      const accurateActiveBytes = Math.max(accountStorageBytes, siakadTotalBytes);
+      if (accurateActiveBytes !== metricsStore.cloudinary.activeStorageBytes) {
+        metricsStore.cloudinary.activeStorageBytes = accurateActiveBytes;
+      }
+
+      liveCloudinaryUsageCache = { snapshot, fetchedAt: Date.now() };
+      return snapshot;
+    } catch (err) {
+      console.error('Cloudinary live usage sync error:', err);
+      return liveCloudinaryUsageCache?.snapshot || null;
+    } finally {
+      liveCloudinaryUsageInFlight = null;
+    }
+  })();
+
+  return liveCloudinaryUsageInFlight;
+}
+
+function buildAdminMetricsResponse(liveUsage: LiveCloudinaryUsageSnapshot | null = null) {
   const byFeature = Object.values(metricsStore.firestore.byFeature).sort(
     (a, b) =>
       b.reads + b.writes + b.deletes - (a.reads + a.writes + a.deletes) ||
@@ -835,6 +1015,10 @@ function buildAdminMetricsResponse() {
     uploads: 0,
     downloads: 0,
   };
+
+  const effectiveActiveStorageBytes = liveUsage
+    ? Math.max(liveUsage.accountStorageBytes, liveUsage.siakadTotalBytes)
+    : metricsStore.cloudinary.activeStorageBytes;
 
   return {
     version: metricsStore.version,
@@ -866,8 +1050,9 @@ function buildAdminMetricsResponse() {
       freeTierSpec: CLOUDINARY_FREE_TIER_SPEC,
       currentMonthKey,
       currentMonth: currentMonthBucket,
+      liveUsage,
       metrics: {
-        activeStorageBytes: metricsStore.cloudinary.activeStorageBytes,
+        activeStorageBytes: effectiveActiveStorageBytes,
         totalUploadedBytes: metricsStore.cloudinary.totalUploadedBytes,
         totalUploadedOriginalBytes: metricsStore.cloudinary.totalUploadedOriginalBytes,
         totalUploadedFiles: metricsStore.cloudinary.totalUploadedFiles,
@@ -1412,7 +1597,9 @@ async function startServer() {
       return;
     }
 
-    res.status(200).json(buildAdminMetricsResponse());
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const liveUsage = await fetchLiveCloudinaryUsageSnapshot(forceRefresh);
+    res.status(200).json(buildAdminMetricsResponse(liveUsage));
   });
 
   // Admin-only explicit reset endpoint for cumulative JSON metrics
@@ -1448,7 +1635,8 @@ async function startServer() {
     }
 
     await persistMetricsStoreAsync();
-    res.status(200).json(buildAdminMetricsResponse());
+    const liveUsage = await fetchLiveCloudinaryUsageSnapshot(false);
+    res.status(200).json(buildAdminMetricsResponse(liveUsage));
   });
 
   // ==================== CLOUDINARY PRIVATE STORAGE API ROUTES ====================
@@ -1595,6 +1783,7 @@ async function startServer() {
       metricsStore.updatedAt = new Date().toISOString();
       pruneMetricsStoreMaps();
       await persistMetricsStoreAsync();
+      invalidateLiveCloudinaryUsageCache();
 
       res.status(200).json({
         storageProvider: 'cloudinary',
@@ -1673,6 +1862,7 @@ async function startServer() {
       metricsStore.cloudinary.totalDeletedFiles += 1;
       metricsStore.updatedAt = new Date().toISOString();
       await persistMetricsStoreAsync();
+      invalidateLiveCloudinaryUsageCache();
 
       res.status(200).json({ ok: true });
     } catch (err) {

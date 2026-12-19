@@ -65,12 +65,39 @@ interface CloudinaryMonthlyBucket {
   downloads: number;
 }
 
+interface LiveCloudinaryUsageSnapshot {
+  synced: boolean;
+  syncedAt: string;
+  plan: string;
+  lastUpdated: string;
+  creditsLimit: number;
+  creditsUsage: number;
+  creditsUsedPercent: number;
+  accountStorageBytes: number;
+  accountStorageCredits: number;
+  accountBandwidthBytes: number;
+  accountBandwidthCredits: number;
+  accountTransformations: number;
+  accountTransformCredits: number;
+  accountResourcesCount: number;
+  accountObjectsCount: number;
+  accountRequestsCount: number;
+  siakadTotalFiles: number;
+  siakadTotalBytes: number;
+  siakadImageCount: number;
+  siakadImageBytes: number;
+  siakadDocumentCount: number;
+  siakadDocumentBytes: number;
+  inventoryTruncated: boolean;
+}
+
 interface ServerCloudinarySection {
   configured: boolean;
   cloudName: string;
   freeTierSpec: CloudinaryFreeTierSpec;
   currentMonthKey: string;
   currentMonth: CloudinaryMonthlyBucket;
+  liveUsage?: LiveCloudinaryUsageSnapshot | null;
   metrics: {
     activeStorageBytes: number;
     totalUploadedBytes: number;
@@ -187,7 +214,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
   }, []);
 
   const fetchServerMetrics = useCallback(
-    async (flushFirst = true) => {
+    async (flushFirst = true, forceCloudinaryRefresh = false) => {
       if (!firebaseUser) return;
       setLoading(true);
       setApiError('');
@@ -196,7 +223,10 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
           await flushPendingTelemetryNow(false);
         }
         const idToken = await firebaseUser.getIdToken();
-        const res = await fetch(buildApiUrl('/api/admin/usage-metrics'), {
+        const endpoint = forceCloudinaryRefresh
+          ? '/api/admin/usage-metrics?refresh=1'
+          : '/api/admin/usage-metrics';
+        const res = await fetch(buildApiUrl(endpoint), {
           headers: {
             Authorization: `Bearer ${idToken}`,
             Accept: 'application/json',
@@ -231,7 +261,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
   );
 
   useEffect(() => {
-    void fetchServerMetrics(true);
+    void fetchServerMetrics(true, false);
   }, [fetchServerMetrics]);
 
   const handleResetAll = async (scope: 'all' | 'firestore' | 'compression') => {
@@ -344,22 +374,47 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
 
   const cloudinaryStats = useMemo(() => {
     const cloud = serverMetrics?.cloudinary;
+    const live = cloud?.liveUsage?.synced ? cloud.liveUsage : null;
     const spec = cloud?.freeTierSpec || DEFAULT_CLOUDINARY_SPEC;
     const gbStorage = spec.bytesPerStorageCredit || 1024 * 1024 * 1024;
     const gbBandwidth = spec.bytesPerBandwidthCredit || 1024 * 1024 * 1024;
     const txPerCredit = spec.transformationsPerCredit || 1000;
-    const monthlyLimit = spec.monthlyCreditsLimit || 25;
+    const monthlyLimit = live?.creditsLimit || spec.monthlyCreditsLimit || 25;
 
-    const activeStorageBytes = cloud?.metrics?.activeStorageBytes ?? 0;
-    const monthBandwidthBytes = cloud?.currentMonth?.bandwidthBytes ?? 0;
-    const monthTransformations = cloud?.currentMonth?.transformations ?? 0;
+    const localActiveStorageBytes = cloud?.metrics?.activeStorageBytes ?? 0;
+    const activeStorageBytes = live
+      ? Math.max(live.accountStorageBytes, live.siakadTotalBytes)
+      : localActiveStorageBytes;
+
+    const localMonthBandwidthBytes = cloud?.currentMonth?.bandwidthBytes ?? 0;
+    const monthBandwidthBytes = live
+      ? Math.max(live.accountBandwidthBytes, localMonthBandwidthBytes)
+      : localMonthBandwidthBytes;
+
+    const localMonthTransformations = cloud?.currentMonth?.transformations ?? 0;
+    const monthTransformations = live
+      ? Math.max(live.accountTransformations, localMonthTransformations)
+      : localMonthTransformations;
+
     const monthUploads = cloud?.currentMonth?.uploads ?? 0;
-    const monthDownloads = cloud?.currentMonth?.downloads ?? 0;
+    const monthDownloads = live
+      ? Math.max(live.accountRequestsCount, cloud?.currentMonth?.downloads ?? 0)
+      : cloud?.currentMonth?.downloads ?? 0;
 
-    const storageCredits = activeStorageBytes / gbStorage;
-    const bandwidthCredits = monthBandwidthBytes / gbBandwidth;
-    const transformCredits = monthTransformations / txPerCredit;
-    const totalUsedCredits = storageCredits + bandwidthCredits + transformCredits;
+    const storageCredits = live
+      ? Math.max(live.accountStorageCredits, activeStorageBytes / gbStorage)
+      : activeStorageBytes / gbStorage;
+    const bandwidthCredits = live
+      ? Math.max(live.accountBandwidthCredits, monthBandwidthBytes / gbBandwidth)
+      : monthBandwidthBytes / gbBandwidth;
+    const transformCredits = live
+      ? Math.max(live.accountTransformCredits, monthTransformations / txPerCredit)
+      : monthTransformations / txPerCredit;
+
+    const calculatedCredits = storageCredits + bandwidthCredits + transformCredits;
+    const totalUsedCredits = live
+      ? Math.max(live.creditsUsage, calculatedCredits)
+      : calculatedCredits;
     const remainingCredits = Math.max(0, monthlyLimit - totalUsedCredits);
     const usedPercent = Math.min(100, Number(((totalUsedCredits / monthlyLimit) * 100).toFixed(2)));
 
@@ -379,6 +434,16 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
     return {
       configured: Boolean(cloud?.configured),
       cloudName: cloud?.cloudName || '',
+      liveSynced: Boolean(live),
+      liveSyncedAt: live?.syncedAt || '',
+      livePlan: live?.plan || 'Free',
+      siakadTotalFiles: live?.siakadTotalFiles ?? 0,
+      siakadTotalBytes: live?.siakadTotalBytes ?? 0,
+      siakadImageCount: live?.siakadImageCount ?? 0,
+      siakadDocumentCount: live?.siakadDocumentCount ?? 0,
+      accountObjectsCount: live
+        ? Math.max(live.accountObjectsCount, live.accountResourcesCount, live.siakadTotalFiles)
+        : 0,
       currentMonthKey: cloud?.currentMonthKey || new Date().toISOString().slice(0, 7),
       monthlyLimit,
       activeStorageBytes,
@@ -531,7 +596,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
 
             <button
               type="button"
-              onClick={() => void fetchServerMetrics(true)}
+              onClick={() => void fetchServerMetrics(true, true)}
               disabled={loading}
               className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
             >
@@ -881,10 +946,18 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {cloudinaryStats.configured ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    <Lock className="w-3 h-3" />
-                    Cloudinary Privat Aktif ({cloudinaryStats.cloudName})
-                  </span>
+                  <>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      <Lock className="w-3 h-3" />
+                      Cloudinary Privat Aktif ({cloudinaryStats.cloudName})
+                    </span>
+                    {cloudinaryStats.liveSynced && (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Sinkron Langsung Console
+                      </span>
+                    )}
+                  </>
                 ) : (
                   <>
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
@@ -919,7 +992,9 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  Estimasi Pemakaian Kredit Bulan {cloudinaryStats.currentMonthKey}
+                  {cloudinaryStats.liveSynced
+                    ? `Pemakaian Kredit Aktual Cloudinary (${cloudinaryStats.livePlan} · ${cloudinaryStats.currentMonthKey})`
+                    : `Estimasi Pemakaian Kredit Bulan ${cloudinaryStats.currentMonthKey}`}
                 </span>
                 <div className="flex items-center gap-3 font-mono tabular-nums">
                   <span className="font-bold text-slate-900 dark:text-slate-100">
@@ -981,7 +1056,13 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                   {formatBytesId(cloudinaryStats.activeStorageBytes)}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {formatNum(cloudinaryStats.totalUploadedFiles)} unggah · {formatNum(cloudinaryStats.totalDeletedFiles)} hapus
+                  {cloudinaryStats.liveSynced
+                    ? `${formatNum(cloudinaryStats.siakadTotalFiles)} aset SIAKAD aktif (${formatNum(cloudinaryStats.siakadImageCount)} foto · ${formatNum(cloudinaryStats.siakadDocumentCount)} dokumen)${
+                        cloudinaryStats.accountObjectsCount > cloudinaryStats.siakadTotalFiles
+                          ? ` · Total akun: ${formatNum(cloudinaryStats.accountObjectsCount)} aset`
+                          : ''
+                      }`
+                    : `${formatNum(cloudinaryStats.totalUploadedFiles)} unggah · ${formatNum(cloudinaryStats.totalDeletedFiles)} hapus`}
                 </p>
               </div>
 
@@ -998,7 +1079,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                   {formatBytesId(cloudinaryStats.monthBandwidthBytes)}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {formatNum(cloudinaryStats.monthDownloads)} akses/unduhan privat bulan ini
+                  {formatNum(cloudinaryStats.monthDownloads)} akses/permintaan aset bulan ini
                 </p>
               </div>
 
