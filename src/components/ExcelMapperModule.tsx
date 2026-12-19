@@ -24,6 +24,7 @@ import {
   listSchoolExcelFormats,
   saveExcelPreset,
   saveSchoolExcelFormat,
+  updateSubjectNonTestSource,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
@@ -74,6 +75,7 @@ interface Props {
   grades: Record<string, Record<string, number | null>>;
   sessions: AttendanceSession[];
   weights: CombinedWeights;
+  onSubjectNonTestSourceUpdated?: (source: NonTestSourceType) => void;
 }
 
 interface DetectedCellStyle {
@@ -366,6 +368,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
   grades,
   sessions,
   weights,
+  onSubjectNonTestSourceUpdated,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const previewBoxRef = useRef<HTMLDivElement>(null);
@@ -396,7 +399,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
   const [teacherNonTestSource, setTeacherNonTestSource] = useState<
     'practice_avg' | 'other_avg' | 'attendance_score'
-  >('practice_avg');
+  >(
+    subject.nonTestSource === 'other_avg' || subject.nonTestSource === 'attendance_score'
+      ? subject.nonTestSource
+      : 'practice_avg',
+  );
 
   useStickyTableScroll(
     gridScrollRef,
@@ -797,6 +804,19 @@ export const ExcelMapperModule: React.FC<Props> = ({
       hasOtherActivities: otherCount > 0,
     };
   }, [activities]);
+
+  // Sync persisted subject non-test source when switching subjects
+  useEffect(() => {
+    if (
+      subject.nonTestSource === 'practice_avg' ||
+      subject.nonTestSource === 'other_avg' ||
+      subject.nonTestSource === 'attendance_score'
+    ) {
+      setTeacherNonTestSource(subject.nonTestSource);
+    } else {
+      setTeacherNonTestSource('practice_avg');
+    }
+  }, [subject.id, subject.nonTestSource]);
 
   // Automatically fallback non-test source when selected activity label does not exist on this subject
   useEffect(() => {
@@ -2244,7 +2264,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           type="button"
                           disabled={opt.disabled}
                           onClick={() => {
-                            if (!opt.disabled) setTeacherNonTestSource(opt.value);
+                            if (opt.disabled) return;
+                            setTeacherNonTestSource(opt.value);
+                            if (schoolClass.id && subject.id) {
+                              onSubjectNonTestSourceUpdated?.(opt.value);
+                              void updateSubjectNonTestSource(schoolClass, subject, opt.value);
+                            }
                           }}
                           className={`text-left p-3 rounded-xl border transition-colors ${
                             opt.disabled

@@ -663,6 +663,7 @@ export function computeAllWorkbookInjections(params: {
   students: PreviewStudentInput[];
   studentComputedMap: Record<string, Record<string, string | number>>;
   metaValues: PreviewMetaValues;
+  nonTestSourceOverride?: NonTestSourceType;
 }): Record<string, Record<string, string | number>> {
   const {
     mappings,
@@ -678,6 +679,7 @@ export function computeAllWorkbookInjections(params: {
     students,
     studentComputedMap,
     metaValues,
+    nonTestSourceOverride,
   } = params;
 
   const bySheet: Record<string, Record<string, string | number>> = {};
@@ -771,7 +773,7 @@ export function computeAllWorkbookInjections(params: {
 
       const resolvedNonTestSource = resolveDefaultNonTestSource(
         activities,
-        m.nonTestSource,
+        nonTestSourceOverride || m.nonTestSource,
       );
 
       students.forEach((stu, idx) => {

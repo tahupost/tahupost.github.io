@@ -212,7 +212,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId',
           'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds',
-          'combinedWeights', 'createdBy', 'createdAt', 'updatedAt'
+          'combinedWeights', 'nonTestSource', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.classId == classId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
@@ -230,6 +230,7 @@ service cloud.firestore {
           (data.mergedMasterClassIds.size() == 0 || (data.mergedMasterClassIds[0] is string && data.mergedMasterClassIds[0].size() <= 128))
         )) &&
         (!('combinedWeights' in data) || isValidCombinedWeights(data.combinedWeights)) &&
+        (!('nonTestSource' in data) || data.nonTestSource in ['practice_avg', 'other_avg', 'attendance_score', 'both_avg']) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -256,7 +257,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'classId', 'subjectId', 'chapterId', 'category', 'title',
         'date', 'dayName', 'activityType', 'customTypeLabel', 'docText',
-        'hasPhoto', 'hasDocFile', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
+        'hasPhoto', 'hasDocFile', 'hasLink', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       data.classId == classId &&
       data.subjectId == subjectId &&
@@ -273,6 +274,7 @@ service cloud.firestore {
       data.docText is string && data.docText.size() <= 2000 &&
       data.hasPhoto is bool &&
       (!('hasDocFile' in data) || data.hasDocFile is bool) &&
+      (!('hasLink' in data) || data.hasLink is bool) &&
       data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000 &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
       data.createdAt is timestamp &&
@@ -290,6 +292,7 @@ service cloud.firestore {
           'docFileStoredSize', 'docFileEncoding', 'docFileChunkCount',
           'docFileStorageProvider', 'docFileCloudinaryPublicId',
           'docFileCloudinaryVersion', 'docFileCloudinaryFormat',
+          'docLinkUrl', 'docLinkTitle', 'docLinkDescription', 'docLinkImage', 'docLinkSiteName',
           'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.activityId == activityId &&
@@ -312,6 +315,11 @@ service cloud.firestore {
         (!('docFileCloudinaryPublicId' in data) || (data.docFileCloudinaryPublicId is string && data.docFileCloudinaryPublicId.size() <= 240)) &&
         (!('docFileCloudinaryVersion' in data) || (data.docFileCloudinaryVersion is number && data.docFileCloudinaryVersion >= 0)) &&
         (!('docFileCloudinaryFormat' in data) || (data.docFileCloudinaryFormat is string && data.docFileCloudinaryFormat.size() <= 20)) &&
+        (!('docLinkUrl' in data) || (data.docLinkUrl is string && data.docLinkUrl.size() <= 1000)) &&
+        (!('docLinkTitle' in data) || (data.docLinkTitle is string && data.docLinkTitle.size() <= 200)) &&
+        (!('docLinkDescription' in data) || (data.docLinkDescription is string && data.docLinkDescription.size() <= 400)) &&
+        (!('docLinkImage' in data) || (data.docLinkImage is string && data.docLinkImage.size() <= 1000)) &&
+        (!('docLinkSiteName' in data) || (data.docLinkSiteName is string && data.docLinkSiteName.size() <= 100)) &&
         data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -622,7 +630,7 @@ service cloud.firestore {
       ]) &&
       data.meta.keys().hasOnly([
         'className', 'majorName', 'academicYear', 'semester',
-        'subjectName', 'teacherName', 'homeroomTeacher', 'reportFormatId', 'kkm', 'weights'
+        'subjectName', 'teacherName', 'homeroomTeacher', 'reportFormatId', 'nonTestSource', 'kkm', 'weights'
       ]) &&
       data.meta.className is string && data.meta.className.size() <= 80 &&
       data.meta.majorName is string && data.meta.majorName.size() <= 80 &&
@@ -632,6 +640,7 @@ service cloud.firestore {
       data.meta.teacherName is string && data.meta.teacherName.size() <= 100 &&
       (!('homeroomTeacher' in data.meta) || (data.meta.homeroomTeacher is string && data.meta.homeroomTeacher.size() <= 100)) &&
       (!('reportFormatId' in data.meta) || (data.meta.reportFormatId is string && data.meta.reportFormatId.size() <= 128)) &&
+      (!('nonTestSource' in data.meta) || data.meta.nonTestSource in ['practice_avg', 'other_avg', 'attendance_score', 'both_avg']) &&
       data.meta.kkm is number && data.meta.kkm >= 0 && data.meta.kkm <= 100 &&
       data.meta.weights is map && data.meta.weights.size() <= 10 &&
       data.students is list && data.students.size() <= 300 &&
@@ -769,7 +778,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'updatedAt'
+            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'nonTestSource', 'updatedAt'
           ]);
         allow delete: if isValidId(classId) && isValidId(subjectId) && (
           isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
@@ -823,7 +832,7 @@ service cloud.firestore {
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'chapterId', 'category', 'title', 'date', 'dayName',
-              'activityType', 'customTypeLabel', 'docText', 'hasPhoto', 'hasDocFile',
+              'activityType', 'customTypeLabel', 'docText', 'hasPhoto', 'hasDocFile', 'hasLink',
               'orderIndex', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
@@ -857,6 +866,7 @@ service cloud.firestore {
               'docFileStoredSize', 'docFileEncoding', 'docFileChunkCount',
               'docFileStorageProvider', 'docFileCloudinaryPublicId',
               'docFileCloudinaryVersion', 'docFileCloudinaryFormat',
+              'docLinkUrl', 'docLinkTitle', 'docLinkDescription', 'docLinkImage', 'docLinkSiteName',
               'updatedBy', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);

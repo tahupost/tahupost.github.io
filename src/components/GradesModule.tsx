@@ -13,6 +13,8 @@ import {
   FileText,
   FolderPlus,
   Info,
+  Link2,
+  Loader2,
   Lock,
   Maximize2,
   Paperclip,
@@ -28,6 +30,14 @@ import {
 } from 'lucide-react';
 import { ModalOverlay } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
+import { LinkPreviewCard } from './LinkPreviewCard';
+import {
+  ActivityLinkPreview,
+  buildFallbackLinkPreview,
+  fetchLinkPreview,
+  isSafeHttpUrl,
+  normalizeHttpUrl,
+} from '../lib/linkPreviewClient';
 import {
   deleteActivity,
   deleteChapter,
@@ -167,6 +177,11 @@ export const GradesModule: React.FC<Props> = ({
   const actExistingPhotoRevokeRef = useRef<(() => void) | null>(null);
   const [actDocFileRemoved, setActDocFileRemoved] = useState(false);
   const [actDocFileError, setActDocFileError] = useState<string | null>(null);
+  const [actLinkInput, setActLinkInput] = useState('');
+  const [actLinkPreview, setActLinkPreview] = useState<ActivityLinkPreview | null>(null);
+  const [actLinkRemoved, setActLinkRemoved] = useState(false);
+  const [actLinkError, setActLinkError] = useState<string | null>(null);
+  const [fetchingLinkPreview, setFetchingLinkPreview] = useState(false);
   const [actSaveError, setActSaveError] = useState<string | null>(null);
   const [preparingDocFile, setPreparingDocFile] = useState(false);
   const [savingActivity, setSavingActivity] = useState(false);
@@ -663,6 +678,11 @@ export const GradesModule: React.FC<Props> = ({
     setActExistingDocMeta(null);
     setActDocFileRemoved(false);
     setActDocFileError(null);
+    setActLinkInput('');
+    setActLinkPreview(null);
+    setActLinkRemoved(false);
+    setActLinkError(null);
+    setFetchingLinkPreview(false);
     setActSaveError(null);
     setActivityModalOpen(true);
   };
@@ -687,9 +707,14 @@ export const GradesModule: React.FC<Props> = ({
     setActExistingDocMeta(null);
     setActDocFileRemoved(false);
     setActDocFileError(null);
+    setActLinkInput('');
+    setActLinkPreview(null);
+    setActLinkRemoved(false);
+    setActLinkError(null);
+    setFetchingLinkPreview(false);
     setActSaveError(null);
     setActivityModalOpen(true);
-    if (act.hasPhoto || act.hasDocFile) {
+    if (act.hasPhoto || act.hasDocFile || act.hasLink) {
       const docData = await getActivityDocumentation(classId, subject.id, act.id);
       if (docData?.docText) {
         setActDocText(docData.docText);
@@ -716,6 +741,54 @@ export const GradesModule: React.FC<Props> = ({
           storageProvider: docData.docFileStorageProvider,
         });
       }
+      if (docData?.docLinkUrl && isSafeHttpUrl(docData.docLinkUrl)) {
+        setActLinkInput(docData.docLinkUrl);
+        setActLinkPreview({
+          url: docData.docLinkUrl,
+          title: docData.docLinkTitle || '',
+          description: docData.docLinkDescription || '',
+          image: docData.docLinkImage || '',
+          siteName: docData.docLinkSiteName || '',
+        });
+      }
+    }
+  };
+
+  const handleLoadLinkPreview = async (rawOverride?: string): Promise<ActivityLinkPreview | null> => {
+    const raw = (rawOverride ?? actLinkInput).trim();
+    setActLinkError(null);
+    if (!raw) {
+      setActLinkPreview(null);
+      if (editingActivity?.hasLink) {
+        setActLinkRemoved(true);
+      }
+      return null;
+    }
+
+    const normalized = normalizeHttpUrl(raw);
+    if (!normalized) {
+      setActLinkError('URL tidak valid. Masukkan alamat web lengkap (contoh: https://contoh.com/materi).');
+      return null;
+    }
+
+    if (actLinkPreview && actLinkPreview.url === normalized && !actLinkRemoved) {
+      return actLinkPreview;
+    }
+
+    setFetchingLinkPreview(true);
+    try {
+      const preview = await fetchLinkPreview(normalized);
+      setActLinkInput(preview.url);
+      setActLinkPreview(preview);
+      setActLinkRemoved(false);
+      return preview;
+    } catch (err) {
+      setActLinkError(
+        err instanceof Error ? err.message : 'Gagal memuat pratinjau tautan web.',
+      );
+      return null;
+    } finally {
+      setFetchingLinkPreview(false);
     }
   };
 
@@ -921,6 +994,36 @@ export const GradesModule: React.FC<Props> = ({
         ? false
         : Boolean(actDocFileDraft) || Boolean(actExistingDocMeta) || Boolean(editingActivity?.hasDocFile);
 
+      // Resolve web link attachment (auto-fetch preview if user typed URL and saved directly)
+      let resolvedLinkPreview: ActivityLinkPreview | null = actLinkRemoved ? null : actLinkPreview;
+      const trimmedLinkInput = actLinkInput.trim();
+      let shouldRemoveLink = actLinkRemoved;
+      if (!actLinkRemoved && trimmedLinkInput) {
+        const normalizedUrl = normalizeHttpUrl(trimmedLinkInput);
+        if (!normalizedUrl) {
+          setActLinkError('URL tautan tidak valid. Pastikan diawali http:// atau https://.');
+          setSavingActivity(false);
+          return;
+        }
+        if (!resolvedLinkPreview || resolvedLinkPreview.url !== normalizedUrl) {
+          try {
+            resolvedLinkPreview = await fetchLinkPreview(normalizedUrl);
+          } catch (linkErr) {
+            if (linkErr instanceof Error && /tidak diizinkan|kredensial|Port khusus|lokal|internal/i.test(linkErr.message)) {
+              setActLinkError(linkErr.message);
+              setSavingActivity(false);
+              return;
+            }
+            resolvedLinkPreview = buildFallbackLinkPreview(normalizedUrl);
+          }
+        }
+      } else if (!trimmedLinkInput && editingActivity?.hasLink) {
+        shouldRemoveLink = true;
+        resolvedLinkPreview = null;
+      }
+
+      const hasLinkNow = shouldRemoveLink ? false : Boolean(resolvedLinkPreview?.url);
+
       let resolvedProviders: {
         photoProvider?: StorageProviderKind;
         docProvider?: StorageProviderKind;
@@ -959,6 +1062,13 @@ export const GradesModule: React.FC<Props> = ({
             }
           : undefined,
         removeDocFile: actDocFileRemoved,
+        hasLink: hasLinkNow,
+        docLinkUrl: resolvedLinkPreview?.url,
+        docLinkTitle: resolvedLinkPreview?.title,
+        docLinkDescription: resolvedLinkPreview?.description,
+        docLinkImage: resolvedLinkPreview?.image,
+        docLinkSiteName: resolvedLinkPreview?.siteName,
+        removeLink: shouldRemoveLink,
         orderIndex: editingActivity ? editingActivity.orderIndex : activities.length + 1,
         onStorageResolved: (info) => {
           resolvedProviders = info;
@@ -1025,7 +1135,7 @@ export const GradesModule: React.FC<Props> = ({
 
   const handleRemoveActivityAttachment = (
     act: LearningActivity,
-    target: 'photo' | 'document' | 'both',
+    target: 'photo' | 'document' | 'link' | 'both' | 'all',
     fileLabel?: string,
   ) => {
     const title =
@@ -1033,17 +1143,29 @@ export const GradesModule: React.FC<Props> = ({
         ? 'Menghapus Foto Dokumentasi'
         : target === 'document'
           ? 'Menghapus File Dokumen'
-          : 'Menghapus Semua File Dokumentasi';
+          : target === 'link'
+            ? 'Menghapus Lampiran Tautan'
+            : 'Menghapus Semua Lampiran Dokumentasi';
     const targetLabel =
-      target === 'document' && fileLabel
+      (target === 'document' || target === 'link') && fileLabel
         ? fileLabel
-        : `${act.title} (${target === 'photo' ? 'Foto Dokumentasi' : target === 'document' ? 'File Dokumen' : 'Foto & Dokumen'})`;
+        : `${act.title} (${
+            target === 'photo'
+              ? 'Foto Dokumentasi'
+              : target === 'document'
+                ? 'File Dokumen'
+                : target === 'link'
+                  ? 'Tautan Web'
+                  : 'Semua Lampiran'
+          })`;
     const description =
       target === 'photo'
         ? 'Foto dokumentasi akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.'
         : target === 'document'
           ? 'File dokumen lampiran akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.'
-          : 'Semua file lampiran (foto & dokumen) akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.';
+          : target === 'link'
+            ? 'Tautan halaman web akan dihapus dari aktivitas pembelajaran ini tanpa menghapus catatan maupun nilai siswa.'
+            : 'Semua lampiran dokumentasi akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.';
 
     requestDelete({
       key: `attachment:${classId}:${subject.id}:${act.id}:${target}`,
@@ -1055,7 +1177,7 @@ export const GradesModule: React.FC<Props> = ({
         setDocActionError(null);
         try {
           const result = await removeActivityAttachment(classId, subject.id, act, target);
-          const clearPhoto = target === 'photo' || target === 'both';
+          const clearPhoto = target === 'photo' || target === 'both' || target === 'all';
 
           if (docModalActivity?.id === act.id) {
             if (clearPhoto) {
@@ -1065,7 +1187,14 @@ export const GradesModule: React.FC<Props> = ({
             }
             setDocDetails(result.updatedDoc);
             setDocModalActivity((prev) =>
-              prev ? { ...prev, hasPhoto: result.hasPhoto, hasDocFile: result.hasDocFile } : prev,
+              prev
+                ? {
+                    ...prev,
+                    hasPhoto: result.hasPhoto,
+                    hasDocFile: result.hasDocFile,
+                    hasLink: result.hasLink,
+                  }
+                : prev,
             );
           }
 
@@ -1077,14 +1206,21 @@ export const GradesModule: React.FC<Props> = ({
             }
             setDetailDoc(result.updatedDoc);
             setDetailModalActivity((prev) =>
-              prev ? { ...prev, hasPhoto: result.hasPhoto, hasDocFile: result.hasDocFile } : prev,
+              prev
+                ? {
+                    ...prev,
+                    hasPhoto: result.hasPhoto,
+                    hasDocFile: result.hasDocFile,
+                    hasLink: result.hasLink,
+                  }
+                : prev,
             );
           }
 
           await onReload();
         } catch (err) {
           setDocActionError(
-            err instanceof Error ? err.message : 'Gagal menghapus file dokumentasi.',
+            err instanceof Error ? err.message : 'Gagal menghapus lampiran dokumentasi.',
           );
           throw err;
         } finally {
@@ -1130,7 +1266,7 @@ export const GradesModule: React.FC<Props> = ({
     detailPhotoRevokeRef.current = null;
     setDetailPhotoUrl('');
     setDocActionError(null);
-    if (act.hasPhoto || act.hasDocFile || act.docText) {
+    if (act.hasPhoto || act.hasDocFile || act.hasLink || act.docText) {
       setLoadingDetailDoc(true);
       try {
         const data = await getActivityDocumentation(classId, subject.id, act.id);
@@ -1670,7 +1806,10 @@ export const GradesModule: React.FC<Props> = ({
                             : activity.activityType;
                         const hasDocText = Boolean(activity.docText && activity.docText.trim());
                         const hasAnyDoc =
-                          hasDocText || Boolean(activity.hasPhoto) || Boolean(activity.hasDocFile);
+                          hasDocText ||
+                          Boolean(activity.hasPhoto) ||
+                          Boolean(activity.hasDocFile) ||
+                          Boolean(activity.hasLink);
                         return (
                           <div
                             key={activity.id}
@@ -1726,6 +1865,12 @@ export const GradesModule: React.FC<Props> = ({
                                         Dokumen
                                       </span>
                                     )}
+                                    {activity.hasLink && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
+                                        <Link2 className="w-3 h-3 shrink-0" />
+                                        Tautan
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                                 {hasDocText ? (
@@ -1734,13 +1879,15 @@ export const GradesModule: React.FC<Props> = ({
                                   </p>
                                 ) : (
                                   <p className="text-[11px] italic text-slate-400 dark:text-slate-500">
-                                    {activity.hasPhoto && activity.hasDocFile
-                                      ? 'Dokumentasi berupa lampiran foto dan dokumen tugas.'
-                                      : activity.hasPhoto
-                                        ? 'Dokumentasi berupa lampiran foto tugas.'
-                                        : activity.hasDocFile
-                                          ? 'Dokumentasi berupa lampiran file dokumen tugas.'
-                                          : 'Belum ada catatan dokumentasi pada tugas ini.'}
+                                    {(() => {
+                                      const parts: string[] = [];
+                                      if (activity.hasPhoto) parts.push('foto');
+                                      if (activity.hasDocFile) parts.push('dokumen');
+                                      if (activity.hasLink) parts.push('tautan web');
+                                      return parts.length > 0
+                                        ? `Dokumentasi berupa lampiran ${parts.join(', ')} tugas.`
+                                        : 'Belum ada catatan dokumentasi pada tugas ini.';
+                                    })()}
                                   </p>
                                 )}
                               </div>
@@ -2619,6 +2766,105 @@ export const GradesModule: React.FC<Props> = ({
                 ) : null}
               </div>
 
+              {/* Lampiran Tautan / Halaman Web */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="act-link-url-input"
+                    className="block text-xs font-semibold"
+                  >
+                    Lampiran Tautan / Halaman Web (Opsional)
+                  </label>
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                    Kartu pratinjau · Buka di tab baru
+                  </span>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Link2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="act-link-url-input"
+                      type="url"
+                      value={actLinkInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setActLinkInput(val);
+                        setActLinkError(null);
+                        if (!val.trim()) {
+                          setActLinkPreview(null);
+                          if (editingActivity?.hasLink) setActLinkRemoved(true);
+                        } else {
+                          setActLinkRemoved(false);
+                        }
+                      }}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData('text');
+                        if (pasted && normalizeHttpUrl(pasted)) {
+                          setTimeout(() => {
+                            void handleLoadLinkPreview(pasted);
+                          }, 30);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (actLinkInput.trim() && (!actLinkPreview || actLinkPreview.url !== normalizeHttpUrl(actLinkInput))) {
+                          void handleLoadLinkPreview();
+                        }
+                      }}
+                      placeholder="https://contoh.com/materi-atau-tugas"
+                      className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={fetchingLinkPreview || !actLinkInput.trim()}
+                    onClick={() => void handleLoadLinkPreview()}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-xs font-semibold text-teal-700 dark:text-teal-300 cursor-pointer shrink-0"
+                  >
+                    {fetchingLinkPreview ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Memuat...
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        Pratinjau Tautan
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {actLinkError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                    {actLinkError}
+                  </p>
+                )}
+
+                {fetchingLinkPreview && (
+                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+                    <Loader2 className="w-4 h-4 text-teal-600 animate-spin shrink-0" />
+                    <span>Mengambil judul, deskripsi, dan gambar pratinjau tautan...</span>
+                  </div>
+                )}
+
+                {!fetchingLinkPreview && actLinkPreview && !actLinkRemoved && (
+                  <LinkPreviewCard
+                    url={actLinkPreview.url}
+                    title={actLinkPreview.title}
+                    description={actLinkPreview.description}
+                    image={actLinkPreview.image}
+                    siteName={actLinkPreview.siteName}
+                    compact
+                    onRemove={() => {
+                      setActLinkInput('');
+                      setActLinkPreview(null);
+                      setActLinkRemoved(true);
+                      setActLinkError(null);
+                    }}
+                  />
+                )}
+              </div>
+
               {actSaveError && (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-medium">
                   {actSaveError}
@@ -2637,7 +2883,7 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingActivity || compressingPhoto || preparingDocFile}
+                  disabled={savingActivity || compressingPhoto || preparingDocFile || fetchingLinkPreview}
                   className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingActivity ? 'Menyimpan...' : 'Simpan Kolom'}
@@ -2881,6 +3127,29 @@ export const GradesModule: React.FC<Props> = ({
                           Hapus Dokumen
                         </button>
                       </div>
+                    </div>
+                  )}
+                  {docDetails?.docLinkUrl && isSafeHttpUrl(docDetails.docLinkUrl) && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        Tautan Halaman Web
+                      </p>
+                      <LinkPreviewCard
+                        url={docDetails.docLinkUrl}
+                        title={docDetails.docLinkTitle}
+                        description={docDetails.docLinkDescription}
+                        image={docDetails.docLinkImage}
+                        siteName={docDetails.docLinkSiteName}
+                        removing={removingAttachment}
+                        onRemove={() =>
+                          handleRemoveActivityAttachment(
+                            docModalActivity,
+                            'link',
+                            docDetails.docLinkTitle || docDetails.docLinkUrl,
+                          )
+                        }
+                      />
                     </div>
                   )}
                   {docActionError && (
@@ -3151,6 +3420,30 @@ export const GradesModule: React.FC<Props> = ({
                             Hapus Dokumen
                           </button>
                         </div>
+                      </div>
+                    )}
+                    {detailDoc?.docLinkUrl && isSafeHttpUrl(detailDoc.docLinkUrl) && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          Tautan Halaman Web
+                        </p>
+                        <LinkPreviewCard
+                          url={detailDoc.docLinkUrl}
+                          title={detailDoc.docLinkTitle}
+                          description={detailDoc.docLinkDescription}
+                          image={detailDoc.docLinkImage}
+                          siteName={detailDoc.docLinkSiteName}
+                          compact
+                          removing={removingAttachment}
+                          onRemove={() =>
+                            handleRemoveActivityAttachment(
+                              detailModalActivity,
+                              'link',
+                              detailDoc.docLinkTitle || detailDoc.docLinkUrl,
+                            )
+                          }
+                        />
                       </div>
                     )}
                     {docActionError && (

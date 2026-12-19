@@ -2499,6 +2499,13 @@ function AcademicWorkspace() {
                     grades={effectiveCombinedRecap.grades}
                     sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
+                    onSubjectNonTestSourceUpdated={(nextSrc) => {
+                      setSubjects((prev) =>
+                        prev.map((s) =>
+                          s.id === selectedSubject.id ? { ...s, nonTestSource: nextSrc } : s,
+                        ),
+                      );
+                    }}
                   />
                 ) : canManageExcelFormats ? (
                   <ExcelMapperModule

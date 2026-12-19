@@ -265,6 +265,7 @@ export interface Subject {
   majorName?: string;
   mergedMasterClassIds?: string[];
   combinedWeights?: CombinedWeights;
+  nonTestSource?: NonTestSourceType;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -315,6 +316,7 @@ export interface LearningActivity {
   docText: string;
   hasPhoto: boolean;
   hasDocFile?: boolean;
+  hasLink?: boolean;
   orderIndex: number;
   createdBy: string;
   createdAt?: unknown;
@@ -344,6 +346,11 @@ export interface ActivityDocumentation {
   docFileCloudinaryPublicId?: string;
   docFileCloudinaryVersion?: number;
   docFileCloudinaryFormat?: string;
+  docLinkUrl?: string;
+  docLinkTitle?: string;
+  docLinkDescription?: string;
+  docLinkImage?: string;
+  docLinkSiteName?: string;
   updatedBy: string;
 }
 
@@ -850,6 +857,7 @@ export interface SharedReportMeta {
   teacherName: string;
   homeroomTeacher?: string;
   reportFormatId?: string;
+  nonTestSource?: NonTestSourceType;
   kkm: number;
   weights: CombinedWeights;
 }
@@ -883,6 +891,7 @@ export interface SharedActivitySnapshot {
   docText?: string;
   hasPhoto?: boolean;
   hasDocFile?: boolean;
+  hasLink?: boolean;
   orderIndex: number;
 }
 
@@ -906,6 +915,12 @@ export interface SharedActivityDocMeta {
   docFileOriginalSize?: number;
   docFileStoredSize?: number;
   docFileEncoding?: 'none' | 'gzip';
+  hasLink?: boolean;
+  docLinkUrl?: string;
+  docLinkTitle?: string;
+  docLinkDescription?: string;
+  docLinkImage?: string;
+  docLinkSiteName?: string;
 }
 
 export interface SharedAttendanceSessionSnapshot {
@@ -965,6 +980,11 @@ export const FIELD_LIMITS = {
   docFileMimeMax: 120,
   docFileChunkMax: 700000,
   cloudinaryPublicIdMax: 240,
+  docLinkUrlMax: 1000,
+  docLinkTitleMax: 200,
+  docLinkDescriptionMax: 400,
+  docLinkImageMax: 1000,
+  docLinkSiteNameMax: 100,
   topicMax: 200,
   presetNameMax: 100,
   schoolNameMax: 120,

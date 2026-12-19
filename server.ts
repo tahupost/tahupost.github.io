@@ -1,7 +1,9 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -2081,6 +2083,373 @@ async function startServer() {
     } catch (err) {
       console.error('Shared Cloudinary asset proxy error:', err);
       res.status(502).json({ error: 'Gagal mengambil atau mendekode file lampiran.' });
+    }
+  });
+
+  // ==================== LINK PREVIEW (OPENGRAPH CARD) ====================
+
+  const LINK_PREVIEW_RATE_WINDOW_MS = 60_000;
+  const LINK_PREVIEW_RATE_MAX = 20;
+  const LINK_PREVIEW_MAX_HTML_BYTES = 262_144; // 256 KB
+  const LINK_PREVIEW_TIMEOUT_MS = 6_000;
+  const LINK_PREVIEW_MAX_REDIRECTS = 3;
+  const linkPreviewRateMap = new Map<string, number[]>();
+
+  function checkLinkPreviewRateLimit(uid: string): boolean {
+    const now = Date.now();
+    const list = linkPreviewRateMap.get(uid) || [];
+    const recent = list.filter((ts) => now - ts < LINK_PREVIEW_RATE_WINDOW_MS);
+    if (recent.length >= LINK_PREVIEW_RATE_MAX) {
+      linkPreviewRateMap.set(uid, recent);
+      return false;
+    }
+    recent.push(now);
+    linkPreviewRateMap.set(uid, recent);
+    if (linkPreviewRateMap.size > 500) {
+      for (const [key, timestamps] of linkPreviewRateMap.entries()) {
+        if (timestamps.every((ts) => now - ts >= LINK_PREVIEW_RATE_WINDOW_MS)) {
+          linkPreviewRateMap.delete(key);
+        }
+      }
+    }
+    return true;
+  }
+
+  function isPrivateIpv4(ip: string): boolean {
+    const parts = ip.split('.').map((p) => Number(p));
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+    if (a === 169 && b === 254) return true; // Link-local & cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true; // Private 172.16.0.0/12
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true; // Private 192.168.0.0/16
+    if (a === 198 && (b === 18 || b === 19)) return true; // Benchmark
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a >= 224) return true; // Multicast & reserved
+    return false;
+  }
+
+  function isPrivateOrReservedIp(rawIp: string): boolean {
+    const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '');
+    const version = net.isIP(ip);
+    if (version === 4) {
+      return isPrivateIpv4(ip);
+    }
+    if (version === 6) {
+      if (ip === '::' || ip === '::1') return true;
+      if (ip.startsWith('::ffff:')) {
+        const mapped = ip.slice(7);
+        if (net.isIP(mapped) === 4) {
+          return isPrivateIpv4(mapped);
+        }
+        const hexParts = mapped.split(':');
+        if (hexParts.length === 2) {
+          const hi = parseInt(hexParts[0], 16);
+          const lo = parseInt(hexParts[1], 16);
+          if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+            const v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+            return isPrivateIpv4(v4);
+          }
+        }
+        return true;
+      }
+      const firstHextet = parseInt(ip.split(':')[0] || '0', 16);
+      if (Number.isNaN(firstHextet)) return true;
+      // Unique local fc00::/7, link-local fe80::/10, multicast ff00::/8
+      if ((firstHextet & 0xfe00) === 0xfc00) return true;
+      if ((firstHextet & 0xffc0) === 0xfe80) return true;
+      if ((firstHextet & 0xff00) === 0xff00) return true;
+      if (ip.startsWith('2001:db8:') || ip.startsWith('2001:0db8:')) return true;
+      return false;
+    }
+    return true;
+  }
+
+  function isBlockedHostname(hostname: string): boolean {
+    const lower = hostname.trim().toLowerCase().replace(/\.+$/, '');
+    if (!lower) return true;
+    if (
+      lower === 'localhost' ||
+      lower.endsWith('.localhost') ||
+      lower.endsWith('.local') ||
+      lower.endsWith('.internal') ||
+      lower.endsWith('.home.arpa') ||
+      lower === 'metadata.google.internal'
+    ) {
+      return true;
+    }
+    const bare = lower.replace(/^\[|\]$/g, '');
+    if (net.isIP(bare) !== 0) {
+      return isPrivateOrReservedIp(bare);
+    }
+    return !lower.includes('.');
+  }
+
+  async function validatePublicPreviewUrl(rawUrl: string): Promise<URL> {
+    if (!rawUrl || rawUrl.length > 2048) {
+      throw new Error('URL tautan tidak valid atau terlalu panjang.');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new Error('Format URL tautan tidak valid.');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Hanya tautan HTTP atau HTTPS yang diizinkan.');
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error('Tautan tidak boleh mengandung kredensial.');
+    }
+    if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
+      throw new Error('Port khusus pada tautan tidak diizinkan.');
+    }
+    if (isBlockedHostname(parsed.hostname)) {
+      throw new Error('Alamat lokal atau internal tidak diizinkan.');
+    }
+
+    const bareHost = parsed.hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(bareHost) !== 0) {
+      if (isPrivateOrReservedIp(bareHost)) {
+        throw new Error('Alamat jaringan lokal atau internal tidak diizinkan.');
+      }
+      return parsed;
+    }
+
+    const records = await dns.lookup(bareHost, { all: true, verbatim: true });
+    if (!records || records.length === 0) {
+      throw new Error('Domain tautan tidak dapat ditemukan.');
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new Error('Alamat tujuan mengarah ke jaringan internal yang tidak diizinkan.');
+      }
+    }
+    return parsed;
+  }
+
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+        const cp = parseInt(hex, 16);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      })
+      .replace(/&#(\d+);/g, (_m, dec: string) => {
+        const cp = parseInt(dec, 10);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+      })
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&quot;/gi, '"')
+      .replace(/&apos;|&#39;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&');
+  }
+
+  function cleanPreviewText(raw: string, maxLen: number): string {
+    return decodeHtmlEntities(raw)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, maxLen);
+  }
+
+  function extractHtmlLinkMeta(html: string, baseUrl: string): {
+    title: string;
+    description: string;
+    image: string;
+    siteName: string;
+  } {
+    const metaTags: Array<Record<string, string>> = [];
+    const metaRe = /<meta\s+([^>]{1,1500})>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = metaRe.exec(html)) !== null) {
+      const attrs: Record<string, string> = {};
+      const attrRe = /([a-zA-Z0-9:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+      let a: RegExpExecArray | null;
+      while ((a = attrRe.exec(m[1])) !== null) {
+        const key = a[1].toLowerCase();
+        const val = a[2] ?? a[3] ?? a[4] ?? '';
+        attrs[key] = val;
+      }
+      if (attrs.content && (attrs.property || attrs.name)) {
+        metaTags.push(attrs);
+      }
+    }
+
+    const findMeta = (keys: string[]): string => {
+      for (const k of keys) {
+        const hit = metaTags.find(
+          (tag) =>
+            (tag.property || '').toLowerCase() === k || (tag.name || '').toLowerCase() === k,
+        );
+        if (hit?.content?.trim()) return hit.content.trim();
+      }
+      return '';
+    };
+
+    const titleTagMatch = /<title[^>]*>([\s\S]{1,400}?)<\/title>/i.exec(html);
+    const rawTitle =
+      findMeta(['og:title', 'twitter:title']) || (titleTagMatch ? titleTagMatch[1] : '');
+    const rawDesc = findMeta(['og:description', 'twitter:description', 'description']);
+    const rawSiteName = findMeta(['og:site_name', 'application-name']);
+    const rawImage = findMeta(['og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src']);
+
+    let safeImage = '';
+    if (rawImage) {
+      try {
+        const resolvedImg = new URL(decodeHtmlEntities(rawImage).trim(), baseUrl);
+        if (
+          (resolvedImg.protocol === 'http:' || resolvedImg.protocol === 'https:') &&
+          !resolvedImg.username &&
+          !resolvedImg.password &&
+          !isBlockedHostname(resolvedImg.hostname)
+        ) {
+          safeImage = resolvedImg.toString().slice(0, 1000);
+        }
+      } catch {
+        safeImage = '';
+      }
+    }
+
+    const hostFallback = (() => {
+      try {
+        return new URL(baseUrl).hostname.replace(/^www\./i, '');
+      } catch {
+        return '';
+      }
+    })();
+
+    return {
+      title: cleanPreviewText(rawTitle || hostFallback, 200),
+      description: cleanPreviewText(rawDesc, 400),
+      image: safeImage,
+      siteName: cleanPreviewText(rawSiteName || hostFallback, 100),
+    };
+  }
+
+  app.post('/api/link-preview', apiJsonParser, async (req: Request, res: Response) => {
+    const authUser = await authenticateBearerUser(req, res);
+    if (!authUser) return;
+
+    if (!checkLinkPreviewRateLimit(authUser.uid)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan pratinjau tautan. Coba lagi sebentar.' });
+      return;
+    }
+
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    let currentUrl: URL;
+    try {
+      currentUrl = await validatePublicPreviewUrl(rawUrl);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'URL tautan tidak valid.',
+      });
+      return;
+    }
+
+    const fallbackHost = currentUrl.hostname.replace(/^www\./i, '');
+    const buildFallback = (urlStr: string) => ({
+      url: urlStr.slice(0, 1000),
+      title: fallbackHost.slice(0, 200),
+      description: '',
+      image: '',
+      siteName: fallbackHost.slice(0, 100),
+      fallback: true,
+    });
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
+
+    try {
+      let response: globalThis.Response | null = null;
+      let hops = 0;
+
+      while (hops <= LINK_PREVIEW_MAX_REDIRECTS) {
+        response = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (compatible; SIAKADPresisiLinkPreview/1.0; +https://siakad.local)',
+            Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+            'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+          },
+        });
+
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          if (!location || hops === LINK_PREVIEW_MAX_REDIRECTS) {
+            break;
+          }
+          const nextTarget = new URL(location, currentUrl.toString()).toString();
+          currentUrl = await validatePublicPreviewUrl(nextTarget);
+          hops += 1;
+          continue;
+        }
+        break;
+      }
+
+      const finalUrlStr = currentUrl.toString().slice(0, 1000);
+      if (!response || !response.ok) {
+        res.status(200).json(buildFallback(finalUrlStr));
+        return;
+      }
+
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+        res.status(200).json(buildFallback(finalUrlStr));
+        return;
+      }
+
+      let html = '';
+      if (response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let bytesRead = 0;
+        while (bytesRead < LINK_PREVIEW_MAX_HTML_BYTES) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            bytesRead += value.byteLength;
+            html += decoder.decode(value, { stream: true });
+            if (/<\/head>/i.test(html)) {
+              try {
+                await reader.cancel();
+              } catch {
+                // Ignore cancel errors
+              }
+              break;
+            }
+          }
+        }
+        html += decoder.decode();
+      }
+
+      const extracted = extractHtmlLinkMeta(html, finalUrlStr);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.status(200).json({
+        url: finalUrlStr,
+        title: extracted.title || fallbackHost.slice(0, 200),
+        description: extracted.description,
+        image: extracted.image,
+        siteName: extracted.siteName || fallbackHost.slice(0, 100),
+        fallback: false,
+      });
+    } catch (err) {
+      if (err instanceof Error && /tidak diizinkan|kredensial|Port khusus/i.test(err.message)) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      res.status(200).json(buildFallback(currentUrl.toString()));
+    } finally {
+      clearTimeout(timer);
     }
   });
 

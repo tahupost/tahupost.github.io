@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Eye, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Award, Eye, Info, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import {
   AttendanceSession,
+  NonTestSourceType,
   SchoolExcelFormat,
   SharedAcademicLink,
   SharedActivitySnapshot,
@@ -23,6 +24,7 @@ import {
   indexWorkbookBuffer,
   inspectWorkbookSheet,
   pickDefaultSumatifSheet,
+  resolveDefaultNonTestSource,
 } from '../utils/excelPreviewEngine';
 
 interface CombinedSourceData {
@@ -207,6 +209,35 @@ export const StudentReportCardPreview: React.FC<Props> = ({
     [source, weights, kkm],
   );
 
+  const nonTestMapping = useMemo(
+    () => (activeFormat?.mappings || []).find((m) => m.dataKey === 'series:non_test') || null,
+    [activeFormat],
+  );
+
+  const effectiveNonTestSource: NonTestSourceType = useMemo(
+    () =>
+      resolveDefaultNonTestSource(
+        source.activities,
+        link.meta?.nonTestSource || nonTestMapping?.nonTestSource,
+      ),
+    [source.activities, link.meta?.nonTestSource, nonTestMapping],
+  );
+
+  const nonTestSourceLabel = useMemo(() => {
+    switch (effectiveNonTestSource) {
+      case 'practice_avg':
+        return 'Rata-rata Nilai Tugas Praktik';
+      case 'other_avg':
+        return 'Rata-rata Nilai Aktivitas Pembelajaran Lain-lain';
+      case 'attendance_score':
+        return 'Skor Kehadiran (%)';
+      case 'both_avg':
+        return 'Gabungan Nilai Praktik & Skor Kehadiran';
+      default:
+        return 'Rata-rata Nilai Tugas Praktik';
+    }
+  }, [effectiveNonTestSource]);
+
   const allSheetInjections = useMemo(() => {
     if (!activeFormat) return {};
     return computeAllWorkbookInjections({
@@ -222,6 +253,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
       activities: source.activities,
       students: source.students,
       studentComputedMap,
+      nonTestSourceOverride: link.meta?.nonTestSource,
       metaValues: {
         className: link.meta.className,
         subjectName: link.meta.subjectName,
@@ -440,6 +472,23 @@ export const StudentReportCardPreview: React.FC<Props> = ({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Keterangan Sumber Nilai Non Tes */}
+      {nonTestMapping && (
+        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-teal-50/60 dark:bg-teal-950/30 flex items-start sm:items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+          <Info className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
+          <p className="leading-relaxed">
+            <span className="font-semibold text-teal-900 dark:text-teal-200">
+              Ketentuan Nilai Non Tes:
+            </span>{' '}
+            Berpatokan pada opsi{' '}
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {nonTestSourceLabel}
+            </span>{' '}
+            yang ditentukan oleh guru pengampu.
+          </p>
         </div>
       )}
 

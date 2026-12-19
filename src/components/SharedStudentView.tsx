@@ -11,6 +11,7 @@ import {
   FileText,
   GraduationCap,
   Layers,
+  Link2,
   Lock,
   Maximize2,
   Moon,
@@ -23,7 +24,9 @@ import {
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { StudentReportCardPreview } from './StudentReportCardPreview';
+import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
   getPublicSharedAcademicLink,
   listPublicSchoolExcelFormats,
@@ -123,9 +126,12 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       return Boolean(
         act.hasPhoto ||
           act.hasDocFile ||
+          act.hasLink ||
           (act.docText && act.docText.trim().length > 0) ||
           meta?.hasPhoto ||
           meta?.hasDocFile ||
+          meta?.hasLink ||
+          meta?.docLinkUrl ||
           meta?.docText,
       );
     },
@@ -864,9 +870,18 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                                     >
                                       {(act.hasPhoto || meta?.hasPhoto) && <Camera className="w-2.5 h-2.5" />}
                                       {(act.hasDocFile || meta?.hasDocFile) && <Paperclip className="w-2.5 h-2.5" />}
-                                      {!(act.hasPhoto || meta?.hasPhoto || act.hasDocFile || meta?.hasDocFile) && (
-                                        <FileText className="w-2.5 h-2.5" />
+                                      {(act.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
+                                        <Link2 className="w-2.5 h-2.5" />
                                       )}
+                                      {!(
+                                        act.hasPhoto ||
+                                        meta?.hasPhoto ||
+                                        act.hasDocFile ||
+                                        meta?.hasDocFile ||
+                                        act.hasLink ||
+                                        meta?.hasLink ||
+                                        meta?.docLinkUrl
+                                      ) && <FileText className="w-2.5 h-2.5" />}
                                       <span>Lampiran</span>
                                     </button>
                                   )}
@@ -906,9 +921,18 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                               >
                                 {(act.hasPhoto || meta?.hasPhoto) && <Camera className="w-2.5 h-2.5" />}
                                 {(act.hasDocFile || meta?.hasDocFile) && <Paperclip className="w-2.5 h-2.5" />}
-                                {!(act.hasPhoto || meta?.hasPhoto || act.hasDocFile || meta?.hasDocFile) && (
-                                  <FileText className="w-2.5 h-2.5" />
+                                {(act.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
+                                  <Link2 className="w-2.5 h-2.5" />
                                 )}
+                                {!(
+                                  act.hasPhoto ||
+                                  meta?.hasPhoto ||
+                                  act.hasDocFile ||
+                                  meta?.hasDocFile ||
+                                  act.hasLink ||
+                                  meta?.hasLink ||
+                                  meta?.docLinkUrl
+                                ) && <FileText className="w-2.5 h-2.5" />}
                                 <span>Lampiran</span>
                               </button>
                             )}
@@ -933,9 +957,18 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                               >
                                 {(act.hasPhoto || meta?.hasPhoto) && <Camera className="w-2.5 h-2.5" />}
                                 {(act.hasDocFile || meta?.hasDocFile) && <Paperclip className="w-2.5 h-2.5" />}
-                                {!(act.hasPhoto || meta?.hasPhoto || act.hasDocFile || meta?.hasDocFile) && (
-                                  <FileText className="w-2.5 h-2.5" />
+                                {(act.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
+                                  <Link2 className="w-2.5 h-2.5" />
                                 )}
+                                {!(
+                                  act.hasPhoto ||
+                                  meta?.hasPhoto ||
+                                  act.hasDocFile ||
+                                  meta?.hasDocFile ||
+                                  act.hasLink ||
+                                  meta?.hasLink ||
+                                  meta?.docLinkUrl
+                                ) && <FileText className="w-2.5 h-2.5" />}
                                 <span>Lampiran</span>
                               </button>
                             )}
@@ -1385,6 +1418,22 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                     File dokumen lama ({meta?.docFileName || 'lampiran'}) belum dipindahkan ke penyimpanan privat Cloudinary.
                   </div>
                 ) : null}
+
+                {meta?.docLinkUrl && isSafeHttpUrl(meta.docLinkUrl) && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Tautan Halaman Web
+                    </p>
+                    <LinkPreviewCard
+                      url={meta.docLinkUrl}
+                      title={meta.docLinkTitle}
+                      description={meta.docLinkDescription}
+                      image={meta.docLinkImage}
+                      siteName={meta.docLinkSiteName}
+                    />
+                  </div>
+                )}
 
                 {sharedDocError && (
                   <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">

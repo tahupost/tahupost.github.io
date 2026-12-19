@@ -244,6 +244,11 @@
           "type": "object",
           "description": "Komposisi bobot nilai akhir (kehadiran, harian, mid semester, semester) dengan total 100%."
         },
+        "nonTestSource": {
+          "type": "string",
+          "enum": ["practice_avg", "other_avg", "attendance_score", "both_avg"],
+          "description": "Ketetapan guru pengampu untuk sumber data Nilai Non Tes pada Nilai Rapor."
+        },
         "createdBy": {
           "type": "string",
           "maxLength": 128
@@ -370,6 +375,9 @@
         "hasDocFile": {
           "type": "boolean"
         },
+        "hasLink": {
+          "type": "boolean"
+        },
         "orderIndex": {
           "type": "number"
         },
@@ -483,6 +491,26 @@
         "docFileCloudinaryFormat": {
           "type": "string",
           "maxLength": 20
+        },
+        "docLinkUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "docLinkTitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "docLinkDescription": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "docLinkImage": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "docLinkSiteName": {
+          "type": "string",
+          "maxLength": 100
         },
         "updatedBy": {
           "type": "string",

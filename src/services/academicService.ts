@@ -45,6 +45,7 @@ import {
   fetchPrivateActivityAssetBlob,
   uploadPrivateFileToCloudinary,
 } from '../lib/cloudinaryClient';
+import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
   AcademicSemester,
   ActivityDocumentation,
@@ -66,6 +67,7 @@ import {
   MasterStudent,
   MasterStudentMergeRule,
   MasterSubject,
+  NonTestSourceType,
   OperatorFeatureKey,
   SHORT_SHARE_ID_REGEX,
   SchoolClass,
@@ -1513,6 +1515,13 @@ export async function saveActivity(
     hasDocFile?: boolean;
     docFile?: ActivityDocFileUploadPayload | null;
     removeDocFile?: boolean;
+    hasLink?: boolean;
+    docLinkUrl?: string;
+    docLinkTitle?: string;
+    docLinkDescription?: string;
+    docLinkImage?: string;
+    docLinkSiteName?: string;
+    removeLink?: boolean;
     orderIndex: number;
     onStorageResolved?: (info: {
       photoProvider?: StorageProviderKind;
@@ -1534,6 +1543,11 @@ export async function saveActivity(
     const isNewDocUpload = Boolean(
       !input.removeDocFile && input.docFile && input.docFile.chunks.length > 0,
     );
+    const cleanIncomingLinkUrl =
+      !input.removeLink && input.docLinkUrl && isSafeHttpUrl(input.docLinkUrl)
+        ? input.docLinkUrl.trim().slice(0, FIELD_LIMITS.docLinkUrlMax)
+        : '';
+    const hasLinkInput = cleanIncomingLinkUrl.length > 0;
 
     const hasPhotoFinal = input.removePhoto
       ? false
@@ -1541,6 +1555,9 @@ export async function saveActivity(
     const hasDocFileFinal = input.removeDocFile
       ? false
       : isNewDocUpload || Boolean(input.hasDocFile);
+    const hasLinkFinal = input.removeLink
+      ? false
+      : hasLinkInput || Boolean(input.hasLink);
 
     // Upload new files to private Cloudinary BEFORE writing Firestore activity metadata
     // so upload errors fail cleanly without leaving dangling references.
@@ -1645,6 +1662,7 @@ export async function saveActivity(
       docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextBriefMax),
       hasPhoto: hasPhotoFinal,
       hasDocFile: hasDocFileFinal,
+      hasLink: hasLinkFinal,
       orderIndex: input.orderIndex,
     };
 
@@ -1694,6 +1712,8 @@ export async function saveActivity(
       input.removePhoto === true ||
       isNewDocUpload ||
       input.removeDocFile === true ||
+      hasLinkInput ||
+      input.removeLink === true ||
       input.docText.trim().length > 0;
 
     if (shouldTouchDoc) {
@@ -1827,6 +1847,34 @@ export async function saveActivity(
         writeFirestoreChunks = true;
       }
 
+      // Resolve Web Link fields
+      let nextLinkUrl = existingDocData?.docLinkUrl || '';
+      let nextLinkTitle = existingDocData?.docLinkTitle || '';
+      let nextLinkDescription = existingDocData?.docLinkDescription || '';
+      let nextLinkImage = existingDocData?.docLinkImage || '';
+      let nextLinkSiteName = existingDocData?.docLinkSiteName || '';
+
+      if (input.removeLink) {
+        nextLinkUrl = '';
+        nextLinkTitle = '';
+        nextLinkDescription = '';
+        nextLinkImage = '';
+        nextLinkSiteName = '';
+      } else if (hasLinkInput) {
+        nextLinkUrl = cleanIncomingLinkUrl;
+        nextLinkTitle = (input.docLinkTitle || '').trim().slice(0, FIELD_LIMITS.docLinkTitleMax);
+        nextLinkDescription = (input.docLinkDescription || '')
+          .trim()
+          .slice(0, FIELD_LIMITS.docLinkDescriptionMax);
+        nextLinkImage =
+          input.docLinkImage && isSafeHttpUrl(input.docLinkImage)
+            ? input.docLinkImage.trim().slice(0, FIELD_LIMITS.docLinkImageMax)
+            : '';
+        nextLinkSiteName = (input.docLinkSiteName || '')
+          .trim()
+          .slice(0, FIELD_LIMITS.docLinkSiteNameMax);
+      }
+
       const docBodyFields = {
         docText: nextDocText,
         docPhotoDataUrl: nextPhotoDataUrl,
@@ -1847,6 +1895,11 @@ export async function saveActivity(
         docFileCloudinaryPublicId: nextFilePublicId,
         docFileCloudinaryVersion: nextFileVersion,
         docFileCloudinaryFormat: nextFileFormat,
+        docLinkUrl: nextLinkUrl,
+        docLinkTitle: nextLinkTitle,
+        docLinkDescription: nextLinkDescription,
+        docLinkImage: nextLinkImage,
+        docLinkSiteName: nextLinkSiteName,
         updatedBy: uid,
       };
 
@@ -1855,7 +1908,8 @@ export async function saveActivity(
         nextPhotoPublicId.length > 0 ||
         nextDocText.length > 0 ||
         nextFileChunkCount > 0 ||
-        nextFilePublicId.length > 0;
+        nextFilePublicId.length > 0 ||
+        nextLinkUrl.length > 0;
 
       if (docExists) {
         await updateDoc(docRef, {
@@ -2173,11 +2227,12 @@ export async function removeActivityAttachment(
   classId: string,
   subjectId: string,
   activity: LearningActivity,
-  target: 'photo' | 'document' | 'both',
+  target: 'photo' | 'document' | 'link' | 'both' | 'all',
 ): Promise<{
   updatedDoc: ActivityDocumentation | null;
   hasPhoto: boolean;
   hasDocFile: boolean;
+  hasLink: boolean;
 }> {
   const uid = requireUid();
   const id = activity.id;
@@ -2198,14 +2253,16 @@ export async function removeActivityAttachment(
       existingDoc = snap.exists() ? (snap.data() as ActivityDocumentation) : null;
     }
 
-    const removePhoto = target === 'photo' || target === 'both';
-    const removeDoc = target === 'document' || target === 'both';
+    const removePhoto = target === 'photo' || target === 'both' || target === 'all';
+    const removeDoc = target === 'document' || target === 'both' || target === 'all';
+    const removeLink = target === 'link' || target === 'all';
 
     const oldCloudinaryPhotoId = existingDoc?.docPhotoCloudinaryPublicId || '';
     const oldCloudinaryPhotoBytes = existingDoc?.docPhotoCompressedSize || 0;
     const oldCloudinaryDocId = existingDoc?.docFileCloudinaryPublicId || '';
     const oldCloudinaryDocBytes = existingDoc?.docFileStoredSize || 0;
     const oldDocFileName = existingDoc?.docFileName || '';
+    const oldLinkUrl = existingDoc?.docLinkUrl || '';
     const prevChunkCount = Math.max(0, Number(existingDoc?.docFileChunkCount) || 0);
 
     const nextDocText = existingDoc?.docText || activity.docText || '';
@@ -2242,6 +2299,12 @@ export async function removeActivityAttachment(
     const nextFileVersion = removeDoc ? 0 : (existingDoc?.docFileCloudinaryVersion || 0);
     const nextFileFormat = removeDoc ? '' : (existingDoc?.docFileCloudinaryFormat || '');
 
+    const nextLinkUrl = removeLink ? '' : oldLinkUrl;
+    const nextLinkTitle = removeLink ? '' : (existingDoc?.docLinkTitle || '');
+    const nextLinkDescription = removeLink ? '' : (existingDoc?.docLinkDescription || '');
+    const nextLinkImage = removeLink ? '' : (existingDoc?.docLinkImage || '');
+    const nextLinkSiteName = removeLink ? '' : (existingDoc?.docLinkSiteName || '');
+
     const nextHasPhoto = removePhoto
       ? false
       : Boolean(nextPhotoDataUrl || nextPhotoPublicId || activity.hasPhoto);
@@ -2250,11 +2313,15 @@ export async function removeActivityAttachment(
       : Boolean(
           nextFileName && (nextFileChunkCount > 0 || Boolean(nextFilePublicId)),
         ) || Boolean(activity.hasDocFile && !removeDoc);
+    const nextHasLink = removeLink
+      ? false
+      : Boolean(nextLinkUrl) || Boolean(activity.hasLink && !removeLink);
 
     // 1. Update only attachment flags on the learning activity (activity & grades remain intact)
     await updateDoc(actRef, {
       hasPhoto: nextHasPhoto,
       hasDocFile: nextHasDocFile,
+      hasLink: nextHasLink,
       updatedAt: serverTimestamp(),
     });
     trackFirestoreWrite('Penilaian', 'removeActivityAttachmentFlags', 1, actPath);
@@ -2262,7 +2329,7 @@ export async function removeActivityAttachment(
     patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
       prev.map((item) =>
         item.id === id
-          ? { ...item, hasPhoto: nextHasPhoto, hasDocFile: nextHasDocFile }
+          ? { ...item, hasPhoto: nextHasPhoto, hasDocFile: nextHasDocFile, hasLink: nextHasLink }
           : item,
       ),
     );
@@ -2315,6 +2382,11 @@ export async function removeActivityAttachment(
       docFileCloudinaryPublicId: nextFilePublicId,
       docFileCloudinaryVersion: nextFileVersion,
       docFileCloudinaryFormat: nextFileFormat,
+      docLinkUrl: nextLinkUrl,
+      docLinkTitle: nextLinkTitle,
+      docLinkDescription: nextLinkDescription,
+      docLinkImage: nextLinkImage,
+      docLinkSiteName: nextLinkSiteName,
       updatedBy: uid,
     };
 
@@ -2323,7 +2395,8 @@ export async function removeActivityAttachment(
       docBodyFields.docPhotoDataUrl.length > 0 ||
       docBodyFields.docPhotoCloudinaryPublicId.length > 0 ||
       docBodyFields.docFileChunkCount > 0 ||
-      docBodyFields.docFileCloudinaryPublicId.length > 0;
+      docBodyFields.docFileCloudinaryPublicId.length > 0 ||
+      docBodyFields.docLinkUrl.length > 0;
 
     let updatedDoc: ActivityDocumentation | null = null;
     if (existingDoc) {
@@ -2369,7 +2442,9 @@ export async function removeActivityAttachment(
         ? 'foto dokumentasi'
         : target === 'document'
           ? `file dokumen${oldDocFileName ? ` "${oldDocFileName}"` : ''}`
-          : 'semua file dokumentasi (foto & dokumen)';
+          : target === 'link'
+            ? 'lampiran tautan web'
+            : 'semua lampiran dokumentasi';
 
     await recordDataChange({
       action: 'update',
@@ -2381,11 +2456,13 @@ export async function removeActivityAttachment(
       beforeData: {
         hasPhoto: activity.hasPhoto,
         hasDocFile: Boolean(activity.hasDocFile),
+        hasLink: Boolean(activity.hasLink),
         docFileName: oldDocFileName,
       },
       afterData: {
         hasPhoto: nextHasPhoto,
         hasDocFile: nextHasDocFile,
+        hasLink: nextHasLink,
         docFileName: nextFileName,
       },
     });
@@ -2394,6 +2471,7 @@ export async function removeActivityAttachment(
       updatedDoc,
       hasPhoto: nextHasPhoto,
       hasDocFile: nextHasDocFile,
+      hasLink: nextHasLink,
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, actPath);
@@ -5605,6 +5683,7 @@ function toSharedActivities(list: LearningActivity[]): SharedActivitySnapshot[] 
     docText: (a.docText || '').slice(0, FIELD_LIMITS.docTextBriefMax),
     hasPhoto: Boolean(a.hasPhoto),
     hasDocFile: Boolean(a.hasDocFile),
+    hasLink: Boolean(a.hasLink),
     orderIndex: Number(a.orderIndex) || 0,
   }));
 }
@@ -5714,6 +5793,7 @@ export interface SaveSharedAcademicLinkInput {
   visibility: SharedReportVisibility;
   teacherDisplayName?: string;
   reportFormatId?: string;
+  nonTestSource?: NonTestSourceType;
   weights?: CombinedWeights;
   students?: Student[];
   chapters?: Chapter[];
@@ -5846,6 +5926,7 @@ export async function saveSharedAcademicLink(
       .trim()
       .slice(0, FIELD_LIMITS.displayNameMax);
     const reportFormatIdClean = (input.reportFormatId || '').trim().slice(0, 128);
+    const resolvedNonTestSource = input.nonTestSource || input.subject.nonTestSource;
 
     const meta: SharedReportMeta = {
       className: (input.schoolClass.name || '').trim().slice(0, FIELD_LIMITS.classNameMax),
@@ -5858,6 +5939,7 @@ export async function saveSharedAcademicLink(
       teacherName: resolvedTeacherName.slice(0, FIELD_LIMITS.displayNameMax),
       ...(homeroomTeacherClean ? { homeroomTeacher: homeroomTeacherClean } : {}),
       ...(reportFormatIdClean ? { reportFormatId: reportFormatIdClean } : {}),
+      ...(resolvedNonTestSource ? { nonTestSource: resolvedNonTestSource } : {}),
       kkm: Math.min(100, Math.max(0, Number(input.subject.kkm) || 75)),
       weights: {
         attendance: Number(weights.attendance) || 0,
@@ -5878,7 +5960,12 @@ export async function saveSharedAcademicLink(
     if (needGradesData) {
       const candidateActs = new Map<string, LearningActivity>();
       for (const act of resolvedActivities) {
-        if (act.hasPhoto || act.hasDocFile || (act.docText && act.docText.trim().length > 0)) {
+        if (
+          act.hasPhoto ||
+          act.hasDocFile ||
+          act.hasLink ||
+          (act.docText && act.docText.trim().length > 0)
+        ) {
           candidateActs.set(act.id, act);
         }
       }
@@ -5886,7 +5973,10 @@ export async function saveSharedAcademicLink(
         for (const act of input.combinedActivities) {
           if (
             !candidateActs.has(act.id) &&
-            (act.hasPhoto || act.hasDocFile || (act.docText && act.docText.trim().length > 0))
+            (act.hasPhoto ||
+              act.hasDocFile ||
+              act.hasLink ||
+              (act.docText && act.docText.trim().length > 0))
           ) {
             candidateActs.set(act.id, act);
           }
@@ -5949,6 +6039,31 @@ export async function saveSharedAcademicLink(
               metaEntry.hasDocFile = true;
               metaEntry.docFileStorageProvider = 'firestore';
               metaEntry.docFileName = docData.docFileName.slice(0, FIELD_LIMITS.docFileNameMax);
+            }
+
+            if (docData?.docLinkUrl && isSafeHttpUrl(docData.docLinkUrl)) {
+              metaEntry.hasLink = true;
+              metaEntry.docLinkUrl = docData.docLinkUrl.trim().slice(0, FIELD_LIMITS.docLinkUrlMax);
+              if (docData.docLinkTitle?.trim()) {
+                metaEntry.docLinkTitle = docData.docLinkTitle
+                  .trim()
+                  .slice(0, FIELD_LIMITS.docLinkTitleMax);
+              }
+              if (docData.docLinkDescription?.trim()) {
+                metaEntry.docLinkDescription = docData.docLinkDescription
+                  .trim()
+                  .slice(0, FIELD_LIMITS.docLinkDescriptionMax);
+              }
+              if (docData.docLinkImage && isSafeHttpUrl(docData.docLinkImage)) {
+                metaEntry.docLinkImage = docData.docLinkImage
+                  .trim()
+                  .slice(0, FIELD_LIMITS.docLinkImageMax);
+              }
+              if (docData.docLinkSiteName?.trim()) {
+                metaEntry.docLinkSiteName = docData.docLinkSiteName
+                  .trim()
+                  .slice(0, FIELD_LIMITS.docLinkSiteNameMax);
+              }
             }
 
             if (Object.keys(metaEntry).length > 0) {
@@ -6103,10 +6218,57 @@ export async function syncActiveSharedAcademicLink(
         reportCard: existing.visibility?.reportCard !== false,
       },
       reportFormatId: input.reportFormatId || existing.meta?.reportFormatId,
+      nonTestSource: input.nonTestSource || input.subject.nonTestSource || existing.meta?.nonTestSource,
       weights: input.weights || existing.meta?.weights,
     });
   } catch {
     // Silent background sync: never interrupt user save workflow
+  }
+}
+
+export async function updateSubjectNonTestSource(
+  schoolClass: SchoolClass,
+  subject: Subject,
+  nonTestSource: NonTestSourceType,
+): Promise<void> {
+  try {
+    const subjRef = doc(db, 'classes', schoolClass.id, 'subjects', subject.id);
+    await updateDoc(subjRef, {
+      nonTestSource,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Kelas & Mapel', 'updateSubjectNonTestSource', 1, subjRef.path);
+    patchCachedByPrefix<Subject[]>(`subjects:${schoolClass.id}:`, (prev) =>
+      prev.map((s) => (s.id === subject.id ? { ...s, nonTestSource } : s)),
+    );
+  } catch {
+    // Non-fatal if teacher lacks permission on subject doc
+  }
+
+  try {
+    const shortId = resolveSubjectShortId(subject, schoolClass);
+    const existingLink = await getSharedAcademicLink(shortId);
+    if (existingLink && existingLink.meta?.nonTestSource !== nonTestSource) {
+      const nextMeta: SharedReportMeta = {
+        ...existingLink.meta,
+        nonTestSource,
+      };
+      const linkRef = doc(db, 'sharedAcademicLinks', shortId);
+      await updateDoc(linkRef, {
+        meta: nextMeta,
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Berbagi Laporan', 'syncSharedLinkNonTestSource', 1, linkRef.path);
+      setCachedValue<SharedAcademicLink>(
+        `sharedLink:${shortId}`,
+        { ...existingLink, meta: nextMeta },
+        CACHE_TTL.SHARED_LINK,
+        1,
+      );
+      invalidateCacheKey(`publicSharedLink:${shortId}`);
+    }
+  } catch {
+    // Non-fatal silent sync
   }
 }
 
