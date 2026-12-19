@@ -838,6 +838,7 @@ export interface SharedReportVisibility {
   attendance: boolean;
   grades: boolean;
   combined: boolean;
+  reportCard?: boolean;
 }
 
 export interface SharedReportMeta {
@@ -847,6 +848,8 @@ export interface SharedReportMeta {
   semester: string;
   subjectName: string;
   teacherName: string;
+  homeroomTeacher?: string;
+  reportFormatId?: string;
   kkm: number;
   weights: CombinedWeights;
 }

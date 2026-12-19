@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Award,
   BookOpen,
   CalendarCheck,
   Camera,
@@ -22,7 +23,11 @@ import {
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
-import { getPublicSharedAcademicLink } from '../services/academicService';
+import { StudentReportCardPreview } from './StudentReportCardPreview';
+import {
+  getPublicSharedAcademicLink,
+  listPublicSchoolExcelFormats,
+} from '../services/academicService';
 import { fetchSharedActivityAssetBlob } from '../lib/cloudinaryClient';
 import { formatBytesId } from '../lib/fileCompression';
 import { useAdaptiveNameTier, useStickyTableScroll } from '../hooks/useTableInteractions';
@@ -31,6 +36,7 @@ import { NotFoundView } from './NotFoundView';
 import {
   AttendanceSession,
   AttendanceStatus,
+  SchoolExcelFormat,
   SharedAcademicLink,
   SharedActivitySnapshot,
   computeAttendanceSummary,
@@ -50,7 +56,7 @@ interface Props {
   shortId: string;
 }
 
-type StudentTab = 'attendance' | 'grades' | 'combined';
+type StudentTab = 'attendance' | 'grades' | 'combined' | 'reportCard';
 
 const STATUS_BADGE: Record<AttendanceStatus, string> = {
   H: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
@@ -60,14 +66,35 @@ const STATUS_BADGE: Record<AttendanceStatus, string> = {
   B: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200 dark:bg-fuchsia-950/50 dark:text-fuchsia-300 dark:border-fuchsia-800',
 };
 
+/**
+ * Isolated scroll container so each tab under AnimatePresence mode="wait"
+ * mounts its own ref + sticky-scroll listeners cleanly (preventing detached
+ * exit nodes from locking window scroll or breaking sticky-col-shadow).
+ */
+const StickyTableScrollContainer: React.FC<{
+  reattachKey?: string;
+  children: React.ReactNode;
+}> = ({ reattachKey, children }) => {
+  const localScrollRef = useRef<HTMLDivElement>(null);
+  useStickyTableScroll(localScrollRef, reattachKey);
+  return (
+    <div
+      ref={localScrollRef}
+      className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
+    >
+      {children}
+    </div>
+  );
+};
+
 export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
   const adaptiveNameTier = useAdaptiveNameTier();
-  const tableScrollRef = useRef<HTMLDivElement>(null);
   const [link, setLink] = useState<SharedAcademicLink | null>(null);
   const [status, setStatus] = useState<'loading' | 'ok' | 'not_found' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState<StudentTab>('grades');
-  useStickyTableScroll(tableScrollRef, `${status}:${activeTab}:${Boolean(link)}`);
+  const [schoolFormats, setSchoolFormats] = useState<SchoolExcelFormat[]>([]);
+  const [loadingFormats, setLoadingFormats] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [darkMode, setDarkMode] = useState(() =>
@@ -213,17 +240,30 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     async (isManualRefresh = false) => {
       if (isManualRefresh) setRefreshing(true);
       else setStatus('loading');
+      setLoadingFormats(true);
 
-      const res = await getPublicSharedAcademicLink(shortId);
+      const [res, formats] = await Promise.all([
+        getPublicSharedAcademicLink(shortId, isManualRefresh),
+        listPublicSchoolExcelFormats(isManualRefresh),
+      ]);
+      setSchoolFormats(formats);
+      setLoadingFormats(false);
+
       if (res.status === 'ok') {
         setLink(res.data);
         setStatus('ok');
         const vis = res.data.visibility;
+        const canShowReportCard =
+          vis.reportCard === true ||
+          (vis.reportCard !== false && formats.length > 0);
         setActiveTab((prev) => {
-          if (vis[prev]) return prev;
+          if (prev === 'reportCard' && canShowReportCard) return prev;
+          if (prev !== 'reportCard' && vis[prev]) return prev;
           if (vis.attendance) return 'attendance';
           if (vis.grades) return 'grades';
-          return 'combined';
+          if (vis.combined) return 'combined';
+          if (canShowReportCard) return 'reportCard';
+          return 'grades';
         });
       } else if (res.status === 'not_found') {
         setLink(null);
@@ -241,6 +281,13 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     void loadData(false);
   }, [loadData]);
 
+  const showReportCardTab = useMemo(() => {
+    if (!link) return false;
+    if (link.visibility.reportCard === false) return false;
+    if (link.visibility.reportCard === true) return true;
+    return loadingFormats || schoolFormats.length > 0;
+  }, [link, loadingFormats, schoolFormats.length]);
+
   const availableTabs = useMemo(() => {
     if (!link) return [] as { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[];
     const tabs: { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [];
@@ -253,8 +300,11 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     if (link.visibility.combined) {
       tabs.push({ id: 'combined', label: 'Rekap Gabungan', icon: Layers });
     }
+    if (showReportCardTab) {
+      tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award });
+    }
     return tabs;
-  }, [link]);
+  }, [link, showReportCardTab]);
 
   const kkm = link?.meta?.kkm || 75;
 
@@ -427,7 +477,6 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
           Memuat Laporan Akademik Siswa...
         </p>
-        <p className="text-xs font-mono text-slate-400 mt-1">ID: {shortId}</p>
       </div>
     );
   }
@@ -548,11 +597,12 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Pengampu: <strong className="text-slate-700 dark:text-slate-200">{link.meta.teacherName || '-'}</strong>
+              Guru Pengampu:{' '}
+              <strong className="text-slate-700 dark:text-slate-200">
+                {link.meta.teacherName || '-'}
+              </strong>
               {' · '}
               {formatAcademicYearWithSemester(link.meta.academicYear, link.meta.semester)}
-              {' · '}
-              <span className="font-mono">Kode: {link.shortId}</span>
             </p>
           </div>
 
@@ -625,10 +675,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                 Belum ada catatan pertemuan daftar hadir.
               </div>
             ) : (
-              <div
-                ref={tableScrollRef}
-                className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
-              >
+              <StickyTableScrollContainer reattachKey={`att:${sortedSessions.length}:${filteredStudents.length}`}>
                 <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                   <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
                     <tr>
@@ -715,7 +762,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </StickyTableScrollContainer>
             )}
           </motion.div>
         )}
@@ -734,10 +781,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                 Belum ada kolom penilaian pada mata pelajaran ini.
               </div>
             ) : (
-              <div
-                ref={tableScrollRef}
-                className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
-              >
+              <StickyTableScrollContainer reattachKey={`grades:${sortedActivities.length}:${filteredStudents.length}`}>
                 <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                   <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
                     <tr>
@@ -1046,7 +1090,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </StickyTableScrollContainer>
             )}
           </motion.div>
         )}
@@ -1072,10 +1116,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div
-                ref={tableScrollRef}
-                className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
-              >
+              <StickyTableScrollContainer reattachKey={`combined:${combinedRows.length}:${combinedSource.chapters.length}`}>
                 <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
                   <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
                     <tr>
@@ -1179,8 +1220,26 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </StickyTableScrollContainer>
             </div>
+          </motion.div>
+        )}
+
+        {/* ==================== TAB: NILAI RAPOR ==================== */}
+        {activeTab === 'reportCard' && showReportCardTab && (
+          <motion.div
+            key="shared-tab-report-card"
+            initial={SUBTAB_TRANSITION.initial}
+            animate={SUBTAB_TRANSITION.animate}
+            exit={SUBTAB_TRANSITION.exit}
+          >
+            <StudentReportCardPreview
+              link={link}
+              source={combinedSource}
+              formats={schoolFormats}
+              loadingFormats={loadingFormats}
+              searchQuery={searchQuery}
+            />
           </motion.div>
         )}
         </AnimatePresence>

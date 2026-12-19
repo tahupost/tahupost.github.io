@@ -220,6 +220,7 @@ export function useStickyTableScroll(
     };
 
     const handleWheel = (e: WheelEvent) => {
+      if (!el.isConnected) return;
       cancelMomentum();
       const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientHeight : 1;
       let dx = e.deltaX * unit;
@@ -357,7 +358,7 @@ export function useStickyTableScroll(
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!touchState.active || touchState.inOuterChrome || e.touches.length !== 1) return;
+      if (!el.isConnected || !touchState.active || touchState.inOuterChrome || e.touches.length !== 1) return;
       const t = e.touches[0];
       const now = performance.now();
       const dt = Math.max(1, now - touchState.lastTime);
@@ -456,6 +457,7 @@ export function useStickyTableScroll(
 
     // Safety guard for native touch/trackpad momentum + horizontal shadow sync
     const handleInnerScroll = () => {
+      if (!el.isConnected) return;
       syncScrollAttributes();
       if (el.scrollTop > 0 && !isTableHeaderDocked()) {
         const { distanceToDock, remainingDown } = getDockMetrics();
@@ -474,7 +476,7 @@ export function useStickyTableScroll(
     let isClampingOuter = false;
 
     const handleOuterScroll = () => {
-      if (isClampingOuter) return;
+      if (isClampingOuter || !el.isConnected) return;
       const outer = findOuterVerticalScroller(el);
       const currTop = getOuterScrollTop(outer);
       const movedDown = currTop > lastOuterScrollTop + 0.5;
@@ -503,7 +505,7 @@ export function useStickyTableScroll(
     // Optional outer chrome listeners (e.g. Excel preview box header, formula bar, sheet tabs)
     // so dragging/wheeling over the preview box chrome shares the exact same docking + gap clamp.
     const handleAnchorWheel = (e: WheelEvent) => {
-      if (!anchorEl) return;
+      if (!anchorEl || !el.isConnected) return;
       if (e.target instanceof Node && el.contains(e.target)) return;
       if (isInsideHorizontalStrip(e.target)) {
         const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1;
@@ -526,14 +528,14 @@ export function useStickyTableScroll(
     };
 
     const handleAnchorTouchStart = (e: TouchEvent) => {
-      if (!anchorEl) return;
+      if (!anchorEl || !el.isConnected) return;
       if (e.target instanceof Node && el.contains(e.target)) return;
       if (isInsideHorizontalStrip(e.target)) return;
       beginTouch(e, true);
     };
 
     const handleAnchorTouchMove = (e: TouchEvent) => {
-      if (!anchorEl || !touchState.active || !touchState.inOuterChrome || e.touches.length !== 1) {
+      if (!anchorEl || !el.isConnected || !touchState.active || !touchState.inOuterChrome || e.touches.length !== 1) {
         return;
       }
       const t = e.touches[0];

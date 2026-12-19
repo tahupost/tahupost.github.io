@@ -1316,10 +1316,12 @@
           "type": "boolean"
         },
         "visibility": {
-          "type": "object"
+          "type": "object",
+          "description": "Pengaturan tampilan bagian laporan siswa: attendance, grades, combined, dan reportCard (Nilai Rapor)."
         },
         "meta": {
-          "type": "object"
+          "type": "object",
+          "description": "Metadata kelas, mata pelajaran, nama lengkap guru pengampu beserta gelar akademik, wali kelas, KKM, bobot nilai, dan ID format Nilai Rapor opsional."
         },
         "students": {
           "type": "array"

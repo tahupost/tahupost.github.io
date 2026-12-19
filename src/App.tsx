@@ -57,6 +57,7 @@ import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
 import { isFirestoreOfflineError } from './lib/firebase';
 import {
   ClassCreatorInfo,
+  ensureSubjectTeacherDisplayName,
   getUserLastContext,
   listActivities,
   listAttendanceSessions,
@@ -1423,6 +1424,11 @@ function AcademicWorkspace() {
     void syncActiveSharedAcademicLink({
       schoolClass: selectedClass,
       subject: selectedSubject,
+      teacherDisplayName:
+        selectedSubject.teacherEmail?.trim().toLowerCase() ===
+        staffProfile?.email?.trim().toLowerCase()
+          ? staffProfile?.displayName
+          : undefined,
       weights,
       students,
       chapters,
@@ -1462,6 +1468,29 @@ function AcademicWorkspace() {
     combinedScope.combinedStudents,
     effectiveCombinedRecap,
   ]);
+
+  useEffect(() => {
+    if (!selectedClass || !selectedSubject || !staffProfile?.displayName) return;
+    const subjectEmail = (selectedSubject.teacherEmail || '').trim().toLowerCase();
+    const staffEmail = (staffProfile.email || '').trim().toLowerCase();
+    if (!subjectEmail || subjectEmail !== staffEmail) return;
+    const latestName = staffProfile.displayName.trim();
+    if (!latestName || (selectedSubject.teacherName || '').trim() === latestName) return;
+
+    let cancelled = false;
+    void ensureSubjectTeacherDisplayName(selectedClass, selectedSubject, latestName).then(
+      (didUpdate) => {
+        if (!cancelled && didUpdate) {
+          setSubjects((prev) =>
+            prev.map((s) => (s.id === selectedSubject.id ? { ...s, teacherName: latestName } : s)),
+          );
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClass, selectedSubject, staffProfile?.email, staffProfile?.displayName]);
 
   const overviewStats = useMemo(() => {
     const attScores = students
@@ -2756,6 +2785,12 @@ function AcademicWorkspace() {
         isOpen={Boolean(shareModalTarget)}
         schoolClass={shareModalTarget?.schoolClass || null}
         subject={shareModalTarget?.subject || null}
+        teacherDisplayName={
+          shareModalTarget?.subject?.teacherEmail?.trim().toLowerCase() ===
+          staffProfile?.email?.trim().toLowerCase()
+            ? staffProfile?.displayName
+            : undefined
+        }
         weights={weights}
         workspaceSnapshot={
           selectedClass && selectedSubject

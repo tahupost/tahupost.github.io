@@ -485,8 +485,64 @@ export async function upsertStaffAccount(input: {
       return [...filtered, nextItem].sort((a, b) => a.displayName.localeCompare(b.displayName, 'id'));
     });
     invalidateCachePrefix('creatorDisplayMap:');
+    if (input.isEdit && cleanPayload.displayName) {
+      void syncStaffDisplayNameToSharedLinks(emailNorm, cleanPayload.displayName);
+    }
   } catch (err) {
     handleFirestoreError(err, input.isEdit ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+async function syncStaffDisplayNameToSharedLinks(
+  emailNorm: string,
+  newDisplayName: string,
+): Promise<void> {
+  try {
+    const linksSnap = await getDocs(query(collection(db, 'sharedAcademicLinks'), limit(200)));
+    trackFirestoreRead('Berbagi Laporan', 'syncStaffDisplayNameLinks', linksSnap.size, 'sharedAcademicLinks');
+
+    await Promise.all(
+      linksSnap.docs.map(async (linkDoc) => {
+        const data = linkDoc.data() as SharedAcademicLink;
+        if (!data.classId || !data.subjectId) return;
+        try {
+          const subjRef = doc(db, 'classes', data.classId, 'subjects', data.subjectId);
+          const subjSnap = await getDoc(subjRef);
+          if (!subjSnap.exists()) return;
+          const subj = subjSnap.data() as Subject;
+          if ((subj.teacherEmail || '').trim().toLowerCase() !== emailNorm) return;
+
+          if ((subj.teacherName || '').trim() !== newDisplayName) {
+            await updateDoc(subjRef, {
+              teacherName: newDisplayName,
+              updatedAt: serverTimestamp(),
+            });
+            trackFirestoreWrite('Kelas & Mapel', 'syncSubjectTeacherName', 1, subjRef.path);
+            patchCachedByPrefix<Subject[]>(`subjects:${data.classId}:`, (prev) =>
+              prev.map((s) => (s.id === data.subjectId ? { ...s, teacherName: newDisplayName } : s)),
+            );
+          }
+
+          if ((data.meta?.teacherName || '').trim() !== newDisplayName) {
+            const nextMeta: SharedReportMeta = {
+              ...data.meta,
+              teacherName: newDisplayName,
+            };
+            await updateDoc(linkDoc.ref, {
+              meta: nextMeta,
+              updatedAt: serverTimestamp(),
+            });
+            trackFirestoreWrite('Berbagi Laporan', 'syncSharedLinkTeacherName', 1, linkDoc.ref.path);
+            invalidateCacheKey(`sharedLink:${data.shortId}`);
+            invalidateCacheKey(`publicSharedLink:${data.shortId}`);
+          }
+        } catch {
+          // Non-fatal per-document sync
+        }
+      }),
+    );
+  } catch {
+    // Non-fatal background sync
   }
 }
 
@@ -3044,6 +3100,38 @@ export async function listSchoolExcelFormats(
           .sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'id'));
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function listPublicSchoolExcelFormats(
+  forceRefresh = false,
+): Promise<SchoolExcelFormat[]> {
+  const path = 'schoolExcelFormats';
+  return getOrFetchCached({
+    key: 'publicSchoolExcelFormats:pub',
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Berbagi Laporan',
+    operation: 'listPublicSchoolExcelFormats',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'schoolExcelFormats'),
+          where('publishedForTeachers', '==', true),
+          limit(50),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Berbagi Laporan', 'listPublicSchoolExcelFormats', snap.size, path);
+        return snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SchoolExcelFormat, 'id'>),
+          }))
+          .sort((a, b) => a.schoolName.localeCompare(b.schoolName, 'id'));
+      } catch {
+        return [] as SchoolExcelFormat[];
       }
     },
   });
@@ -5624,6 +5712,8 @@ export interface SaveSharedAcademicLinkInput {
   subject: Subject;
   enabled: boolean;
   visibility: SharedReportVisibility;
+  teacherDisplayName?: string;
+  reportFormatId?: string;
   weights?: CombinedWeights;
   students?: Student[];
   chapters?: Chapter[];
@@ -5635,6 +5725,54 @@ export interface SaveSharedAcademicLinkInput {
   combinedActivities?: LearningActivity[];
   combinedGrades?: Record<string, Record<string, number | null>>;
   combinedSessions?: AttendanceSession[];
+}
+
+async function resolveTeacherFullNameWithDegrees(
+  subject: Subject,
+  fallbackDisplayName?: string,
+): Promise<string> {
+  const teacherEmail = (subject.teacherEmail || auth.currentUser?.email || '')
+    .trim()
+    .toLowerCase();
+
+  // Prefer cached staffAccounts list if already loaded (Admin)
+  if (teacherEmail) {
+    const cachedStaffList = getCachedValue<StaffAccount[]>('staffAccounts:all');
+    if (cachedStaffList.hit) {
+      const matched = cachedStaffList.value.find(
+        (acc) => acc.email.trim().toLowerCase() === teacherEmail,
+      );
+      if (matched?.displayName?.trim()) {
+        return matched.displayName.trim();
+      }
+    }
+
+    // Try direct read of staffAccounts/{teacherEmail} (allowed for Admin or the teacher's own account)
+    try {
+      const staffSnap = await getDoc(doc(db, 'staffAccounts', teacherEmail));
+      trackFirestoreRead(
+        'Berbagi Laporan',
+        'resolveTeacherDegrees',
+        1,
+        `staffAccounts/${teacherEmail}`,
+      );
+      if (staffSnap.exists()) {
+        const staffData = staffSnap.data() as Partial<StaffAccount>;
+        if (staffData.displayName?.trim()) {
+          return staffData.displayName.trim();
+        }
+      }
+    } catch {
+      // Fall back gracefully if signed-in user cannot read another staff member's profile
+    }
+  }
+
+  const fallback = (fallbackDisplayName || '').trim();
+  const subjectName = (subject.teacherName || '').trim();
+  if (fallback && (!subjectName || fallback.length >= subjectName.length)) {
+    return fallback;
+  }
+  return subjectName || fallback || '';
 }
 
 export async function saveSharedAcademicLink(
@@ -5653,10 +5791,18 @@ export async function saveSharedAcademicLink(
     semester: 25,
   };
 
+  const showReportCard = input.visibility.reportCard !== false;
   const hasAnyVisibility =
-    input.visibility.attendance || input.visibility.grades || input.visibility.combined;
-  const needGradesData = input.enabled && (input.visibility.grades || input.visibility.combined);
-  const needAttendanceData = input.enabled && (input.visibility.attendance || input.visibility.combined);
+    input.visibility.attendance ||
+    input.visibility.grades ||
+    input.visibility.combined ||
+    showReportCard;
+  const needGradesData =
+    input.enabled &&
+    (input.visibility.grades || input.visibility.combined || showReportCard);
+  const needAttendanceData =
+    input.enabled &&
+    (input.visibility.attendance || input.visibility.combined || showReportCard);
   const needStudentsData = input.enabled && hasAnyVisibility;
 
   try {
@@ -5666,6 +5812,7 @@ export async function saveSharedAcademicLink(
       resolvedActivities,
       resolvedGrades,
       resolvedSessions,
+      resolvedTeacherName,
     ] = await Promise.all([
       needStudentsData
         ? input.students !== undefined
@@ -5692,7 +5839,13 @@ export async function saveSharedAcademicLink(
           ? Promise.resolve(input.sessions)
           : listAttendanceSessions(input.schoolClass.id, input.subject.id)
         : Promise.resolve([] as AttendanceSession[]),
+      resolveTeacherFullNameWithDegrees(input.subject, input.teacherDisplayName),
     ]);
+
+    const homeroomTeacherClean = (input.schoolClass.homeroomTeacher || '')
+      .trim()
+      .slice(0, FIELD_LIMITS.displayNameMax);
+    const reportFormatIdClean = (input.reportFormatId || '').trim().slice(0, 128);
 
     const meta: SharedReportMeta = {
       className: (input.schoolClass.name || '').trim().slice(0, FIELD_LIMITS.classNameMax),
@@ -5702,7 +5855,9 @@ export async function saveSharedAcademicLink(
       academicYear: (input.schoolClass.academicYear || '').trim().slice(0, FIELD_LIMITS.academicYearMax),
       semester: (input.schoolClass.semester || 'Ganjil').trim().slice(0, 20),
       subjectName: (input.subject.name || 'Mata Pelajaran').trim().slice(0, FIELD_LIMITS.subjectNameMax),
-      teacherName: (input.subject.teacherName || '').trim().slice(0, FIELD_LIMITS.displayNameMax),
+      teacherName: resolvedTeacherName.slice(0, FIELD_LIMITS.displayNameMax),
+      ...(homeroomTeacherClean ? { homeroomTeacher: homeroomTeacherClean } : {}),
+      ...(reportFormatIdClean ? { reportFormatId: reportFormatIdClean } : {}),
       kkm: Math.min(100, Math.max(0, Number(input.subject.kkm) || 75)),
       weights: {
         attendance: Number(weights.attendance) || 0,
@@ -5812,7 +5967,7 @@ export async function saveSharedAcademicLink(
 
     const hasDistinctCombined =
       input.enabled &&
-      input.visibility.combined &&
+      (input.visibility.combined || showReportCard) &&
       Boolean(input.combinedStudents && input.combinedStudents.length > 0);
 
     const combinedPayload = hasDistinctCombined
@@ -5860,6 +6015,7 @@ export async function saveSharedAcademicLink(
         attendance: Boolean(input.visibility.attendance),
         grades: Boolean(input.visibility.grades),
         combined: Boolean(input.visibility.combined),
+        reportCard: showReportCard,
       },
       meta,
       students: studentsSnap,
@@ -5940,10 +6096,72 @@ export async function syncActiveSharedAcademicLink(
     await saveSharedAcademicLink({
       ...input,
       enabled: true,
-      visibility: existing.visibility,
+      visibility: {
+        attendance: Boolean(existing.visibility?.attendance),
+        grades: Boolean(existing.visibility?.grades),
+        combined: Boolean(existing.visibility?.combined),
+        reportCard: existing.visibility?.reportCard !== false,
+      },
+      reportFormatId: input.reportFormatId || existing.meta?.reportFormatId,
       weights: input.weights || existing.meta?.weights,
     });
   } catch {
     // Silent background sync: never interrupt user save workflow
   }
+}
+
+export async function ensureSubjectTeacherDisplayName(
+  schoolClass: SchoolClass,
+  subject: Subject,
+  latestDisplayName: string,
+): Promise<boolean> {
+  const cleanName = latestDisplayName.trim().slice(0, FIELD_LIMITS.displayNameMax);
+  if (!cleanName || (subject.teacherName || '').trim() === cleanName) {
+    return false;
+  }
+
+  let updated = false;
+  try {
+    const subjRef = doc(db, 'classes', schoolClass.id, 'subjects', subject.id);
+    await updateDoc(subjRef, {
+      teacherName: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Kelas & Mapel', 'ensureSubjectTeacherDisplayName', 1, subjRef.path);
+    patchCachedByPrefix<Subject[]>(`subjects:${schoolClass.id}:`, (prev) =>
+      prev.map((s) => (s.id === subject.id ? { ...s, teacherName: cleanName } : s)),
+    );
+    updated = true;
+  } catch {
+    // Non-fatal if user lacks update permissions on the subject
+  }
+
+  try {
+    const shortId = resolveSubjectShortId(subject, schoolClass);
+    const existingLink = await getSharedAcademicLink(shortId);
+    if (existingLink && (existingLink.meta?.teacherName || '').trim() !== cleanName) {
+      const nextMeta: SharedReportMeta = {
+        ...existingLink.meta,
+        teacherName: cleanName,
+      };
+      const linkRef = doc(db, 'sharedAcademicLinks', shortId);
+      await updateDoc(linkRef, {
+        meta: nextMeta,
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Berbagi Laporan', 'ensureSharedLinkTeacherName', 1, linkRef.path);
+      setCachedValue<SharedAcademicLink>(
+        `sharedLink:${shortId}`,
+        { ...existingLink, meta: nextMeta },
+        CACHE_TTL.SHARED_LINK,
+        1,
+      );
+      invalidateCacheKey(`publicSharedLink:${shortId}`);
+      updated = true;
+    }
+  } catch {
+    // Non-fatal silent sync
+  }
+
+  return updated;
 }

@@ -51,6 +51,7 @@ interface Props {
   isOpen: boolean;
   schoolClass: SchoolClass | null;
   subject: Subject | null;
+  teacherDisplayName?: string;
   weights?: CombinedWeights;
   workspaceSnapshot?: WorkspaceShareSnapshot | null;
   onClose: () => void;
@@ -61,6 +62,7 @@ export const ShareReportModal: React.FC<Props> = ({
   isOpen,
   schoolClass,
   subject,
+  teacherDisplayName,
   weights,
   workspaceSnapshot,
   onClose,
@@ -73,6 +75,7 @@ export const ShareReportModal: React.FC<Props> = ({
     attendance: true,
     grades: true,
     combined: true,
+    reportCard: true,
   });
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
@@ -102,6 +105,7 @@ export const ShareReportModal: React.FC<Props> = ({
             attendance: Boolean(existing.visibility?.attendance),
             grades: Boolean(existing.visibility?.grades),
             combined: Boolean(existing.visibility?.combined),
+            reportCard: existing.visibility?.reportCard !== false,
           });
         } else {
           setEnabled(true);
@@ -109,6 +113,7 @@ export const ShareReportModal: React.FC<Props> = ({
             attendance: true,
             grades: true,
             combined: true,
+            reportCard: true,
           });
         }
       } catch (err) {
@@ -136,7 +141,8 @@ export const ShareReportModal: React.FC<Props> = ({
   const selectedCount =
     (visibility.attendance ? 1 : 0) +
     (visibility.grades ? 1 : 0) +
-    (visibility.combined ? 1 : 0);
+    (visibility.combined ? 1 : 0) +
+    (visibility.reportCard !== false ? 1 : 0);
 
   const handleCopy = async (value: string, type: 'url' | 'id') => {
     try {
@@ -160,7 +166,7 @@ export const ShareReportModal: React.FC<Props> = ({
 
     if (enabled && selectedCount === 0) {
       setErrorMsg(
-        'Centang minimal satu bagian (Daftar Hadir, Penilaian, atau Rekap Gabungan) agar tautan aktif dapat dilihat siswa.',
+        'Centang minimal satu bagian (Daftar Hadir, Penilaian, Rekap Gabungan, atau Nilai Rapor) agar tautan aktif dapat dilihat siswa.',
       );
       return;
     }
@@ -178,6 +184,7 @@ export const ShareReportModal: React.FC<Props> = ({
         subject,
         enabled,
         visibility,
+        teacherDisplayName,
         weights,
         ...(matchesWorkspace
           ? {
@@ -347,7 +354,7 @@ export const ShareReportModal: React.FC<Props> = ({
                     Data yang Ditampilkan ke Siswa
                   </label>
                   <span className="text-[11px] font-medium text-slate-500">
-                    {selectedCount} dari 3 dipilih
+                    {selectedCount} dari 4 dipilih
                   </span>
                 </div>
 
@@ -368,8 +375,16 @@ export const ShareReportModal: React.FC<Props> = ({
                       title: 'Rekap Gabungan',
                       desc: 'Integrasi skor kehadiran, rata-rata harian, UTS, UAS & nilai akhir tertimbang.',
                     },
+                    {
+                      key: 'reportCard' as const,
+                      title: 'Nilai Rapor',
+                      desc: 'Pratinjau Nilai Rapor lengkap dengan fokus langsung ke lembar Sumatif.',
+                    },
                   ].map((item) => {
-                    const checked = visibility[item.key];
+                    const checked =
+                      item.key === 'reportCard'
+                        ? visibility.reportCard !== false
+                        : Boolean(visibility[item.key]);
                     return (
                       <label
                         key={item.key}
