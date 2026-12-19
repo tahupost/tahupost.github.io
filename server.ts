@@ -1053,6 +1053,22 @@ async function startServer() {
 
   const apiJsonParser = express.json({ limit: '64kb' });
 
+  // Lightweight public health check for Render healthCheckPath & UptimeRobot keep-alive pings
+  // Consumes 0 Firestore reads, 0 Cloudinary credits, and never exposes internal config or secrets
+  app.head('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).end();
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      status: 'ok',
+      service: 'siakad-presisi',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // Authenticated staff telemetry flush endpoint -> persists accumulatively into data/app-usage-metrics.json
   app.post('/api/telemetry/usage', apiJsonParser, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');

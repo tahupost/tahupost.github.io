@@ -58,6 +58,8 @@ export async function uploadPrivateFileToCloudinary(params: {
   dataBase64: string;
   originalBytes: number;
 }): Promise<CloudinaryUploadAttempt> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30_000);
   try {
     const token = await getBearerToken();
     const res = await fetch('/api/cloudinary/upload', {
@@ -68,6 +70,7 @@ export async function uploadPrivateFileToCloudinary(params: {
         Accept: 'application/json',
       },
       body: JSON.stringify(params),
+      signal: controller.signal,
     });
 
     const data = (await res.json().catch(() => null)) as
@@ -80,7 +83,8 @@ export async function uploadPrivateFileToCloudinary(params: {
       const errMsg =
         (data && 'error' in data && data.error) ||
         `Gagal mengunggah ke Cloudinary (HTTP ${res.status}).`;
-      if (res.status === 503 || code === 'CLOUDINARY_NOT_CONFIGURED') {
+      const isStaticHostMissingApi = (res.status === 404 || res.status === 405) && !data;
+      if (res.status === 503 || code === 'CLOUDINARY_NOT_CONFIGURED' || isStaticHostMissingApi) {
         statusCache = { configured: false, fetchedAt: Date.now() };
         return { ok: false, notConfigured: true, error: errMsg };
       }
@@ -94,11 +98,18 @@ export async function uploadPrivateFileToCloudinary(params: {
     statusCache = { configured: true, fetchedAt: Date.now() };
     return { ok: true, result: data };
   } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
     return {
       ok: false,
       notConfigured: false,
-      error: err instanceof Error ? err.message : 'Gagal menghubungi server Cloudinary.',
+      error: isAbort
+        ? 'Waktu unggah ke Cloudinary habis (lebih dari 30 detik). Silakan coba lagi.'
+        : err instanceof Error
+          ? err.message
+          : 'Gagal menghubungi server Cloudinary.',
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

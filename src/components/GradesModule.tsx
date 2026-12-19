@@ -14,6 +14,7 @@ import {
   FolderPlus,
   Info,
   Lock,
+  Maximize2,
   Paperclip,
   Plus,
   Save,
@@ -43,6 +44,7 @@ import {
   CompressedPhotoResult,
   PreparedDocumentResult,
   compressActivityPhoto,
+  decodeActivityDocumentChunks,
   formatBytesId,
   prepareActivityDocument,
 } from '../lib/fileCompression';
@@ -754,6 +756,87 @@ export const GradesModule: React.FC<Props> = ({
     }
   };
 
+  const handleOpenImagePreview = (
+    imageUrl: string,
+    title: string,
+    opts?: {
+      originalSize?: number;
+      storedSize?: number;
+      storageProvider?: 'cloudinary' | 'firestore';
+      subtitle?: string;
+    },
+  ) => {
+    if (!imageUrl) return;
+    setDocPreviewPayload({
+      kind: 'image',
+      fileName: title || 'Foto Dokumentasi',
+      mimeType: 'image/webp',
+      imageUrl,
+      originalSize: opts?.originalSize,
+      storedSize: opts?.storedSize,
+      storageProvider: opts?.storageProvider,
+      subtitle: opts?.subtitle,
+    });
+  };
+
+  const handleOpenDraftDocPreview = async (draft: PreparedDocumentResult) => {
+    setOpeningDocPreview(true);
+    setActDocFileError(null);
+    try {
+      const blob = await decodeActivityDocumentChunks(
+        draft.chunks,
+        draft.encoding,
+        draft.mimeType,
+      );
+      setDocPreviewPayload({
+        kind: 'document',
+        fileName: draft.fileName,
+        mimeType: draft.mimeType,
+        blob,
+        originalSize: draft.originalBytes,
+        storedSize: draft.storedBytes,
+        decompressedFromGzip: draft.encoding === 'gzip',
+        subtitle: 'Draf siap simpan',
+      });
+    } catch (err) {
+      setActDocFileError(
+        err instanceof Error ? err.message : 'Gagal membuka pratinjau file dokumen.',
+      );
+    } finally {
+      setOpeningDocPreview(false);
+    }
+  };
+
+  const handleOpenEditingExistingDocPreview = async () => {
+    if (!editingActivity) return;
+    setOpeningDocPreview(true);
+    setActDocFileError(null);
+    try {
+      const docData = await getActivityDocumentation(classId, subject.id, editingActivity.id);
+      if (!docData) {
+        throw new Error('Data dokumen tidak ditemukan.');
+      }
+      const { blob, fileName, decompressedFromGzip, storageProvider } =
+        await downloadActivityDocumentBlob(classId, subject.id, editingActivity.id, docData, 'inline');
+      setDocPreviewPayload({
+        kind: 'document',
+        fileName,
+        mimeType: docData.docFileMimeType || blob.type || 'application/octet-stream',
+        blob,
+        originalSize: docData.docFileOriginalSize,
+        storedSize: docData.docFileStoredSize,
+        decompressedFromGzip,
+        storageProvider,
+      });
+    } catch (err) {
+      setActDocFileError(
+        err instanceof Error ? err.message : 'Gagal membuka pratinjau file dokumen.',
+      );
+    } finally {
+      setOpeningDocPreview(false);
+    }
+  };
+
   const handleOpenAttachedDocPreview = async (
     act: LearningActivity,
     docData: ActivityDocumentation,
@@ -764,6 +847,7 @@ export const GradesModule: React.FC<Props> = ({
       const { blob, fileName, decompressedFromGzip, storageProvider } =
         await downloadActivityDocumentBlob(classId, subject.id, act.id, docData, 'inline');
       setDocPreviewPayload({
+        kind: 'document',
         fileName,
         mimeType: docData.docFileMimeType || blob.type || 'application/octet-stream',
         blob,
@@ -2315,11 +2399,46 @@ export const GradesModule: React.FC<Props> = ({
                   </div>
                 )}
                 {(actPhotoDataUrl || (actExistingPhotoUrl && !actPhotoRemoved)) && (
-                  <img
-                    src={actPhotoDataUrl || actExistingPhotoUrl}
-                    alt="Pratinjau dokumentasi aktivitas"
-                    className="mt-2 max-h-44 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
-                  />
+                  <div className="mt-2 relative inline-block group">
+                    <img
+                      src={actPhotoDataUrl || actExistingPhotoUrl}
+                      alt="Pratinjau dokumentasi aktivitas"
+                      onClick={() =>
+                        handleOpenImagePreview(
+                          actPhotoDataUrl || actExistingPhotoUrl,
+                          actPhotoResult?.fileName || `Foto · ${actTitle.trim() || 'Dokumentasi'}`,
+                          {
+                            originalSize: actPhotoResult?.originalBytes,
+                            storedSize: actPhotoResult?.compressedBytes,
+                            subtitle: actPhotoResult
+                              ? `${actPhotoResult.width}×${actPhotoResult.height}px`
+                              : 'Pratinjau foto',
+                          },
+                        )
+                      }
+                      className="max-h-44 rounded-xl border border-slate-200 dark:border-slate-700 object-contain cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenImagePreview(
+                          actPhotoDataUrl || actExistingPhotoUrl,
+                          actPhotoResult?.fileName || `Foto · ${actTitle.trim() || 'Dokumentasi'}`,
+                          {
+                            originalSize: actPhotoResult?.originalBytes,
+                            storedSize: actPhotoResult?.compressedBytes,
+                            subtitle: actPhotoResult
+                              ? `${actPhotoResult.width}×${actPhotoResult.height}px`
+                              : 'Pratinjau foto',
+                          },
+                        )
+                      }
+                      className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/60 text-[11px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      Buka Pratinjau Foto
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -2374,7 +2493,7 @@ export const GradesModule: React.FC<Props> = ({
                   </p>
                 )}
                 {actDocFileDraft ? (
-                  <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-1 text-xs">
+                  <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 truncate">
                         <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
@@ -2384,23 +2503,45 @@ export const GradesModule: React.FC<Props> = ({
                         {formatBytesId(actDocFileDraft.originalBytes)} → {formatBytesId(actDocFileDraft.storedBytes)}
                       </span>
                     </div>
-                    <p className="text-[11px] text-indigo-800 dark:text-indigo-300">
-                      {actDocFileDraft.method}
-                      {actDocFileDraft.savedBytes > 0
-                        ? ` · Hemat ${formatBytesId(actDocFileDraft.savedBytes)} (${actDocFileDraft.savedPercent}%) · Dekompresi otomatis saat dibuka`
-                        : ' · Disimpan privat & aman melalui aplikasi'}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-indigo-800 dark:text-indigo-300">
+                        {actDocFileDraft.method}
+                        {actDocFileDraft.savedBytes > 0
+                          ? ` · Hemat ${formatBytesId(actDocFileDraft.savedBytes)} (${actDocFileDraft.savedPercent}%)`
+                          : ' · Siap disimpan privat'}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={openingDocPreview}
+                        onClick={() => void handleOpenDraftDocPreview(actDocFileDraft)}
+                        className="min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {openingDocPreview ? 'Membuka...' : 'Pratinjau Dokumen'}
+                      </button>
+                    </div>
                   </div>
                 ) : actExistingDocMeta && !actDocFileRemoved ? (
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200 truncate">
                       <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                       <span className="truncate">{actExistingDocMeta.fileName}</span>
                     </span>
-                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-                      {actExistingDocMeta.storageProvider === 'cloudinary' ? 'Privat · ' : ''}
-                      {formatBytesId(actExistingDocMeta.storedSize || actExistingDocMeta.originalSize)}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {actExistingDocMeta.storageProvider === 'cloudinary' ? 'Privat · ' : ''}
+                        {formatBytesId(actExistingDocMeta.storedSize || actExistingDocMeta.originalSize)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={openingDocPreview}
+                        onClick={() => void handleOpenEditingExistingDocPreview()}
+                        className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" />
+                        {openingDocPreview ? 'Membuka...' : 'Pratinjau'}
+                      </button>
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -2543,11 +2684,34 @@ export const GradesModule: React.FC<Props> = ({
                 <div className="space-y-4">
                   {docPhotoUrl && (
                     <div className="space-y-1.5">
-                      <img
-                        src={docPhotoUrl}
-                        alt={`Dokumentasi ${docModalActivity.title}`}
-                        className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                      />
+                      <div className="relative group">
+                        <img
+                          src={docPhotoUrl}
+                          alt={`Dokumentasi ${docModalActivity.title}`}
+                          onClick={() =>
+                            handleOpenImagePreview(docPhotoUrl, `Foto · ${docModalActivity.title}`, {
+                              originalSize: docDetails?.docPhotoOriginalSize,
+                              storedSize: docDetails?.docPhotoCompressedSize,
+                              storageProvider: docDetails?.docPhotoStorageProvider,
+                            })
+                          }
+                          className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 cursor-zoom-in"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenImagePreview(docPhotoUrl, `Foto · ${docModalActivity.title}`, {
+                              originalSize: docDetails?.docPhotoOriginalSize,
+                              storedSize: docDetails?.docPhotoCompressedSize,
+                              storageProvider: docDetails?.docPhotoStorageProvider,
+                            })
+                          }
+                          className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-semibold shadow-sm backdrop-blur-xs cursor-pointer"
+                        >
+                          <Maximize2 className="w-3.5 h-3.5" />
+                          Perbesar Foto
+                        </button>
+                      </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                         {docDetails?.docPhotoStorageProvider === 'cloudinary' ? (
                           <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
@@ -2571,10 +2735,15 @@ export const GradesModule: React.FC<Props> = ({
                   {hasAttachedDocument(docDetails) && docDetails && (
                     <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2.5">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                        <button
+                          type="button"
+                          disabled={openingDocPreview || downloadingDoc}
+                          onClick={() => void handleOpenAttachedDocPreview(docModalActivity, docDetails)}
+                          className="text-left text-xs font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1.5 max-w-full cursor-pointer"
+                        >
                           <Paperclip className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                          <span className="truncate">{docDetails.docFileName}</span>
-                        </p>
+                          <span className="truncate underline-offset-2 hover:underline">{docDetails.docFileName}</span>
+                        </button>
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                           <span className="font-mono">
                             Tersimpan: {formatBytesId(docDetails.docFileStoredSize || docDetails.docFileOriginalSize || 0)}
@@ -2600,19 +2769,19 @@ export const GradesModule: React.FC<Props> = ({
                           type="button"
                           disabled={openingDocPreview || downloadingDoc}
                           onClick={() => void handleOpenAttachedDocPreview(docModalActivity, docDetails)}
-                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
+                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          {openingDocPreview ? 'Membuka...' : 'Buka / Lihat'}
+                          {openingDocPreview ? 'Membuka Pratinjau...' : 'Buka Pratinjau'}
                         </button>
                         <button
                           type="button"
                           disabled={downloadingDoc || openingDocPreview}
                           onClick={() => void handleDownloadAttachedDoc(docModalActivity, docDetails)}
-                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          {downloadingDoc ? 'Mengunduh...' : 'Unduh Dokumen'}
+                          {downloadingDoc ? 'Mengunduh...' : 'Unduh'}
                         </button>
                       </div>
                     </div>
@@ -2740,11 +2909,42 @@ export const GradesModule: React.FC<Props> = ({
                   <div className="space-y-3">
                     {detailPhotoUrl && (
                       <div className="space-y-1">
-                        <img
-                          src={detailPhotoUrl}
-                          alt={`Dokumentasi ${detailModalActivity.title}`}
-                          className="w-full max-h-64 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                        />
+                        <div className="relative group">
+                          <img
+                            src={detailPhotoUrl}
+                            alt={`Dokumentasi ${detailModalActivity.title}`}
+                            onClick={() =>
+                              handleOpenImagePreview(
+                                detailPhotoUrl,
+                                `Foto · ${detailModalActivity.title}`,
+                                {
+                                  originalSize: detailDoc?.docPhotoOriginalSize,
+                                  storedSize: detailDoc?.docPhotoCompressedSize,
+                                  storageProvider: detailDoc?.docPhotoStorageProvider,
+                                },
+                              )
+                            }
+                            className="w-full max-h-64 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 cursor-zoom-in"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenImagePreview(
+                                detailPhotoUrl,
+                                `Foto · ${detailModalActivity.title}`,
+                                {
+                                  originalSize: detailDoc?.docPhotoOriginalSize,
+                                  storedSize: detailDoc?.docPhotoCompressedSize,
+                                  storageProvider: detailDoc?.docPhotoStorageProvider,
+                                },
+                              )
+                            }
+                            className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-semibold shadow-sm backdrop-blur-xs cursor-pointer"
+                          >
+                            <Maximize2 className="w-3 h-3" />
+                            Perbesar Foto
+                          </button>
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                           {detailDoc?.docPhotoStorageProvider === 'cloudinary' ? (
                             <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
@@ -2768,10 +2968,15 @@ export const GradesModule: React.FC<Props> = ({
                     {hasAttachedDocument(detailDoc) && detailDoc && (
                       <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2">
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                          <button
+                            type="button"
+                            disabled={openingDocPreview || downloadingDoc}
+                            onClick={() => void handleOpenAttachedDocPreview(detailModalActivity, detailDoc)}
+                            className="text-left text-xs font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1.5 max-w-full cursor-pointer"
+                          >
                             <Paperclip className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                            <span className="truncate">{detailDoc.docFileName}</span>
-                          </p>
+                            <span className="truncate underline-offset-2 hover:underline">{detailDoc.docFileName}</span>
+                          </button>
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                             <span className="font-mono">
                               {formatBytesId(detailDoc.docFileStoredSize || detailDoc.docFileOriginalSize || 0)}
@@ -2797,16 +3002,16 @@ export const GradesModule: React.FC<Props> = ({
                             type="button"
                             disabled={openingDocPreview || downloadingDoc}
                             onClick={() => void handleOpenAttachedDocPreview(detailModalActivity, detailDoc)}
-                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
+                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            {openingDocPreview ? 'Membuka...' : 'Buka / Lihat'}
+                            {openingDocPreview ? 'Membuka Pratinjau...' : 'Buka Pratinjau'}
                           </button>
                           <button
                             type="button"
                             disabled={downloadingDoc || openingDocPreview}
                             onClick={() => void handleDownloadAttachedDoc(detailModalActivity, detailDoc)}
-                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             {downloadingDoc ? 'Mengunduh...' : 'Unduh'}

@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Layers,
   Lock,
+  Maximize2,
   Moon,
   Paperclip,
   RefreshCw,
@@ -1227,14 +1228,43 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                   <div className="h-44 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
                 ) : sharedPhotoUrl ? (
                   <div className="space-y-1.5">
-                    <img
-                      src={sharedPhotoUrl}
-                      alt={`Dokumentasi ${selectedDocActivity.title}`}
-                      className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                    />
+                    <div className="relative group">
+                      <img
+                        src={sharedPhotoUrl}
+                        alt={`Dokumentasi ${selectedDocActivity.title}`}
+                        onClick={() =>
+                          setDocPreview({
+                            kind: 'image',
+                            fileName: `Foto · ${selectedDocActivity.title}`,
+                            mimeType: meta?.photoMimeType || 'image/webp',
+                            imageUrl: sharedPhotoUrl,
+                            storageProvider: 'cloudinary',
+                            subtitle: 'Dibagikan oleh guru pengampu',
+                          })
+                        }
+                        className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 cursor-zoom-in"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDocPreview({
+                            kind: 'image',
+                            fileName: `Foto · ${selectedDocActivity.title}`,
+                            mimeType: meta?.photoMimeType || 'image/webp',
+                            imageUrl: sharedPhotoUrl,
+                            storageProvider: 'cloudinary',
+                            subtitle: 'Dibagikan oleh guru pengampu',
+                          })
+                        }
+                        className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white text-[11px] font-semibold shadow-sm backdrop-blur-xs cursor-pointer"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        Perbesar Foto
+                      </button>
+                    </div>
                     <p className="text-[11px] text-teal-700 dark:text-teal-400 font-semibold flex items-center gap-1">
                       <Lock className="w-3 h-3" />
-                      Foto dokumentasi privat · Dibagikan oleh guru pengampu
+                      Foto dokumentasi privat · Klik foto untuk pratinjau penuh
                     </p>
                   </div>
                 ) : (meta?.hasPhoto || selectedDocActivity.hasPhoto) && !meta?.photoCloudinaryPublicId ? (
@@ -1246,10 +1276,15 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                 {meta?.docFileCloudinaryPublicId && meta.docFileName ? (
                   <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2.5">
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                      <button
+                        type="button"
+                        disabled={openingSharedDoc || downloadingSharedDoc}
+                        onClick={() => void handleSharedDocAction(selectedDocActivity, 'preview')}
+                        className="text-left text-xs font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1.5 max-w-full cursor-pointer"
+                      >
                         <Paperclip className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        <span className="truncate">{meta.docFileName}</span>
-                      </p>
+                        <span className="truncate underline-offset-2 hover:underline">{meta.docFileName}</span>
+                      </button>
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="font-mono">
                           Ukuran: {formatBytesId(meta.docFileOriginalSize || meta.docFileStoredSize || 0)}
@@ -1270,19 +1305,19 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                         type="button"
                         disabled={openingSharedDoc || downloadingSharedDoc}
                         onClick={() => void handleSharedDocAction(selectedDocActivity, 'preview')}
-                        className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
+                        className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        {openingSharedDoc ? 'Membuka...' : 'Buka / Lihat'}
+                        {openingSharedDoc ? 'Membuka Pratinjau...' : 'Buka Pratinjau'}
                       </button>
                       <button
                         type="button"
                         disabled={downloadingSharedDoc || openingSharedDoc}
                         onClick={() => void handleSharedDocAction(selectedDocActivity, 'download')}
-                        className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                        className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        {downloadingSharedDoc ? 'Mengunduh...' : 'Unduh Dokumen'}
+                        {downloadingSharedDoc ? 'Mengunduh...' : 'Unduh'}
                       </button>
                     </div>
                   </div>

@@ -312,7 +312,7 @@ export async function compressActivityPhoto(file: File): Promise<CompressedPhoto
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
-  const chunkSize = 0x8000;
+  const chunkSize = 0x2000;
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const sub = bytes.subarray(i, i + chunkSize);
@@ -332,17 +332,38 @@ function base64ToUint8(base64: string): Uint8Array {
 
 async function tryGzipCompress(rawBytes: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const cs = new CompressionStream('gzip');
-    const writer = cs.writable.getWriter();
     const copy = new Uint8Array(rawBytes.byteLength);
     copy.set(rawBytes);
-    await writer.write(copy);
-    await writer.close();
-    const buf = await new Response(cs.readable).arrayBuffer();
-    return new Uint8Array(buf);
+
+    const compressPromise = (async (): Promise<Uint8Array> => {
+      const cs = new CompressionStream('gzip');
+      if (typeof Blob !== 'undefined' && typeof Blob.prototype.stream === 'function') {
+        const compressedStream = new Blob([copy]).stream().pipeThrough(cs);
+        const buf = await new Response(compressedStream).arrayBuffer();
+        return new Uint8Array(buf);
+      }
+      // Drain readable concurrently with writable to prevent TransformStream backpressure deadlock
+      const readPromise = new Response(cs.readable).arrayBuffer();
+      const writer = cs.writable.getWriter();
+      const writePromise = (async () => {
+        await writer.write(copy);
+        await writer.close();
+      })();
+      const [, buf] = await Promise.all([writePromise, readPromise]);
+      return new Uint8Array(buf);
+    })();
+
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 6000);
+    });
+
+    return await Promise.race([compressPromise, timeoutPromise]);
   } catch {
     return null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
 }
 
@@ -350,13 +371,22 @@ async function tryGzipDecompress(gzipBytes: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Browser ini tidak mendukung dekompresi GZIP untuk membuka dokumen.');
   }
-  const ds = new DecompressionStream('gzip');
-  const writer = ds.writable.getWriter();
   const copy = new Uint8Array(gzipBytes.byteLength);
   copy.set(gzipBytes);
-  await writer.write(copy);
-  await writer.close();
-  const buf = await new Response(ds.readable).arrayBuffer();
+  const ds = new DecompressionStream('gzip');
+  if (typeof Blob !== 'undefined' && typeof Blob.prototype.stream === 'function') {
+    const decompressedStream = new Blob([copy]).stream().pipeThrough(ds);
+    const buf = await new Response(decompressedStream).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+  // Drain readable concurrently with writable to prevent TransformStream backpressure deadlock
+  const readPromise = new Response(ds.readable).arrayBuffer();
+  const writer = ds.writable.getWriter();
+  const writePromise = (async () => {
+    await writer.write(copy);
+    await writer.close();
+  })();
+  const [, buf] = await Promise.all([writePromise, readPromise]);
   return new Uint8Array(buf);
 }
 
