@@ -1040,6 +1040,69 @@ async function authenticateBearerUser(
 
 // ==================== EXPRESS APP SETUP ====================
 
+const CNAME_HOSTNAME_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+function normalizeAllowedOrigin(raw: string): string | null {
+  let trimmed = raw
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!trimmed || trimmed === '*' || trimmed.includes('*')) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && CNAME_HOSTNAME_RE.test(trimmed)) {
+    trimmed = `https://${trimmed}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalHttp =
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+    if (!isHttps && !isLocalHttp) return null;
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function buildAllowedCorsOrigins(): Set<string> {
+  const allowed = new Set<string>();
+
+  // 1. Explicit comma-separated ALLOWED_ORIGINS env var (e.g. GitHub Pages & custom domains)
+  const rawList = (process.env.ALLOWED_ORIGINS || '').split(',');
+  for (const item of rawList) {
+    const normalized = normalizeAllowedOrigin(item);
+    if (normalized) allowed.add(normalized);
+  }
+
+  // 2. Automatically allow custom domain configured in repository CNAME (e.g. https://guru.tahupost.net)
+  for (const cnamePath of [path.join(__dirname, 'CNAME'), path.join(__dirname, 'dist', 'CNAME')]) {
+    try {
+      if (fs.existsSync(cnamePath)) {
+        const cnameHost = fs.readFileSync(cnamePath, 'utf8').trim();
+        if (CNAME_HOSTNAME_RE.test(cnameHost)) {
+          allowed.add(`https://${cnameHost.toLowerCase()}`);
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // 3. Allow own deployment URLs if configured
+  for (const envUrl of [process.env.APP_URL, process.env.RENDER_EXTERNAL_URL]) {
+    if (envUrl) {
+      const normalized = normalizeAllowedOrigin(envUrl);
+      if (normalized) allowed.add(normalized);
+    }
+  }
+
+  return allowed;
+}
+
+const ALLOWED_CORS_ORIGINS = buildAllowedCorsOrigins();
+
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
@@ -1048,6 +1111,57 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Strict origin-allowlist CORS middleware for cross-origin frontend (e.g. GitHub Pages -> Render API)
+  // Never emits wildcard "*" on authenticated endpoints.
+  app.use('/api', (req, res, next) => {
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const isSameOrigin =
+      Boolean(originHeader) &&
+      (() => {
+        try {
+          const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+          if (!host) return false;
+          const parsed = new URL(originHeader);
+          return parsed.host.toLowerCase() === host.toLowerCase();
+        } catch {
+          return false;
+        }
+      })();
+
+    const isAllowed =
+      Boolean(originHeader) &&
+      (isSameOrigin || ALLOWED_CORS_ORIGINS.has(originHeader.toLowerCase()));
+
+    if (originHeader) {
+      res.setHeader('Vary', 'Origin');
+    }
+
+    if (isAllowed) {
+      res.setHeader('Access-Control-Allow-Origin', originHeader);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept');
+      res.setHeader(
+        'Access-Control-Expose-Headers',
+        'X-Decompressed-From-Gzip, Content-Disposition, Content-Type',
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+
+    if (req.method === 'OPTIONS') {
+      if (!originHeader || isAllowed) {
+        res.status(204).end();
+      } else {
+        res.status(403).json({
+          error:
+            'Origin frontend belum terdaftar di ALLOWED_ORIGINS server. Tambahkan domain GitHub Anda pada Environment Variables Render.',
+        });
+      }
+      return;
+    }
+
     next();
   });
 

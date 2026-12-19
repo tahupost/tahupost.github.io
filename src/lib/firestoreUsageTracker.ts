@@ -1,4 +1,5 @@
 import type { User } from 'firebase/auth';
+import { buildApiUrl } from './apiBase';
 
 /**
  * Cumulative Firestore request & file compression efficiency tracker.
@@ -390,7 +391,7 @@ export async function flushPendingTelemetryNow(keepalive = false): Promise<boole
 
   isFlushing = true;
   try {
-    const res = await fetch('/api/telemetry/usage', {
+    const res = await fetch(buildApiUrl('/api/telemetry/usage'), {
       method: 'POST',
       keepalive,
       headers: {

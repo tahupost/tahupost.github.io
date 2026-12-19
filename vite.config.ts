@@ -30,6 +30,7 @@ export default defineConfig(({mode}) => {
       'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_MESSAGING_SENDER_ID', 'messagingSenderId')),
       'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_APP_ID', 'appId')),
       'import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID': JSON.stringify(pickFirebase('VITE_FIREBASE_FIRESTORE_DATABASE_ID', 'firestoreDatabaseId')),
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(env.VITE_API_BASE_URL || process.env.VITE_API_BASE_URL || ''),
     },
     plugins: [
       react(),

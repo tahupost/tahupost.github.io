@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    environment: github-pages
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,6 +27,15 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --legacy-peer-deps
+      - name: Verify API backend configuration
+        env:
+          HAS_API_BASE_URL: ${{ (secrets.VITE_API_BASE_URL || vars.VITE_API_BASE_URL) != '' }}
+        run: |
+          if [ "$HAS_API_BASE_URL" = "true" ]; then
+            echo "VITE_API_BASE_URL is configured for the GitHub Pages static bundle."
+          else
+            echo "::warning::VITE_API_BASE_URL is empty! Set VITE_API_BASE_URL in GitHub Repository Variables/Secrets (or github-pages environment) to your https://<service>.onrender.com URL."
+          fi
       - name: Build static bundle
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY }}
@@ -35,6 +45,7 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID || vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_FIRESTORE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID || vars.VITE_FIREBASE_FIRESTORE_DATABASE_ID }}
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL || vars.VITE_API_BASE_URL }}
         run: npm run build
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

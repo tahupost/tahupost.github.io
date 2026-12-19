@@ -1,4 +1,9 @@
 import { auth } from './firebase';
+import {
+  buildApiUrl,
+  getEffectiveApiOrigin,
+  isUsingExternalApiServer,
+} from './apiBase';
 
 export interface CloudinaryUploadResult {
   storageProvider: 'cloudinary';
@@ -31,7 +36,7 @@ export async function checkCloudinaryConfigured(force = false): Promise<boolean>
   }
   try {
     const token = await getBearerToken();
-    const res = await fetch('/api/cloudinary/status', {
+    const res = await fetch(buildApiUrl('/api/cloudinary/status'), {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
@@ -59,10 +64,10 @@ export async function uploadPrivateFileToCloudinary(params: {
   originalBytes: number;
 }): Promise<CloudinaryUploadAttempt> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = setTimeout(() => controller.abort(), 45_000);
   try {
     const token = await getBearerToken();
-    const res = await fetch('/api/cloudinary/upload', {
+    const res = await fetch(buildApiUrl('/api/cloudinary/upload'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -103,7 +108,7 @@ export async function uploadPrivateFileToCloudinary(params: {
       ok: false,
       notConfigured: false,
       error: isAbort
-        ? 'Waktu unggah ke Cloudinary habis (lebih dari 30 detik). Silakan coba lagi.'
+        ? 'Waktu unggah ke Cloudinary habis (lebih dari 45 detik). Silakan coba lagi.'
         : err instanceof Error
           ? err.message
           : 'Gagal menghubungi server Cloudinary.',
@@ -123,7 +128,7 @@ export async function deletePrivateFileFromCloudinary(params: {
   if (!params.publicId) return;
   try {
     const token = await getBearerToken();
-    await fetch('/api/cloudinary/delete', {
+    await fetch(buildApiUrl('/api/cloudinary/delete'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -152,13 +157,34 @@ export async function fetchPrivateActivityAssetBlob(params: {
     kind: params.kind,
     disposition: params.disposition || 'attachment',
   });
-  const res = await fetch(`/api/cloudinary/asset?${qs.toString()}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const targetUrl = buildApiUrl(`/api/cloudinary/asset?${qs.toString()}`);
+  const targetOrigin = getEffectiveApiOrigin();
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch {
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    throw new Error(
+      `Tidak dapat terhubung ke server backend (${targetOrigin || currentOrigin}). Pastikan layanan Render aktif dan domain ${currentOrigin} diizinkan pada ALLOWED_ORIGINS Render.`,
+    );
+  }
   if (!res.ok) {
     const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+    if ((res.status === 404 || res.status === 405) && !errJson) {
+      if (!isUsingExternalApiServer()) {
+        const currentOrigin = typeof window !== 'undefined' ? window.location.origin : targetOrigin;
+        throw new Error(
+          `Permintaan file masih mengarah ke domain statis (${currentOrigin}) sehingga mendapat HTTP ${res.status}. Pastikan VITE_API_BASE_URL di GitHub Actions berisi URL Render (https://...onrender.com) lalu jalankan ulang deploy GitHub Pages.`,
+        );
+      }
+      throw new Error(
+        `Server backend (${targetOrigin}) mengembalikan HTTP ${res.status} tanpa respons API. Periksa kembali apakah VITE_API_BASE_URL sudah persis sama dengan URL Web Service Render Anda.`,
+      );
+    }
     throw new Error(
       errJson?.error || `Gagal mengambil file privat dari Cloudinary (HTTP ${res.status}).`,
     );
@@ -181,9 +207,30 @@ export async function fetchSharedActivityAssetBlob(params: {
     kind: params.kind,
     disposition: params.disposition || 'attachment',
   });
-  const res = await fetch(`/api/cloudinary/shared-asset?${qs.toString()}`);
+  const targetUrl = buildApiUrl(`/api/cloudinary/shared-asset?${qs.toString()}`);
+  const targetOrigin = getEffectiveApiOrigin();
+  let res: Response;
+  try {
+    res = await fetch(targetUrl);
+  } catch {
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    throw new Error(
+      `Tidak dapat terhubung ke server backend (${targetOrigin || currentOrigin}). Pastikan layanan Render aktif dan domain ${currentOrigin} diizinkan pada ALLOWED_ORIGINS Render.`,
+    );
+  }
   if (!res.ok) {
     const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+    if ((res.status === 404 || res.status === 405) && !errJson) {
+      if (!isUsingExternalApiServer()) {
+        const currentOrigin = typeof window !== 'undefined' ? window.location.origin : targetOrigin;
+        throw new Error(
+          `Permintaan lampiran masih mengarah ke domain statis (${currentOrigin}) sehingga mendapat HTTP ${res.status}. Pastikan VITE_API_BASE_URL di GitHub Actions berisi URL Render (https://...onrender.com) lalu deploy ulang GitHub Pages.`,
+        );
+      }
+      throw new Error(
+        `Server backend (${targetOrigin}) mengembalikan HTTP ${res.status} tanpa respons API. Periksa kembali URL VITE_API_BASE_URL.`,
+      );
+    }
     throw new Error(errJson?.error || `Gagal memuat lampiran aktivitas (HTTP ${res.status}).`);
   }
   const contentType = res.headers.get('content-type') || 'application/octet-stream';

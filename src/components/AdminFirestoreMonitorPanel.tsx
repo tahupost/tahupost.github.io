@@ -33,6 +33,7 @@ import {
   resetLocalCumulativeTelemetry,
   subscribeInternalUsage,
 } from '../lib/firestoreUsageTracker';
+import { buildApiUrl } from '../lib/apiBase';
 import { getCacheStats } from '../lib/firestoreCache';
 import { formatBytesId } from '../lib/fileCompression';
 
@@ -195,7 +196,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
           await flushPendingTelemetryNow(false);
         }
         const idToken = await firebaseUser.getIdToken();
-        const res = await fetch('/api/admin/usage-metrics', {
+        const res = await fetch(buildApiUrl('/api/admin/usage-metrics'), {
           headers: {
             Authorization: `Bearer ${idToken}`,
             Accept: 'application/json',
@@ -239,7 +240,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
     setApiError('');
     try {
       const idToken = await firebaseUser.getIdToken();
-      const res = await fetch('/api/admin/usage-metrics/reset', {
+      const res = await fetch(buildApiUrl('/api/admin/usage-metrics/reset'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

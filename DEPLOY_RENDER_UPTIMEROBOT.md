@@ -70,3 +70,23 @@ Gunakan endpoint ringan `/api/health` yang tidak memakan kuota Firestore maupun 
 2. Login sebagai Administrator di aplikasi, lalu buka menu **Monitor Database & Efisiensi Storage**.
 3. Pada kartu **Patokan Kuota Object Storage Cloudinary**, pastikan badge status menampilkan **Cloudinary Privat Aktif**.
 4. Coba unggah 1 foto atau dokumen pada aktivitas pembelajaran, lalu cek di Console Cloudinary → **Media Library** (folder `siakad-docs`) dan pastikan file muncul secara privat serta pratinjau langsung di aplikasi berjalan lancar.
+
+---
+
+## Bagian 4: Menghubungkan Domain GitHub Pages ke Server Render
+
+Jika pengguna mengakses SIAKAD melalui domain GitHub Pages (misalnya `https://guru.tahupost.net` atau `https://<username>.github.io`) dan Render digunakan khusus sebagai sisi server API/Cloudinary:
+
+1. **Di GitHub Repository** (agar frontend GitHub Pages mengarahkan seluruh `/api/*` ke server Render):
+   - Buka **Settings** → **Secrets and variables** → **Actions** → tab **Variables** (atau **Secrets**).
+   - Tambahkan variabel baru:
+     - **Name:** `VITE_API_BASE_URL`
+     - **Value:** `https://<nama-service-anda>.onrender.com` *(tanpa garis miring `/` di akhir)*
+   - Jalankan ulang workflow **Deploy to GitHub Pages** (push commit atau klik **Run workflow** di tab **Actions**).
+2. **Di Render Dashboard** (izin akses lintas-domain / CORS):
+   - Domain kustom pada file `CNAME` (`https://guru.tahupost.net`) **sudah otomatis diizinkan** oleh server.
+   - Jika Anda juga mengakses lewat URL bawaan `https://<username>.github.io`, tambahkan Environment Variable di Render:
+     - **Key:** `ALLOWED_ORIGINS`
+     - **Value:** `https://guru.tahupost.net,https://<username>.github.io`
+   - Klik **Save Changes** agar Render memuat ulang konfigurasi.
+
