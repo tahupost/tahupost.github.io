@@ -18,7 +18,7 @@
 
   body {
     font-family: var(--font-body);
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -61,7 +61,6 @@
 
 /* Lock background scroll & prevent scroll-chaining whenever any popup/modal/drawer/dropdown is open */
 html:has([data-popup-overlay="true"]),
-body:has([data-popup-overlay="true"]),
 [data-fullscreen-scroller="true"]:has([data-popup-overlay="true"]),
 body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
   overflow: hidden !important;

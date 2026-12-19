@@ -540,7 +540,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       {/* Top Bar */}
       <header
         data-app-header="true"
-        className="sticky top-0 z-30 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800"
+        className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -585,6 +585,10 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
           </div>
         </div>
       </header>
+      <div
+        aria-hidden="true"
+        className="h-[calc(4rem+env(safe-area-inset-top,0px)+1px)] shrink-0"
+      />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
         {/* Subject Identity Header Card */}
