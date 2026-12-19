@@ -2108,6 +2108,242 @@ export async function downloadActivityDocumentBlob(
   };
 }
 
+/**
+ * Deletes only the attached photo and/or document file of a learning activity
+ * (cleaning up Cloudinary objects, Firestore fileChunks, and activityDocs fields)
+ * while preserving the learning activity itself, its notes, and all student grades.
+ */
+export async function removeActivityAttachment(
+  classId: string,
+  subjectId: string,
+  activity: LearningActivity,
+  target: 'photo' | 'document' | 'both',
+): Promise<{
+  updatedDoc: ActivityDocumentation | null;
+  hasPhoto: boolean;
+  hasDocFile: boolean;
+}> {
+  const uid = requireUid();
+  const id = activity.id;
+  const actPath = `classes/${classId}/subjects/${subjectId}/activities/${id}`;
+  const actRef = doc(db, 'classes', classId, 'subjects', subjectId, 'activities', id);
+  const docRef = doc(db, 'classes', classId, 'subjects', subjectId, 'activityDocs', id);
+  const docCacheKey = `activityDoc:${classId}:${subjectId}:${id}`;
+  const chunkCacheKey = `activityDocChunks:${classId}:${subjectId}:${id}`;
+
+  try {
+    const cachedDoc = getCachedValue<ActivityDocumentation | null>(docCacheKey);
+    let existingDoc: ActivityDocumentation | null = null;
+    if (cachedDoc.hit) {
+      existingDoc = cachedDoc.value;
+    } else {
+      trackFirestoreRead('Penilaian', 'getActivityDocForAttachmentDelete', 1, docRef.path);
+      const snap = await getDoc(docRef);
+      existingDoc = snap.exists() ? (snap.data() as ActivityDocumentation) : null;
+    }
+
+    const removePhoto = target === 'photo' || target === 'both';
+    const removeDoc = target === 'document' || target === 'both';
+
+    const oldCloudinaryPhotoId = existingDoc?.docPhotoCloudinaryPublicId || '';
+    const oldCloudinaryPhotoBytes = existingDoc?.docPhotoCompressedSize || 0;
+    const oldCloudinaryDocId = existingDoc?.docFileCloudinaryPublicId || '';
+    const oldCloudinaryDocBytes = existingDoc?.docFileStoredSize || 0;
+    const oldDocFileName = existingDoc?.docFileName || '';
+    const prevChunkCount = Math.max(0, Number(existingDoc?.docFileChunkCount) || 0);
+
+    const nextDocText = existingDoc?.docText || activity.docText || '';
+
+    const nextPhotoDataUrl = removePhoto ? '' : (existingDoc?.docPhotoDataUrl || '');
+    const nextPhotoOriginalSize = removePhoto ? 0 : (existingDoc?.docPhotoOriginalSize || 0);
+    const nextPhotoCompressedSize = removePhoto ? 0 : (existingDoc?.docPhotoCompressedSize || 0);
+    const nextPhotoProvider: StorageProviderKind = removePhoto
+      ? 'firestore'
+      : existingDoc?.docPhotoStorageProvider === 'cloudinary'
+        ? 'cloudinary'
+        : 'firestore';
+    const nextPhotoPublicId = removePhoto ? '' : oldCloudinaryPhotoId;
+    const nextPhotoVersion = removePhoto ? 0 : (existingDoc?.docPhotoCloudinaryVersion || 0);
+    const nextPhotoFormat = removePhoto ? '' : (existingDoc?.docPhotoCloudinaryFormat || '');
+    const nextPhotoMimeType = removePhoto ? '' : (existingDoc?.docPhotoMimeType || '');
+
+    const nextFileName = removeDoc ? '' : oldDocFileName;
+    const nextFileMimeType = removeDoc ? '' : (existingDoc?.docFileMimeType || '');
+    const nextFileOriginalSize = removeDoc ? 0 : (existingDoc?.docFileOriginalSize || 0);
+    const nextFileStoredSize = removeDoc ? 0 : (existingDoc?.docFileStoredSize || 0);
+    const nextFileEncoding: 'none' | 'gzip' = removeDoc
+      ? 'none'
+      : existingDoc?.docFileEncoding === 'gzip'
+        ? 'gzip'
+        : 'none';
+    const nextFileChunkCount = removeDoc ? 0 : prevChunkCount;
+    const nextFileProvider: StorageProviderKind = removeDoc
+      ? 'firestore'
+      : existingDoc?.docFileStorageProvider === 'cloudinary'
+        ? 'cloudinary'
+        : 'firestore';
+    const nextFilePublicId = removeDoc ? '' : oldCloudinaryDocId;
+    const nextFileVersion = removeDoc ? 0 : (existingDoc?.docFileCloudinaryVersion || 0);
+    const nextFileFormat = removeDoc ? '' : (existingDoc?.docFileCloudinaryFormat || '');
+
+    const nextHasPhoto = removePhoto
+      ? false
+      : Boolean(nextPhotoDataUrl || nextPhotoPublicId || activity.hasPhoto);
+    const nextHasDocFile = removeDoc
+      ? false
+      : Boolean(
+          nextFileName && (nextFileChunkCount > 0 || Boolean(nextFilePublicId)),
+        ) || Boolean(activity.hasDocFile && !removeDoc);
+
+    // 1. Update only attachment flags on the learning activity (activity & grades remain intact)
+    await updateDoc(actRef, {
+      hasPhoto: nextHasPhoto,
+      hasDocFile: nextHasDocFile,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Penilaian', 'removeActivityAttachmentFlags', 1, actPath);
+
+    patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? { ...item, hasPhoto: nextHasPhoto, hasDocFile: nextHasDocFile }
+          : item,
+      ),
+    );
+
+    // 2. Clean up legacy Firestore document chunks if document was removed
+    if (removeDoc && prevChunkCount > 0) {
+      const batch = writeBatch(db);
+      for (let idx = 0; idx < prevChunkCount; idx += 1) {
+        const chunkRef = doc(
+          db,
+          'classes',
+          classId,
+          'subjects',
+          subjectId,
+          'activityDocs',
+          id,
+          'fileChunks',
+          `chunk_${idx}`,
+        );
+        batch.delete(chunkRef);
+      }
+      await batch.commit();
+      trackFirestoreDelete(
+        'Penilaian',
+        'deleteActivityDocChunks',
+        prevChunkCount,
+        `${docRef.path}/fileChunks`,
+      );
+      invalidateCacheKey(chunkCacheKey);
+    }
+
+    // 3. Update or remove activityDocs record cleanly
+    const docBodyFields = {
+      docText: nextDocText.trim().slice(0, FIELD_LIMITS.docTextFullMax),
+      docPhotoDataUrl: nextPhotoDataUrl,
+      docPhotoOriginalSize: nextPhotoOriginalSize,
+      docPhotoCompressedSize: nextPhotoCompressedSize,
+      docPhotoStorageProvider: nextPhotoProvider,
+      docPhotoCloudinaryPublicId: nextPhotoPublicId,
+      docPhotoCloudinaryVersion: nextPhotoVersion,
+      docPhotoCloudinaryFormat: nextPhotoFormat,
+      docPhotoMimeType: nextPhotoMimeType,
+      docFileName: nextFileName,
+      docFileMimeType: nextFileMimeType,
+      docFileOriginalSize: nextFileOriginalSize,
+      docFileStoredSize: nextFileStoredSize,
+      docFileEncoding: nextFileEncoding,
+      docFileChunkCount: nextFileChunkCount,
+      docFileStorageProvider: nextFileProvider,
+      docFileCloudinaryPublicId: nextFilePublicId,
+      docFileCloudinaryVersion: nextFileVersion,
+      docFileCloudinaryFormat: nextFileFormat,
+      updatedBy: uid,
+    };
+
+    const hasAnyDocPayload =
+      docBodyFields.docText.length > 0 ||
+      docBodyFields.docPhotoDataUrl.length > 0 ||
+      docBodyFields.docPhotoCloudinaryPublicId.length > 0 ||
+      docBodyFields.docFileChunkCount > 0 ||
+      docBodyFields.docFileCloudinaryPublicId.length > 0;
+
+    let updatedDoc: ActivityDocumentation | null = null;
+    if (existingDoc) {
+      if (hasAnyDocPayload) {
+        await updateDoc(docRef, {
+          ...docBodyFields,
+          updatedAt: serverTimestamp(),
+        });
+        trackFirestoreWrite('Penilaian', 'clearActivityDocAttachment', 1, docRef.path);
+        updatedDoc = { activityId: id, ...docBodyFields };
+        setCachedValue<ActivityDocumentation | null>(docCacheKey, updatedDoc, CACHE_TTL.ACTIVITY_DOC, 1);
+      } else {
+        await deleteDoc(docRef);
+        trackFirestoreDelete('Penilaian', 'deleteEmptyActivityDoc', 1, docRef.path);
+        updatedDoc = null;
+        setCachedValue<ActivityDocumentation | null>(docCacheKey, null, CACHE_TTL.ACTIVITY_DOC, 1);
+      }
+    }
+
+    // 4. Delete removed private files from Cloudinary (also updates Cloudinary storage telemetry)
+    if (removePhoto && oldCloudinaryPhotoId) {
+      void deletePrivateFileFromCloudinary({
+        classId,
+        subjectId,
+        publicId: oldCloudinaryPhotoId,
+        kind: 'photo',
+        storedBytes: oldCloudinaryPhotoBytes,
+      });
+    }
+    if (removeDoc && oldCloudinaryDocId) {
+      void deletePrivateFileFromCloudinary({
+        classId,
+        subjectId,
+        publicId: oldCloudinaryDocId,
+        kind: 'document',
+        storedBytes: oldCloudinaryDocBytes,
+      });
+    }
+
+    // 5. Record change log
+    const targetDesc =
+      target === 'photo'
+        ? 'foto dokumentasi'
+        : target === 'document'
+          ? `file dokumen${oldDocFileName ? ` "${oldDocFileName}"` : ''}`
+          : 'semua file dokumentasi (foto & dokumen)';
+
+    await recordDataChange({
+      action: 'update',
+      entityType: 'activity',
+      entityLabel: `Aktivitas ${activity.title}`,
+      summary: `Menghapus ${targetDesc} pada aktivitas "${activity.title}" tanpa menghapus aktivitas pembelajaran`,
+      targetCollectionPath: `classes/${classId}/subjects/${subjectId}/activities`,
+      targetDocId: id,
+      beforeData: {
+        hasPhoto: activity.hasPhoto,
+        hasDocFile: Boolean(activity.hasDocFile),
+        docFileName: oldDocFileName,
+      },
+      afterData: {
+        hasPhoto: nextHasPhoto,
+        hasDocFile: nextHasDocFile,
+        docFileName: nextFileName,
+      },
+    });
+
+    return {
+      updatedDoc,
+      hasPhoto: nextHasPhoto,
+      hasDocFile: nextHasDocFile,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, actPath);
+  }
+}
+
 export async function deleteActivity(
   classId: string,
   subjectId: string,

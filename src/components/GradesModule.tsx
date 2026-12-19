@@ -34,6 +34,7 @@ import {
   downloadActivityDocumentBlob,
   getActivityDocumentation,
   loadActivityPhotoDisplayUrl,
+  removeActivityAttachment,
   saveActivity,
   saveChapter,
   saveStudentGradesBatch,
@@ -185,6 +186,7 @@ export const GradesModule: React.FC<Props> = ({
   const [loadingDetailDoc, setLoadingDetailDoc] = useState(false);
   const [downloadingDoc, setDownloadingDoc] = useState(false);
   const [openingDocPreview, setOpeningDocPreview] = useState(false);
+  const [removingAttachment, setRemovingAttachment] = useState(false);
   const [docActionError, setDocActionError] = useState<string | null>(null);
   const [docPreviewPayload, setDocPreviewPayload] = useState<DocumentPreviewPayload | null>(null);
 
@@ -1017,6 +1019,77 @@ export const GradesModule: React.FC<Props> = ({
       onConfirm: async () => {
         await deleteActivity(targetClassId, targetSubjectId, act.id);
         await onReload();
+      },
+    });
+  };
+
+  const handleRemoveActivityAttachment = (
+    act: LearningActivity,
+    target: 'photo' | 'document' | 'both',
+    fileLabel?: string,
+  ) => {
+    const title =
+      target === 'photo'
+        ? 'Menghapus Foto Dokumentasi'
+        : target === 'document'
+          ? 'Menghapus File Dokumen'
+          : 'Menghapus Semua File Dokumentasi';
+    const targetLabel =
+      target === 'document' && fileLabel
+        ? fileLabel
+        : `${act.title} (${target === 'photo' ? 'Foto Dokumentasi' : target === 'document' ? 'File Dokumen' : 'Foto & Dokumen'})`;
+    const description =
+      target === 'photo'
+        ? 'Foto dokumentasi akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.'
+        : target === 'document'
+          ? 'File dokumen lampiran akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.'
+          : 'Semua file lampiran (foto & dokumen) akan dihapus permanen tanpa menghapus aktivitas pembelajaran, catatan, maupun nilai siswa.';
+
+    requestDelete({
+      key: `attachment:${classId}:${subject.id}:${act.id}:${target}`,
+      title,
+      targetLabel,
+      description,
+      onConfirm: async () => {
+        setRemovingAttachment(true);
+        setDocActionError(null);
+        try {
+          const result = await removeActivityAttachment(classId, subject.id, act, target);
+          const clearPhoto = target === 'photo' || target === 'both';
+
+          if (docModalActivity?.id === act.id) {
+            if (clearPhoto) {
+              docPhotoRevokeRef.current?.();
+              docPhotoRevokeRef.current = null;
+              setDocPhotoUrl('');
+            }
+            setDocDetails(result.updatedDoc);
+            setDocModalActivity((prev) =>
+              prev ? { ...prev, hasPhoto: result.hasPhoto, hasDocFile: result.hasDocFile } : prev,
+            );
+          }
+
+          if (detailModalActivity?.id === act.id) {
+            if (clearPhoto) {
+              detailPhotoRevokeRef.current?.();
+              detailPhotoRevokeRef.current = null;
+              setDetailPhotoUrl('');
+            }
+            setDetailDoc(result.updatedDoc);
+            setDetailModalActivity((prev) =>
+              prev ? { ...prev, hasPhoto: result.hasPhoto, hasDocFile: result.hasDocFile } : prev,
+            );
+          }
+
+          await onReload();
+        } catch (err) {
+          setDocActionError(
+            err instanceof Error ? err.message : 'Gagal menghapus file dokumentasi.',
+          );
+          throw err;
+        } finally {
+          setRemovingAttachment(false);
+        }
       },
     });
   };
@@ -2713,22 +2786,31 @@ export const GradesModule: React.FC<Props> = ({
                         </button>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        {docDetails?.docPhotoStorageProvider === 'cloudinary' ? (
-                          <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
-                            <Lock className="w-3 h-3" />
-                            Foto Privat · Cloudinary
-                          </span>
-                        ) : (
-                          <span />
-                        )}
-                        {(docDetails?.docPhotoCompressedSize || 0) > 0 && (
-                          <span className="font-mono">
-                            Foto terkompresi: {formatBytesId(docDetails?.docPhotoCompressedSize || 0)}
-                            {(docDetails?.docPhotoOriginalSize || 0) > (docDetails?.docPhotoCompressedSize || 0)
-                              ? ` (dari ${formatBytesId(docDetails?.docPhotoOriginalSize || 0)})`
-                              : ''}
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          {docDetails?.docPhotoStorageProvider === 'cloudinary' && (
+                            <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                              <Lock className="w-3 h-3" />
+                              Foto Privat · Cloudinary
+                            </span>
+                          )}
+                          {(docDetails?.docPhotoCompressedSize || 0) > 0 && (
+                            <span className="font-mono">
+                              Foto terkompresi: {formatBytesId(docDetails?.docPhotoCompressedSize || 0)}
+                              {(docDetails?.docPhotoOriginalSize || 0) > (docDetails?.docPhotoCompressedSize || 0)
+                                ? ` (dari ${formatBytesId(docDetails?.docPhotoOriginalSize || 0)})`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={removingAttachment}
+                          onClick={() => handleRemoveActivityAttachment(docModalActivity, 'photo')}
+                          className="min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Hapus Foto
+                        </button>
                       </div>
                     </div>
                   )}
@@ -2737,7 +2819,7 @@ export const GradesModule: React.FC<Props> = ({
                       <div className="min-w-0">
                         <button
                           type="button"
-                          disabled={openingDocPreview || downloadingDoc}
+                          disabled={openingDocPreview || downloadingDoc || removingAttachment}
                           onClick={() => void handleOpenAttachedDocPreview(docModalActivity, docDetails)}
                           className="text-left text-xs font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1.5 max-w-full cursor-pointer"
                         >
@@ -2767,7 +2849,7 @@ export const GradesModule: React.FC<Props> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          disabled={openingDocPreview || downloadingDoc}
+                          disabled={openingDocPreview || downloadingDoc || removingAttachment}
                           onClick={() => void handleOpenAttachedDocPreview(docModalActivity, docDetails)}
                           className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                         >
@@ -2776,12 +2858,27 @@ export const GradesModule: React.FC<Props> = ({
                         </button>
                         <button
                           type="button"
-                          disabled={downloadingDoc || openingDocPreview}
+                          disabled={downloadingDoc || openingDocPreview || removingAttachment}
                           onClick={() => void handleDownloadAttachedDoc(docModalActivity, docDetails)}
                           className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
                           {downloadingDoc ? 'Mengunduh...' : 'Unduh'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={removingAttachment || openingDocPreview || downloadingDoc}
+                          onClick={() =>
+                            handleRemoveActivityAttachment(
+                              docModalActivity,
+                              'document',
+                              docDetails.docFileName,
+                            )
+                          }
+                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-50 text-rose-700 dark:text-rose-300 text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus Dokumen
                         </button>
                       </div>
                     </div>
@@ -2803,7 +2900,20 @@ export const GradesModule: React.FC<Props> = ({
               )}
             </div>
 
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                {docPhotoUrl && hasAttachedDocument(docDetails) && (
+                  <button
+                    type="button"
+                    disabled={removingAttachment}
+                    onClick={() => handleRemoveActivityAttachment(docModalActivity, 'both')}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-rose-200 dark:border-rose-900/70 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus Semua File
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setDocModalActivity(null)}
@@ -2946,22 +3056,31 @@ export const GradesModule: React.FC<Props> = ({
                           </button>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                          {detailDoc?.docPhotoStorageProvider === 'cloudinary' ? (
-                            <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
-                              <Lock className="w-3 h-3" />
-                              Foto Privat · Cloudinary
-                            </span>
-                          ) : (
-                            <span />
-                          )}
-                          {(detailDoc?.docPhotoCompressedSize || 0) > 0 && (
-                            <span className="font-mono">
-                              Terkompresi: {formatBytesId(detailDoc?.docPhotoCompressedSize || 0)}
-                              {(detailDoc?.docPhotoOriginalSize || 0) > (detailDoc?.docPhotoCompressedSize || 0)
-                                ? ` (dari ${formatBytesId(detailDoc?.docPhotoOriginalSize || 0)})`
-                                : ''}
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            {detailDoc?.docPhotoStorageProvider === 'cloudinary' && (
+                              <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                                <Lock className="w-3 h-3" />
+                                Foto Privat · Cloudinary
+                              </span>
+                            )}
+                            {(detailDoc?.docPhotoCompressedSize || 0) > 0 && (
+                              <span className="font-mono">
+                                Terkompresi: {formatBytesId(detailDoc?.docPhotoCompressedSize || 0)}
+                                {(detailDoc?.docPhotoOriginalSize || 0) > (detailDoc?.docPhotoCompressedSize || 0)
+                                  ? ` (dari ${formatBytesId(detailDoc?.docPhotoOriginalSize || 0)})`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={removingAttachment}
+                            onClick={() => handleRemoveActivityAttachment(detailModalActivity, 'photo')}
+                            className="min-h-[28px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Hapus Foto
+                          </button>
                         </div>
                       </div>
                     )}
@@ -2970,7 +3089,7 @@ export const GradesModule: React.FC<Props> = ({
                         <div className="min-w-0">
                           <button
                             type="button"
-                            disabled={openingDocPreview || downloadingDoc}
+                            disabled={openingDocPreview || downloadingDoc || removingAttachment}
                             onClick={() => void handleOpenAttachedDocPreview(detailModalActivity, detailDoc)}
                             className="text-left text-xs font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1.5 max-w-full cursor-pointer"
                           >
@@ -3000,7 +3119,7 @@ export const GradesModule: React.FC<Props> = ({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            disabled={openingDocPreview || downloadingDoc}
+                            disabled={openingDocPreview || downloadingDoc || removingAttachment}
                             onClick={() => void handleOpenAttachedDocPreview(detailModalActivity, detailDoc)}
                             className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                           >
@@ -3009,12 +3128,27 @@ export const GradesModule: React.FC<Props> = ({
                           </button>
                           <button
                             type="button"
-                            disabled={downloadingDoc || openingDocPreview}
+                            disabled={downloadingDoc || openingDocPreview || removingAttachment}
                             onClick={() => void handleDownloadAttachedDoc(detailModalActivity, detailDoc)}
                             className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             {downloadingDoc ? 'Mengunduh...' : 'Unduh'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={removingAttachment || openingDocPreview || downloadingDoc}
+                            onClick={() =>
+                              handleRemoveActivityAttachment(
+                                detailModalActivity,
+                                'document',
+                                detailDoc.docFileName,
+                              )
+                            }
+                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 hover:bg-rose-50 dark:hover:bg-rose-950/50 disabled:opacity-50 text-rose-700 dark:text-rose-300 text-xs font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus Dokumen
                           </button>
                         </div>
                       </div>

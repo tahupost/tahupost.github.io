@@ -55,6 +55,30 @@ function getColumnLetter(colIdx: number): string {
   return out;
 }
 
+const LIST_INDENT_CLASSES = [
+  'pl-3',
+  'pl-7',
+  'pl-11',
+  'pl-16',
+  'pl-20',
+  'pl-24',
+  'pl-28',
+  'pl-32',
+  'pl-36',
+];
+
+function getListIndentClass(depth?: number): string {
+  const idx = Math.min(LIST_INDENT_CLASSES.length - 1, Math.max(0, depth || 0));
+  return LIST_INDENT_CLASSES[idx];
+}
+
+function getTextAlignClass(align?: 'left' | 'center' | 'right' | 'justify'): string {
+  if (align === 'center') return 'text-center';
+  if (align === 'right') return 'text-right';
+  if (align === 'justify') return 'text-justify';
+  return 'text-left';
+}
+
 function renderDocRuns(runs: DocTextRun[]): React.ReactNode {
   return runs.map((run, idx) => {
     const cls = [
@@ -412,34 +436,66 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                           : block.level === 2
                             ? 'text-lg font-bold font-display text-slate-900 dark:text-slate-100 pt-1.5'
                             : 'text-base font-bold text-slate-900 dark:text-slate-100 pt-1';
+                      const alignCls = getTextAlignClass(block.align);
+                      if (block.listMarker) {
+                        if (block.align === 'center' || block.align === 'right') {
+                          return (
+                            <h4 key={bIdx} className={`${headingCls} ${alignCls}`}>
+                              <span className="mr-2 tabular-nums">{block.listMarker}</span>
+                              {renderDocRuns(block.runs)}
+                            </h4>
+                          );
+                        }
+                        return (
+                          <h4
+                            key={bIdx}
+                            className={`${headingCls} ${alignCls} flex items-baseline gap-2.5`}
+                          >
+                            <span className="shrink-0 tabular-nums select-none">
+                              {block.listMarker}
+                            </span>
+                            <span className="flex-1 min-w-0 break-words">
+                              {renderDocRuns(block.runs)}
+                            </span>
+                          </h4>
+                        );
+                      }
                       return (
-                        <h4 key={bIdx} className={headingCls}>
+                        <h4 key={bIdx} className={`${headingCls} ${alignCls}`}>
                           {renderDocRuns(block.runs)}
                         </h4>
                       );
                     }
                     if (block.type === 'paragraph') {
-                      const alignCls =
-                        block.align === 'center'
-                          ? 'text-center'
-                          : block.align === 'right'
-                            ? 'text-right'
-                            : block.align === 'justify'
-                              ? 'text-justify'
-                              : 'text-left';
+                      const alignCls = getTextAlignClass(block.align);
                       if (block.isListItem) {
-                        const listIndentClasses = ['pl-4', 'pl-8', 'pl-12', 'pl-16', 'pl-20'];
-                        const indentCls =
-                          listIndentClasses[Math.min(4, Math.max(0, block.listDepth || 0))];
+                        const indentCls = getListIndentClass(block.listDepth);
+                        if (block.listMarkerType === 'none' || !block.listMarker) {
+                          return (
+                            <p
+                              key={bIdx}
+                              className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${indentCls} ${alignCls}`}
+                            >
+                              {renderDocRuns(block.runs)}
+                            </p>
+                          );
+                        }
+                        const isOrdered = block.listMarkerType === 'ordered';
                         return (
                           <div
                             key={bIdx}
                             className={`text-sm leading-relaxed flex items-start gap-2 ${indentCls} ${alignCls}`}
                           >
-                            <span className="text-teal-600 dark:text-teal-400 font-bold select-none">
-                              •
+                            <span
+                              className={
+                                isOrdered
+                                  ? 'shrink-0 min-w-[1.5rem] font-semibold tabular-nums text-slate-700 dark:text-slate-300 select-none'
+                                  : 'shrink-0 min-w-[1.15rem] text-center text-slate-700 dark:text-slate-300 select-none'
+                              }
+                            >
+                              {block.listMarker}
                             </span>
-                            <span className="whitespace-pre-wrap break-words">
+                            <span className="flex-1 min-w-0 whitespace-pre-wrap break-words">
                               {renderDocRuns(block.runs)}
                             </span>
                           </div>
@@ -693,17 +749,49 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                           </span>
                         </div>
                         <div className="p-5 sm:p-7 space-y-4">
-                          {slide.paragraphs.length > 0 && (
-                            <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-                              {slide.paragraphs.map((line, pIdx) => (
-                                <li key={pIdx} className="flex items-start gap-2.5">
-                                  <span className="text-teal-600 dark:text-teal-400 font-bold select-none mt-0.5">
-                                    •
-                                  </span>
-                                  <span className="whitespace-pre-wrap break-words">{line}</span>
-                                </li>
-                              ))}
-                            </ul>
+                          {slide.items.length > 0 && (
+                            <div className="space-y-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                              {slide.items.map((item, pIdx) => {
+                                const alignCls = getTextAlignClass(item.align);
+                                const hasIndent = (item.listDepth || 0) > 0;
+                                const indentCls =
+                                  item.listMarker || item.listMarkerType === 'none' || hasIndent
+                                    ? getListIndentClass(item.listDepth)
+                                    : '';
+
+                                if (item.listMarker) {
+                                  const isOrdered = item.listMarkerType === 'ordered';
+                                  return (
+                                    <div
+                                      key={pIdx}
+                                      className={`flex items-start gap-2.5 ${indentCls} ${alignCls}`}
+                                    >
+                                      <span
+                                        className={
+                                          isOrdered
+                                            ? 'shrink-0 min-w-[1.5rem] font-semibold tabular-nums text-slate-700 dark:text-slate-300 select-none'
+                                            : 'shrink-0 min-w-[1.15rem] text-center text-slate-700 dark:text-slate-300 select-none'
+                                        }
+                                      >
+                                        {item.listMarker}
+                                      </span>
+                                      <span className="flex-1 min-w-0 whitespace-pre-wrap break-words">
+                                        {renderDocRuns(item.runs)}
+                                      </span>
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <p
+                                    key={pIdx}
+                                    className={`whitespace-pre-wrap break-words ${indentCls} ${alignCls}`}
+                                  >
+                                    {renderDocRuns(item.runs)}
+                                  </p>
+                                );
+                              })}
+                            </div>
                           )}
 
                           {slide.tables.map((tbl, tIdx) => (
@@ -750,7 +838,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                             </div>
                           )}
 
-                          {slide.paragraphs.length === 0 &&
+                          {slide.items.length === 0 &&
                             slide.tables.length === 0 &&
                             slide.images.length === 0 && (
                               <p className="text-xs text-slate-400 italic">

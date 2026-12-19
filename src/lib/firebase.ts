@@ -7,8 +7,6 @@ import {
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
-  persistentLocalCache,
-  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import { trackFirestoreRead } from './firestoreUsageTracker';
 
@@ -35,27 +33,18 @@ let initError: string | null = null;
 function createFirestoreInstance(app: FirebaseApp, databaseId?: string): Firestore {
   const targetDbId = databaseId || undefined;
   try {
+    // Use memoryLocalCache to avoid IndexedDB primary-lease contention
+    // ('Collect garbage' / 'Backfill Indexes' lease errors in multi-tab / iframe environments).
     return initializeFirestore(
       app,
       {
         experimentalAutoDetectLongPolling: true,
-        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+        localCache: memoryLocalCache(),
       },
       targetDbId,
     );
   } catch {
-    try {
-      return initializeFirestore(
-        app,
-        {
-          experimentalAutoDetectLongPolling: true,
-          localCache: memoryLocalCache(),
-        },
-        targetDbId,
-      );
-    } catch {
-      return targetDbId ? getFirestore(app, targetDbId) : getFirestore(app);
-    }
+    return targetDbId ? getFirestore(app, targetDbId) : getFirestore(app);
   }
 }
 
