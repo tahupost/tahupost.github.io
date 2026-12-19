@@ -7,29 +7,46 @@ import {
   Camera,
   CheckCircle2,
   ClipboardList,
+  Download,
   Edit3,
+  Eye,
   FileText,
   FolderPlus,
   Info,
+  Lock,
+  Paperclip,
   Plus,
   Save,
   Search,
   Share2,
   SlidersHorizontal,
+  Sparkles,
   Target,
   Trash2,
   X,
 } from 'lucide-react';
 import { ModalOverlay } from './MotionPrimitives';
+import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import {
   deleteActivity,
   deleteChapter,
+  downloadActivityDocumentBlob,
   getActivityDocumentation,
+  loadActivityPhotoDisplayUrl,
   saveActivity,
   saveChapter,
   saveStudentGradesBatch,
 } from '../services/academicService';
 import { areNumberMapsEqual } from '../lib/firestoreCache';
+import {
+  ACCEPTED_DOCUMENT_INPUT,
+  CompressedPhotoResult,
+  PreparedDocumentResult,
+  compressActivityPhoto,
+  formatBytesId,
+  prepareActivityDocument,
+} from '../lib/fileCompression';
+import { trackFileCompression } from '../lib/firestoreUsageTracker';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import {
   getBodyCellCrosshairClass,
@@ -50,9 +67,9 @@ import {
   Chapter,
   FIELD_LIMITS,
   LearningActivity,
+  StorageProviderKind,
   Student,
   Subject,
-  compressImageToDataUrl,
   computeAverage,
   computeSemesterAverage,
   formatAdaptiveStudentName,
@@ -129,18 +146,59 @@ export const GradesModule: React.FC<Props> = ({
   const [actCustomType, setActCustomType] = useState('');
   const [actDocText, setActDocText] = useState('');
   const [actPhotoDataUrl, setActPhotoDataUrl] = useState<string>('');
+  const [actPhotoResult, setActPhotoResult] = useState<CompressedPhotoResult | null>(null);
+  const [actPhotoRemoved, setActPhotoRemoved] = useState(false);
+  const [actPhotoError, setActPhotoError] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [actDocFileDraft, setActDocFileDraft] = useState<PreparedDocumentResult | null>(null);
+  const [actExistingDocMeta, setActExistingDocMeta] = useState<{
+    fileName: string;
+    mimeType: string;
+    originalSize: number;
+    storedSize: number;
+    encoding: 'none' | 'gzip';
+    chunkCount: number;
+    storageProvider?: StorageProviderKind;
+  } | null>(null);
+  const [actExistingPhotoUrl, setActExistingPhotoUrl] = useState('');
+  const actExistingPhotoRevokeRef = useRef<(() => void) | null>(null);
+  const [actDocFileRemoved, setActDocFileRemoved] = useState(false);
+  const [actDocFileError, setActDocFileError] = useState<string | null>(null);
+  const [actSaveError, setActSaveError] = useState<string | null>(null);
+  const [preparingDocFile, setPreparingDocFile] = useState(false);
   const [savingActivity, setSavingActivity] = useState(false);
 
   // Documentation viewer modal
   const [docModalActivity, setDocModalActivity] = useState<LearningActivity | null>(null);
   const [docDetails, setDocDetails] = useState<ActivityDocumentation | null>(null);
+  const [docPhotoUrl, setDocPhotoUrl] = useState('');
+  const docPhotoRevokeRef = useRef<(() => void) | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
 
   // Activity Full Detail modal (separate from Score Editor modal)
   const [detailModalActivity, setDetailModalActivity] = useState<LearningActivity | null>(null);
   const [detailDoc, setDetailDoc] = useState<ActivityDocumentation | null>(null);
+  const [detailPhotoUrl, setDetailPhotoUrl] = useState('');
+  const detailPhotoRevokeRef = useRef<(() => void) | null>(null);
   const [loadingDetailDoc, setLoadingDetailDoc] = useState(false);
+  const [downloadingDoc, setDownloadingDoc] = useState(false);
+  const [openingDocPreview, setOpeningDocPreview] = useState(false);
+  const [docActionError, setDocActionError] = useState<string | null>(null);
+  const [docPreviewPayload, setDocPreviewPayload] = useState<DocumentPreviewPayload | null>(null);
+
+  const hasAttachedDocument = (docData: ActivityDocumentation | null | undefined): boolean =>
+    Boolean(
+      docData?.docFileName &&
+        ((docData.docFileChunkCount || 0) > 0 || Boolean(docData.docFileCloudinaryPublicId)),
+    );
+
+  useEffect(() => {
+    return () => {
+      actExistingPhotoRevokeRef.current?.();
+      docPhotoRevokeRef.current?.();
+      detailPhotoRevokeRef.current?.();
+    };
+  }, []);
 
   // Dedicated Score Editor Modals (outside read-only table)
   const [scoreModalActivity, setScoreModalActivity] = useState<LearningActivity | null>(null);
@@ -591,6 +649,17 @@ export const GradesModule: React.FC<Props> = ({
     setActCustomType('');
     setActDocText('');
     setActPhotoDataUrl('');
+    actExistingPhotoRevokeRef.current?.();
+    actExistingPhotoRevokeRef.current = null;
+    setActExistingPhotoUrl('');
+    setActPhotoResult(null);
+    setActPhotoRemoved(false);
+    setActPhotoError(null);
+    setActDocFileDraft(null);
+    setActExistingDocMeta(null);
+    setActDocFileRemoved(false);
+    setActDocFileError(null);
+    setActSaveError(null);
     setActivityModalOpen(true);
   };
 
@@ -604,27 +673,142 @@ export const GradesModule: React.FC<Props> = ({
     setActCustomType(act.customTypeLabel || '');
     setActDocText(act.docText || '');
     setActPhotoDataUrl('');
+    actExistingPhotoRevokeRef.current?.();
+    actExistingPhotoRevokeRef.current = null;
+    setActExistingPhotoUrl('');
+    setActPhotoResult(null);
+    setActPhotoRemoved(false);
+    setActPhotoError(null);
+    setActDocFileDraft(null);
+    setActExistingDocMeta(null);
+    setActDocFileRemoved(false);
+    setActDocFileError(null);
+    setActSaveError(null);
     setActivityModalOpen(true);
-    if (act.hasPhoto) {
+    if (act.hasPhoto || act.hasDocFile) {
       const docData = await getActivityDocumentation(classId, subject.id, act.id);
-      if (docData?.docPhotoDataUrl) {
-        setActPhotoDataUrl(docData.docPhotoDataUrl);
-      }
       if (docData?.docText) {
         setActDocText(docData.docText);
+      }
+      if (docData && (docData.docPhotoCloudinaryPublicId || docData.docPhotoDataUrl)) {
+        try {
+          const loaded = await loadActivityPhotoDisplayUrl(classId, subject.id, act.id, docData);
+          if (loaded) {
+            actExistingPhotoRevokeRef.current = loaded.revoke;
+            setActExistingPhotoUrl(loaded.url);
+          }
+        } catch {
+          // Non-fatal if private photo temporarily unavailable
+        }
+      }
+      if (hasAttachedDocument(docData) && docData) {
+        setActExistingDocMeta({
+          fileName: docData.docFileName || 'dokumen',
+          mimeType: docData.docFileMimeType || 'application/octet-stream',
+          originalSize: docData.docFileOriginalSize || 0,
+          storedSize: docData.docFileStoredSize || 0,
+          encoding: docData.docFileEncoding || 'none',
+          chunkCount: docData.docFileChunkCount || 0,
+          storageProvider: docData.docFileStorageProvider,
+        });
       }
     }
   };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setActPhotoError(null);
     setCompressingPhoto(true);
     try {
-      const compressed = await compressImageToDataUrl(file);
-      setActPhotoDataUrl(compressed);
+      const result = await compressActivityPhoto(file);
+      setActPhotoDataUrl(result.dataUrl);
+      setActPhotoResult(result);
+      setActPhotoRemoved(false);
+    } catch (err) {
+      setActPhotoError(
+        err instanceof Error ? err.message : 'Gagal mengompres file foto.',
+      );
     } finally {
       setCompressingPhoto(false);
+    }
+  };
+
+  const handleDocFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setActDocFileError(null);
+    setPreparingDocFile(true);
+    try {
+      const prepared = await prepareActivityDocument(file);
+      setActDocFileDraft(prepared);
+      setActDocFileRemoved(false);
+    } catch (err) {
+      setActDocFileError(
+        err instanceof Error ? err.message : 'Gagal memproses file dokumen.',
+      );
+    } finally {
+      setPreparingDocFile(false);
+    }
+  };
+
+  const handleOpenAttachedDocPreview = async (
+    act: LearningActivity,
+    docData: ActivityDocumentation,
+  ) => {
+    setOpeningDocPreview(true);
+    setDocActionError(null);
+    try {
+      const { blob, fileName, decompressedFromGzip, storageProvider } =
+        await downloadActivityDocumentBlob(classId, subject.id, act.id, docData, 'inline');
+      setDocPreviewPayload({
+        fileName,
+        mimeType: docData.docFileMimeType || blob.type || 'application/octet-stream',
+        blob,
+        originalSize: docData.docFileOriginalSize,
+        storedSize: docData.docFileStoredSize,
+        decompressedFromGzip,
+        storageProvider,
+      });
+    } catch (err) {
+      setDocActionError(
+        err instanceof Error ? err.message : 'Gagal membuka pratinjau file dokumen.',
+      );
+    } finally {
+      setOpeningDocPreview(false);
+    }
+  };
+
+  const handleDownloadAttachedDoc = async (
+    act: LearningActivity,
+    docData: ActivityDocumentation,
+  ) => {
+    setDownloadingDoc(true);
+    setDocActionError(null);
+    try {
+      const { blob, fileName } = await downloadActivityDocumentBlob(
+        classId,
+        subject.id,
+        act.id,
+        docData,
+        'attachment',
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setDocActionError(
+        err instanceof Error ? err.message : 'Gagal mengunduh file dokumen.',
+      );
+    } finally {
+      setDownloadingDoc(false);
     }
   };
 
@@ -634,6 +818,7 @@ export const GradesModule: React.FC<Props> = ({
     if (actCategory === 'chapter_activity' && !actChapterId) return;
 
     setSavingActivity(true);
+    setActSaveError(null);
     try {
       const dayName = getIndonesianDayName(actDate);
       const finalType: ActivityType =
@@ -642,6 +827,18 @@ export const GradesModule: React.FC<Props> = ({
           : actCategory === 'semester'
             ? 'Semester'
             : actType;
+
+      const hasPhotoNow = actPhotoRemoved
+        ? false
+        : Boolean(actPhotoDataUrl || actExistingPhotoUrl) || Boolean(editingActivity?.hasPhoto);
+      const hasDocFileNow = actDocFileRemoved
+        ? false
+        : Boolean(actDocFileDraft) || Boolean(actExistingDocMeta) || Boolean(editingActivity?.hasDocFile);
+
+      let resolvedProviders: {
+        photoProvider?: StorageProviderKind;
+        docProvider?: StorageProviderKind;
+      } = {};
 
       await saveActivity(classId, subject.id, {
         id: editingActivity?.id,
@@ -653,12 +850,69 @@ export const GradesModule: React.FC<Props> = ({
         activityType: finalType,
         customTypeLabel: finalType === 'Lain-lain' ? actCustomType : '',
         docText: actDocText,
-        docPhotoDataUrl: actPhotoDataUrl || undefined,
-        hasPhoto: Boolean(actPhotoDataUrl) || Boolean(editingActivity?.hasPhoto),
+        docPhotoDataUrl: actPhotoRemoved
+          ? ''
+          : actPhotoResult
+            ? actPhotoDataUrl
+            : undefined,
+        docPhotoFileName: actPhotoResult?.fileName,
+        docPhotoMimeType: actPhotoResult?.outputMimeType,
+        docPhotoOriginalSize: actPhotoResult?.originalBytes,
+        docPhotoCompressedSize: actPhotoResult?.compressedBytes,
+        removePhoto: actPhotoRemoved,
+        hasPhoto: hasPhotoNow,
+        hasDocFile: hasDocFileNow,
+        docFile: actDocFileDraft
+          ? {
+              fileName: actDocFileDraft.fileName,
+              mimeType: actDocFileDraft.mimeType,
+              originalBytes: actDocFileDraft.originalBytes,
+              storedBytes: actDocFileDraft.storedBytes,
+              encoding: actDocFileDraft.encoding,
+              chunks: actDocFileDraft.chunks,
+            }
+          : undefined,
+        removeDocFile: actDocFileRemoved,
         orderIndex: editingActivity ? editingActivity.orderIndex : activities.length + 1,
+        onStorageResolved: (info) => {
+          resolvedProviders = info;
+        },
       });
+
+      // Record compression savings into cumulative telemetry once persisted
+      if (actPhotoResult && !actPhotoRemoved) {
+        trackFileCompression({
+          fileKind: 'image',
+          fileName: actPhotoResult.fileName,
+          mimeType: actPhotoResult.outputMimeType,
+          method: actPhotoResult.method,
+          originalBytes: actPhotoResult.originalBytes,
+          compressedBytes: actPhotoResult.compressedBytes,
+          dimensions: `${actPhotoResult.width}x${actPhotoResult.height}`,
+          storageProvider: resolvedProviders.photoProvider,
+        });
+      }
+      if (actDocFileDraft && !actDocFileRemoved) {
+        trackFileCompression({
+          fileKind: 'document',
+          fileName: actDocFileDraft.fileName,
+          mimeType: actDocFileDraft.mimeType,
+          method: actDocFileDraft.method,
+          originalBytes: actDocFileDraft.originalBytes,
+          compressedBytes: actDocFileDraft.storedBytes,
+          storageProvider: resolvedProviders.docProvider,
+        });
+      }
+
+      actExistingPhotoRevokeRef.current?.();
+      actExistingPhotoRevokeRef.current = null;
+      setActExistingPhotoUrl('');
       setActivityModalOpen(false);
       await onReload();
+    } catch (err) {
+      setActSaveError(
+        err instanceof Error ? err.message : 'Gagal menyimpan kolom penilaian dan lampiran.',
+      );
     } finally {
       setSavingActivity(false);
     }
@@ -686,10 +940,27 @@ export const GradesModule: React.FC<Props> = ({
   const openDocViewer = async (act: LearningActivity) => {
     setDocModalActivity(act);
     setDocDetails(null);
+    docPhotoRevokeRef.current?.();
+    docPhotoRevokeRef.current = null;
+    setDocPhotoUrl('');
+    setDocActionError(null);
     setLoadingDoc(true);
     try {
       const data = await getActivityDocumentation(classId, subject.id, act.id);
       setDocDetails(data);
+      if (data && (data.docPhotoCloudinaryPublicId || data.docPhotoDataUrl)) {
+        try {
+          const loaded = await loadActivityPhotoDisplayUrl(classId, subject.id, act.id, data);
+          if (loaded) {
+            docPhotoRevokeRef.current = loaded.revoke;
+            setDocPhotoUrl(loaded.url);
+          }
+        } catch (err) {
+          setDocActionError(
+            err instanceof Error ? err.message : 'Gagal memuat foto dokumentasi privat.',
+          );
+        }
+      }
     } finally {
       setLoadingDoc(false);
     }
@@ -698,11 +969,28 @@ export const GradesModule: React.FC<Props> = ({
   const openDetailModal = async (act: LearningActivity) => {
     setDetailModalActivity(act);
     setDetailDoc(null);
-    if (act.hasPhoto || act.docText) {
+    detailPhotoRevokeRef.current?.();
+    detailPhotoRevokeRef.current = null;
+    setDetailPhotoUrl('');
+    setDocActionError(null);
+    if (act.hasPhoto || act.hasDocFile || act.docText) {
       setLoadingDetailDoc(true);
       try {
         const data = await getActivityDocumentation(classId, subject.id, act.id);
         setDetailDoc(data);
+        if (data && (data.docPhotoCloudinaryPublicId || data.docPhotoDataUrl)) {
+          try {
+            const loaded = await loadActivityPhotoDisplayUrl(classId, subject.id, act.id, data);
+            if (loaded) {
+              detailPhotoRevokeRef.current = loaded.revoke;
+              setDetailPhotoUrl(loaded.url);
+            }
+          } catch (err) {
+            setDocActionError(
+              err instanceof Error ? err.message : 'Gagal memuat foto dokumentasi privat.',
+            );
+          }
+        }
       } finally {
         setLoadingDetailDoc(false);
       }
@@ -1224,7 +1512,8 @@ export const GradesModule: React.FC<Props> = ({
                             ? activity.customTypeLabel
                             : activity.activityType;
                         const hasDocText = Boolean(activity.docText && activity.docText.trim());
-                        const hasAnyDoc = hasDocText || Boolean(activity.hasPhoto);
+                        const hasAnyDoc =
+                          hasDocText || Boolean(activity.hasPhoto) || Boolean(activity.hasDocFile);
                         return (
                           <div
                             key={activity.id}
@@ -1267,12 +1556,20 @@ export const GradesModule: React.FC<Props> = ({
                                     <FileText className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
                                     Dokumentasi Tugas
                                   </span>
-                                  {activity.hasPhoto && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400">
-                                      <Camera className="w-3 h-3 shrink-0" />
-                                      Ada Foto
-                                    </span>
-                                  )}
+                                  <div className="flex items-center gap-2">
+                                    {activity.hasPhoto && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400">
+                                        <Camera className="w-3 h-3 shrink-0" />
+                                        Foto
+                                      </span>
+                                    )}
+                                    {activity.hasDocFile && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-400">
+                                        <Paperclip className="w-3 h-3 shrink-0" />
+                                        Dokumen
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                                 {hasDocText ? (
                                   <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 whitespace-pre-line">
@@ -1280,9 +1577,13 @@ export const GradesModule: React.FC<Props> = ({
                                   </p>
                                 ) : (
                                   <p className="text-[11px] italic text-slate-400 dark:text-slate-500">
-                                    {activity.hasPhoto
-                                      ? 'Dokumentasi berupa lampiran foto tugas.'
-                                      : 'Belum ada catatan dokumentasi pada tugas ini.'}
+                                    {activity.hasPhoto && activity.hasDocFile
+                                      ? 'Dokumentasi berupa lampiran foto dan dokumen tugas.'
+                                      : activity.hasPhoto
+                                        ? 'Dokumentasi berupa lampiran foto tugas.'
+                                        : activity.hasDocFile
+                                          ? 'Dokumentasi berupa lampiran file dokumen tugas.'
+                                          : 'Belum ada catatan dokumentasi pada tugas ini.'}
                                   </p>
                                 )}
                               </div>
@@ -1949,14 +2250,19 @@ export const GradesModule: React.FC<Props> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Dokumentasi Foto (Opsional)
-                </label>
-                <div className="flex items-center gap-3">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold">
+                    Dokumentasi Foto (Opsional · Maks. 5 MB)
+                  </label>
+                  <span className="text-[10.5px] text-teal-700 dark:text-teal-400 font-medium">
+                    Kompresi otomatis ke ratusan KB
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
                   <label className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
                     <Camera className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    {compressingPhoto ? 'Memproses Foto...' : 'Pilih / Ambil Foto'}
+                    {compressingPhoto ? 'Mengompres Foto...' : 'Pilih / Ambil Foto'}
                     <input
                       type="file"
                       accept="image/*"
@@ -1964,7 +2270,7 @@ export const GradesModule: React.FC<Props> = ({
                       className="hidden"
                     />
                   </label>
-                  {actPhotoDataUrl && (
+                  {(actPhotoDataUrl || (actExistingPhotoUrl && !actPhotoRemoved)) && (
                     <button
                       type="button"
                       onClick={() =>
@@ -1975,6 +2281,11 @@ export const GradesModule: React.FC<Props> = ({
                           description: 'Foto lampiran akan dihapus dari aktivitas penilaian ini.',
                           onConfirm: async () => {
                             setActPhotoDataUrl('');
+                            actExistingPhotoRevokeRef.current?.();
+                            actExistingPhotoRevokeRef.current = null;
+                            setActExistingPhotoUrl('');
+                            setActPhotoResult(null);
+                            setActPhotoRemoved(true);
                           },
                         })
                       }
@@ -1984,14 +2295,121 @@ export const GradesModule: React.FC<Props> = ({
                     </button>
                   )}
                 </div>
-                {actPhotoDataUrl && (
+                {actPhotoError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                    {actPhotoError}
+                  </p>
+                )}
+                {actPhotoResult && (
+                  <div className="p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-teal-900 dark:text-teal-200">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                      {actPhotoResult.method} ({actPhotoResult.width}×{actPhotoResult.height}px)
+                    </span>
+                    <span className="font-mono tabular-nums font-bold">
+                      {formatBytesId(actPhotoResult.originalBytes)} → {formatBytesId(actPhotoResult.compressedBytes)}
+                      {actPhotoResult.savedBytes > 0
+                        ? ` (hemat ${actPhotoResult.savedPercent}%)`
+                        : ' (sudah optimal)'}
+                    </span>
+                  </div>
+                )}
+                {(actPhotoDataUrl || (actExistingPhotoUrl && !actPhotoRemoved)) && (
                   <img
-                    src={actPhotoDataUrl}
+                    src={actPhotoDataUrl || actExistingPhotoUrl}
                     alt="Pratinjau dokumentasi aktivitas"
-                    className="mt-3 max-h-44 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
+                    className="mt-2 max-h-44 rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
                   />
                 )}
               </div>
+
+              <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold">
+                    Lampiran File Dokumen (Opsional · Maks. 2 MB)
+                  </label>
+                  <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                    PDF, Word, Excel, PPT, TXT, CSV
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                    <Paperclip className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    {preparingDocFile ? 'Memproses Dokumen...' : 'Pilih File Dokumen'}
+                    <input
+                      type="file"
+                      accept={ACCEPTED_DOCUMENT_INPUT}
+                      onChange={handleDocFileSelect}
+                      className="hidden"
+                    />
+                  </label>
+                  {(actDocFileDraft || (actExistingDocMeta && !actDocFileRemoved)) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        requestDelete({
+                          key: `docfile:${editingActivity?.id || 'draft'}`,
+                          title: 'Menghapus File Dokumen',
+                          targetLabel:
+                            actDocFileDraft?.fileName ||
+                            actExistingDocMeta?.fileName ||
+                            'Lampiran Dokumen',
+                          description: 'File dokumen lampiran akan dihapus dari aktivitas pembelajaran ini.',
+                          onConfirm: async () => {
+                            setActDocFileDraft(null);
+                            setActExistingDocMeta(null);
+                            setActDocFileRemoved(true);
+                          },
+                        })
+                      }
+                      className="text-xs font-medium text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Hapus Dokumen
+                    </button>
+                  )}
+                </div>
+                {actDocFileError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                    {actDocFileError}
+                  </p>
+                )}
+                {actDocFileDraft ? (
+                  <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span className="truncate">{actDocFileDraft.fileName}</span>
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                        {formatBytesId(actDocFileDraft.originalBytes)} → {formatBytesId(actDocFileDraft.storedBytes)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-indigo-800 dark:text-indigo-300">
+                      {actDocFileDraft.method}
+                      {actDocFileDraft.savedBytes > 0
+                        ? ` · Hemat ${formatBytesId(actDocFileDraft.savedBytes)} (${actDocFileDraft.savedPercent}%) · Dekompresi otomatis saat dibuka`
+                        : ' · Disimpan privat & aman melalui aplikasi'}
+                    </p>
+                  </div>
+                ) : actExistingDocMeta && !actDocFileRemoved ? (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200 truncate">
+                      <FileText className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <span className="truncate">{actExistingDocMeta.fileName}</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                      {actExistingDocMeta.storageProvider === 'cloudinary' ? 'Privat · ' : ''}
+                      {formatBytesId(actExistingDocMeta.storedSize || actExistingDocMeta.originalSize)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {actSaveError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-medium">
+                  {actSaveError}
+                </div>
+              )}
 
               </div>
 
@@ -2005,7 +2423,7 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingActivity || compressingPhoto}
+                  disabled={savingActivity || compressingPhoto || preparingDocFile}
                   className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {savingActivity ? 'Menyimpan...' : 'Simpan Kolom'}
@@ -2123,12 +2541,86 @@ export const GradesModule: React.FC<Props> = ({
                 <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
               ) : (
                 <div className="space-y-4">
-                  {docDetails?.docPhotoDataUrl && (
-                    <img
-                      src={docDetails.docPhotoDataUrl}
-                      alt={`Dokumentasi ${docModalActivity.title}`}
-                      className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                    />
+                  {docPhotoUrl && (
+                    <div className="space-y-1.5">
+                      <img
+                        src={docPhotoUrl}
+                        alt={`Dokumentasi ${docModalActivity.title}`}
+                        className="w-full max-h-80 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        {docDetails?.docPhotoStorageProvider === 'cloudinary' ? (
+                          <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                            <Lock className="w-3 h-3" />
+                            Foto Privat · Cloudinary
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        {(docDetails?.docPhotoCompressedSize || 0) > 0 && (
+                          <span className="font-mono">
+                            Foto terkompresi: {formatBytesId(docDetails?.docPhotoCompressedSize || 0)}
+                            {(docDetails?.docPhotoOriginalSize || 0) > (docDetails?.docPhotoCompressedSize || 0)
+                              ? ` (dari ${formatBytesId(docDetails?.docPhotoOriginalSize || 0)})`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {hasAttachedDocument(docDetails) && docDetails && (
+                    <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2.5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                          <Paperclip className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span className="truncate">{docDetails.docFileName}</span>
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-mono">
+                            Tersimpan: {formatBytesId(docDetails.docFileStoredSize || docDetails.docFileOriginalSize || 0)}
+                            {(docDetails.docFileOriginalSize || 0) > (docDetails.docFileStoredSize || 0)
+                              ? ` (asli ${formatBytesId(docDetails.docFileOriginalSize || 0)})`
+                              : ''}
+                          </span>
+                          {docDetails.docFileStorageProvider === 'cloudinary' && (
+                            <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                              <Lock className="w-3 h-3" />
+                              Privat · Cloudinary
+                            </span>
+                          )}
+                          {docDetails.docFileEncoding === 'gzip' && (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                              Dekompresi GZIP otomatis
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={openingDocPreview || downloadingDoc}
+                          onClick={() => void handleOpenAttachedDocPreview(docModalActivity, docDetails)}
+                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          {openingDocPreview ? 'Membuka...' : 'Buka / Lihat'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={downloadingDoc || openingDocPreview}
+                          onClick={() => void handleDownloadAttachedDoc(docModalActivity, docDetails)}
+                          className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          {downloadingDoc ? 'Mengunduh...' : 'Unduh Dokumen'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {docActionError && (
+                    <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                      {docActionError}
+                    </p>
                   )}
                   <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <p className="text-xs font-semibold text-slate-500 mb-1">
@@ -2246,12 +2738,86 @@ export const GradesModule: React.FC<Props> = ({
                   <div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
                 ) : (
                   <div className="space-y-3">
-                    {detailDoc?.docPhotoDataUrl && (
-                      <img
-                        src={detailDoc.docPhotoDataUrl}
-                        alt={`Dokumentasi ${detailModalActivity.title}`}
-                        className="w-full max-h-64 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
-                      />
+                    {detailPhotoUrl && (
+                      <div className="space-y-1">
+                        <img
+                          src={detailPhotoUrl}
+                          alt={`Dokumentasi ${detailModalActivity.title}`}
+                          className="w-full max-h-64 object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          {detailDoc?.docPhotoStorageProvider === 'cloudinary' ? (
+                            <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                              <Lock className="w-3 h-3" />
+                              Foto Privat · Cloudinary
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          {(detailDoc?.docPhotoCompressedSize || 0) > 0 && (
+                            <span className="font-mono">
+                              Terkompresi: {formatBytesId(detailDoc?.docPhotoCompressedSize || 0)}
+                              {(detailDoc?.docPhotoOriginalSize || 0) > (detailDoc?.docPhotoCompressedSize || 0)
+                                ? ` (dari ${formatBytesId(detailDoc?.docPhotoOriginalSize || 0)})`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {hasAttachedDocument(detailDoc) && detailDoc && (
+                      <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 space-y-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                            <Paperclip className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                            <span className="truncate">{detailDoc.docFileName}</span>
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-mono">
+                              {formatBytesId(detailDoc.docFileStoredSize || detailDoc.docFileOriginalSize || 0)}
+                              {(detailDoc.docFileOriginalSize || 0) > (detailDoc.docFileStoredSize || 0)
+                                ? ` (asli ${formatBytesId(detailDoc.docFileOriginalSize || 0)})`
+                                : ''}
+                            </span>
+                            {detailDoc.docFileStorageProvider === 'cloudinary' && (
+                              <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                                <Lock className="w-3 h-3" />
+                                Privat
+                              </span>
+                            )}
+                            {detailDoc.docFileEncoding === 'gzip' && (
+                              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                Dekompresi GZIP otomatis
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={openingDocPreview || downloadingDoc}
+                            onClick={() => void handleOpenAttachedDocPreview(detailModalActivity, detailDoc)}
+                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/60 disabled:opacity-50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            {openingDocPreview ? 'Membuka...' : 'Buka / Lihat'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={downloadingDoc || openingDocPreview}
+                            onClick={() => void handleDownloadAttachedDoc(detailModalActivity, detailDoc)}
+                            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            {downloadingDoc ? 'Mengunduh...' : 'Unduh'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {docActionError && (
+                      <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                        {docActionError}
+                      </p>
                     )}
                     <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                       <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
@@ -2720,6 +3286,12 @@ export const GradesModule: React.FC<Props> = ({
           </ModalOverlay>
         )}
       </AnimatePresence>
+
+      {/* Modal Pratinjau Dokumen Privat (Dekompresi GZIP Otomatis) */}
+      <DocumentPreviewModal
+        preview={docPreviewPayload}
+        onClose={() => setDocPreviewPayload(null)}
+      />
     </div>
   );
 };

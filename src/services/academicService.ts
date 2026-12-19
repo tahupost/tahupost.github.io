@@ -39,6 +39,12 @@ import {
   trackFirestoreSkippedNoOpWrite,
   trackFirestoreWrite,
 } from '../lib/firestoreUsageTracker';
+import { decodeActivityDocumentChunks } from '../lib/fileCompression';
+import {
+  deletePrivateFileFromCloudinary,
+  fetchPrivateActivityAssetBlob,
+  uploadPrivateFileToCloudinary,
+} from '../lib/cloudinaryClient';
 import {
   AcademicSemester,
   ActivityDocumentation,
@@ -65,6 +71,7 @@ import {
   SchoolClass,
   SchoolExcelFormat,
   SharedAcademicLink,
+  SharedActivityDocMeta,
   SharedActivitySnapshot,
   SharedAttendanceSessionSnapshot,
   SharedChapterSnapshot,
@@ -73,6 +80,7 @@ import {
   SharedStudentSnapshot,
   StaffAccount,
   StaffRole,
+  StorageProviderKind,
   Student,
   StudentGradeRecord,
   Subject,
@@ -1417,6 +1425,15 @@ export async function listActivities(
   });
 }
 
+export interface ActivityDocFileUploadPayload {
+  fileName: string;
+  mimeType: string;
+  originalBytes: number;
+  storedBytes: number;
+  encoding: 'none' | 'gzip';
+  chunks: string[];
+}
+
 export async function saveActivity(
   classId: string,
   subjectId: string,
@@ -1431,8 +1448,20 @@ export async function saveActivity(
     customTypeLabel: string;
     docText: string;
     docPhotoDataUrl?: string;
+    docPhotoFileName?: string;
+    docPhotoMimeType?: string;
+    docPhotoOriginalSize?: number;
+    docPhotoCompressedSize?: number;
+    removePhoto?: boolean;
     hasPhoto: boolean;
+    hasDocFile?: boolean;
+    docFile?: ActivityDocFileUploadPayload | null;
+    removeDocFile?: boolean;
     orderIndex: number;
+    onStorageResolved?: (info: {
+      photoProvider?: StorageProviderKind;
+      docProvider?: StorageProviderKind;
+    }) => void;
   },
   skipAudit = false,
 ): Promise<string> {
@@ -1443,7 +1472,112 @@ export async function saveActivity(
   const docRef = doc(db, 'classes', classId, 'subjects', subjectId, 'activityDocs', id);
 
   try {
-    const hasPhotoFinal = Boolean(input.docPhotoDataUrl && input.docPhotoDataUrl.length > 0) || input.hasPhoto;
+    const isNewPhotoUpload = Boolean(
+      !input.removePhoto && input.docPhotoDataUrl && input.docPhotoDataUrl.startsWith('data:'),
+    );
+    const isNewDocUpload = Boolean(
+      !input.removeDocFile && input.docFile && input.docFile.chunks.length > 0,
+    );
+
+    const hasPhotoFinal = input.removePhoto
+      ? false
+      : isNewPhotoUpload || input.hasPhoto;
+    const hasDocFileFinal = input.removeDocFile
+      ? false
+      : isNewDocUpload || Boolean(input.hasDocFile);
+
+    // Upload new files to private Cloudinary BEFORE writing Firestore activity metadata
+    // so upload errors fail cleanly without leaving dangling references.
+    let uploadedCloudinaryPhoto: {
+      publicId: string;
+      version: number;
+      format: string;
+      bytes: number;
+      mimeType: string;
+    } | null = null;
+    let photoStorageResolved: StorageProviderKind | undefined;
+
+    if (isNewPhotoUpload && input.docPhotoDataUrl) {
+      const mimeMatch = /^data:([^;]+);base64,/i.exec(input.docPhotoDataUrl);
+      const inferredMime = (input.docPhotoMimeType || mimeMatch?.[1] || 'image/webp').toLowerCase();
+      const photoAttempt = await uploadPrivateFileToCloudinary({
+        classId,
+        subjectId,
+        activityId: id,
+        kind: 'photo',
+        fileName: input.docPhotoFileName || 'foto_aktivitas.webp',
+        mimeType: inferredMime,
+        encoding: 'none',
+        dataBase64: input.docPhotoDataUrl,
+        originalBytes: input.docPhotoOriginalSize || input.docPhotoCompressedSize || 0,
+      });
+      if (photoAttempt.ok) {
+        uploadedCloudinaryPhoto = {
+          publicId: photoAttempt.result.publicId,
+          version: photoAttempt.result.version,
+          format: photoAttempt.result.format,
+          bytes: photoAttempt.result.bytes,
+          mimeType: photoAttempt.result.mimeType,
+        };
+        photoStorageResolved = 'cloudinary';
+      } else if (photoAttempt.notConfigured) {
+        photoStorageResolved = 'firestore';
+      } else {
+        throw new Error(photoAttempt.error);
+      }
+    }
+
+    let uploadedCloudinaryDoc: {
+      publicId: string;
+      version: number;
+      format: string;
+      bytes: number;
+      mimeType: string;
+    } | null = null;
+    let docStorageResolved: StorageProviderKind | undefined;
+
+    if (isNewDocUpload && input.docFile) {
+      // Avoid tripping per-UID 350ms upload throttle when both photo & document are saved together
+      if (isNewPhotoUpload && uploadedCloudinaryPhoto) {
+        await new Promise((resolve) => setTimeout(resolve, 380));
+      }
+      const docAttempt = await uploadPrivateFileToCloudinary({
+        classId,
+        subjectId,
+        activityId: id,
+        kind: 'document',
+        fileName: input.docFile.fileName,
+        mimeType: input.docFile.mimeType,
+        encoding: input.docFile.encoding,
+        dataBase64: input.docFile.chunks.join(''),
+        originalBytes: input.docFile.originalBytes,
+      });
+      if (docAttempt.ok) {
+        uploadedCloudinaryDoc = {
+          publicId: docAttempt.result.publicId,
+          version: docAttempt.result.version,
+          format: docAttempt.result.format,
+          bytes: docAttempt.result.bytes,
+          mimeType: docAttempt.result.mimeType,
+        };
+        docStorageResolved = 'cloudinary';
+      } else if (docAttempt.notConfigured) {
+        docStorageResolved = 'firestore';
+      } else {
+        // Roll back newly uploaded Cloudinary photo if document upload fails
+        if (uploadedCloudinaryPhoto) {
+          void deletePrivateFileFromCloudinary({
+            classId,
+            subjectId,
+            publicId: uploadedCloudinaryPhoto.publicId,
+            kind: 'photo',
+            storedBytes: uploadedCloudinaryPhoto.bytes,
+          });
+        }
+        throw new Error(docAttempt.error);
+      }
+    }
+
     const actPayload = {
       chapterId: input.chapterId,
       category: input.category,
@@ -1454,6 +1588,7 @@ export async function saveActivity(
       customTypeLabel: input.customTypeLabel.trim().slice(0, FIELD_LIMITS.customTypeMax),
       docText: input.docText.trim().slice(0, FIELD_LIMITS.docTextBriefMax),
       hasPhoto: hasPhotoFinal,
+      hasDocFile: hasDocFileFinal,
       orderIndex: input.orderIndex,
     };
 
@@ -1498,8 +1633,16 @@ export async function saveActivity(
       );
     });
 
-    if (input.docPhotoDataUrl !== undefined || input.docText.trim().length > 0) {
+    const shouldTouchDoc =
+      isNewPhotoUpload ||
+      input.removePhoto === true ||
+      isNewDocUpload ||
+      input.removeDocFile === true ||
+      input.docText.trim().length > 0;
+
+    if (shouldTouchDoc) {
       const docCacheKey = `activityDoc:${classId}:${subjectId}:${id}`;
+      const chunkCacheKey = `activityDocChunks:${classId}:${subjectId}:${id}`;
       const cachedDoc = getCachedValue<ActivityDocumentation | null>(docCacheKey);
       let existingDocData: ActivityDocumentation | null = null;
       let docExists = false;
@@ -1515,42 +1658,271 @@ export async function saveActivity(
       }
 
       const nextDocText = input.docText.trim().slice(0, FIELD_LIMITS.docTextFullMax);
-      const nextPhoto = (
-        input.docPhotoDataUrl ?? existingDocData?.docPhotoDataUrl ?? ''
-      ).slice(0, FIELD_LIMITS.photoDataUrlMax);
+
+      // Resolve Photo fields
+      const oldCloudinaryPhotoId = existingDocData?.docPhotoCloudinaryPublicId || '';
+      const oldCloudinaryPhotoBytes = existingDocData?.docPhotoCompressedSize || 0;
+      let nextPhotoDataUrl = existingDocData?.docPhotoDataUrl || '';
+      let nextPhotoOriginalSize = existingDocData?.docPhotoOriginalSize || 0;
+      let nextPhotoCompressedSize = existingDocData?.docPhotoCompressedSize || 0;
+      let nextPhotoProvider: StorageProviderKind =
+        existingDocData?.docPhotoStorageProvider === 'cloudinary' ? 'cloudinary' : 'firestore';
+      let nextPhotoPublicId = oldCloudinaryPhotoId;
+      let nextPhotoVersion = existingDocData?.docPhotoCloudinaryVersion || 0;
+      let nextPhotoFormat = existingDocData?.docPhotoCloudinaryFormat || '';
+      let nextPhotoMimeType = existingDocData?.docPhotoMimeType || '';
+      let shouldDeleteOldCloudinaryPhoto = false;
+
+      if (input.removePhoto) {
+        if (oldCloudinaryPhotoId) shouldDeleteOldCloudinaryPhoto = true;
+        nextPhotoDataUrl = '';
+        nextPhotoOriginalSize = 0;
+        nextPhotoCompressedSize = 0;
+        nextPhotoProvider = 'firestore';
+        nextPhotoPublicId = '';
+        nextPhotoVersion = 0;
+        nextPhotoFormat = '';
+        nextPhotoMimeType = '';
+      } else if (uploadedCloudinaryPhoto) {
+        if (oldCloudinaryPhotoId && oldCloudinaryPhotoId !== uploadedCloudinaryPhoto.publicId) {
+          shouldDeleteOldCloudinaryPhoto = true;
+        }
+        nextPhotoDataUrl = '';
+        nextPhotoOriginalSize = Math.max(0, Math.floor(input.docPhotoOriginalSize || uploadedCloudinaryPhoto.bytes));
+        nextPhotoCompressedSize = Math.max(0, Math.floor(uploadedCloudinaryPhoto.bytes));
+        nextPhotoProvider = 'cloudinary';
+        nextPhotoPublicId = uploadedCloudinaryPhoto.publicId.slice(0, FIELD_LIMITS.cloudinaryPublicIdMax);
+        nextPhotoVersion = Math.max(0, Math.floor(uploadedCloudinaryPhoto.version));
+        nextPhotoFormat = uploadedCloudinaryPhoto.format.slice(0, 20);
+        nextPhotoMimeType = uploadedCloudinaryPhoto.mimeType.slice(0, FIELD_LIMITS.docFileMimeMax);
+      } else if (isNewPhotoUpload && input.docPhotoDataUrl) {
+        // Fallback to Firestore when Cloudinary is not yet configured
+        if (oldCloudinaryPhotoId) shouldDeleteOldCloudinaryPhoto = true;
+        nextPhotoDataUrl = input.docPhotoDataUrl.slice(0, FIELD_LIMITS.photoDataUrlMax);
+        nextPhotoOriginalSize = Math.max(0, Math.floor(input.docPhotoOriginalSize || 0));
+        nextPhotoCompressedSize = Math.max(0, Math.floor(input.docPhotoCompressedSize || 0));
+        nextPhotoProvider = 'firestore';
+        nextPhotoPublicId = '';
+        nextPhotoVersion = 0;
+        nextPhotoFormat = '';
+        nextPhotoMimeType = (input.docPhotoMimeType || 'image/webp').slice(0, FIELD_LIMITS.docFileMimeMax);
+      }
+
+      // Resolve Document fields
+      const prevChunkCount = Math.max(0, Number(existingDocData?.docFileChunkCount) || 0);
+      const oldCloudinaryDocId = existingDocData?.docFileCloudinaryPublicId || '';
+      const oldCloudinaryDocBytes = existingDocData?.docFileStoredSize || 0;
+      let nextFileName = existingDocData?.docFileName || '';
+      let nextFileMimeType = existingDocData?.docFileMimeType || '';
+      let nextFileOriginalSize = existingDocData?.docFileOriginalSize || 0;
+      let nextFileStoredSize = existingDocData?.docFileStoredSize || 0;
+      let nextFileEncoding: 'none' | 'gzip' = existingDocData?.docFileEncoding || 'none';
+      let nextFileChunkCount = prevChunkCount;
+      let nextFileProvider: StorageProviderKind =
+        existingDocData?.docFileStorageProvider === 'cloudinary' ? 'cloudinary' : 'firestore';
+      let nextFilePublicId = oldCloudinaryDocId;
+      let nextFileVersion = existingDocData?.docFileCloudinaryVersion || 0;
+      let nextFileFormat = existingDocData?.docFileCloudinaryFormat || '';
+      let shouldDeleteOldCloudinaryDoc = false;
+      let writeFirestoreChunks = false;
+      let pruneAllFirestoreChunks = false;
+
+      if (input.removeDocFile) {
+        if (oldCloudinaryDocId) shouldDeleteOldCloudinaryDoc = true;
+        nextFileName = '';
+        nextFileMimeType = '';
+        nextFileOriginalSize = 0;
+        nextFileStoredSize = 0;
+        nextFileEncoding = 'none';
+        nextFileChunkCount = 0;
+        nextFileProvider = 'firestore';
+        nextFilePublicId = '';
+        nextFileVersion = 0;
+        nextFileFormat = '';
+        if (prevChunkCount > 0) pruneAllFirestoreChunks = true;
+      } else if (uploadedCloudinaryDoc && input.docFile) {
+        if (oldCloudinaryDocId && oldCloudinaryDocId !== uploadedCloudinaryDoc.publicId) {
+          shouldDeleteOldCloudinaryDoc = true;
+        }
+        nextFileName = input.docFile.fileName.trim().slice(0, FIELD_LIMITS.docFileNameMax);
+        nextFileMimeType = uploadedCloudinaryDoc.mimeType.trim().slice(0, FIELD_LIMITS.docFileMimeMax);
+        nextFileOriginalSize = Math.max(0, Math.floor(input.docFile.originalBytes));
+        nextFileStoredSize = Math.max(0, Math.floor(uploadedCloudinaryDoc.bytes));
+        nextFileEncoding = input.docFile.encoding;
+        nextFileChunkCount = 0;
+        nextFileProvider = 'cloudinary';
+        nextFilePublicId = uploadedCloudinaryDoc.publicId.slice(0, FIELD_LIMITS.cloudinaryPublicIdMax);
+        nextFileVersion = Math.max(0, Math.floor(uploadedCloudinaryDoc.version));
+        nextFileFormat = uploadedCloudinaryDoc.format.slice(0, 20);
+        if (prevChunkCount > 0) pruneAllFirestoreChunks = true;
+      } else if (isNewDocUpload && input.docFile) {
+        // Fallback to Firestore fileChunks when Cloudinary is not yet configured
+        if (oldCloudinaryDocId) shouldDeleteOldCloudinaryDoc = true;
+        nextFileName = input.docFile.fileName.trim().slice(0, FIELD_LIMITS.docFileNameMax);
+        nextFileMimeType = input.docFile.mimeType.trim().slice(0, FIELD_LIMITS.docFileMimeMax);
+        nextFileOriginalSize = Math.max(0, Math.floor(input.docFile.originalBytes));
+        nextFileStoredSize = Math.max(0, Math.floor(input.docFile.storedBytes));
+        nextFileEncoding = input.docFile.encoding;
+        nextFileChunkCount = input.docFile.chunks.length;
+        nextFileProvider = 'firestore';
+        nextFilePublicId = '';
+        nextFileVersion = 0;
+        nextFileFormat = '';
+        writeFirestoreChunks = true;
+      }
+
+      const docBodyFields = {
+        docText: nextDocText,
+        docPhotoDataUrl: nextPhotoDataUrl,
+        docPhotoOriginalSize: nextPhotoOriginalSize,
+        docPhotoCompressedSize: nextPhotoCompressedSize,
+        docPhotoStorageProvider: nextPhotoProvider,
+        docPhotoCloudinaryPublicId: nextPhotoPublicId,
+        docPhotoCloudinaryVersion: nextPhotoVersion,
+        docPhotoCloudinaryFormat: nextPhotoFormat,
+        docPhotoMimeType: nextPhotoMimeType,
+        docFileName: nextFileName,
+        docFileMimeType: nextFileMimeType,
+        docFileOriginalSize: nextFileOriginalSize,
+        docFileStoredSize: nextFileStoredSize,
+        docFileEncoding: nextFileEncoding,
+        docFileChunkCount: nextFileChunkCount,
+        docFileStorageProvider: nextFileProvider,
+        docFileCloudinaryPublicId: nextFilePublicId,
+        docFileCloudinaryVersion: nextFileVersion,
+        docFileCloudinaryFormat: nextFileFormat,
+        updatedBy: uid,
+      };
+
+      const hasAnyDocPayload =
+        nextPhotoDataUrl.length > 0 ||
+        nextPhotoPublicId.length > 0 ||
+        nextDocText.length > 0 ||
+        nextFileChunkCount > 0 ||
+        nextFilePublicId.length > 0;
 
       if (docExists) {
         await updateDoc(docRef, {
-          docText: nextDocText,
-          docPhotoDataUrl: nextPhoto,
-          updatedBy: uid,
+          ...docBodyFields,
           updatedAt: serverTimestamp(),
         });
         trackFirestoreWrite('Penilaian', 'updateActivityDoc', 1, docRef.path);
-      } else if (input.docPhotoDataUrl || input.docText.trim().length > 0) {
+      } else if (hasAnyDocPayload) {
         await setDoc(docRef, {
           activityId: id,
-          docText: nextDocText,
-          docPhotoDataUrl: nextPhoto,
-          updatedBy: uid,
+          ...docBodyFields,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         trackFirestoreWrite('Penilaian', 'createActivityDoc', 1, docRef.path);
       }
 
+      // Write or prune legacy Firestore document chunks
+      if (writeFirestoreChunks && input.docFile) {
+        const batch = writeBatch(db);
+        let writeCount = 0;
+        let deleteCount = 0;
+        input.docFile.chunks.forEach((chunkStr, idx) => {
+          const chunkRef = doc(
+            db,
+            'classes',
+            classId,
+            'subjects',
+            subjectId,
+            'activityDocs',
+            id,
+            'fileChunks',
+            `chunk_${idx}`,
+          );
+          batch.set(chunkRef, {
+            activityId: id,
+            chunkIndex: idx,
+            data: chunkStr.slice(0, FIELD_LIMITS.docFileChunkMax),
+            updatedBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          writeCount += 1;
+        });
+        for (let staleIdx = input.docFile.chunks.length; staleIdx < prevChunkCount; staleIdx += 1) {
+          const staleRef = doc(
+            db,
+            'classes',
+            classId,
+            'subjects',
+            subjectId,
+            'activityDocs',
+            id,
+            'fileChunks',
+            `chunk_${staleIdx}`,
+          );
+          batch.delete(staleRef);
+          deleteCount += 1;
+        }
+        await batch.commit();
+        if (writeCount > 0) {
+          trackFirestoreWrite('Penilaian', 'saveActivityDocChunks', writeCount, `${docRef.path}/fileChunks`);
+        }
+        if (deleteCount > 0) {
+          trackFirestoreDelete('Penilaian', 'pruneActivityDocChunks', deleteCount, `${docRef.path}/fileChunks`);
+        }
+        setCachedValue<string[]>(chunkCacheKey, [...input.docFile.chunks], CACHE_TTL.ACTIVITY_DOC, input.docFile.chunks.length);
+      } else if (pruneAllFirestoreChunks && prevChunkCount > 0) {
+        const batch = writeBatch(db);
+        for (let idx = 0; idx < prevChunkCount; idx += 1) {
+          const chunkRef = doc(
+            db,
+            'classes',
+            classId,
+            'subjects',
+            subjectId,
+            'activityDocs',
+            id,
+            'fileChunks',
+            `chunk_${idx}`,
+          );
+          batch.delete(chunkRef);
+        }
+        await batch.commit();
+        trackFirestoreDelete('Penilaian', 'deleteActivityDocChunks', prevChunkCount, `${docRef.path}/fileChunks`);
+        invalidateCacheKey(chunkCacheKey);
+      }
+
+      // Best-effort cleanup of replaced or removed Cloudinary objects
+      if (shouldDeleteOldCloudinaryPhoto && oldCloudinaryPhotoId) {
+        void deletePrivateFileFromCloudinary({
+          classId,
+          subjectId,
+          publicId: oldCloudinaryPhotoId,
+          kind: 'photo',
+          storedBytes: oldCloudinaryPhotoBytes,
+        });
+      }
+      if (shouldDeleteOldCloudinaryDoc && oldCloudinaryDocId) {
+        void deletePrivateFileFromCloudinary({
+          classId,
+          subjectId,
+          publicId: oldCloudinaryDocId,
+          kind: 'document',
+          storedBytes: oldCloudinaryDocBytes,
+        });
+      }
+
       setCachedValue<ActivityDocumentation | null>(
         docCacheKey,
         {
           activityId: id,
-          docText: nextDocText,
-          docPhotoDataUrl: nextPhoto,
-          updatedBy: uid,
+          ...docBodyFields,
         },
         CACHE_TTL.ACTIVITY_DOC,
         1,
       );
     }
+
+    input.onStorageResolved?.({
+      photoProvider: photoStorageResolved,
+      docProvider: docStorageResolved,
+    });
 
     if (!skipAudit) {
       await recordDataChange({
@@ -1602,6 +1974,140 @@ export async function getActivityDocumentation(
   });
 }
 
+export async function loadActivityPhotoDisplayUrl(
+  classId: string,
+  subjectId: string,
+  activityId: string,
+  docData: Pick<
+    ActivityDocumentation,
+    'docPhotoDataUrl' | 'docPhotoStorageProvider' | 'docPhotoCloudinaryPublicId'
+  > | null,
+): Promise<{ url: string; revoke: () => void; provider: StorageProviderKind } | null> {
+  if (!docData) return null;
+  if (docData.docPhotoStorageProvider === 'cloudinary' && docData.docPhotoCloudinaryPublicId) {
+    const { blob } = await fetchPrivateActivityAssetBlob({
+      classId,
+      subjectId,
+      activityId,
+      kind: 'photo',
+      disposition: 'inline',
+    });
+    const url = URL.createObjectURL(blob);
+    return {
+      url,
+      revoke: () => URL.revokeObjectURL(url),
+      provider: 'cloudinary',
+    };
+  }
+  if (docData.docPhotoDataUrl) {
+    return {
+      url: docData.docPhotoDataUrl,
+      revoke: () => {},
+      provider: 'firestore',
+    };
+  }
+  return null;
+}
+
+export async function downloadActivityDocumentBlob(
+  classId: string,
+  subjectId: string,
+  activityId: string,
+  docMeta: Pick<
+    ActivityDocumentation,
+    | 'docFileName'
+    | 'docFileMimeType'
+    | 'docFileEncoding'
+    | 'docFileChunkCount'
+    | 'docFileStorageProvider'
+    | 'docFileCloudinaryPublicId'
+  >,
+  disposition: 'inline' | 'attachment' = 'attachment',
+): Promise<{
+  blob: Blob;
+  fileName: string;
+  decompressedFromGzip: boolean;
+  storageProvider: StorageProviderKind;
+}> {
+  if (!docMeta.docFileName) {
+    throw new Error('Dokumen lampiran tidak ditemukan pada aktivitas ini.');
+  }
+
+  // Private Cloudinary path: server verifies Firebase auth, streams signed file, and auto-decompresses GZIP
+  if (docMeta.docFileStorageProvider === 'cloudinary' && docMeta.docFileCloudinaryPublicId) {
+    const { blob, decompressedFromGzip } = await fetchPrivateActivityAssetBlob({
+      classId,
+      subjectId,
+      activityId,
+      kind: 'document',
+      disposition,
+    });
+    return {
+      blob,
+      fileName: docMeta.docFileName,
+      decompressedFromGzip,
+      storageProvider: 'cloudinary',
+    };
+  }
+
+  // Legacy Firestore chunk path: auto-decompresses GZIP client-side
+  const path = `classes/${classId}/subjects/${subjectId}/activityDocs/${activityId}/fileChunks`;
+  const chunkCount = Math.max(0, Number(docMeta.docFileChunkCount) || 0);
+  if (chunkCount === 0) {
+    throw new Error('Dokumen lampiran tidak ditemukan pada aktivitas ini.');
+  }
+
+  const chunks = await getOrFetchCached<string[]>({
+    key: `activityDocChunks:${classId}:${subjectId}:${activityId}`,
+    ttlMs: CACHE_TTL.ACTIVITY_DOC,
+    feature: 'Penilaian',
+    operation: 'getActivityDocChunks',
+    estimateDocs: (arr) => Math.max(1, arr.length),
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(
+            db,
+            'classes',
+            classId,
+            'subjects',
+            subjectId,
+            'activityDocs',
+            activityId,
+            'fileChunks',
+          ),
+          where('activityId', '==', activityId),
+          limit(6),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Penilaian', 'getActivityDocChunks', snap.size, path);
+        const rows = snap.docs
+          .map((d) => d.data() as { chunkIndex?: number; data?: string })
+          .sort((a, b) => (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0));
+        return rows.map((r) => String(r.data || ''));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+
+  if (chunks.length === 0) {
+    throw new Error('Data file dokumen tidak ditemukan atau sudah terhapus.');
+  }
+
+  const blob = await decodeActivityDocumentChunks(
+    chunks,
+    docMeta.docFileEncoding || 'none',
+    docMeta.docFileMimeType || 'application/octet-stream',
+  );
+  return {
+    blob,
+    fileName: docMeta.docFileName,
+    decompressedFromGzip: docMeta.docFileEncoding === 'gzip',
+    storageProvider: 'firestore',
+  };
+}
+
 export async function deleteActivity(
   classId: string,
   subjectId: string,
@@ -1610,6 +2116,7 @@ export async function deleteActivity(
 ): Promise<void> {
   const path = `classes/${classId}/subjects/${subjectId}/activities/${activityId}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'activities', activityId);
+  const docRef = doc(db, 'classes', classId, 'subjects', subjectId, 'activityDocs', activityId);
   try {
     const cachedBefore = getCachedArrayItem<LearningActivity>(
       `activities:${classId}:${subjectId}`,
@@ -1623,12 +2130,83 @@ export async function deleteActivity(
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
+
+    // Best-effort cleanup of Cloudinary objects, activityDocs doc, and legacy Firestore chunks
+    if (beforeData?.hasPhoto || beforeData?.hasDocFile || beforeData?.docText) {
+      try {
+        const docCacheKey = `activityDoc:${classId}:${subjectId}:${activityId}`;
+        const cachedDoc = getCachedValue<ActivityDocumentation | null>(docCacheKey);
+        let existingDoc: ActivityDocumentation | null = null;
+        if (cachedDoc.hit) {
+          existingDoc = cachedDoc.value;
+        } else {
+          const docSnap = await getDoc(docRef);
+          trackFirestoreRead('Penilaian', 'getActivityDocForDelete', 1, docRef.path);
+          existingDoc = docSnap.exists() ? (docSnap.data() as ActivityDocumentation) : null;
+        }
+
+        if (existingDoc?.docPhotoCloudinaryPublicId) {
+          void deletePrivateFileFromCloudinary({
+            classId,
+            subjectId,
+            publicId: existingDoc.docPhotoCloudinaryPublicId,
+            kind: 'photo',
+            storedBytes: existingDoc.docPhotoCompressedSize || 0,
+          });
+        }
+        if (existingDoc?.docFileCloudinaryPublicId) {
+          void deletePrivateFileFromCloudinary({
+            classId,
+            subjectId,
+            publicId: existingDoc.docFileCloudinaryPublicId,
+            kind: 'document',
+            storedBytes: existingDoc.docFileStoredSize || 0,
+          });
+        }
+
+        if (beforeData?.hasDocFile && (existingDoc?.docFileChunkCount || 0) > 0) {
+          const chunksSnap = await getDocs(
+            query(
+              collection(
+                db,
+                'classes',
+                classId,
+                'subjects',
+                subjectId,
+                'activityDocs',
+                activityId,
+                'fileChunks',
+              ),
+              where('activityId', '==', activityId),
+              limit(6),
+            ),
+          );
+          trackFirestoreRead('Penilaian', 'listActivityDocChunksForDelete', chunksSnap.size, `${path}/fileChunks`);
+          if (!chunksSnap.empty) {
+            const batch = writeBatch(db);
+            chunksSnap.docs.forEach((d) => batch.delete(d.ref));
+            await batch.commit();
+            trackFirestoreDelete('Penilaian', 'deleteActivityDocChunks', chunksSnap.size, `${path}/fileChunks`);
+          }
+        }
+
+        if (existingDoc) {
+          await deleteDoc(docRef);
+          trackFirestoreDelete('Penilaian', 'deleteActivityDoc', 1, docRef.path);
+        }
+      } catch {
+        // Ignore non-critical cleanup failure
+      }
+    }
+
     await deleteDoc(ref);
     trackFirestoreDelete('Penilaian', 'deleteActivity', 1, path);
+
     patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
       prev.filter((a) => a.id !== activityId),
     );
     invalidateCacheKey(`activityDoc:${classId}:${subjectId}:${activityId}`);
+    invalidateCacheKey(`activityDocChunks:${classId}:${subjectId}:${activityId}`);
     if (!skipAudit && beforeData) {
       await recordDataChange({
         action: 'delete',
@@ -4700,6 +5278,9 @@ function toSharedActivities(list: LearningActivity[]): SharedActivitySnapshot[] 
     dayName: a.dayName || '',
     activityType: a.activityType,
     customTypeLabel: (a.customTypeLabel || '').slice(0, FIELD_LIMITS.customTypeMax),
+    docText: (a.docText || '').slice(0, FIELD_LIMITS.docTextBriefMax),
+    hasPhoto: Boolean(a.hasPhoto),
+    hasDocFile: Boolean(a.hasDocFile),
     orderIndex: Number(a.orderIndex) || 0,
   }));
 }
@@ -4901,6 +5482,98 @@ export async function saveSharedAcademicLink(
     const gradesSnap = needGradesData ? toSharedGrades(resolvedGrades) : {};
     const sessionsSnap = needAttendanceData ? toSharedSessions(resolvedSessions) : [];
 
+    // Collect lightweight activity documentation & private Cloudinary references (never base64 blobs)
+    const activityDocsMeta: Record<string, SharedActivityDocMeta> = {};
+    if (needGradesData) {
+      const candidateActs = new Map<string, LearningActivity>();
+      for (const act of resolvedActivities) {
+        if (act.hasPhoto || act.hasDocFile || (act.docText && act.docText.trim().length > 0)) {
+          candidateActs.set(act.id, act);
+        }
+      }
+      if (input.combinedActivities) {
+        for (const act of input.combinedActivities) {
+          if (
+            !candidateActs.has(act.id) &&
+            (act.hasPhoto || act.hasDocFile || (act.docText && act.docText.trim().length > 0))
+          ) {
+            candidateActs.set(act.id, act);
+          }
+        }
+      }
+
+      const actList = Array.from(candidateActs.values()).slice(0, 120);
+      await Promise.all(
+        actList.map(async (act) => {
+          try {
+            const docData = await getActivityDocumentation(
+              act.classId || input.schoolClass.id,
+              act.subjectId || input.subject.id,
+              act.id,
+            );
+            const metaEntry: SharedActivityDocMeta = {};
+            const finalText = (docData?.docText || act.docText || '')
+              .trim()
+              .slice(0, FIELD_LIMITS.docTextFullMax);
+            if (finalText) metaEntry.docText = finalText;
+
+            if (docData?.docPhotoStorageProvider === 'cloudinary' && docData.docPhotoCloudinaryPublicId) {
+              metaEntry.hasPhoto = true;
+              metaEntry.photoStorageProvider = 'cloudinary';
+              metaEntry.photoCloudinaryPublicId = docData.docPhotoCloudinaryPublicId.slice(
+                0,
+                FIELD_LIMITS.cloudinaryPublicIdMax,
+              );
+              metaEntry.photoCloudinaryVersion = Math.max(0, Number(docData.docPhotoCloudinaryVersion) || 0);
+              metaEntry.photoCloudinaryFormat = (docData.docPhotoCloudinaryFormat || 'webp').slice(0, 20);
+              metaEntry.photoMimeType = (docData.docPhotoMimeType || 'image/webp').slice(
+                0,
+                FIELD_LIMITS.docFileMimeMax,
+              );
+              metaEntry.photoOriginalSize = Math.max(0, Number(docData.docPhotoOriginalSize) || 0);
+              metaEntry.photoCompressedSize = Math.max(0, Number(docData.docPhotoCompressedSize) || 0);
+            } else if (act.hasPhoto) {
+              metaEntry.hasPhoto = true;
+              metaEntry.photoStorageProvider = 'firestore';
+            }
+
+            if (docData?.docFileStorageProvider === 'cloudinary' && docData.docFileCloudinaryPublicId && docData.docFileName) {
+              metaEntry.hasDocFile = true;
+              metaEntry.docFileStorageProvider = 'cloudinary';
+              metaEntry.docFileCloudinaryPublicId = docData.docFileCloudinaryPublicId.slice(
+                0,
+                FIELD_LIMITS.cloudinaryPublicIdMax,
+              );
+              metaEntry.docFileCloudinaryVersion = Math.max(0, Number(docData.docFileCloudinaryVersion) || 0);
+              metaEntry.docFileCloudinaryFormat = (docData.docFileCloudinaryFormat || '').slice(0, 20);
+              metaEntry.docFileName = docData.docFileName.slice(0, FIELD_LIMITS.docFileNameMax);
+              metaEntry.docFileMimeType = (docData.docFileMimeType || 'application/octet-stream').slice(
+                0,
+                FIELD_LIMITS.docFileMimeMax,
+              );
+              metaEntry.docFileOriginalSize = Math.max(0, Number(docData.docFileOriginalSize) || 0);
+              metaEntry.docFileStoredSize = Math.max(0, Number(docData.docFileStoredSize) || 0);
+              metaEntry.docFileEncoding = docData.docFileEncoding === 'gzip' ? 'gzip' : 'none';
+            } else if (act.hasDocFile && docData?.docFileName) {
+              metaEntry.hasDocFile = true;
+              metaEntry.docFileStorageProvider = 'firestore';
+              metaEntry.docFileName = docData.docFileName.slice(0, FIELD_LIMITS.docFileNameMax);
+            }
+
+            if (Object.keys(metaEntry).length > 0) {
+              activityDocsMeta[act.id] = metaEntry;
+            }
+          } catch {
+            if (act.docText) {
+              activityDocsMeta[act.id] = {
+                docText: act.docText.slice(0, FIELD_LIMITS.docTextBriefMax),
+              };
+            }
+          }
+        }),
+      );
+    }
+
     const hasDistinctCombined =
       input.enabled &&
       input.visibility.combined &&
@@ -4956,6 +5629,7 @@ export async function saveSharedAcademicLink(
       students: studentsSnap,
       chapters: chaptersSnap,
       activities: activitiesSnap,
+      activityDocsMeta,
       grades: gradesSnap,
       sessions: sessionsSnap,
       ...combinedPayload,
@@ -4969,6 +5643,7 @@ export async function saveSharedAcademicLink(
         students: basePayload.students,
         chapters: basePayload.chapters,
         activities: basePayload.activities,
+        activityDocsMeta: basePayload.activityDocsMeta,
         grades: basePayload.grades,
         sessions: basePayload.sessions,
         combinedStudents: basePayload.combinedStudents,

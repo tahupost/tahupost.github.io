@@ -1,10 +1,13 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
+import { v2 as cloudinary } from 'cloudinary';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,18 +16,103 @@ const PORT = Number(process.env.PORT) || 3000;
 const BOOTSTRAPPED_ADMIN_EMAIL = 'astohuwawei@gmail.com';
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
-const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const MONITORING_SCOPE = 'https://www.googleapis.com/auth/monitoring.read';
 
 const PROJECT_ID_RE = /^[a-z0-9-]+$/;
 const DATABASE_ID_RE = /^[a-zA-Z0-9()_-]+$/;
+const OPERATION_NAME_RE = /^[a-zA-Z0-9_.:-]{1,80}$/;
+const SAFE_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const SHORT_SHARE_ID_RE = /^[a-z0-9]{12}$/;
+const CLOUDINARY_CLOUD_NAME_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const CLOUDINARY_PUBLIC_ID_RE = /^[a-zA-Z0-9/_.-]{4,240}$/;
 
-// Official Firestore Spark Free Tier daily quota reference
-const DAILY_FREE_QUOTA = {
-  reads: 50_000,
-  writes: 20_000,
-  deletes: 20_000,
-} as const;
+const CLOUDINARY_FREE_TIER_SPEC = {
+  monthlyCredits: 25,
+  bytesPerCreditStorage: 1024 * 1024 * 1024, // 1 GB = 1 credit
+  bytesPerCreditBandwidth: 1024 * 1024 * 1024, // 1 GB = 1 credit
+  transformationsPerCredit: 1000, // 1,000 transformations = 1 credit
+};
+
+const MAX_PHOTO_UPLOAD_BYTES = 1_500_000; // Compressed photos are ~150-350 KB
+const MAX_DOC_UPLOAD_BYTES = 2_200_000; // 2 MB + small overhead
+const MAX_GUNZIP_OUTPUT_BYTES = 5 * 1024 * 1024; // 5 MB decompression bomb guard
+
+const ALLOWED_PHOTO_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
+const SAFE_DOC_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain; charset=utf-8',
+  csv: 'text/csv; charset=utf-8',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+  rtf: 'application/rtf',
+};
+const INLINE_PREVIEWABLE_MIMES = new Set([
+  'application/pdf',
+  'text/plain',
+  'text/plain; charset=utf-8',
+  'text/csv',
+  'text/csv; charset=utf-8',
+  'image/webp',
+  'image/jpeg',
+  'image/png',
+]);
+
+interface CloudinaryServerConfig {
+  configured: boolean;
+  cloudName: string;
+}
+
+function initCloudinaryConfig(): CloudinaryServerConfig {
+  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const apiKey = (process.env.CLOUDINARY_API_KEY || '').trim();
+  const apiSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
+
+  if (
+    !cloudName ||
+    !apiKey ||
+    !apiSecret ||
+    !CLOUDINARY_CLOUD_NAME_RE.test(cloudName)
+  ) {
+    return { configured: false, cloudName: '' };
+  }
+
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
+
+  return { configured: true, cloudName };
+}
+
+const CLOUDINARY_CFG = initCloudinaryConfig();
+
+const ALLOWED_FEATURE_AREAS = new Set([
+  'Auth & Profil',
+  'Data Induk',
+  'Kelas & Mapel',
+  'Penilaian',
+  'Daftar Hadir',
+  'Rekap Gabungan',
+  'Ekspor Excel',
+  'Riwayat',
+  'Berbagi Laporan',
+  'Preferensi',
+]);
+
+// Confined JSON telemetry storage inside repo /data directory
+const DATA_DIR = path.resolve(__dirname, 'data');
+const TELEMETRY_FILE_PATH = path.resolve(DATA_DIR, 'app-usage-metrics.json');
+if (!TELEMETRY_FILE_PATH.startsWith(DATA_DIR + path.sep)) {
+  throw new Error('Telemetry file path escapes confined data directory.');
+}
 
 interface AppletFirebaseConfig {
   projectId: string;
@@ -111,11 +199,6 @@ function base64UrlDecode(input: string): Buffer {
   const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
   const padLen = (4 - (normalized.length % 4)) % 4;
   return Buffer.from(normalized + '='.repeat(padLen), 'base64');
-}
-
-function base64UrlEncode(input: Buffer | string): string {
-  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
-  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 interface VerifiedFirebaseUser {
@@ -209,34 +292,55 @@ interface AdminCheckCacheEntry {
 const adminVerificationCache = new Map<string, AdminCheckCacheEntry>();
 const ADMIN_CACHE_TTL_MS = 5 * 60 * 1000;
 
+interface FirestoreRestValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  mapValue?: {
+    fields?: Record<string, FirestoreRestValue>;
+  };
+}
+
 interface FirestoreRestDoc {
-  fields?: Record<
-    string,
-    {
-      stringValue?: string;
-      booleanValue?: boolean;
-    }
-  >;
+  fields?: Record<string, FirestoreRestValue>;
+}
+
+function getFsStr(fields: Record<string, FirestoreRestValue> | undefined, key: string): string {
+  const val = fields?.[key]?.stringValue;
+  return typeof val === 'string' ? val : '';
+}
+
+function getFsBool(fields: Record<string, FirestoreRestValue> | undefined, key: string): boolean {
+  return fields?.[key]?.booleanValue === true;
+}
+
+function getFsNum(fields: Record<string, FirestoreRestValue> | undefined, key: string): number {
+  const raw = fields?.[key];
+  if (!raw) return 0;
+  if (typeof raw.doubleValue === 'number' && Number.isFinite(raw.doubleValue)) return raw.doubleValue;
+  if (typeof raw.integerValue === 'string') {
+    const parsed = Number(raw.integerValue);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
 }
 
 async function fetchFirestoreDocWithUserToken(
   docRelativePath: string,
-  userIdToken: string,
+  userIdToken?: string,
 ): Promise<FirestoreRestDoc | null> {
   const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_TARGET.projectId}/databases/${encodeURIComponent(
     FIREBASE_TARGET.databaseId,
   )}/documents/${docRelativePath}`;
 
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${userIdToken}`,
-      Accept: 'application/json',
-    },
-  });
-  if (res.status === 404 || res.status === 403) {
-    return null;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (userIdToken) {
+    headers.Authorization = `Bearer ${userIdToken}`;
   }
-  if (!res.ok) {
+
+  const res = await fetch(url, { headers });
+  if (res.status === 404 || res.status === 403 || !res.ok) {
     return null;
   }
   return (await res.json()) as FirestoreRestDoc;
@@ -281,7 +385,6 @@ async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<bool
     expiresAt: Date.now() + ADMIN_CACHE_TTL_MS,
   });
 
-  // Cap memory growth
   if (adminVerificationCache.size > 500) {
     const firstKey = adminVerificationCache.keys().next().value;
     if (firstKey) adminVerificationCache.delete(firstKey);
@@ -290,596 +393,649 @@ async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<bool
   return isAdmin;
 }
 
-// ==================== GOOGLE CLOUD MONITORING OAUTH2 TOKEN ====================
+// ==================== CUMULATIVE JSON TELEMETRY STORE ====================
 
-interface ServiceAccountKey {
-  client_email: string;
-  private_key: string;
-  token_uri?: string;
+interface StoredFeatureUsage {
+  feature: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  cacheHits: number;
+  deduped: number;
+  skippedWrites: number;
+  operations: number;
+  lastActivityAt: number;
 }
 
-interface MonitoringTokenCache {
-  accessToken: string;
-  expiresAt: number;
-  authMode: 'service_account' | 'adc_metadata';
+interface StoredOperationUsage {
+  operation: string;
+  feature: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  cacheHits: number;
+  calls: number;
+  lastActivityAt: number;
 }
 
-let monitoringTokenCache: MonitoringTokenCache | null = null;
-
-function parseServiceAccountFromEnv(): ServiceAccountKey | null {
-  const raw = (process.env.GCP_MONITORING_SERVICE_ACCOUNT_JSON || '').trim();
-  if (!raw) return null;
-
-  let jsonText = raw;
-  if (!raw.startsWith('{')) {
-    try {
-      jsonText = Buffer.from(raw, 'base64').toString('utf8').trim();
-    } catch {
-      return null;
-    }
-  }
-
-  try {
-    const parsed = JSON.parse(jsonText) as Partial<ServiceAccountKey>;
-    if (
-      typeof parsed.client_email === 'string' &&
-      parsed.client_email.includes('@') &&
-      typeof parsed.private_key === 'string' &&
-      parsed.private_key.includes('BEGIN')
-    ) {
-      return {
-        client_email: parsed.client_email.trim(),
-        private_key: parsed.private_key.replace(/\\n/g, '\n'),
-        token_uri:
-          typeof parsed.token_uri === 'string' && parsed.token_uri.startsWith('https://')
-            ? parsed.token_uri
-            : GOOGLE_OAUTH_TOKEN_URL,
-      };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-async function getCloudMonitoringAccessToken(): Promise<
-  | { ok: true; accessToken: string; authMode: 'service_account' | 'adc_metadata' }
-  | { ok: false; status: 'not_configured' | 'error'; message: string }
-> {
-  const now = Date.now();
-  if (monitoringTokenCache && now < monitoringTokenCache.expiresAt) {
-    return {
-      ok: true,
-      accessToken: monitoringTokenCache.accessToken,
-      authMode: monitoringTokenCache.authMode,
-    };
-  }
-
-  const sa = parseServiceAccountFromEnv();
-  if (sa) {
-    try {
-      const iat = Math.floor(now / 1000);
-      const exp = iat + 3600;
-      const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-      const claimSet = base64UrlEncode(
-        JSON.stringify({
-          iss: sa.client_email,
-          scope: MONITORING_SCOPE,
-          aud: GOOGLE_OAUTH_TOKEN_URL,
-          iat,
-          exp,
-        }),
-      );
-      const signer = crypto.createSign('RSA-SHA256');
-      signer.update(`${header}.${claimSet}`);
-      signer.end();
-      const signature = base64UrlEncode(signer.sign(sa.private_key));
-      const assertion = `${header}.${claimSet}.${signature}`;
-
-      const tokenRes = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-          assertion,
-        }),
-      });
-      if (!tokenRes.ok) {
-        return {
-          ok: false,
-          status: 'error',
-          message:
-            'Gagal memperoleh token OAuth2 dari Service Account Cloud Monitoring. Periksa kunci privat dan izin IAM service account.',
-        };
-      }
-      const tokenData = (await tokenRes.json()) as { access_token?: string; expires_in?: number };
-      if (!tokenData.access_token) {
-        return {
-          ok: false,
-          status: 'error',
-          message: 'Respons token Google Cloud Monitoring tidak valid.',
-        };
-      }
-      const expiresInSec = Math.max(120, Number(tokenData.expires_in) || 3600);
-      monitoringTokenCache = {
-        accessToken: tokenData.access_token,
-        expiresAt: now + (expiresInSec - 60) * 1000,
-        authMode: 'service_account',
-      };
-      return {
-        ok: true,
-        accessToken: tokenData.access_token,
-        authMode: 'service_account',
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 'error',
-        message: 'Terjadi kesalahan saat menandatangani kredensial Service Account Cloud Monitoring.',
-      };
-    }
-  }
-
-  // Fallback for Cloud Run / GCE runtime with attached ADC service account
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1200);
-    const metaRes = await fetch(
-      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
-      {
-        headers: { 'Metadata-Flavor': 'Google' },
-        signal: controller.signal,
-      },
-    );
-    clearTimeout(timer);
-    if (metaRes.ok) {
-      const tokenData = (await metaRes.json()) as { access_token?: string; expires_in?: number };
-      if (tokenData.access_token) {
-        const expiresInSec = Math.max(120, Number(tokenData.expires_in) || 1800);
-        monitoringTokenCache = {
-          accessToken: tokenData.access_token,
-          expiresAt: now + (expiresInSec - 60) * 1000,
-          authMode: 'adc_metadata',
-        };
-        return {
-          ok: true,
-          accessToken: tokenData.access_token,
-          authMode: 'adc_metadata',
-        };
-      }
-    }
-  } catch {
-    // Metadata server unavailable in local/sandbox environment
-  }
-
-  return {
-    ok: false,
-    status: 'not_configured',
-    message:
-      'Kredensial server Google Cloud Monitoring (GCP_MONITORING_SERVICE_ACCOUNT_JSON) belum dikonfigurasi.',
-  };
-}
-
-// ==================== CLOUD MONITORING FIRESTORE METRICS QUERY ====================
-
-interface MonitoringTimeSeriesPoint {
-  interval?: { startTime?: string; endTime?: string };
-  value?: { int64Value?: string; doubleValue?: number };
-}
-
-interface MonitoringTimeSeries {
-  metric?: { type?: string; labels?: Record<string, string> };
-  resource?: { type?: string; labels?: Record<string, string> };
-  points?: MonitoringTimeSeriesPoint[];
-}
-
-interface MonitoringResponse {
-  timeSeries?: MonitoringTimeSeries[];
-  error?: { code?: number; message?: string; status?: string };
-}
-
-interface DailyMetricRow {
+interface StoredDailyBucket {
   date: string;
   reads: number;
   writes: number;
   deletes: number;
+  cacheHits: number;
+  filesCompressed: number;
+  bytesSaved: number;
 }
 
-interface QuotaMetricSummary {
-  used: number;
-  limit: number;
-  remaining: number;
-  percent: number;
-  level: 'normal' | 'warning' | 'critical';
+interface StoredCompressionUpload {
+  id: string;
+  timestamp: number;
+  fileKind: 'image' | 'document';
+  fileName: string;
+  mimeType: string;
+  method: string;
+  originalBytes: number;
+  compressedBytes: number;
+  savedBytes: number;
+  savedPercent: number;
+  dimensions?: string;
+  storageProvider?: 'cloudinary' | 'firestore';
 }
 
-interface FirestoreMetricsPayload {
-  projectId: string;
-  databaseId: string;
-  days: number;
-  fetchedAt: string;
-  cached: boolean;
-  quotaReference: {
-    reads: number;
-    writes: number;
-    deletes: number;
-    planNote: string;
-  };
-  consoleUrl: string;
-  actualMetrics:
-    | {
-        available: true;
-        metricSource: string;
-        scope: 'database' | 'project';
-        todayDate: string;
-        today: { reads: number; writes: number; deletes: number };
-        totals: { reads: number; writes: number; deletes: number };
-        dailySeries: DailyMetricRow[];
-        quotaUsage: {
-          reads: QuotaMetricSummary;
-          writes: QuotaMetricSummary;
-          deletes: QuotaMetricSummary;
-        };
-        alerts: { level: 'warning' | 'critical'; metric: 'reads' | 'writes' | 'deletes'; message: string }[];
-      }
-    | {
-        available: false;
-        status: 'not_configured' | 'permission_denied' | 'api_disabled' | 'error';
-        title: string;
-        reason: string;
-        setupSteps: string[];
-      };
+interface StoredCloudinaryMonthlyBucket {
+  month: string; // YYYY-MM (WIB)
+  uploadedBytes: number;
+  originalBytes: number;
+  bandwidthBytes: number;
+  transformations: number;
+  uploads: number;
+  downloads: number;
 }
 
-function getSetupSteps(): string[] {
-  return [
-    `Aktifkan Cloud Monitoring API (monitoring.googleapis.com) pada proyek Google Cloud "${FIREBASE_TARGET.projectId}".`,
-    'Buat Service Account di Google Cloud IAM dengan peran minimal "Monitoring Viewer" (roles/monitoring.viewer).',
-    'Unduh kunci JSON Service Account lalu simpan ke environment variable server (Secret) bernama GCP_MONITORING_SERVICE_ACCOUNT_JSON (jangan pernah menggunakan prefix VITE_ atau menyimpannya di frontend).',
-    'Jika aplikasi dijalankan di Cloud Run dalam proyek yang sama, cukup berikan peran roles/monitoring.viewer pada runtime Service Account Cloud Run.',
-  ];
+interface StoredCloudinaryMetrics {
+  activeStorageBytes: number;
+  totalUploadedBytes: number;
+  totalUploadedOriginalBytes: number;
+  totalUploadedFiles: number;
+  totalDeletedFiles: number;
+  totalDeletedBytes: number;
+  totalBandwidthBytes: number;
+  totalTransformations: number;
+  totalDownloads: number;
+  monthly: Record<string, StoredCloudinaryMonthlyBucket>;
 }
 
-function formatUtcDateKey(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function buildDateRangeKeys(days: number): string[] {
-  const keys: string[] = [];
-  const now = new Date();
-  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  for (let i = days - 1; i >= 0; i -= 1) {
-    const d = new Date(todayUtc.getTime() - i * 86_400_000);
-    keys.push(formatUtcDateKey(d));
-  }
-  return keys;
-}
-
-function extractPointNumber(pt: MonitoringTimeSeriesPoint): number {
-  if (!pt.value) return 0;
-  if (typeof pt.value.int64Value === 'string') {
-    const n = Number(pt.value.int64Value);
-    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
-  }
-  if (typeof pt.value.doubleValue === 'number' && Number.isFinite(pt.value.doubleValue)) {
-    return Math.max(0, Math.round(pt.value.doubleValue));
-  }
-  return 0;
-}
-
-async function queryCloudMonitoringMetric(
-  accessToken: string,
-  metricTypes: string[],
-  startTimeIso: string,
-  endTimeIso: string,
-): Promise<
-  | {
-      ok: true;
-      byDate: Map<string, number>;
-      matchedMetricType: string;
-      scope: 'database' | 'project';
-    }
-  | { ok: false; status: 'permission_denied' | 'api_disabled' | 'error'; message: string }
-> {
-  let lastMatchedMetric = metricTypes[0];
-
-  for (const metricType of metricTypes) {
-    const url = new URL(
-      `https://monitoring.googleapis.com/v3/projects/${FIREBASE_TARGET.projectId}/timeSeries`,
-    );
-    url.searchParams.set('filter', `metric.type="${metricType}"`);
-    url.searchParams.set('interval.startTime', startTimeIso);
-    url.searchParams.set('interval.endTime', endTimeIso);
-    url.searchParams.set('aggregation.alignmentPeriod', '86400s');
-    url.searchParams.set('aggregation.perSeriesAligner', 'ALIGN_SUM');
-    url.searchParams.set('view', 'FULL');
-
-    const res = await fetch(url.toString(), {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-    });
-
-    if (res.status === 403) {
-      let errMsg = '';
-      try {
-        const body = (await res.json()) as MonitoringResponse;
-        errMsg = body.error?.message || '';
-      } catch {
-        // ignore
-      }
-      if (/not been used|disabled|enable it/i.test(errMsg)) {
-        return {
-          ok: false,
-          status: 'api_disabled',
-          message:
-            'Cloud Monitoring API (monitoring.googleapis.com) belum diaktifkan pada proyek Google Cloud ini.',
-        };
-      }
-      return {
-        ok: false,
-        status: 'permission_denied',
-        message:
-          'Service Account server tidak memiliki izin membaca Cloud Monitoring (butuh peran roles/monitoring.viewer).',
-      };
-    }
-
-    if (res.status === 404) {
-      continue;
-    }
-
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: 'error',
-        message: `Google Cloud Monitoring mengembalikan status HTTP ${res.status}.`,
-      };
-    }
-
-    const body = (await res.json()) as MonitoringResponse;
-    const seriesList = Array.isArray(body.timeSeries) ? body.timeSeries : [];
-    if (seriesList.length === 0) {
-      lastMatchedMetric = metricType;
-      continue;
-    }
-
-    // Prefer series matching this specific Firestore databaseId if labels include database_id
-    const matchingDbSeries = seriesList.filter((ts) => {
-      const dbLabel = ts.resource?.labels?.database_id || ts.metric?.labels?.database_id || '';
-      return dbLabel === FIREBASE_TARGET.databaseId;
-    });
-    const selectedSeries = matchingDbSeries.length > 0 ? matchingDbSeries : seriesList;
-    const scope: 'database' | 'project' = matchingDbSeries.length > 0 ? 'database' : 'project';
-
-    const byDate = new Map<string, number>();
-    for (const ts of selectedSeries) {
-      for (const pt of ts.points || []) {
-        const refIso = pt.interval?.startTime || pt.interval?.endTime || '';
-        if (!refIso) continue;
-        const dateKey = refIso.slice(0, 10);
-        const val = extractPointNumber(pt);
-        byDate.set(dateKey, (byDate.get(dateKey) || 0) + val);
-      }
-    }
-
-    return {
-      ok: true,
-      byDate,
-      matchedMetricType: metricType,
-      scope,
+interface CumulativeMetricsStore {
+  version: number;
+  startedAt: string;
+  updatedAt: string;
+  sessionsRecorded: number;
+  firestore: {
+    totals: {
+      reads: number;
+      writes: number;
+      deletes: number;
+      cacheHits: number;
+      dedupedRequests: number;
+      skippedNoOpWrites: number;
     };
-  }
+    byFeature: Record<string, StoredFeatureUsage>;
+    byOperation: Record<string, StoredOperationUsage>;
+    daily: Record<string, StoredDailyBucket>;
+  };
+  compression: {
+    totalFiles: number;
+    imageFiles: number;
+    documentFiles: number;
+    totalOriginalBytes: number;
+    totalCompressedBytes: number;
+    totalSavedBytes: number;
+    imageOriginalBytes: number;
+    imageCompressedBytes: number;
+    imageSavedBytes: number;
+    documentOriginalBytes: number;
+    documentCompressedBytes: number;
+    documentSavedBytes: number;
+    recentUploads: StoredCompressionUpload[];
+  };
+  cloudinary: StoredCloudinaryMetrics;
+}
 
-  // Metric exists and query succeeded, just zero activity recorded in the period
+function createEmptyCloudinaryMetrics(): StoredCloudinaryMetrics {
   return {
-    ok: true,
-    byDate: new Map<string, number>(),
-    matchedMetricType: lastMatchedMetric,
-    scope: 'project',
+    activeStorageBytes: 0,
+    totalUploadedBytes: 0,
+    totalUploadedOriginalBytes: 0,
+    totalUploadedFiles: 0,
+    totalDeletedFiles: 0,
+    totalDeletedBytes: 0,
+    totalBandwidthBytes: 0,
+    totalTransformations: 0,
+    totalDownloads: 0,
+    monthly: {},
   };
 }
 
-function buildQuotaSummary(used: number, limitVal: number): QuotaMetricSummary {
-  const safeUsed = Math.max(0, Math.round(used));
-  const percent = limitVal > 0 ? Number(((safeUsed / limitVal) * 100).toFixed(1)) : 0;
-  const remaining = Math.max(0, limitVal - safeUsed);
-  const level: 'normal' | 'warning' | 'critical' =
-    percent >= 90 ? 'critical' : percent >= 70 ? 'warning' : 'normal';
-  return { used: safeUsed, limit: limitVal, remaining, percent, level };
+function createEmptyMetricsStore(nowIso = new Date().toISOString()): CumulativeMetricsStore {
+  return {
+    version: 1,
+    startedAt: nowIso,
+    updatedAt: nowIso,
+    sessionsRecorded: 0,
+    firestore: {
+      totals: {
+        reads: 0,
+        writes: 0,
+        deletes: 0,
+        cacheHits: 0,
+        dedupedRequests: 0,
+        skippedNoOpWrites: 0,
+      },
+      byFeature: {},
+      byOperation: {},
+      daily: {},
+    },
+    compression: {
+      totalFiles: 0,
+      imageFiles: 0,
+      documentFiles: 0,
+      totalOriginalBytes: 0,
+      totalCompressedBytes: 0,
+      totalSavedBytes: 0,
+      imageOriginalBytes: 0,
+      imageCompressedBytes: 0,
+      imageSavedBytes: 0,
+      documentOriginalBytes: 0,
+      documentCompressedBytes: 0,
+      documentSavedBytes: 0,
+      recentUploads: [],
+    },
+    cloudinary: createEmptyCloudinaryMetrics(),
+  };
 }
 
-interface MetricsCacheEntry {
-  payload: FirestoreMetricsPayload;
-  expiresAt: number;
+function sanitizeNonNegativeInt(val: unknown, max: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+  return Math.min(max, Math.max(0, Math.floor(val)));
 }
 
-const metricsResponseCache = new Map<number, MetricsCacheEntry>();
-const METRICS_CACHE_TTL_MS = 5 * 60 * 1000;
-const lastManualRefreshByUid = new Map<string, number>();
+function sanitizeText(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return '';
+  return val
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
 
-async function fetchActualFirestoreMetrics(days: number): Promise<FirestoreMetricsPayload> {
-  const consoleUrl = `https://console.firebase.google.com/project/${FIREBASE_TARGET.projectId}/firestore/usage`;
-  const basePayload = {
+function loadMetricsStoreSync(): CumulativeMetricsStore {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(TELEMETRY_FILE_PATH)) {
+      const initial = createEmptyMetricsStore();
+      fs.writeFileSync(TELEMETRY_FILE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+      return initial;
+    }
+    const raw = fs.readFileSync(TELEMETRY_FILE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<CumulativeMetricsStore>;
+    const base = createEmptyMetricsStore(
+      typeof parsed.startedAt === 'string' && parsed.startedAt ? parsed.startedAt : undefined,
+    );
+    return {
+      ...base,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : base.updatedAt,
+      sessionsRecorded: sanitizeNonNegativeInt(parsed.sessionsRecorded, 1_000_000_000),
+      firestore: {
+        totals: {
+          reads: sanitizeNonNegativeInt(parsed.firestore?.totals?.reads, 1_000_000_000),
+          writes: sanitizeNonNegativeInt(parsed.firestore?.totals?.writes, 1_000_000_000),
+          deletes: sanitizeNonNegativeInt(parsed.firestore?.totals?.deletes, 1_000_000_000),
+          cacheHits: sanitizeNonNegativeInt(parsed.firestore?.totals?.cacheHits, 1_000_000_000),
+          dedupedRequests: sanitizeNonNegativeInt(
+            parsed.firestore?.totals?.dedupedRequests,
+            1_000_000_000,
+          ),
+          skippedNoOpWrites: sanitizeNonNegativeInt(
+            parsed.firestore?.totals?.skippedNoOpWrites,
+            1_000_000_000,
+          ),
+        },
+        byFeature:
+          parsed.firestore?.byFeature && typeof parsed.firestore.byFeature === 'object'
+            ? parsed.firestore.byFeature
+            : {},
+        byOperation:
+          parsed.firestore?.byOperation && typeof parsed.firestore.byOperation === 'object'
+            ? parsed.firestore.byOperation
+            : {},
+        daily:
+          parsed.firestore?.daily && typeof parsed.firestore.daily === 'object'
+            ? parsed.firestore.daily
+            : {},
+      },
+      compression: {
+        totalFiles: sanitizeNonNegativeInt(parsed.compression?.totalFiles, 1_000_000_000),
+        imageFiles: sanitizeNonNegativeInt(parsed.compression?.imageFiles, 1_000_000_000),
+        documentFiles: sanitizeNonNegativeInt(parsed.compression?.documentFiles, 1_000_000_000),
+        totalOriginalBytes: sanitizeNonNegativeInt(
+          parsed.compression?.totalOriginalBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalCompressedBytes: sanitizeNonNegativeInt(
+          parsed.compression?.totalCompressedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalSavedBytes: sanitizeNonNegativeInt(
+          parsed.compression?.totalSavedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        imageOriginalBytes: sanitizeNonNegativeInt(
+          parsed.compression?.imageOriginalBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        imageCompressedBytes: sanitizeNonNegativeInt(
+          parsed.compression?.imageCompressedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        imageSavedBytes: sanitizeNonNegativeInt(
+          parsed.compression?.imageSavedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        documentOriginalBytes: sanitizeNonNegativeInt(
+          parsed.compression?.documentOriginalBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        documentCompressedBytes: sanitizeNonNegativeInt(
+          parsed.compression?.documentCompressedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        documentSavedBytes: sanitizeNonNegativeInt(
+          parsed.compression?.documentSavedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        recentUploads: Array.isArray(parsed.compression?.recentUploads)
+          ? parsed.compression.recentUploads.slice(0, 100)
+          : [],
+      },
+      cloudinary: {
+        activeStorageBytes: sanitizeNonNegativeInt(
+          parsed.cloudinary?.activeStorageBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalUploadedBytes: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalUploadedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalUploadedOriginalBytes: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalUploadedOriginalBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalUploadedFiles: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalUploadedFiles,
+          1_000_000_000,
+        ),
+        totalDeletedFiles: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalDeletedFiles,
+          1_000_000_000,
+        ),
+        totalDeletedBytes: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalDeletedBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalBandwidthBytes: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalBandwidthBytes,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        totalTransformations: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalTransformations,
+          1_000_000_000,
+        ),
+        totalDownloads: sanitizeNonNegativeInt(
+          parsed.cloudinary?.totalDownloads,
+          1_000_000_000,
+        ),
+        monthly:
+          parsed.cloudinary?.monthly && typeof parsed.cloudinary.monthly === 'object'
+            ? parsed.cloudinary.monthly
+            : {},
+      },
+    };
+  } catch {
+    return createEmptyMetricsStore();
+  }
+}
+
+let metricsStore: CumulativeMetricsStore = loadMetricsStoreSync();
+let writeChain: Promise<void> = Promise.resolve();
+
+function persistMetricsStoreAsync(): Promise<void> {
+  const snapshotJson = JSON.stringify(metricsStore, null, 2);
+  const tmpPath = `${TELEMETRY_FILE_PATH}.tmp`;
+  writeChain = writeChain
+    .then(async () => {
+      await fsp.mkdir(DATA_DIR, { recursive: true });
+      await fsp.writeFile(tmpPath, snapshotJson, 'utf8');
+      await fsp.rename(tmpPath, TELEMETRY_FILE_PATH);
+    })
+    .catch((err) => {
+      console.error('Gagal menyimpan data/app-usage-metrics.json:', err);
+    });
+  return writeChain;
+}
+
+function getTodayDateKey(): string {
+  // WIB (UTC+7) friendly local calendar date for school reports
+  const wibMs = Date.now() + 7 * 60 * 60 * 1000;
+  return new Date(wibMs).toISOString().slice(0, 10);
+}
+
+function getCurrentMonthKey(): string {
+  return getTodayDateKey().slice(0, 7);
+}
+
+function getOrCreateDailyBucket(dateKey: string): StoredDailyBucket {
+  let bucket = metricsStore.firestore.daily[dateKey];
+  if (!bucket) {
+    bucket = {
+      date: dateKey,
+      reads: 0,
+      writes: 0,
+      deletes: 0,
+      cacheHits: 0,
+      filesCompressed: 0,
+      bytesSaved: 0,
+    };
+    metricsStore.firestore.daily[dateKey] = bucket;
+  }
+  return bucket;
+}
+
+function getOrCreateCloudinaryMonthBucket(monthKey: string): StoredCloudinaryMonthlyBucket {
+  let bucket = metricsStore.cloudinary.monthly[monthKey];
+  if (!bucket) {
+    bucket = {
+      month: monthKey,
+      uploadedBytes: 0,
+      originalBytes: 0,
+      bandwidthBytes: 0,
+      transformations: 0,
+      uploads: 0,
+      downloads: 0,
+    };
+    metricsStore.cloudinary.monthly[monthKey] = bucket;
+  }
+  return bucket;
+}
+
+function pruneMetricsStoreMaps(): void {
+  const dailyKeys = Object.keys(metricsStore.firestore.daily).sort();
+  if (dailyKeys.length > 365) {
+    for (const oldKey of dailyKeys.slice(0, dailyKeys.length - 365)) {
+      delete metricsStore.firestore.daily[oldKey];
+    }
+  }
+
+  const monthKeys = Object.keys(metricsStore.cloudinary.monthly).sort();
+  if (monthKeys.length > 24) {
+    for (const oldKey of monthKeys.slice(0, monthKeys.length - 24)) {
+      delete metricsStore.cloudinary.monthly[oldKey];
+    }
+  }
+
+  const opEntries = Object.entries(metricsStore.firestore.byOperation);
+  if (opEntries.length > 120) {
+    opEntries
+      .sort(
+        (a, b) =>
+          b[1].reads + b[1].writes + b[1].deletes - (a[1].reads + a[1].writes + a[1].deletes) ||
+          b[1].calls - a[1].calls,
+      )
+      .slice(120)
+      .forEach(([k]) => {
+        delete metricsStore.firestore.byOperation[k];
+      });
+  }
+
+  if (metricsStore.compression.recentUploads.length > 100) {
+    metricsStore.compression.recentUploads.length = 100;
+  }
+}
+
+// Per-UID light rate limiter for telemetry ingestion (prevents accidental flood)
+const lastTelemetryPostByUid = new Map<string, number>();
+const lastCloudinaryUploadByUid = new Map<string, number>();
+const sharedAssetRateByIp = new Map<string, { windowStart: number; count: number }>();
+
+function buildAdminMetricsResponse() {
+  const byFeature = Object.values(metricsStore.firestore.byFeature).sort(
+    (a, b) =>
+      b.reads + b.writes + b.deletes - (a.reads + a.writes + a.deletes) ||
+      b.lastActivityAt - a.lastActivityAt,
+  );
+  const byOperation = Object.values(metricsStore.firestore.byOperation)
+    .sort(
+      (a, b) =>
+        b.reads + b.writes + b.deletes - (a.reads + a.writes + a.deletes) ||
+        b.calls - a.calls,
+    )
+    .slice(0, 25);
+  const dailySeries = Object.values(metricsStore.firestore.daily)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-30);
+
+  const currentMonthKey = getCurrentMonthKey();
+  const currentMonthBucket = metricsStore.cloudinary.monthly[currentMonthKey] || {
+    month: currentMonthKey,
+    uploadedBytes: 0,
+    originalBytes: 0,
+    bandwidthBytes: 0,
+    transformations: 0,
+    uploads: 0,
+    downloads: 0,
+  };
+
+  return {
+    version: metricsStore.version,
+    storagePath: 'data/app-usage-metrics.json',
     projectId: FIREBASE_TARGET.projectId,
     databaseId: FIREBASE_TARGET.databaseId,
-    days,
-    fetchedAt: new Date().toISOString(),
-    cached: false,
-    quotaReference: {
-      reads: DAILY_FREE_QUOTA.reads,
-      writes: DAILY_FREE_QUOTA.writes,
-      deletes: DAILY_FREE_QUOTA.deletes,
-      planNote:
-        'Acuan kuota gratis harian Cloud Firestore Spark (50.000 READ, 20.000 WRITE, 20.000 DELETE per hari UTC).',
+    startedAt: metricsStore.startedAt,
+    updatedAt: metricsStore.updatedAt,
+    sessionsRecorded: metricsStore.sessionsRecorded,
+    firestore: {
+      totals: {
+        ...metricsStore.firestore.totals,
+        totalNetworkOps:
+          metricsStore.firestore.totals.reads +
+          metricsStore.firestore.totals.writes +
+          metricsStore.firestore.totals.deletes,
+      },
+      byFeature,
+      byOperation,
+      dailySeries,
     },
-    consoleUrl,
-  };
-
-  const tokenResult = await getCloudMonitoringAccessToken();
-  if (!tokenResult.ok) {
-    return {
-      ...basePayload,
-      actualMetrics: {
-        available: false,
-        status: tokenResult.status,
-        title:
-          tokenResult.status === 'not_configured'
-            ? 'Metrik Aktual Cloud Monitoring Belum Dikonfigurasi'
-            : 'Gagal Menghubungi Google Cloud Monitoring',
-        reason: tokenResult.message,
-        setupSteps: getSetupSteps(),
+    compression: {
+      ...metricsStore.compression,
+      recentUploads: metricsStore.compression.recentUploads.slice(0, 50),
+    },
+    cloudinary: {
+      configured: CLOUDINARY_CFG.configured,
+      cloudName: CLOUDINARY_CFG.configured ? CLOUDINARY_CFG.cloudName : '',
+      freeTierSpec: CLOUDINARY_FREE_TIER_SPEC,
+      currentMonthKey,
+      currentMonth: currentMonthBucket,
+      metrics: {
+        activeStorageBytes: metricsStore.cloudinary.activeStorageBytes,
+        totalUploadedBytes: metricsStore.cloudinary.totalUploadedBytes,
+        totalUploadedOriginalBytes: metricsStore.cloudinary.totalUploadedOriginalBytes,
+        totalUploadedFiles: metricsStore.cloudinary.totalUploadedFiles,
+        totalDeletedFiles: metricsStore.cloudinary.totalDeletedFiles,
+        totalDeletedBytes: metricsStore.cloudinary.totalDeletedBytes,
+        totalBandwidthBytes: metricsStore.cloudinary.totalBandwidthBytes,
+        totalTransformations: metricsStore.cloudinary.totalTransformations,
+        totalDownloads: metricsStore.cloudinary.totalDownloads,
       },
-    };
-  }
+    },
+  };
+}
 
-  const now = new Date();
-  const startUtc = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (days - 1), 0, 0, 0),
-  );
-  const startIso = startUtc.toISOString();
-  const endIso = now.toISOString();
+// ==================== CLOUDINARY PRIVATE ASSET HELPERS ====================
 
-  const [readsRes, writesRes, deletesRes] = await Promise.all([
-    queryCloudMonitoringMetric(
-      tokenResult.accessToken,
-      [
-        'firestore.googleapis.com/document/read_ops_count',
-        'firestore.googleapis.com/document/read_count',
-      ],
-      startIso,
-      endIso,
-    ),
-    queryCloudMonitoringMetric(
-      tokenResult.accessToken,
-      [
-        'firestore.googleapis.com/document/write_ops_count',
-        'firestore.googleapis.com/document/write_count',
-      ],
-      startIso,
-      endIso,
-    ),
-    queryCloudMonitoringMetric(
-      tokenResult.accessToken,
-      [
-        'firestore.googleapis.com/document/delete_ops_count',
-        'firestore.googleapis.com/document/delete_count',
-      ],
-      startIso,
-      endIso,
-    ),
-  ]);
+function encodeContentDisposition(
+  disposition: 'inline' | 'attachment',
+  fileName: string,
+): string {
+  const cleanName = sanitizeText(fileName, 160).replace(/["\\/\r\n]/g, '_') || 'dokumen';
+  const asciiFallback = cleanName.replace(/[^\x20-\x7E]/g, '_') || 'dokumen';
+  const utf8Encoded = encodeURIComponent(cleanName);
+  return `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}
 
-  const firstFailure = [readsRes, writesRes, deletesRes].find((r) => !r.ok);
-  if (firstFailure && !firstFailure.ok) {
-    const titleMap = {
-      api_disabled: 'Cloud Monitoring API Belum Aktif',
-      permission_denied: 'Izin IAM Cloud Monitoring Belum Mencukupi',
-      error: 'Gagal Memuat Metrik Cloud Monitoring',
-    };
-    return {
-      ...basePayload,
-      actualMetrics: {
-        available: false,
-        status: firstFailure.status,
-        title: titleMap[firstFailure.status],
-        reason: firstFailure.message,
-        setupSteps: getSetupSteps(),
+function resolveSafeDocumentExtAndMime(fileName: string): { ext: string; mime: string } | null {
+  const clean = sanitizeText(fileName, 160);
+  const match = /\.([a-zA-Z0-9]+)$/.exec(clean);
+  const ext = match ? match[1].toLowerCase() : '';
+  if (!ext || !SAFE_DOC_MIME_BY_EXT[ext]) return null;
+  return { ext, mime: SAFE_DOC_MIME_BY_EXT[ext] };
+}
+
+function uploadBufferToCloudinaryPrivate(params: {
+  buffer: Buffer;
+  publicId: string;
+  resourceType: 'image' | 'raw';
+}): Promise<{ publicId: string; version: number; format: string; bytes: number }> {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        resource_type: params.resourceType,
+        type: 'authenticated',
+        public_id: params.publicId,
+        overwrite: true,
+        invalidate: true,
+        use_filename: false,
+        unique_filename: false,
       },
-    };
+      (err, result) => {
+        if (err || !result) {
+          reject(err || new Error('Cloudinary upload failed.'));
+          return;
+        }
+        resolve({
+          publicId: String(result.public_id || params.publicId),
+          version: Number(result.version) || 0,
+          format: String(result.format || ''),
+          bytes: Number(result.bytes) || params.buffer.byteLength,
+        });
+      },
+    );
+    stream.end(params.buffer);
+  });
+}
+
+async function fetchPrivateCloudinaryBuffer(params: {
+  publicId: string;
+  resourceType: 'image' | 'raw';
+  format?: string;
+  version?: number;
+}): Promise<Buffer> {
+  if (!CLOUDINARY_PUBLIC_ID_RE.test(params.publicId) || params.publicId.includes('..')) {
+    throw new Error('Public ID Cloudinary tidak valid.');
   }
-
-  const rOk = readsRes as Extract<typeof readsRes, { ok: true }>;
-  const wOk = writesRes as Extract<typeof writesRes, { ok: true }>;
-  const dOk = deletesRes as Extract<typeof deletesRes, { ok: true }>;
-
-  const dateKeys = buildDateRangeKeys(days);
-  const dailySeries: DailyMetricRow[] = dateKeys.map((date) => ({
-    date,
-    reads: rOk.byDate.get(date) || 0,
-    writes: wOk.byDate.get(date) || 0,
-    deletes: dOk.byDate.get(date) || 0,
-  }));
-
-  const todayRow = dailySeries[dailySeries.length - 1] || {
-    date: formatUtcDateKey(now),
-    reads: 0,
-    writes: 0,
-    deletes: 0,
-  };
-
-  const totals = dailySeries.reduce(
-    (acc, row) => ({
-      reads: acc.reads + row.reads,
-      writes: acc.writes + row.writes,
-      deletes: acc.deletes + row.deletes,
-    }),
-    { reads: 0, writes: 0, deletes: 0 },
-  );
-
-  const quotaUsage = {
-    reads: buildQuotaSummary(todayRow.reads, DAILY_FREE_QUOTA.reads),
-    writes: buildQuotaSummary(todayRow.writes, DAILY_FREE_QUOTA.writes),
-    deletes: buildQuotaSummary(todayRow.deletes, DAILY_FREE_QUOTA.deletes),
-  };
-
-  const alerts: {
-    level: 'warning' | 'critical';
-    metric: 'reads' | 'writes' | 'deletes';
-    message: string;
-  }[] = [];
-
-  (
-    [
-      ['reads', 'READ', quotaUsage.reads],
-      ['writes', 'WRITE', quotaUsage.writes],
-      ['deletes', 'DELETE', quotaUsage.deletes],
-    ] as const
-  ).forEach(([metric, label, info]) => {
-    if (info.percent >= 100) {
-      alerts.push({
-        level: 'critical',
-        metric,
-        message: `Kuota gratis harian ${label} telah terlampaui (${info.percent}% · ${info.used.toLocaleString('id-ID')} / ${info.limit.toLocaleString('id-ID')}).`,
-      });
-    } else if (info.level === 'critical') {
-      alerts.push({
-        level: 'critical',
-        metric,
-        message: `Penggunaan ${label} hari ini mencapai ${info.percent}% dari kuota gratis harian (sisa ${info.remaining.toLocaleString('id-ID')}).`,
-      });
-    } else if (info.level === 'warning') {
-      alerts.push({
-        level: 'warning',
-        metric,
-        message: `Penggunaan ${label} hari ini mendekati batas (${info.percent}% · sisa ${info.remaining.toLocaleString('id-ID')}).`,
-      });
-    }
+  const expiresAt = Math.floor(Date.now() / 1000) + 120;
+  const formatArg = params.resourceType === 'raw' ? '' : (params.format || 'webp');
+  const signedDownloadUrl = cloudinary.utils.private_download_url(params.publicId, formatArg, {
+    resource_type: params.resourceType,
+    type: 'authenticated',
+    expires_at: expiresAt,
   });
 
-  const scope =
-    rOk.scope === 'database' || wOk.scope === 'database' || dOk.scope === 'database'
-      ? 'database'
-      : 'project';
+  // Strict SSRF host guard: must hit official Cloudinary endpoints only
+  const parsedPrimary = new URL(signedDownloadUrl);
+  if (parsedPrimary.protocol !== 'https:' || parsedPrimary.hostname !== 'api.cloudinary.com') {
+    throw new Error('URL unduhan Cloudinary tidak valid.');
+  }
 
-  return {
-    ...basePayload,
-    actualMetrics: {
-      available: true,
-      metricSource: `Google Cloud Monitoring (${rOk.matchedMetricType.replace('firestore.googleapis.com/', '')})`,
-      scope,
-      todayDate: todayRow.date,
-      today: {
-        reads: todayRow.reads,
-        writes: todayRow.writes,
-        deletes: todayRow.deletes,
-      },
-      totals,
-      dailySeries,
-      quotaUsage,
-      alerts,
-    },
-  };
+  let upstream = await fetch(signedDownloadUrl, { redirect: 'follow' });
+
+  // Secondary signed authenticated delivery fallback for image resources if needed
+  if (!upstream.ok && params.resourceType === 'image') {
+    const deliveryUrl = cloudinary.url(params.publicId, {
+      resource_type: 'image',
+      type: 'authenticated',
+      sign_url: true,
+      secure: true,
+      ...(params.version && params.version > 0 ? { version: params.version } : {}),
+      ...(params.format ? { format: params.format } : {}),
+    });
+    const parsedDelivery = new URL(deliveryUrl);
+    if (parsedDelivery.protocol === 'https:' && parsedDelivery.hostname === 'res.cloudinary.com') {
+      upstream = await fetch(deliveryUrl, { redirect: 'follow' });
+    }
+  }
+
+  if (!upstream.ok) {
+    throw new Error(`Cloudinary menolak permintaan aset (HTTP ${upstream.status}).`);
+  }
+
+  const arrBuf = await upstream.arrayBuffer();
+  return Buffer.from(arrBuf);
+}
+
+function recordCloudinaryBandwidthUsage(bytes: number): void {
+  const safeBytes = sanitizeNonNegativeInt(bytes, 20_000_000);
+  if (safeBytes <= 0) return;
+  const monthKey = getCurrentMonthKey();
+  const bucket = getOrCreateCloudinaryMonthBucket(monthKey);
+  metricsStore.cloudinary.totalBandwidthBytes += safeBytes;
+  metricsStore.cloudinary.totalDownloads += 1;
+  bucket.bandwidthBytes += safeBytes;
+  bucket.downloads += 1;
+  metricsStore.updatedAt = new Date().toISOString();
+  pruneMetricsStoreMaps();
+  void persistMetricsStoreAsync();
+}
+
+function maybeDecompressGzipBuffer(
+  rawBuffer: Buffer,
+  encodingHint: string,
+): { buffer: Buffer; decompressed: boolean } {
+  const hasGzipMagic =
+    rawBuffer.length >= 2 && rawBuffer[0] === 0x1f && rawBuffer[1] === 0x8b;
+  if (encodingHint === 'gzip' || hasGzipMagic) {
+    const out = zlib.gunzipSync(rawBuffer, {
+      maxOutputLength: MAX_GUNZIP_OUTPUT_BYTES,
+    });
+    return { buffer: out, decompressed: true };
+  }
+  return { buffer: rawBuffer, decompressed: false };
+}
+
+// ==================== AUTH HELPER FOR EXPRESS ROUTES ====================
+
+async function authenticateBearerUser(
+  req: Request,
+  res: Response,
+): Promise<VerifiedFirebaseUser | null> {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Autentikasi diperlukan untuk mengakses endpoint ini.' });
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token || token.length > 8192) {
+    res.status(401).json({ error: 'Token autentikasi tidak valid.' });
+    return null;
+  }
+  try {
+    return await verifyFirebaseIdToken(token);
+  } catch {
+    res.status(401).json({
+      error: 'Sesi login tidak valid atau telah kedaluwarsa. Silakan muat ulang halaman.',
+    });
+    return null;
+  }
 }
 
 // ==================== EXPRESS APP SETUP ====================
@@ -895,73 +1051,785 @@ async function startServer() {
     next();
   });
 
-  // Admin-only actual Firestore usage metrics endpoint
-  app.get('/api/admin/firestore-metrics', async (req: Request, res: Response) => {
+  const apiJsonParser = express.json({ limit: '64kb' });
+
+  // Authenticated staff telemetry flush endpoint -> persists accumulatively into data/app-usage-metrics.json
+  app.post('/api/telemetry/usage', apiJsonParser, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
 
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ error: 'Autentikasi diperlukan untuk mengakses metrik database.' });
+    const now = Date.now();
+    const prevPost = lastTelemetryPostByUid.get(verifiedUser.uid) || 0;
+    if (now - prevPost < 800) {
+      res.status(202).json({ ok: true, throttled: true });
+      return;
+    }
+    lastTelemetryPostByUid.set(verifiedUser.uid, now);
+    if (lastTelemetryPostByUid.size > 1000) {
+      const firstKey = lastTelemetryPostByUid.keys().next().value;
+      if (firstKey) lastTelemetryPostByUid.delete(firstKey);
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Payload telemetri tidak valid.' });
       return;
     }
 
-    const token = authHeader.slice(7).trim();
-    if (!token || token.length > 8192) {
-      res.status(401).json({ error: 'Token autentikasi tidak valid.' });
-      return;
+    const isNewSession = body.newSession === true;
+    const rawFeatures = Array.isArray(body.features) ? body.features.slice(0, 20) : [];
+    const rawOperations = Array.isArray(body.operations) ? body.operations.slice(0, 40) : [];
+    const rawCompressions = Array.isArray(body.compressionEvents)
+      ? body.compressionEvents.slice(0, 20)
+      : [];
+
+    let changed = false;
+    const dateKey = getTodayDateKey();
+    const dailyBucket = getOrCreateDailyBucket(dateKey);
+
+    if (isNewSession) {
+      metricsStore.sessionsRecorded += 1;
+      changed = true;
     }
 
-    let verifiedUser: VerifiedFirebaseUser;
-    try {
-      verifiedUser = await verifyFirebaseIdToken(token);
-    } catch {
-      res.status(401).json({ error: 'Sesi login tidak valid atau telah kedaluwarsa. Silakan muat ulang halaman.' });
-      return;
+    for (const item of rawFeatures) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const feature = sanitizeText(rec.feature, 40);
+      if (!ALLOWED_FEATURE_AREAS.has(feature)) continue;
+
+      const reads = sanitizeNonNegativeInt(rec.reads, 50_000);
+      const writes = sanitizeNonNegativeInt(rec.writes, 50_000);
+      const deletes = sanitizeNonNegativeInt(rec.deletes, 50_000);
+      const cacheHits = sanitizeNonNegativeInt(rec.cacheHits, 50_000);
+      const deduped = sanitizeNonNegativeInt(rec.deduped, 50_000);
+      const skippedWrites = sanitizeNonNegativeInt(rec.skippedWrites, 50_000);
+      const operations = sanitizeNonNegativeInt(rec.operations, 50_000);
+
+      if (
+        reads === 0 &&
+        writes === 0 &&
+        deletes === 0 &&
+        cacheHits === 0 &&
+        deduped === 0 &&
+        skippedWrites === 0
+      ) {
+        continue;
+      }
+
+      metricsStore.firestore.totals.reads += reads;
+      metricsStore.firestore.totals.writes += writes;
+      metricsStore.firestore.totals.deletes += deletes;
+      metricsStore.firestore.totals.cacheHits += cacheHits;
+      metricsStore.firestore.totals.dedupedRequests += deduped;
+      metricsStore.firestore.totals.skippedNoOpWrites += skippedWrites;
+
+      dailyBucket.reads += reads;
+      dailyBucket.writes += writes;
+      dailyBucket.deletes += deletes;
+      dailyBucket.cacheHits += cacheHits;
+
+      const existing = metricsStore.firestore.byFeature[feature] || {
+        feature,
+        reads: 0,
+        writes: 0,
+        deletes: 0,
+        cacheHits: 0,
+        deduped: 0,
+        skippedWrites: 0,
+        operations: 0,
+        lastActivityAt: now,
+      };
+      existing.reads += reads;
+      existing.writes += writes;
+      existing.deletes += deletes;
+      existing.cacheHits += cacheHits;
+      existing.deduped += deduped;
+      existing.skippedWrites += skippedWrites;
+      existing.operations += operations;
+      existing.lastActivityAt = now;
+      metricsStore.firestore.byFeature[feature] = existing;
+      changed = true;
     }
+
+    for (const item of rawOperations) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const feature = sanitizeText(rec.feature, 40);
+      const operation = sanitizeText(rec.operation, 80);
+      if (!ALLOWED_FEATURE_AREAS.has(feature) || !OPERATION_NAME_RE.test(operation)) continue;
+
+      const reads = sanitizeNonNegativeInt(rec.reads, 50_000);
+      const writes = sanitizeNonNegativeInt(rec.writes, 50_000);
+      const deletes = sanitizeNonNegativeInt(rec.deletes, 50_000);
+      const cacheHits = sanitizeNonNegativeInt(rec.cacheHits, 50_000);
+      const calls = sanitizeNonNegativeInt(rec.calls, 50_000);
+
+      if (reads === 0 && writes === 0 && deletes === 0 && cacheHits === 0 && calls === 0) {
+        continue;
+      }
+
+      const key = `${feature}::${operation}`;
+      const existing = metricsStore.firestore.byOperation[key] || {
+        operation,
+        feature,
+        reads: 0,
+        writes: 0,
+        deletes: 0,
+        cacheHits: 0,
+        calls: 0,
+        lastActivityAt: now,
+      };
+      existing.reads += reads;
+      existing.writes += writes;
+      existing.deletes += deletes;
+      existing.cacheHits += cacheHits;
+      existing.calls += calls;
+      existing.lastActivityAt = now;
+      metricsStore.firestore.byOperation[key] = existing;
+      changed = true;
+    }
+
+    for (const item of rawCompressions) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const fileKind = rec.fileKind === 'document' ? 'document' : rec.fileKind === 'image' ? 'image' : null;
+      if (!fileKind) continue;
+
+      const originalBytes = sanitizeNonNegativeInt(rec.originalBytes, 15_000_000);
+      const compressedBytes = sanitizeNonNegativeInt(rec.compressedBytes, 15_000_000);
+      if (originalBytes <= 0 || compressedBytes <= 0) continue;
+
+      const savedBytes = Math.max(0, originalBytes - compressedBytes);
+      const savedPercent = Number(((savedBytes / originalBytes) * 100).toFixed(1));
+      const fileName = sanitizeText(rec.fileName, 140) || (fileKind === 'image' ? 'foto.webp' : 'dokumen');
+      const mimeType = sanitizeText(rec.mimeType, 100) || 'application/octet-stream';
+      const method = sanitizeText(rec.method, 60) || (fileKind === 'image' ? 'Kompresi Gambar Adaptif' : 'Kompresi GZIP');
+      const dimensions = sanitizeText(rec.dimensions, 32) || undefined;
+      const storageProvider =
+        rec.storageProvider === 'cloudinary'
+          ? 'cloudinary'
+          : rec.storageProvider === 'firestore'
+            ? 'firestore'
+            : undefined;
+      const eventId =
+        sanitizeText(rec.id, 64) || `cmp_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+
+      // Deduplicate by eventId if retried
+      if (metricsStore.compression.recentUploads.some((u) => u.id === eventId)) {
+        continue;
+      }
+
+      metricsStore.compression.totalFiles += 1;
+      metricsStore.compression.totalOriginalBytes += originalBytes;
+      metricsStore.compression.totalCompressedBytes += compressedBytes;
+      metricsStore.compression.totalSavedBytes += savedBytes;
+
+      if (fileKind === 'image') {
+        metricsStore.compression.imageFiles += 1;
+        metricsStore.compression.imageOriginalBytes += originalBytes;
+        metricsStore.compression.imageCompressedBytes += compressedBytes;
+        metricsStore.compression.imageSavedBytes += savedBytes;
+      } else {
+        metricsStore.compression.documentFiles += 1;
+        metricsStore.compression.documentOriginalBytes += originalBytes;
+        metricsStore.compression.documentCompressedBytes += compressedBytes;
+        metricsStore.compression.documentSavedBytes += savedBytes;
+      }
+
+      dailyBucket.filesCompressed += 1;
+      dailyBucket.bytesSaved += savedBytes;
+
+      metricsStore.compression.recentUploads.unshift({
+        id: eventId,
+        timestamp: now,
+        fileKind,
+        fileName,
+        mimeType,
+        method,
+        originalBytes,
+        compressedBytes,
+        savedBytes,
+        savedPercent,
+        ...(dimensions ? { dimensions } : {}),
+        ...(storageProvider ? { storageProvider } : {}),
+      });
+      changed = true;
+    }
+
+    if (changed) {
+      metricsStore.updatedAt = new Date(now).toISOString();
+      pruneMetricsStoreMaps();
+      await persistMetricsStoreAsync();
+    }
+
+    res.status(200).json({ ok: true, updatedAt: metricsStore.updatedAt });
+  });
+
+  // Admin-only cumulative usage + compression efficiency read endpoint
+  app.get('/api/admin/usage-metrics', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
 
     const isAdmin = await verifyServerAdminAccess(verifiedUser);
     if (!isAdmin) {
       res.status(403).json({
-        error: 'Akses ditolak. Halaman pemantauan penggunaan database hanya dapat diakses oleh Administrator terverifikasi.',
+        error:
+          'Akses ditolak. Halaman Monitor & Efisiensi hanya dapat diakses oleh Administrator terverifikasi.',
       });
       return;
     }
 
-    // Strict input validation for query params
-    const rawDays = typeof req.query.days === 'string' ? Number.parseInt(req.query.days, 10) : 14;
-    const days = Number.isFinite(rawDays) ? Math.min(30, Math.max(1, rawDays)) : 14;
-    const wantRefresh = req.query.refresh === '1';
+    res.status(200).json(buildAdminMetricsResponse());
+  });
 
-    const cached = metricsResponseCache.get(days);
-    const now = Date.now();
-    const lastRefresh = lastManualRefreshByUid.get(verifiedUser.uid) || 0;
-    const allowBypassCache = wantRefresh && now - lastRefresh >= 15_000;
+  // Admin-only explicit reset endpoint for cumulative JSON metrics
+  app.post('/api/admin/usage-metrics/reset', apiJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
 
-    if (cached && now < cached.expiresAt && !allowBypassCache) {
-      res.status(200).json({ ...cached.payload, cached: true });
+    const isAdmin = await verifyServerAdminAccess(verifiedUser);
+    if (!isAdmin) {
+      res.status(403).json({
+        error: 'Akses ditolak. Hanya Administrator terverifikasi yang dapat mereset data metrik.',
+      });
       return;
     }
 
-    if (wantRefresh) {
-      lastManualRefreshByUid.set(verifiedUser.uid, now);
+    const body = (req.body || {}) as { scope?: unknown };
+    const scope =
+      body.scope === 'firestore' || body.scope === 'compression' ? body.scope : 'all';
+    const nowIso = new Date().toISOString();
+
+    if (scope === 'all') {
+      metricsStore = createEmptyMetricsStore(nowIso);
+    } else if (scope === 'firestore') {
+      const fresh = createEmptyMetricsStore(nowIso);
+      metricsStore.firestore = fresh.firestore;
+      metricsStore.updatedAt = nowIso;
+    } else if (scope === 'compression') {
+      const fresh = createEmptyMetricsStore(nowIso);
+      metricsStore.compression = fresh.compression;
+      metricsStore.cloudinary = fresh.cloudinary;
+      metricsStore.updatedAt = nowIso;
+    }
+
+    await persistMetricsStoreAsync();
+    res.status(200).json(buildAdminMetricsResponse());
+  });
+
+  // ==================== CLOUDINARY PRIVATE STORAGE API ROUTES ====================
+
+  const uploadJsonParser = express.json({ limit: '4mb' });
+
+  // Authenticated status check (returns only boolean, never exposes keys/secrets)
+  app.get('/api/cloudinary/status', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+    res.status(200).json({ configured: CLOUDINARY_CFG.configured });
+  });
+
+  // Authenticated private upload to Cloudinary (type: authenticated)
+  app.post('/api/cloudinary/upload', uploadJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({
+        error:
+          'Cloudinary belum dikonfigurasi di server. Tambahkan CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, dan CLOUDINARY_API_SECRET.',
+        code: 'CLOUDINARY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const prevUpload = lastCloudinaryUploadByUid.get(verifiedUser.uid) || 0;
+    if (now - prevUpload < 350) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan unggah secara bersamaan. Coba lagi sebentar.' });
+      return;
+    }
+    lastCloudinaryUploadByUid.set(verifiedUser.uid, now);
+    if (lastCloudinaryUploadByUid.size > 1000) {
+      const firstKey = lastCloudinaryUploadByUid.keys().next().value;
+      if (firstKey) lastCloudinaryUploadByUid.delete(firstKey);
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Payload unggah tidak valid.' });
+      return;
+    }
+
+    const classId = sanitizeText(body.classId, 128);
+    const subjectId = sanitizeText(body.subjectId, 128);
+    const activityId = sanitizeText(body.activityId, 128);
+    const kind = body.kind === 'photo' ? 'photo' : body.kind === 'document' ? 'document' : null;
+    const rawFileName = sanitizeText(body.fileName, 160);
+    const rawMime = sanitizeText(body.mimeType, 120).toLowerCase();
+    const encoding = body.encoding === 'gzip' ? 'gzip' : 'none';
+    const rawDataBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+    const originalBytes = sanitizeNonNegativeInt(body.originalBytes, 10_000_000);
+
+    if (
+      !kind ||
+      !SAFE_DOC_ID_RE.test(classId) ||
+      !SAFE_DOC_ID_RE.test(subjectId) ||
+      !SAFE_DOC_ID_RE.test(activityId) ||
+      !rawDataBase64
+    ) {
+      res.status(400).json({ error: 'Parameter unggah tidak lengkap atau tidak valid.' });
+      return;
+    }
+
+    // Verify caller actually has access to this class/subject in Firestore using their own Firebase token
+    const subjectDoc = await fetchFirestoreDocWithUserToken(
+      `classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}`,
+      verifiedUser.rawToken,
+    );
+    if (!subjectDoc || !subjectDoc.fields) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin mengunggah file pada mata pelajaran ini.' });
+      return;
+    }
+
+    // Strip optional data URI prefix safely
+    const commaIdx = rawDataBase64.indexOf(',');
+    const pureBase64 =
+      rawDataBase64.startsWith('data:') && commaIdx !== -1
+        ? rawDataBase64.slice(commaIdx + 1)
+        : rawDataBase64;
+
+    const buffer = Buffer.from(pureBase64, 'base64');
+    if (buffer.byteLength <= 0) {
+      res.status(400).json({ error: 'Isi file kosong atau tidak valid.' });
+      return;
+    }
+
+    let resourceType: 'image' | 'raw';
+    let publicId: string;
+    let safeMimeType: string;
+    const uniqueSuffix = `${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+
+    if (kind === 'photo') {
+      if (!ALLOWED_PHOTO_MIMES.has(rawMime)) {
+        res.status(400).json({ error: 'Format foto harus WebP, JPEG, atau PNG.' });
+        return;
+      }
+      if (buffer.byteLength > MAX_PHOTO_UPLOAD_BYTES) {
+        res.status(400).json({ error: 'Ukuran foto hasil kompresi melebihi batas aman (1,5 MB).' });
+        return;
+      }
+      resourceType = 'image';
+      safeMimeType = rawMime;
+      publicId = `siakad-docs/${classId}/${subjectId}/${activityId}/photo_${uniqueSuffix}`;
+    } else {
+      const resolvedDoc = resolveSafeDocumentExtAndMime(rawFileName);
+      if (!resolvedDoc) {
+        res.status(400).json({
+          error:
+            'Format dokumen tidak diizinkan. Gunakan PDF, Word, Excel, PowerPoint, TXT, CSV, RTF, atau ODF.',
+        });
+        return;
+      }
+      if (buffer.byteLength > MAX_DOC_UPLOAD_BYTES) {
+        res.status(400).json({ error: 'Ukuran file dokumen melebihi batas maksimal 2 MB.' });
+        return;
+      }
+      resourceType = 'raw';
+      safeMimeType = resolvedDoc.mime;
+      const extSuffix = encoding === 'gzip' ? `${resolvedDoc.ext}.gz` : resolvedDoc.ext;
+      publicId = `siakad-docs/${classId}/${subjectId}/${activityId}/doc_${uniqueSuffix}.${extSuffix}`;
     }
 
     try {
-      const fresh = await fetchActualFirestoreMetrics(days);
-      metricsResponseCache.set(days, {
-        payload: fresh,
-        expiresAt: now + METRICS_CACHE_TTL_MS,
+      const uploaded = await uploadBufferToCloudinaryPrivate({
+        buffer,
+        publicId,
+        resourceType,
       });
-      res.status(200).json(fresh);
-    } catch {
-      res.status(500).json({ error: 'Terjadi gangguan internal saat membaca metrik Cloud Monitoring.' });
+
+      const monthKey = getCurrentMonthKey();
+      const monthBucket = getOrCreateCloudinaryMonthBucket(monthKey);
+      metricsStore.cloudinary.activeStorageBytes += uploaded.bytes;
+      metricsStore.cloudinary.totalUploadedBytes += uploaded.bytes;
+      metricsStore.cloudinary.totalUploadedOriginalBytes += Math.max(originalBytes, uploaded.bytes);
+      metricsStore.cloudinary.totalUploadedFiles += 1;
+      monthBucket.uploadedBytes += uploaded.bytes;
+      monthBucket.originalBytes += Math.max(originalBytes, uploaded.bytes);
+      monthBucket.uploads += 1;
+      metricsStore.updatedAt = new Date().toISOString();
+      pruneMetricsStoreMaps();
+      await persistMetricsStoreAsync();
+
+      res.status(200).json({
+        storageProvider: 'cloudinary',
+        publicId: uploaded.publicId,
+        version: uploaded.version,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+        mimeType: safeMimeType,
+      });
+    } catch (err) {
+      console.error('Cloudinary upload error:', err);
+      res.status(502).json({
+        error: 'Gagal mengunggah file ke Cloudinary. Periksa kredensial dan koneksi server Cloudinary.',
+      });
+    }
+  });
+
+  // Authenticated private delete on Cloudinary (strictly confined to caller's class/subject prefix)
+  app.post('/api/cloudinary/delete', apiJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(200).json({ ok: true, skipped: true });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Payload penghapusan tidak valid.' });
+      return;
+    }
+
+    const classId = sanitizeText(body.classId, 128);
+    const subjectId = sanitizeText(body.subjectId, 128);
+    const publicId = sanitizeText(body.publicId, 240);
+    const kind = body.kind === 'photo' ? 'photo' : body.kind === 'document' ? 'document' : null;
+    const storedBytes = sanitizeNonNegativeInt(body.storedBytes, 15_000_000);
+
+    if (
+      !kind ||
+      !SAFE_DOC_ID_RE.test(classId) ||
+      !SAFE_DOC_ID_RE.test(subjectId) ||
+      !CLOUDINARY_PUBLIC_ID_RE.test(publicId) ||
+      publicId.includes('..') ||
+      !publicId.startsWith(`siakad-docs/${classId}/${subjectId}/`)
+    ) {
+      res.status(400).json({ error: 'Parameter penghapusan file tidak valid.' });
+      return;
+    }
+
+    const subjectDoc = await fetchFirestoreDocWithUserToken(
+      `classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}`,
+      verifiedUser.rawToken,
+    );
+    if (!subjectDoc || !subjectDoc.fields) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin menghapus file pada mata pelajaran ini.' });
+      return;
+    }
+
+    try {
+      await cloudinary.uploader.destroy(publicId, {
+        resource_type: kind === 'photo' ? 'image' : 'raw',
+        type: 'authenticated',
+        invalidate: true,
+      });
+
+      if (storedBytes > 0) {
+        metricsStore.cloudinary.activeStorageBytes = Math.max(
+          0,
+          metricsStore.cloudinary.activeStorageBytes - storedBytes,
+        );
+        metricsStore.cloudinary.totalDeletedBytes += storedBytes;
+      }
+      metricsStore.cloudinary.totalDeletedFiles += 1;
+      metricsStore.updatedAt = new Date().toISOString();
+      await persistMetricsStoreAsync();
+
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      console.error('Cloudinary destroy error:', err);
+      res.status(502).json({ error: 'Gagal menghapus file lama di Cloudinary.' });
+    }
+  });
+
+  // Private asset proxy for authenticated Teachers/Admins (fetches signed Cloudinary file + auto-decompresses GZIP)
+  app.get('/api/cloudinary/asset', async (req: Request, res: Response) => {
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({ error: 'Layanan Cloudinary belum dikonfigurasi di server.' });
+      return;
+    }
+
+    const classId = sanitizeText(req.query.classId, 128);
+    const subjectId = sanitizeText(req.query.subjectId, 128);
+    const activityId = sanitizeText(req.query.activityId, 128);
+    const kind = req.query.kind === 'photo' ? 'photo' : req.query.kind === 'document' ? 'document' : null;
+    const requestedDisposition = req.query.disposition === 'inline' ? 'inline' : 'attachment';
+
+    if (
+      !kind ||
+      !SAFE_DOC_ID_RE.test(classId) ||
+      !SAFE_DOC_ID_RE.test(subjectId) ||
+      !SAFE_DOC_ID_RE.test(activityId)
+    ) {
+      res.status(400).json({ error: 'Parameter akses file tidak valid.' });
+      return;
+    }
+
+    const docSnap = await fetchFirestoreDocWithUserToken(
+      `classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}/activityDocs/${encodeURIComponent(activityId)}`,
+      verifiedUser.rawToken,
+    );
+    if (!docSnap || !docSnap.fields) {
+      res.status(403).json({ error: 'Dokumentasi aktivitas tidak ditemukan atau akses ditolak.' });
+      return;
+    }
+
+    const fields = docSnap.fields;
+    try {
+      if (kind === 'photo') {
+        const publicId = getFsStr(fields, 'docPhotoCloudinaryPublicId');
+        const format = getFsStr(fields, 'docPhotoCloudinaryFormat') || 'webp';
+        const version = getFsNum(fields, 'docPhotoCloudinaryVersion');
+        const mimeType = getFsStr(fields, 'docPhotoMimeType') || 'image/webp';
+        if (!publicId) {
+          res.status(404).json({ error: 'Foto Cloudinary tidak tersedia pada aktivitas ini.' });
+          return;
+        }
+        const safeMime = ALLOWED_PHOTO_MIMES.has(mimeType.toLowerCase()) ? mimeType : 'image/webp';
+        const rawBuf = await fetchPrivateCloudinaryBuffer({
+          publicId,
+          resourceType: 'image',
+          format,
+          version,
+        });
+        recordCloudinaryBandwidthUsage(rawBuf.byteLength);
+
+        res.setHeader('Content-Type', safeMime);
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('Content-Disposition', encodeContentDisposition('inline', `foto_${activityId}.${format}`));
+        res.status(200).send(rawBuf);
+        return;
+      }
+
+      // kind === 'document'
+      const publicId = getFsStr(fields, 'docFileCloudinaryPublicId');
+      const encoding = getFsStr(fields, 'docFileEncoding') || 'none';
+      const fileName = getFsStr(fields, 'docFileName') || 'dokumen';
+      const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
+      if (!publicId || !resolvedDoc) {
+        res.status(404).json({ error: 'Dokumen Cloudinary tidak tersedia pada aktivitas ini.' });
+        return;
+      }
+
+      const rawBuf = await fetchPrivateCloudinaryBuffer({
+        publicId,
+        resourceType: 'raw',
+      });
+      recordCloudinaryBandwidthUsage(rawBuf.byteLength);
+
+      const { buffer: finalBuf, decompressed } = maybeDecompressGzipBuffer(rawBuf, encoding);
+      const canInline =
+        requestedDisposition === 'inline' && INLINE_PREVIEWABLE_MIMES.has(resolvedDoc.mime);
+
+      res.setHeader('Content-Type', resolvedDoc.mime);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Decompressed-From-Gzip', decompressed ? 'true' : 'false');
+      res.setHeader(
+        'Content-Disposition',
+        encodeContentDisposition(canInline ? 'inline' : 'attachment', fileName),
+      );
+      res.status(200).send(finalBuf);
+    } catch (err) {
+      console.error('Private Cloudinary asset proxy error:', err);
+      res.status(502).json({ error: 'Gagal mengambil atau mendekode file dari Cloudinary.' });
+    }
+  });
+
+  // Private asset proxy for Shared Student Reports (strictly gated by enabled sharedAcademicLinks/{shortId})
+  app.get('/api/cloudinary/shared-asset', async (req: Request, res: Response) => {
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({ error: 'Layanan penyimpanan file Cloudinary belum aktif.' });
+      return;
+    }
+
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+    const now = Date.now();
+    const rateEntry = sharedAssetRateByIp.get(clientIp);
+    if (!rateEntry || now - rateEntry.windowStart > 60_000) {
+      sharedAssetRateByIp.set(clientIp, { windowStart: now, count: 1 });
+    } else if (rateEntry.count >= 60) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan akses file. Coba lagi 1 menit lagi.' });
+      return;
+    } else {
+      rateEntry.count += 1;
+    }
+    if (sharedAssetRateByIp.size > 1000) {
+      const firstKey = sharedAssetRateByIp.keys().next().value;
+      if (firstKey) sharedAssetRateByIp.delete(firstKey);
+    }
+
+    const shortId = sanitizeText(req.query.shortId, 20).toLowerCase();
+    const activityId = sanitizeText(req.query.activityId, 128);
+    const kind = req.query.kind === 'photo' ? 'photo' : req.query.kind === 'document' ? 'document' : null;
+    const requestedDisposition = req.query.disposition === 'inline' ? 'inline' : 'attachment';
+
+    if (!kind || !SHORT_SHARE_ID_RE.test(shortId) || !SAFE_DOC_ID_RE.test(activityId)) {
+      res.status(400).json({ error: 'Parameter tautan berbagi tidak valid.' });
+      return;
+    }
+
+    // Firestore rules only allow reading sharedAcademicLinks/{shortId} when enabled == true
+    const sharedSnap = await fetchFirestoreDocWithUserToken(
+      `sharedAcademicLinks/${encodeURIComponent(shortId)}`,
+    );
+    if (!sharedSnap || !sharedSnap.fields) {
+      res.status(404).json({ error: 'Tautan laporan tidak ditemukan atau sudah dinonaktifkan guru.' });
+      return;
+    }
+
+    const rootFields = sharedSnap.fields;
+    const enabled = getFsBool(rootFields, 'enabled');
+    const visFields = rootFields.visibility?.mapValue?.fields;
+    const canViewGrades = getFsBool(visFields, 'grades') || getFsBool(visFields, 'combined');
+    if (!enabled || !canViewGrades) {
+      res.status(403).json({ error: 'Akses dokumentasi aktivitas tidak diaktifkan pada tautan ini.' });
+      return;
+    }
+
+    const docsMetaMap = rootFields.activityDocsMeta?.mapValue?.fields;
+    const actMeta = docsMetaMap?.[activityId]?.mapValue?.fields;
+    if (!actMeta) {
+      res.status(404).json({ error: 'Lampiran tidak ditemukan untuk aktivitas tersebut.' });
+      return;
+    }
+
+    try {
+      if (kind === 'photo') {
+        const publicId = getFsStr(actMeta, 'photoCloudinaryPublicId');
+        const format = getFsStr(actMeta, 'photoCloudinaryFormat') || 'webp';
+        const version = getFsNum(actMeta, 'photoCloudinaryVersion');
+        const mimeType = getFsStr(actMeta, 'photoMimeType') || 'image/webp';
+        if (!publicId) {
+          res.status(404).json({ error: 'Foto tidak tersedia untuk aktivitas ini.' });
+          return;
+        }
+        const safeMime = ALLOWED_PHOTO_MIMES.has(mimeType.toLowerCase()) ? mimeType : 'image/webp';
+        const rawBuf = await fetchPrivateCloudinaryBuffer({
+          publicId,
+          resourceType: 'image',
+          format,
+          version,
+        });
+        recordCloudinaryBandwidthUsage(rawBuf.byteLength);
+
+        res.setHeader('Content-Type', safeMime);
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('Content-Disposition', encodeContentDisposition('inline', `foto_${activityId}.${format}`));
+        res.status(200).send(rawBuf);
+        return;
+      }
+
+      const publicId = getFsStr(actMeta, 'docFileCloudinaryPublicId');
+      const encoding = getFsStr(actMeta, 'docFileEncoding') || 'none';
+      const fileName = getFsStr(actMeta, 'docFileName') || 'dokumen';
+      const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
+      if (!publicId || !resolvedDoc) {
+        res.status(404).json({ error: 'Dokumen tidak tersedia untuk aktivitas ini.' });
+        return;
+      }
+
+      const rawBuf = await fetchPrivateCloudinaryBuffer({
+        publicId,
+        resourceType: 'raw',
+      });
+      recordCloudinaryBandwidthUsage(rawBuf.byteLength);
+
+      const { buffer: finalBuf, decompressed } = maybeDecompressGzipBuffer(rawBuf, encoding);
+      const canInline =
+        requestedDisposition === 'inline' && INLINE_PREVIEWABLE_MIMES.has(resolvedDoc.mime);
+
+      res.setHeader('Content-Type', resolvedDoc.mime);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Decompressed-From-Gzip', decompressed ? 'true' : 'false');
+      res.setHeader(
+        'Content-Disposition',
+        encodeContentDisposition(canInline ? 'inline' : 'attachment', fileName),
+      );
+      res.status(200).send(finalBuf);
+    } catch (err) {
+      console.error('Shared Cloudinary asset proxy error:', err);
+      res.status(502).json({ error: 'Gagal mengambil atau mendekode file lampiran.' });
     }
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    // HMR is disabled in this environment; serve a WebSocket-free /@vite/client shim
+    // so CSS style injection works cleanly without opening failing wss://:24678 connections.
+    app.get('/@vite/client', (_req: Request, res: Response) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(`
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  const noop = () => {};
+  return {
+    data: {},
+    accept: noop,
+    acceptExports: noop,
+    dispose: noop,
+    prune: noop,
+    invalidate: noop,
+    decline: noop,
+    on: noop,
+    off: noop,
+    send: noop,
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (!url || (url[0] !== '.' && url[0] !== '/')) return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const parsed = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (parsed.search ? '&' + parsed.search.slice(1) : '') + (parsed.hash || '');
+}
+export class ErrorOverlay {
+  constructor(err) {
+    this.err = err;
+  }
+  close() {}
+}
+`);
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        watch: null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

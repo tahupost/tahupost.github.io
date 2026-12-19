@@ -367,6 +367,9 @@
         "hasPhoto": {
           "type": "boolean"
         },
+        "hasDocFile": {
+          "type": "boolean"
+        },
         "orderIndex": {
           "type": "number"
         },
@@ -420,6 +423,67 @@
           "type": "string",
           "maxLength": 450000
         },
+        "docPhotoOriginalSize": {
+          "type": "number"
+        },
+        "docPhotoCompressedSize": {
+          "type": "number"
+        },
+        "docPhotoStorageProvider": {
+          "type": "string",
+          "enum": ["firestore", "cloudinary"]
+        },
+        "docPhotoCloudinaryPublicId": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "docPhotoCloudinaryVersion": {
+          "type": "number"
+        },
+        "docPhotoCloudinaryFormat": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "docPhotoMimeType": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "docFileName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "docFileMimeType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "docFileOriginalSize": {
+          "type": "number"
+        },
+        "docFileStoredSize": {
+          "type": "number"
+        },
+        "docFileEncoding": {
+          "type": "string",
+          "enum": ["none", "gzip"]
+        },
+        "docFileChunkCount": {
+          "type": "number"
+        },
+        "docFileStorageProvider": {
+          "type": "string",
+          "enum": ["firestore", "cloudinary"]
+        },
+        "docFileCloudinaryPublicId": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "docFileCloudinaryVersion": {
+          "type": "number"
+        },
+        "docFileCloudinaryFormat": {
+          "type": "string",
+          "maxLength": 20
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128
@@ -434,6 +498,39 @@
         }
       },
       "required": ["activityId", "docText", "docPhotoDataUrl", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "ActivityDocumentChunk": {
+      "title": "ActivityDocumentChunk",
+      "description": "Potongan payload base64 terkompresi untuk lampiran file dokumen aktivitas pembelajaran (maks. 2 MB).",
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 700000
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["activityId", "chunkIndex", "data", "updatedBy", "createdAt", "updatedAt"]
     },
     "StudentGradeRecord": {
       "title": "StudentGradeRecord",
@@ -1233,6 +1330,10 @@
         "activities": {
           "type": "array"
         },
+        "activityDocsMeta": {
+          "type": "object",
+          "description": "Metadata ringkas dokumentasi aktivitas (catatan & referensi privat Cloudinary tanpa data binary) agar siswa dapat melihat foto/dokumen yang dibagikan melalui proxy aplikasi."
+        },
         "grades": {
           "type": "object"
         },
@@ -1312,7 +1413,11 @@
     },
     "/classes/{classId}/subjects/{subjectId}/activityDocs/{activityId}": {
       "schema": { "$ref": "#/entities/ActivityDocumentation" },
-      "description": "Dokumentasi teks dan foto terkompresi aktivitas pembelajaran."
+      "description": "Dokumentasi teks, foto terkompresi, dan metadata lampiran dokumen aktivitas pembelajaran."
+    },
+    "/classes/{classId}/subjects/{subjectId}/activityDocs/{activityId}/fileChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ActivityDocumentChunk" },
+      "description": "Potongan data terkompresi untuk file dokumen lampiran aktivitas pembelajaran."
     },
     "/classes/{classId}/subjects/{subjectId}/studentGrades/{studentId}": {
       "schema": { "$ref": "#/entities/StudentGradeRecord" },

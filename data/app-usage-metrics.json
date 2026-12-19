@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "startedAt": "2026-12-18T00:00:00.000Z",
+  "updatedAt": "2026-12-18T00:00:00.000Z",
+  "sessionsRecorded": 0,
+  "firestore": {
+    "totals": {
+      "reads": 0,
+      "writes": 0,
+      "deletes": 0,
+      "cacheHits": 0,
+      "dedupedRequests": 0,
+      "skippedNoOpWrites": 0
+    },
+    "byFeature": {},
+    "byOperation": {},
+    "daily": {}
+  },
+  "compression": {
+    "totalFiles": 0,
+    "imageFiles": 0,
+    "documentFiles": 0,
+    "totalOriginalBytes": 0,
+    "totalCompressedBytes": 0,
+    "totalSavedBytes": 0,
+    "imageOriginalBytes": 0,
+    "imageCompressedBytes": 0,
+    "imageSavedBytes": 0,
+    "documentOriginalBytes": 0,
+    "documentCompressedBytes": 0,
+    "documentSavedBytes": 0,
+    "recentUploads": []
+  },
+  "cloudinary": {
+    "activeStorageBytes": 0,
+    "totalUploadedBytes": 0,
+    "totalUploadedOriginalBytes": 0,
+    "totalUploadedFiles": 0,
+    "totalDeletedFiles": 0,
+    "totalDeletedBytes": 0,
+    "totalBandwidthBytes": 0,
+    "totalTransformations": 0,
+    "totalDownloads": 0,
+    "monthly": {}
+  }
+}

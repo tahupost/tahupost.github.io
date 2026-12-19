@@ -2,82 +2,126 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Camera,
   CheckCircle2,
+  Cloud,
   Database,
-  ExternalLink,
+  FileArchive,
+  FileText,
+  HardDrive,
   Info,
   Layers,
+  Lock,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
   Zap,
 } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { User } from 'firebase/auth';
+import { INDICATOR_SPRING, SUBTAB_TRANSITION } from './MotionPrimitives';
 import {
+  CompressionSummarySnapshot,
+  FeatureUsageBreakdown,
   InternalUsageSnapshot,
+  OperationUsageBreakdown,
+  flushPendingTelemetryNow,
   getInternalUsageSnapshot,
-  resetInternalUsageSession,
+  resetLocalCumulativeTelemetry,
   subscribeInternalUsage,
 } from '../lib/firestoreUsageTracker';
 import { getCacheStats } from '../lib/firestoreCache';
+import { formatBytesId } from '../lib/fileCompression';
 
-interface DailyMetricRow {
+interface DailyTelemetryBucket {
   date: string;
   reads: number;
   writes: number;
   deletes: number;
+  cacheHits: number;
+  filesCompressed: number;
+  bytesSaved: number;
 }
 
-interface QuotaMetricSummary {
-  used: number;
-  limit: number;
-  remaining: number;
-  percent: number;
-  level: 'normal' | 'warning' | 'critical';
+interface CloudinaryFreeTierSpec {
+  planName: string;
+  monthlyCreditsLimit: number;
+  bytesPerStorageCredit: number;
+  bytesPerBandwidthCredit: number;
+  transformationsPerCredit: number;
 }
 
-interface FirestoreMetricsApiResponse {
+interface CloudinaryMonthlyBucket {
+  month: string;
+  uploadedBytes: number;
+  originalBytes: number;
+  bandwidthBytes: number;
+  transformations: number;
+  uploads: number;
+  downloads: number;
+}
+
+interface ServerCloudinarySection {
+  configured: boolean;
+  cloudName: string;
+  freeTierSpec: CloudinaryFreeTierSpec;
+  currentMonthKey: string;
+  currentMonth: CloudinaryMonthlyBucket;
+  metrics: {
+    activeStorageBytes: number;
+    totalUploadedBytes: number;
+    totalUploadedOriginalBytes: number;
+    totalUploadedFiles: number;
+    totalDeletedFiles: number;
+    totalDeletedBytes: number;
+    totalBandwidthBytes: number;
+    totalTransformations: number;
+    totalDownloads: number;
+  };
+}
+
+interface ServerUsageMetricsResponse {
+  version: number;
+  storagePath: string;
   projectId: string;
   databaseId: string;
-  days: number;
-  fetchedAt: string;
-  cached: boolean;
-  quotaReference: {
-    reads: number;
-    writes: number;
-    deletes: number;
-    planNote: string;
+  startedAt: string;
+  updatedAt: string;
+  sessionsRecorded: number;
+  firestore: {
+    totals: {
+      reads: number;
+      writes: number;
+      deletes: number;
+      cacheHits: number;
+      dedupedRequests: number;
+      skippedNoOpWrites: number;
+      totalNetworkOps: number;
+    };
+    byFeature: FeatureUsageBreakdown[];
+    byOperation: OperationUsageBreakdown[];
+    dailySeries: DailyTelemetryBucket[];
   };
-  consoleUrl: string;
-  actualMetrics:
-    | {
-        available: true;
-        metricSource: string;
-        scope: 'database' | 'project';
-        todayDate: string;
-        today: { reads: number; writes: number; deletes: number };
-        totals: { reads: number; writes: number; deletes: number };
-        dailySeries: DailyMetricRow[];
-        quotaUsage: {
-          reads: QuotaMetricSummary;
-          writes: QuotaMetricSummary;
-          deletes: QuotaMetricSummary;
-        };
-        alerts: {
-          level: 'warning' | 'critical';
-          metric: 'reads' | 'writes' | 'deletes';
-          message: string;
-        }[];
-      }
-    | {
-        available: false;
-        status: 'not_configured' | 'permission_denied' | 'api_disabled' | 'error';
-        title: string;
-        reason: string;
-        setupSteps: string[];
-      };
+  compression: CompressionSummarySnapshot;
+  cloudinary?: ServerCloudinarySection;
+}
+
+const DEFAULT_CLOUDINARY_SPEC: CloudinaryFreeTierSpec = {
+  planName: 'Cloudinary Free Plan',
+  monthlyCreditsLimit: 25,
+  bytesPerStorageCredit: 1024 * 1024 * 1024,
+  bytesPerBandwidthCredit: 1024 * 1024 * 1024,
+  transformationsPerCredit: 1000,
+};
+
+function formatCredit(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) return '0,0000';
+  if (val < 0.01) return val.toFixed(4).replace('.', ',');
+  if (val < 1) return val.toFixed(3).replace('.', ',');
+  return val.toFixed(2).replace('.', ',');
 }
 
 interface Props {
@@ -86,6 +130,20 @@ interface Props {
 
 function formatNum(val: number): string {
   return Math.max(0, Math.round(val)).toLocaleString('id-ID');
+}
+
+function formatTimestampLocal(isoOrMs: string | number): string {
+  try {
+    return new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(isoOrMs));
+  } catch {
+    return String(isoOrMs);
+  }
 }
 
 function formatShortDate(isoDate: string): string {
@@ -103,90 +161,66 @@ function formatShortDate(isoDate: string): string {
   }
 }
 
-function formatTimestampLocal(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
-
-function formatDurationMinutes(startedAt: number): string {
-  const diffSec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
-  if (diffSec < 60) return `${diffSec} dtk`;
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins} mnt`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs} jam ${mins % 60} mnt`;
-}
-
 export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) => {
-  const [days, setDays] = useState<7 | 14 | 30>(14);
+  const [sectionView, setSectionView] = useState<'all' | 'database' | 'storage'>('all');
   const [loading, setLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [apiError, setApiError] = useState('');
-  const [metrics, setMetrics] = useState<FirestoreMetricsApiResponse | null>(null);
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const [visibleSeries, setVisibleSeries] = useState({
-    reads: true,
-    writes: true,
-    deletes: true,
-  });
+  const [serverMetrics, setServerMetrics] = useState<ServerUsageMetricsResponse | null>(null);
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+  const [showCloudinaryGuide, setShowCloudinaryGuide] = useState(false);
 
-  // Live in-memory internal session activity (0 Firestore reads/writes)
-  const [internalUsage, setInternalUsage] = useState<InternalUsageSnapshot>(() =>
+  // Live local cumulative snapshot (0 Firestore quota)
+  const [localSnapshot, setLocalSnapshot] = useState<InternalUsageSnapshot>(() =>
     getInternalUsageSnapshot(),
   );
   const [cacheStats, setCacheStats] = useState(() => getCacheStats());
 
   useEffect(() => {
     const unsub = subscribeInternalUsage(() => {
-      setInternalUsage(getInternalUsageSnapshot());
+      setLocalSnapshot(getInternalUsageSnapshot());
       setCacheStats(getCacheStats());
     });
     return unsub;
   }, []);
 
-  const fetchMetrics = useCallback(
-    async (targetDays: 7 | 14 | 30, forceRefresh = false) => {
+  const fetchServerMetrics = useCallback(
+    async (flushFirst = true) => {
       if (!firebaseUser) return;
       setLoading(true);
       setApiError('');
       try {
+        if (flushFirst) {
+          await flushPendingTelemetryNow(false);
+        }
         const idToken = await firebaseUser.getIdToken();
-        const url = `/api/admin/firestore-metrics?days=${targetDays}${forceRefresh ? '&refresh=1' : ''}`;
-        const res = await fetch(url, {
+        const res = await fetch('/api/admin/usage-metrics', {
           headers: {
             Authorization: `Bearer ${idToken}`,
             Accept: 'application/json',
           },
         });
         const data = (await res.json().catch(() => null)) as
-          | FirestoreMetricsApiResponse
+          | ServerUsageMetricsResponse
           | { error?: string }
           | null;
 
         if (!res.ok) {
           const msg =
             (data && 'error' in data && data.error) ||
-            `Gagal memuat metrik server (HTTP ${res.status}).`;
+            `Gagal memuat file metrik server (HTTP ${res.status}).`;
           setApiError(msg);
           return;
         }
-        if (data && 'actualMetrics' in data) {
-          setMetrics(data);
+        if (data && 'firestore' in data && 'compression' in data) {
+          setServerMetrics(data);
         } else {
-          setApiError('Format respons server pemantauan tidak valid.');
+          setApiError('Format data metrik akumulatif tidak valid.');
         }
       } catch {
         setApiError(
-          'Tidak dapat terhubung ke endpoint server pemantauan (/api/admin/firestore-metrics).',
+          'Tidak dapat terhubung ke server metrik (/api/admin/usage-metrics). Menampilkan data akumulatif lokal browser.',
         );
       } finally {
         setLoading(false);
@@ -196,31 +230,195 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
   );
 
   useEffect(() => {
-    void fetchMetrics(days, false);
-  }, [days, fetchMetrics]);
+    void fetchServerMetrics(true);
+  }, [fetchServerMetrics]);
 
-  // Compute SVG chart geometry when actual daily series is available
-  const chartModel = useMemo(() => {
-    if (!metrics?.actualMetrics.available) return null;
-    const series = metrics.actualMetrics.dailySeries;
-    if (series.length === 0) return null;
+  const handleResetAll = async (scope: 'all' | 'firestore' | 'compression') => {
+    if (!firebaseUser) return;
+    setResetting(true);
+    setApiError('');
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      const res = await fetch('/api/admin/usage-metrics/reset', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ scope }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | ServerUsageMetricsResponse
+        | { error?: string }
+        | null;
+
+      resetLocalCumulativeTelemetry(scope);
+      if (res.ok && data && 'firestore' in data) {
+        setServerMetrics(data);
+      } else if (!res.ok && data && 'error' in data && data.error) {
+        setApiError(data.error);
+      }
+      setConfirmResetOpen(false);
+    } catch {
+      resetLocalCumulativeTelemetry(scope);
+      setConfirmResetOpen(false);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  // Prefer server-persisted JSON file (accumulated across all browsers/restarts), fallback to local cumulative snapshot
+  const activeFirestore = serverMetrics ? serverMetrics.firestore : {
+    totals: localSnapshot.totals,
+    byFeature: localSnapshot.byFeature,
+    byOperation: localSnapshot.byOperation,
+    dailySeries: [] as DailyTelemetryBucket[],
+  };
+  const activeCompression = serverMetrics ? serverMetrics.compression : localSnapshot.compression;
+  const startedAt = serverMetrics?.startedAt || localSnapshot.startedAt;
+  const updatedAt = serverMetrics?.updatedAt || localSnapshot.updatedAt;
+
+  const dbEfficiency = useMemo(() => {
+    const totalReadsAndHits = activeFirestore.totals.reads + activeFirestore.totals.cacheHits;
+    const cacheHitRate =
+      totalReadsAndHits > 0
+        ? Number(((activeFirestore.totals.cacheHits / totalReadsAndHits) * 100).toFixed(1))
+        : 0;
+    const maxFeatureOps = activeFirestore.byFeature.reduce(
+      (max, f) => Math.max(max, f.reads + f.writes + f.deletes),
+      1,
+    );
+    const totalFeatureNetworkOps = activeFirestore.byFeature.reduce(
+      (sum, f) => sum + f.reads + f.writes + f.deletes,
+      0,
+    );
+    return { cacheHitRate, maxFeatureOps, totalFeatureNetworkOps };
+  }, [activeFirestore]);
+
+  const storageEfficiency = useMemo(() => {
+    const totalSavedPct =
+      activeCompression.totalOriginalBytes > 0
+        ? Number(
+            (
+              (activeCompression.totalSavedBytes / activeCompression.totalOriginalBytes) *
+              100
+            ).toFixed(1),
+          )
+        : 0;
+    const imageSavedPct =
+      activeCompression.imageOriginalBytes > 0
+        ? Number(
+            (
+              (activeCompression.imageSavedBytes / activeCompression.imageOriginalBytes) *
+              100
+            ).toFixed(1),
+          )
+        : 0;
+    const docSavedPct =
+      activeCompression.documentOriginalBytes > 0
+        ? Number(
+            (
+              (activeCompression.documentSavedBytes / activeCompression.documentOriginalBytes) *
+              100
+            ).toFixed(1),
+          )
+        : 0;
+    const avgCompressedImageBytes =
+      activeCompression.imageFiles > 0
+        ? Math.round(activeCompression.imageCompressedBytes / activeCompression.imageFiles)
+        : 0;
+    const avgOriginalImageBytes =
+      activeCompression.imageFiles > 0
+        ? Math.round(activeCompression.imageOriginalBytes / activeCompression.imageFiles)
+        : 0;
+    return {
+      totalSavedPct,
+      imageSavedPct,
+      docSavedPct,
+      avgCompressedImageBytes,
+      avgOriginalImageBytes,
+    };
+  }, [activeCompression]);
+
+  const cloudinaryStats = useMemo(() => {
+    const cloud = serverMetrics?.cloudinary;
+    const spec = cloud?.freeTierSpec || DEFAULT_CLOUDINARY_SPEC;
+    const gbStorage = spec.bytesPerStorageCredit || 1024 * 1024 * 1024;
+    const gbBandwidth = spec.bytesPerBandwidthCredit || 1024 * 1024 * 1024;
+    const txPerCredit = spec.transformationsPerCredit || 1000;
+    const monthlyLimit = spec.monthlyCreditsLimit || 25;
+
+    const activeStorageBytes = cloud?.metrics?.activeStorageBytes ?? 0;
+    const monthBandwidthBytes = cloud?.currentMonth?.bandwidthBytes ?? 0;
+    const monthTransformations = cloud?.currentMonth?.transformations ?? 0;
+    const monthUploads = cloud?.currentMonth?.uploads ?? 0;
+    const monthDownloads = cloud?.currentMonth?.downloads ?? 0;
+
+    const storageCredits = activeStorageBytes / gbStorage;
+    const bandwidthCredits = monthBandwidthBytes / gbBandwidth;
+    const transformCredits = monthTransformations / txPerCredit;
+    const totalUsedCredits = storageCredits + bandwidthCredits + transformCredits;
+    const remainingCredits = Math.max(0, monthlyLimit - totalUsedCredits);
+    const usedPercent = Math.min(100, Number(((totalUsedCredits / monthlyLimit) * 100).toFixed(2)));
+
+    // Benchmark compression savings against Cloudinary 1 Credit = 1 GB storage rule
+    const uncompressedStorageCredits = activeCompression.totalOriginalBytes / gbStorage;
+    const compressedStorageCredits = activeCompression.totalCompressedBytes / gbStorage;
+    const savedStorageCredits = Math.max(0, activeCompression.totalSavedBytes / gbStorage);
+
+    const estPhotosPerCredit =
+      storageEfficiency.avgCompressedImageBytes > 0
+        ? Math.floor(gbStorage / storageEfficiency.avgCompressedImageBytes)
+        : Math.floor(gbStorage / (250 * 1024));
+
+    const warningLevel: 'safe' | 'warning' | 'critical' =
+      usedPercent >= 90 ? 'critical' : usedPercent >= 70 ? 'warning' : 'safe';
+
+    return {
+      configured: Boolean(cloud?.configured),
+      cloudName: cloud?.cloudName || '',
+      currentMonthKey: cloud?.currentMonthKey || new Date().toISOString().slice(0, 7),
+      monthlyLimit,
+      activeStorageBytes,
+      totalUploadedFiles: cloud?.metrics?.totalUploadedFiles ?? 0,
+      totalDeletedFiles: cloud?.metrics?.totalDeletedFiles ?? 0,
+      monthBandwidthBytes,
+      monthTransformations,
+      monthUploads,
+      monthDownloads,
+      storageCredits,
+      bandwidthCredits,
+      transformCredits,
+      totalUsedCredits,
+      remainingCredits,
+      usedPercent,
+      uncompressedStorageCredits,
+      compressedStorageCredits,
+      savedStorageCredits,
+      estPhotosPerCredit,
+      warningLevel,
+    };
+  }, [serverMetrics, activeCompression, storageEfficiency.avgCompressedImageBytes]);
+
+  // SVG chart model for cumulative daily database requests
+  const dailyChart = useMemo(() => {
+    const series = activeFirestore.dailySeries;
+    if (!series || series.length === 0) return null;
 
     const width = 760;
-    const height = 250;
-    const padL = 56;
-    const padR = 18;
-    const padT = 18;
-    const padB = 34;
+    const height = 220;
+    const padL = 52;
+    const padR = 16;
+    const padT = 16;
+    const padB = 32;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
     let maxVal = 10;
     series.forEach((row) => {
-      if (visibleSeries.reads) maxVal = Math.max(maxVal, row.reads);
-      if (visibleSeries.writes) maxVal = Math.max(maxVal, row.writes);
-      if (visibleSeries.deletes) maxVal = Math.max(maxVal, row.deletes);
+      maxVal = Math.max(maxVal, row.reads, row.writes, row.deletes, row.cacheHits);
     });
-    // Round maxVal up cleanly
     const niceStep = Math.pow(10, Math.floor(Math.log10(maxVal)));
     const yMax = Math.ceil(maxVal / niceStep) * niceStep || 10;
 
@@ -228,7 +426,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
       series.length === 1 ? padL + plotW / 2 : padL + (idx / (series.length - 1)) * plotW;
     const getY = (val: number) => padT + plotH - (val / yMax) * plotH;
 
-    const buildPath = (key: 'reads' | 'writes' | 'deletes') =>
+    const buildPath = (key: 'reads' | 'writes' | 'deletes' | 'cacheHits') =>
       series
         .map((row, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx).toFixed(1)} ${getY(row[key]).toFixed(1)}`)
         .join(' ');
@@ -237,7 +435,6 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
       val: Math.round(yMax * ratio),
       y: getY(yMax * ratio),
     }));
-
     const xLabelStep = series.length <= 7 ? 1 : series.length <= 14 ? 2 : 5;
 
     return {
@@ -249,7 +446,6 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
       padB,
       plotW,
       plotH,
-      yMax,
       yTicks,
       xLabelStep,
       series,
@@ -257,32 +453,18 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
       getY,
       readsPath: buildPath('reads'),
       writesPath: buildPath('writes'),
-      deletesPath: buildPath('deletes'),
+      cachePath: buildPath('cacheHits'),
     };
-  }, [metrics, visibleSeries]);
+  }, [activeFirestore.dailySeries]);
 
-  const internalEfficiency = useMemo(() => {
-    const totalReadsAndHits = internalUsage.totals.reads + internalUsage.totals.cacheHits;
-    const cacheHitRate =
-      totalReadsAndHits > 0
-        ? Number(((internalUsage.totals.cacheHits / totalReadsAndHits) * 100).toFixed(1))
-        : 0;
-    const maxFeatureOps = internalUsage.byFeature.reduce(
-      (max, f) => Math.max(max, f.reads + f.writes + f.deletes),
-      1,
-    );
-    return { cacheHitRate, maxFeatureOps };
-  }, [internalUsage]);
-
-  const actual = metrics?.actualMetrics;
-  const hoveredRow =
-    chartModel && hoveredIdx !== null && chartModel.series[hoveredIdx]
-      ? chartModel.series[hoveredIdx]
+  const hoveredDay =
+    dailyChart && hoveredDayIdx !== null && dailyChart.series[hoveredDayIdx]
+      ? dailyChart.series[hoveredDayIdx]
       : null;
 
   return (
     <div className="space-y-6">
-      {/* Header Bar */}
+      {/* Unified Header */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -292,789 +474,667 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg sm:text-xl font-bold font-display text-slate-900 dark:text-slate-100">
-                  Pemantauan Penggunaan Cloud Firestore
+                  Monitor Database &amp; Efisiensi Storage
                 </h1>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
                   <ShieldCheck className="w-3 h-3" />
-                  Khusus Admin Terverifikasi
+                  Khusus Admin
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                Memisahkan metrik aktual kuota dari Google Cloud Monitoring (melalui server) dengan estimasi aktivitas sesi browser lokal. Halaman ini tidak menulis atau membaca koleksi Firestore untuk mencatat metriknya sendiri.
+                Menghimpun estimasi penggunaan Firestore per modul dan efisiensi kompresi file dokumentasi secara akumulatif lintas sesi browser tanpa batas waktu sesi.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label="Rentang hari metrik"
-              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-            >
-              {([7, 14, 30] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    days === d
-                      ? 'bg-teal-700 text-white'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {d} Hari
-                </button>
-              ))}
-            </div>
+            <LayoutGroup id="admin-monitor-view-tabs">
+              <div
+                role="group"
+                aria-label="Filter tampilan dasbor"
+                className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'Semua' },
+                    { id: 'database', label: 'Database' },
+                    { id: 'storage', label: 'Kompresi Storage' },
+                  ] as const
+                ).map((tab) => {
+                  const isActive = sectionView === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSectionView(tab.id)}
+                      className={`relative min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="admin-monitor-view-pill"
+                          transition={INDICATOR_SPRING}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-teal-700 shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
 
             <button
               type="button"
-              onClick={() => void fetchMetrics(days, true)}
+              onClick={() => void fetchServerMetrics(true)}
               disabled={loading}
               className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Perbarui
+              Sinkronkan
             </button>
 
-            {metrics?.consoleUrl && (
-              <a
-                href={metrics.consoleUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
-              >
-                <span>Firebase Console</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
+            <button
+              type="button"
+              onClick={() => setConfirmResetOpen((v) => !v)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-300 dark:hover:border-rose-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
           </div>
         </div>
 
-        {metrics && (
-          <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>
-                Proyek: <strong className="font-mono text-slate-700 dark:text-slate-200">{metrics.projectId}</strong>
-              </span>
-              <span>
-                Database: <strong className="font-mono text-slate-700 dark:text-slate-200">{metrics.databaseId}</strong>
-              </span>
+        {/* Inline Safe Reset Confirmation */}
+        {confirmResetOpen && (
+          <div className="mt-4 p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="text-rose-900 dark:text-rose-200">
+              <p className="font-bold">Reset data akumulatif di {serverMetrics?.storagePath || 'file JSON'}?</p>
+              <p className="text-[11px] opacity-90 mt-0.5">
+                Pilih bagian yang ingin direset ke nol. Tindakan ini tidak memengaruhi data kelas, nilai, atau file di Firebase.
+              </p>
             </div>
-            <span>
-              Diperbarui: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatTimestampLocal(metrics.fetchedAt)}</strong>
-              {metrics.cached ? ' (cache server 5 mnt)' : ''}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => void handleResetAll('firestore')}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer"
+              >
+                Reset Database
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => void handleResetAll('compression')}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer"
+              >
+                Reset Kompresi
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => void handleResetAll('all')}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+              >
+                {resetting ? 'Mereset...' : 'Reset Semua'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
           </div>
         )}
+
+        {/* Metadata Strip */}
+        <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              Penyimpanan permanen:{' '}
+              <strong className="font-mono text-slate-700 dark:text-slate-200">
+                {serverMetrics?.storagePath || 'localStorage (offline)'}
+              </strong>
+            </span>
+            <span>
+              Akumulatif sejak:{' '}
+              <strong className="font-mono text-slate-700 dark:text-slate-200">
+                {formatTimestampLocal(startedAt)}
+              </strong>
+            </span>
+            {serverMetrics && (
+              <span>
+                Total sesi tercatat:{' '}
+                <strong className="font-mono text-slate-700 dark:text-slate-200">
+                  {formatNum(serverMetrics.sessionsRecorded)}
+                </strong>
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>
+              Entri cache aktif:{' '}
+              <strong className="font-mono text-slate-700 dark:text-slate-200">
+                {cacheStats.entries}
+              </strong>
+            </span>
+            <span>
+              Diperbarui:{' '}
+              <strong className="font-mono text-slate-700 dark:text-slate-200">
+                {formatTimestampLocal(updatedAt)}
+              </strong>
+            </span>
+          </div>
+        </div>
       </div>
 
-      {/* SECTION 1: ACTUAL GOOGLE CLOUD MONITORING METRICS */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              1. Metrik Aktual Cloud Firestore (Google Cloud Monitoring)
-            </h2>
-          </div>
-          {actual?.available && (
-            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-              Sumber: {actual.metricSource} · Cakupan: {actual.scope === 'database' ? 'Database Ini' : 'Seluruh Proyek'}
-            </span>
-          )}
+      {apiError && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <span>{apiError}</span>
         </div>
+      )}
 
-        {apiError && (
-          <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-            <div className="text-xs text-rose-800 dark:text-rose-200 space-y-1">
-              <p className="font-bold">Gagal Mengambil Metrik dari Server</p>
-              <p>{apiError}</p>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={sectionView}
+          initial={SUBTAB_TRANSITION.initial}
+          animate={SUBTAB_TRANSITION.animate}
+          exit={SUBTAB_TRANSITION.exit}
+          className="space-y-6"
+        >
+          {/* ==================== SECTION A: STORAGE COMPRESSION EFFICIENCY ==================== */}
+          {(sectionView === 'all' || sectionView === 'storage') && (
+            <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Efisiensi Kompresi File &amp; Penyimpanan Privat Cloudinary
+              </h2>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Foto maks. 5 MB → ratusan KB · Dokumen maks. 2 MB (GZIP lossless + dekompresi otomatis)
+            </span>
+          </div>
+
+          {/* 4 Storage Efficiency KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Total Storage Dihemat
+                </span>
+                <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                {formatBytesId(activeCompression.totalSavedBytes)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Efisiensi rata-rata{' '}
+                <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                  {storageEfficiency.totalSavedPct}%
+                </strong>{' '}
+                lebih ringan
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Ukuran Asli → Tersimpan
+                </span>
+                <FileArchive className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              </div>
+              <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                {formatBytesId(activeCompression.totalCompressedBytes)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Dari total asli{' '}
+                <strong className="font-mono text-slate-700 dark:text-slate-200">
+                  {formatBytesId(activeCompression.totalOriginalBytes)}
+                </strong>
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Total File Terkompresi
+                </span>
+                <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              </div>
+              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                {formatNum(activeCompression.totalFiles)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <strong className="font-mono text-teal-700 dark:text-teal-400">
+                  {formatNum(activeCompression.imageFiles)}
+                </strong>{' '}
+                foto ·{' '}
+                <strong className="font-mono text-indigo-600 dark:text-indigo-400">
+                  {formatNum(activeCompression.documentFiles)}
+                </strong>{' '}
+                dokumen
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Rata-rata Ukuran Foto Akhir
+                </span>
+                <Camera className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              </div>
+              <p className="text-2xl font-bold font-mono tabular-nums text-teal-700 dark:text-teal-400">
+                {activeCompression.imageFiles > 0
+                  ? formatBytesId(storageEfficiency.avgCompressedImageBytes)
+                  : '—'}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {activeCompression.imageFiles > 0
+                  ? `Rata-rata sebelum kompres: ${formatBytesId(storageEfficiency.avgOriginalImageBytes)}`
+                  : 'Belum ada foto diunggah'}
+              </p>
             </div>
           </div>
-        )}
 
-        {loading && !metrics && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="h-36 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse"
-              />
-            ))}
-          </div>
-        )}
-
-        {/* ACTUAL METRICS AVAILABLE */}
-        {actual?.available && (
-          <>
-            {/* Quota Alerts */}
-            {actual.alerts.length > 0 ? (
-              <div className="space-y-2">
-                {actual.alerts.map((al, idx) => (
-                  <div
-                    key={`${al.metric}-${idx}`}
-                    className={`p-3.5 rounded-2xl border flex items-start gap-3 text-xs ${
-                      al.level === 'critical'
-                        ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                        : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                    }`}
-                  >
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span className="font-medium">{al.message}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-200">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>
-                  Konsumsi kuota harian READ, WRITE, dan DELETE hari ini ({actual.todayDate} UTC) berada dalam batas aman (&lt; 70% kuota gratis harian).
+          {/* Photo vs Document Breakdown Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Foto Dokumentasi (Maks. 5 MB → Ratusan KB)
+                  </h3>
+                </div>
+                <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  Hemat {storageEfficiency.imageSavedPct}%
                 </span>
               </div>
-            )}
-
-            {/* 3 KPI Cards: READ, WRITE, DELETE */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {(
-                [
-                  {
-                    key: 'reads' as const,
-                    label: 'READ Aktual',
-                    today: actual.today.reads,
-                    periodTotal: actual.totals.reads,
-                    quota: actual.quotaUsage.reads,
-                    accentText: 'text-teal-700 dark:text-teal-400',
-                    barColor: 'bg-teal-600 dark:bg-teal-500',
-                  },
-                  {
-                    key: 'writes' as const,
-                    label: 'WRITE Aktual',
-                    today: actual.today.writes,
-                    periodTotal: actual.totals.writes,
-                    quota: actual.quotaUsage.writes,
-                    accentText: 'text-indigo-700 dark:text-indigo-400',
-                    barColor: 'bg-indigo-600 dark:bg-indigo-500',
-                  },
-                  {
-                    key: 'deletes' as const,
-                    label: 'DELETE Aktual',
-                    today: actual.today.deletes,
-                    periodTotal: actual.totals.deletes,
-                    quota: actual.quotaUsage.deletes,
-                    accentText: 'text-rose-700 dark:text-rose-400',
-                    barColor: 'bg-rose-600 dark:bg-rose-500',
-                  },
-                ]
-              ).map((card) => {
-                const barStyle =
-                  card.quota.level === 'critical'
-                    ? 'bg-rose-600 dark:bg-rose-500'
-                    : card.quota.level === 'warning'
-                      ? 'bg-amber-500'
-                      : card.barColor;
-
-                return (
-                  <div
-                    key={card.key}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        {card.label} · Hari Ini
-                      </span>
-                      <span
-                        className={`text-xs font-mono font-bold tabular-nums ${
-                          card.quota.level === 'critical'
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : card.quota.level === 'warning'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : card.accentText
-                        }`}
-                      >
-                        {card.quota.percent}%
-                      </span>
-                    </div>
-
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                        {formatNum(card.today)}
-                      </p>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        / {formatNum(card.quota.limit)}
-                      </span>
-                    </div>
-
-                    <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${barStyle}`}
-                        style={{ width: `${Math.min(100, card.quota.percent)}%` }}
-                      />
-                    </div>
-
-                    <div className="pt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
-                      <span>
-                        Est. sisa hari ini:{' '}
-                        <strong className="font-mono tabular-nums text-slate-700 dark:text-slate-200">
-                          {formatNum(card.quota.remaining)}
-                        </strong>
-                      </span>
-                      <span>
-                        Total {days} hr:{' '}
-                        <strong className="font-mono tabular-nums text-slate-700 dark:text-slate-200">
-                          {formatNum(card.periodTotal)}
-                        </strong>
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Trend Chart */}
-            {chartModel && (
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        Grafik Tren Penggunaan Harian ({days} Hari Terakhir · UTC)
-                      </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Arahkan kursor pada titik grafik untuk melihat rincian harian aktual.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {(
-                      [
-                        ['reads', 'READ', 'bg-teal-600'],
-                        ['writes', 'WRITE', 'bg-indigo-600'],
-                        ['deletes', 'DELETE', 'bg-rose-600'],
-                      ] as const
-                    ).map(([k, lbl, dot]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() =>
-                          setVisibleSeries((prev) => ({ ...prev, [k]: !prev[k] }))
-                        }
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer transition-opacity ${
-                          visibleSeries[k]
-                            ? 'border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800'
-                            : 'border-slate-200/50 dark:border-slate-800 text-slate-400 opacity-50'
-                        }`}
-                      >
-                        <span className={`w-2.5 h-2.5 rounded-full ${dot}`} />
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Hover Readout Bar */}
-                <div className="min-h-[28px] flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-xs">
-                  {hoveredRow ? (
-                    <>
-                      <span className="font-semibold text-slate-700 dark:text-slate-200">
-                        {formatShortDate(hoveredRow.date)} ({hoveredRow.date})
-                      </span>
-                      <span className="font-mono tabular-nums text-teal-700 dark:text-teal-400">
-                        READ: <strong>{formatNum(hoveredRow.reads)}</strong>
-                      </span>
-                      <span className="font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
-                        WRITE: <strong>{formatNum(hoveredRow.writes)}</strong>
-                      </span>
-                      <span className="font-mono tabular-nums text-rose-700 dark:text-rose-400">
-                        DELETE: <strong>{formatNum(hoveredRow.deletes)}</strong>
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-slate-500 dark:text-slate-400">
-                      Total {days} hari: READ {formatNum(actual.totals.reads)} · WRITE{' '}
-                      {formatNum(actual.totals.writes)} · DELETE {formatNum(actual.totals.deletes)}
-                    </span>
-                  )}
-                </div>
-
-                <div className="w-full overflow-x-auto">
-                  <svg
-                    viewBox={`0 0 ${chartModel.width} ${chartModel.height}`}
-                    className="w-full min-w-[540px] h-auto select-none"
-                    onMouseLeave={() => setHoveredIdx(null)}
-                    role="img"
-                    aria-label="Grafik tren penggunaan Firestore harian"
-                  >
-                    {/* Gridlines & Y labels */}
-                    {chartModel.yTicks.map((tick, idx) => (
-                      <g key={idx}>
-                        <line
-                          x1={chartModel.padL}
-                          x2={chartModel.width - chartModel.padR}
-                          y1={tick.y}
-                          y2={tick.y}
-                          stroke="currentColor"
-                          className="text-slate-200 dark:text-slate-800"
-                          strokeDasharray={idx === 0 ? undefined : '3 3'}
-                        />
-                        <text
-                          x={chartModel.padL - 8}
-                          y={tick.y + 4}
-                          textAnchor="end"
-                          className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono"
-                        >
-                          {tick.val >= 1000 ? `${(tick.val / 1000).toFixed(tick.val % 1000 === 0 ? 0 : 1)}k` : tick.val}
-                        </text>
-                      </g>
-                    ))}
-
-                    {/* Hover Guide Line */}
-                    {hoveredIdx !== null && chartModel.series[hoveredIdx] && (
-                      <line
-                        x1={chartModel.getX(hoveredIdx)}
-                        x2={chartModel.getX(hoveredIdx)}
-                        y1={chartModel.padT}
-                        y2={chartModel.height - chartModel.padB}
-                        stroke="currentColor"
-                        className="text-slate-300 dark:text-slate-600"
-                        strokeWidth="1.5"
-                      />
-                    )}
-
-                    {/* Lines */}
-                    {visibleSeries.reads && (
-                      <path
-                        d={chartModel.readsPath}
-                        fill="none"
-                        stroke="#0d9488"
-                        strokeWidth="2.4"
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                      />
-                    )}
-                    {visibleSeries.writes && (
-                      <path
-                        d={chartModel.writesPath}
-                        fill="none"
-                        stroke="#4f46e5"
-                        strokeWidth="2.2"
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                      />
-                    )}
-                    {visibleSeries.deletes && (
-                      <path
-                        d={chartModel.deletesPath}
-                        fill="none"
-                        stroke="#e11d48"
-                        strokeWidth="2"
-                        strokeLinejoin="round"
-                        strokeLinecap="round"
-                      />
-                    )}
-
-                    {/* Data Points & Invisible Hover Columns */}
-                    {chartModel.series.map((row, idx) => {
-                      const cx = chartModel.getX(idx);
-                      const showLabel =
-                        idx % chartModel.xLabelStep === 0 || idx === chartModel.series.length - 1;
-                      const isHovered = hoveredIdx === idx;
-                      const sliceW = chartModel.plotW / Math.max(1, chartModel.series.length);
-
-                      return (
-                        <g key={row.date}>
-                          {visibleSeries.reads && (
-                            <circle
-                              cx={cx}
-                              cy={chartModel.getY(row.reads)}
-                              r={isHovered ? 4.5 : 2.8}
-                              fill="#0d9488"
-                            />
-                          )}
-                          {visibleSeries.writes && (
-                            <circle
-                              cx={cx}
-                              cy={chartModel.getY(row.writes)}
-                              r={isHovered ? 4.5 : 2.8}
-                              fill="#4f46e5"
-                            />
-                          )}
-                          {visibleSeries.deletes && (
-                            <circle
-                              cx={cx}
-                              cy={chartModel.getY(row.deletes)}
-                              r={isHovered ? 4.5 : 2.6}
-                              fill="#e11d48"
-                            />
-                          )}
-                          {showLabel && (
-                            <text
-                              x={cx}
-                              y={chartModel.height - 10}
-                              textAnchor="middle"
-                              className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono"
-                            >
-                              {formatShortDate(row.date)}
-                            </text>
-                          )}
-                          <rect
-                            x={cx - sliceW / 2}
-                            y={chartModel.padT}
-                            width={sliceW}
-                            height={chartModel.plotH}
-                            fill="transparent"
-                            className="cursor-pointer"
-                            onMouseEnter={() => setHoveredIdx(idx)}
-                          />
-                        </g>
-                      );
-                    })}
-                  </svg>
-                </div>
+              <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                <div
+                  className="h-full bg-teal-600 dark:bg-teal-500 transition-all duration-300"
+                  style={{
+                    width: `${
+                      activeCompression.imageOriginalBytes > 0
+                        ? Math.max(
+                            3,
+                            Math.round(
+                              (activeCompression.imageCompressedBytes /
+                                activeCompression.imageOriginalBytes) *
+                                100,
+                            ),
+                          )
+                        : 0
+                    }%`,
+                  }}
+                />
+                <div
+                  className="h-full bg-emerald-400/50 dark:bg-emerald-500/30 transition-all duration-300"
+                  style={{ width: `${storageEfficiency.imageSavedPct}%` }}
+                />
               </div>
-            )}
-
-            {/* Daily History Table */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Riwayat Penggunaan Harian Aktual
-                </h3>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {metrics?.quotaReference.planNote}
-                </span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2.5 px-4 font-semibold">Tanggal (UTC)</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">READ</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">% Kuota READ</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">WRITE</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">% Kuota WRITE</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">DELETE</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Total Operasi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {[...actual.dailySeries].reverse().map((row) => {
-                      const readPct = ((row.reads / (metrics?.quotaReference.reads || 50000)) * 100).toFixed(1);
-                      const writePct = ((row.writes / (metrics?.quotaReference.writes || 20000)) * 100).toFixed(1);
-                      const total = row.reads + row.writes + row.deletes;
-                      return (
-                        <tr key={row.date} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                          <td className="py-2.5 px-4 font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
-                            {row.date}
-                            {row.date === actual.todayDate && (
-                              <span className="ml-2 text-[10px] font-sans font-semibold text-teal-700 dark:text-teal-400">
-                                Hari ini
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
-                            {formatNum(row.reads)}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                            {readPct}%
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400 font-semibold">
-                            {formatNum(row.writes)}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                            {writePct}%
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-rose-700 dark:text-rose-400 font-semibold">
-                            {formatNum(row.deletes)}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100">
-                            {formatNum(total)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* HONEST UNAVAILABLE STATE (NEVER FABRICATES NUMBERS) */}
-        {actual && !actual.available && (
-          <div className="bg-white dark:bg-slate-900 border border-amber-300/80 dark:border-amber-800/80 rounded-2xl p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                      {actual.title}
-                    </h3>
-                    <span className="text-[11px] font-mono font-semibold text-amber-700 dark:text-amber-300">
-                      Status: Belum Tersedia
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {actual.reason}
+              <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400">Ukuran Asli</p>
+                  <p className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                    {formatBytesId(activeCompression.imageOriginalBytes)}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Sesuai kebijakan akurasi, sistem <strong>tidak menampilkan angka simulasi atau perkiraan palsu</strong> sebagai pengganti metrik aktual Cloud Monitoring.
+                </div>
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400">Setelah Kompres</p>
+                  <p className="font-mono font-bold text-teal-700 dark:text-teal-400 mt-0.5">
+                    {formatBytesId(activeCompression.imageCompressedBytes)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400">Storage Dihemat</p>
+                  <p className="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                    {formatBytesId(activeCompression.imageSavedBytes)}
                   </p>
                 </div>
               </div>
+            </div>
 
-              {metrics?.consoleUrl && (
-                <a
-                  href={metrics.consoleUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-xs font-semibold shrink-0"
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
+                    File Dokumen (Maks. 2 MB · GZIP Lossless)
+                  </h3>
+                </div>
+                <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                  Hemat {storageEfficiency.docSavedPct}%
+                </span>
+              </div>
+              <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                <div
+                  className="h-full bg-indigo-600 dark:bg-indigo-500 transition-all duration-300"
+                  style={{
+                    width: `${
+                      activeCompression.documentOriginalBytes > 0
+                        ? Math.max(
+                            3,
+                            Math.round(
+                              (activeCompression.documentCompressedBytes /
+                                activeCompression.documentOriginalBytes) *
+                                100,
+                            ),
+                          )
+                        : 0
+                    }%`,
+                  }}
+                />
+                <div
+                  className="h-full bg-emerald-400/50 dark:bg-emerald-500/30 transition-all duration-300"
+                  style={{ width: `${storageEfficiency.docSavedPct}%` }}
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400">Ukuran Asli</p>
+                  <p className="font-mono font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                    {formatBytesId(activeCompression.documentOriginalBytes)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400">Tersimpan</p>
+                  <p className="font-mono font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                    {formatBytesId(activeCompression.documentCompressedBytes)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500 dark:text-slate-400">Storage Dihemat</p>
+                  <p className="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                    {formatBytesId(activeCompression.documentSavedBytes)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Cloudinary Free-Tier 25-Credit Benchmark Card */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Cloud className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Patokan Kuota Object Storage Cloudinary (Paket Gratis · {cloudinaryStats.monthlyLimit} Kredit / Bulan)
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Standar paket gratis: <strong className="font-mono text-slate-700 dark:text-slate-200">1 Kredit</strong> = 1 GB Storage · 1 GB Bandwidth · 1.000 Transformasi · Aset disimpan privat (mode <span className="font-mono">authenticated</span>)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {cloudinaryStats.configured ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <Lock className="w-3 h-3" />
+                    Cloudinary Privat Aktif ({cloudinaryStats.cloudName})
+                  </span>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                      <AlertTriangle className="w-3 h-3" />
+                      Belum Dikonfigurasi (Fallback Firestore)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudinaryGuide((prev) => !prev)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      {showCloudinaryGuide ? 'Tutup Panduan' : 'Cara Aktivasi'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {!cloudinaryStats.configured && showCloudinaryGuide && (
+              <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-950 dark:text-amber-200 space-y-2">
+                <p className="font-bold">Langkah Aktivasi Penyimpanan Privat Cloudinary:</p>
+                <ol className="list-decimal list-inside space-y-1 text-[11.5px] leading-relaxed">
+                  <li>Buat akun gratis di <strong className="font-mono">cloudinary.com</strong> (25 Kredit/bulan gratis tanpa kartu kredit).</li>
+                  <li>Buka <strong>Dashboard</strong> Cloudinary lalu salin <strong>Cloud Name</strong>, <strong>API Key</strong>, dan <strong>API Secret</strong>.</li>
+                  <li>Tambahkan 3 variabel rahasia di server (<strong className="font-mono">Settings → Secrets</strong> atau file <strong className="font-mono">.env</strong>): <span className="font-mono">CLOUDINARY_CLOUD_NAME</span>, <span className="font-mono">CLOUDINARY_API_KEY</span>, dan <span className="font-mono">CLOUDINARY_API_SECRET</span>.</li>
+                  <li>Muat ulang server. Semua unggahan foto &amp; dokumen baru otomatis masuk ke Cloudinary secara privat (tidak bisa dibuka lewat URL langsung dari luar aplikasi).</li>
+                </ol>
+              </div>
+            )}
+
+            {/* Monthly Credit Meter */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Estimasi Pemakaian Kredit Bulan {cloudinaryStats.currentMonthKey}
+                </span>
+                <div className="flex items-center gap-3 font-mono tabular-nums">
+                  <span className="font-bold text-slate-900 dark:text-slate-100">
+                    {formatCredit(cloudinaryStats.totalUsedCredits)} / {cloudinaryStats.monthlyLimit} Kredit ({cloudinaryStats.usedPercent}%)
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                    Sisa: {formatCredit(cloudinaryStats.remainingCredits)} Kredit
+                  </span>
+                </div>
+              </div>
+              <div className="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    cloudinaryStats.warningLevel === 'critical'
+                      ? 'bg-rose-600'
+                      : cloudinaryStats.warningLevel === 'warning'
+                        ? 'bg-amber-500'
+                        : 'bg-sky-600 dark:bg-sky-500'
+                  }`}
+                  style={{
+                    width: `${
+                      cloudinaryStats.totalUsedCredits > 0
+                        ? Math.max(1.5, cloudinaryStats.usedPercent)
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+              {cloudinaryStats.warningLevel !== 'safe' && (
+                <div
+                  className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 ${
+                    cloudinaryStats.warningLevel === 'critical'
+                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                      : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                  }`}
                 >
-                  <span>Lihat Kuota Aktual di Firebase Console</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {cloudinaryStats.warningLevel === 'critical'
+                      ? 'Peringatan Kritis: Pemakaian kredit bulanan Cloudinary sudah mendekati/melewati batas 25 Kredit gratis.'
+                      : 'Peringatan: Pemakaian kredit bulanan Cloudinary telah melewati 70% dari kuota 25 Kredit gratis.'}
+                  </span>
+                </div>
               )}
             </div>
 
-            {/* Required Server Setup Checklist */}
-            <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
-              <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Konfigurasi Server yang Dibutuhkan untuk Mengaktifkan Metrik Aktual:
-              </p>
-              <ol className="list-decimal list-inside space-y-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                {actual.setupSteps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ol>
-            </div>
-
-            {/* Static Daily Free Tier Reference (clearly labeled as reference, not usage) */}
-            {metrics && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Referensi Kuota Gratis READ / Hari
-                  </p>
-                  <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                    {formatNum(metrics.quotaReference.reads)}
-                  </p>
+            {/* 3 Spec Pillars: Storage, Bandwidth, Transformations */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Storage Aktif (1 Kredit = 1 GB)
+                  </span>
+                  <span className="font-mono font-bold text-sky-700 dark:text-sky-400">
+                    {formatCredit(cloudinaryStats.storageCredits)} Kr
+                  </span>
                 </div>
-                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Referensi Kuota Gratis WRITE / Hari
-                  </p>
-                  <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                    {formatNum(metrics.quotaReference.writes)}
-                  </p>
-                </div>
-                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Referensi Kuota Gratis DELETE / Hari
-                  </p>
-                  <p className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
-                    {formatNum(metrics.quotaReference.deletes)}
-                  </p>
-                </div>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatBytesId(cloudinaryStats.activeStorageBytes)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {formatNum(cloudinaryStats.totalUploadedFiles)} unggah · {formatNum(cloudinaryStats.totalDeletedFiles)} hapus
+                </p>
               </div>
-            )}
-          </div>
-        )}
-      </section>
 
-      {/* SECTION 2: INTERNAL CLIENT SESSION DIAGNOSTICS (0 FIRESTORE QUOTA) */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              2. Aktivitas Internal Aplikasi (Estimasi Sesi Browser Lokal)
-            </h2>
-          </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Bandwidth Bulan Ini (1 Kredit = 1 GB)
+                  </span>
+                  <span className="font-mono font-bold text-indigo-700 dark:text-indigo-400">
+                    {formatCredit(cloudinaryStats.bandwidthCredits)} Kr
+                  </span>
+                </div>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatBytesId(cloudinaryStats.monthBandwidthBytes)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {formatNum(cloudinaryStats.monthDownloads)} akses/unduhan privat bulan ini
+                </p>
+              </div>
 
-          <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-            <span>
-              Durasi sesi: <strong className="font-mono">{formatDurationMinutes(internalUsage.sessionStartedAt)}</strong>
-            </span>
-            <span>
-              Entri cache aktif: <strong className="font-mono">{cacheStats.entries}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => resetInternalUsageSession()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" />
-              Reset Sesi
-            </button>
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/70 flex items-start gap-2.5 text-xs text-sky-900 dark:text-sky-200">
-          <Info className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
-          <span>
-            <strong>Catatan Akurasi:</strong> Angka di bawah ini hanya mencatat permintaan SDK Firestore dari sesi browser Anda saat ini di memori lokal (<strong>0 kuota Firestore terpakai</strong> untuk pencatatan). Data ini berguna untuk mengidentifikasi modul mana yang paling aktif dan mengukur efektivitas cache, <strong>bukan</strong> total konsumsi tagihan proyek dari seluruh guru/perangkat.
-          </span>
-        </div>
-
-        {/* Session KPI Grid */}
-        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">READ Sesi Ini</p>
-            <p className="text-xl font-bold font-mono tabular-nums text-teal-700 dark:text-teal-400 mt-1">
-              {formatNum(internalUsage.totals.reads)}
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">WRITE Sesi Ini</p>
-            <p className="text-xl font-bold font-mono tabular-nums text-indigo-700 dark:text-indigo-400 mt-1">
-              {formatNum(internalUsage.totals.writes)}
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">DELETE Sesi Ini</p>
-            <p className="text-xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400 mt-1">
-              {formatNum(internalUsage.totals.deletes)}
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">READ Dihemat (Cache)</p>
-            <p className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
-              {formatNum(internalUsage.totals.cacheHits)}
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Duplikat Dicegah</p>
-            <p className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
-              {formatNum(internalUsage.totals.dedupedRequests)}
-            </p>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Efisiensi Cache</p>
-            <p className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
-              {internalEfficiency.cacheHitRate}%
-            </p>
-            <p className="text-[10px] text-slate-400 mt-0.5 font-mono">
-              {formatNum(internalUsage.totals.skippedNoOpWrites)} no-op write dilewati
-            </p>
-          </div>
-        </div>
-
-        {/* Top Request-Generating Features & Operations */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Feature Breakdown */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                Fitur Paling Banyak Menghasilkan Request (Sesi Ini)
-              </h3>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    Transformasi (1 Kredit = 1.000)
+                  </span>
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                    {formatCredit(cloudinaryStats.transformCredits)} Kr
+                  </span>
+                </div>
+                <p className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatNum(cloudinaryStats.monthTransformations)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Hemat transformasi: kompresi berjalan di browser sebelum unggah
+                </p>
+              </div>
             </div>
-            {internalUsage.byFeature.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                Belum ada operasi Firestore tercatat pada sesi ini.
+
+            {/* Credit Savings Impact Banner */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <p className="text-[11px] text-emerald-900/80 dark:text-emerald-300/80">
+                  Tanpa Kompresi vs Dengan Kompresi
+                </p>
+                <p className="font-mono font-bold text-emerald-950 dark:text-emerald-100 mt-0.5">
+                  {formatCredit(cloudinaryStats.uncompressedStorageCredits)} → {formatCredit(cloudinaryStats.compressedStorageCredits)} Kredit
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-emerald-900/80 dark:text-emerald-300/80">
+                  Total Kredit Storage Dihemat
+                </p>
+                <p className="font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                  {formatCredit(cloudinaryStats.savedStorageCredits)} Kredit ({formatBytesId(activeCompression.totalSavedBytes)})
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-emerald-900/80 dark:text-emerald-300/80">
+                  Kapasitas Est. per 1 Kredit (1 GB)
+                </p>
+                <p className="font-mono font-bold text-emerald-950 dark:text-emerald-100 mt-0.5">
+                  ±{formatNum(cloudinaryStats.estPhotosPerCredit)} foto terkompresi
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent Compressed Uploads Table */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Riwayat Kompresi File Dokumentasi
+              </h3>
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                {activeCompression.recentUploads.length} file terbaru
+              </span>
+            </div>
+            {activeCompression.recentUploads.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-1">
+                <p className="font-semibold text-slate-700 dark:text-slate-300">
+                  Belum ada file foto atau dokumen yang diunggah.
+                </p>
+                <p>
+                  Saat guru mengunggah foto (maks. 5 MB) atau file dokumen (maks. 2 MB) pada aktivitas pembelajaran di tab Penilaian, statistik kompresi dan kapasitas storage yang dihemat akan tercatat otomatis di sini.
+                </p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                  <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                     <tr>
-                      <th className="py-2.5 px-3.5 font-semibold">Fitur / Modul</th>
-                      <th className="py-2.5 px-2.5 font-semibold text-right">READ</th>
-                      <th className="py-2.5 px-2.5 font-semibold text-right">WRITE</th>
-                      <th className="py-2.5 px-2.5 font-semibold text-right">DEL</th>
-                      <th className="py-2.5 px-3.5 font-semibold text-right">Cache Hit</th>
+                      <th className="py-2.5 px-4 font-semibold">Waktu</th>
+                      <th className="py-2.5 px-4 font-semibold">Nama File</th>
+                      <th className="py-2.5 px-4 font-semibold">Jenis</th>
+                      <th className="py-2.5 px-4 font-semibold">Penyimpanan</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Asli</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Hasil</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Dihemat</th>
+                      <th className="py-2.5 px-4 font-semibold">Metode</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {internalUsage.byFeature.map((row) => {
-                      const netTotal = row.reads + row.writes + row.deletes;
-                      const barPct = Math.round((netTotal / internalEfficiency.maxFeatureOps) * 100);
-                      return (
-                        <tr key={row.feature} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                          <td className="py-2.5 px-3.5">
-                            <div className="font-semibold text-slate-800 dark:text-slate-200">
-                              {row.feature}
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-1 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-teal-600/80 dark:bg-teal-500/80"
-                                style={{ width: `${Math.min(100, barPct)}%` }}
-                              />
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
-                            {formatNum(row.reads)}
-                          </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
-                            {formatNum(row.writes)}
-                          </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-rose-700 dark:text-rose-400">
-                            {formatNum(row.deletes)}
-                          </td>
-                          <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                            {formatNum(row.cacheHits)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Top Operations */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                Operasi Query / Tulis Teratas (Sesi Ini)
-              </h3>
-            </div>
-            {internalUsage.byOperation.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                Belum ada operasi tercatat pada sesi ini.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2.5 px-3.5 font-semibold">Operasi</th>
-                      <th className="py-2.5 px-2.5 font-semibold text-right">R</th>
-                      <th className="py-2.5 px-2.5 font-semibold text-right">W</th>
-                      <th className="py-2.5 px-2.5 font-semibold text-right">D</th>
-                      <th className="py-2.5 px-3.5 font-semibold text-right">Cache</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {internalUsage.byOperation.slice(0, 10).map((op) => (
-                      <tr key={op.operation} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                        <td className="py-2 px-3.5">
-                          <div className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
-                            {op.operation}
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {op.feature} · {op.calls}x dipanggil
-                          </div>
+                    {activeCompression.recentUploads.slice(0, 20).map((item) => (
+                      <tr
+                        key={item.id}
+                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                      >
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                          {formatTimestampLocal(item.timestamp)}
                         </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400">
-                          {formatNum(op.reads)}
+                        <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100 max-w-[220px] truncate">
+                          {item.fileName}
+                          {item.dimensions && (
+                            <span className="ml-1.5 text-[10px] font-mono text-slate-400">
+                              ({item.dimensions})
+                            </span>
+                          )}
                         </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
-                          {formatNum(op.writes)}
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                              item.fileKind === 'image'
+                                ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                                : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                            }`}
+                          >
+                            {item.fileKind === 'image' ? 'Foto' : 'Dokumen'}
+                          </span>
                         </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-rose-700 dark:text-rose-400">
-                          {formatNum(op.deletes)}
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          {item.storageProvider === 'cloudinary' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
+                              <Lock className="w-2.5 h-2.5" />
+                              Cloudinary Privat
+                            </span>
+                          ) : item.storageProvider === 'firestore' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              Firestore
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
                         </td>
-                        <td className="py-2 px-3.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {formatNum(op.cacheHits)}
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {formatBytesId(item.originalBytes)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                          {formatBytesId(item.compressedBytes)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {formatBytesId(item.savedBytes)} ({item.savedPercent}%)
+                        </td>
+                        <td className="py-2.5 px-4 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                          {item.method}
                         </td>
                       </tr>
                     ))}
@@ -1083,8 +1143,447 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
               </div>
             )}
           </div>
-        </div>
-      </section>
+        </section>
+      )}
+
+      {/* ==================== SECTION B: CUMULATIVE DATABASE REQUEST ACTIVITY ==================== */}
+      {(sectionView === 'all' || sectionView === 'database') && (
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Estimasi Aktivitas Database Akumulatif &amp; Beban per Modul
+              </h2>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Pencatatan ini berjalan di luar Firestore (0 kuota READ/WRITE/DELETE)
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/70 flex items-start gap-2.5 text-xs text-sky-900 dark:text-sky-200">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+            <span>
+              Angka di bawah ini adalah akumulasi permanen operasi SDK aplikasi lintas sesi browser yang disimpan otomatis ke{' '}
+              <strong className="font-mono">data/app-usage-metrics.json</strong>. Berguna untuk memantau modul mana yang paling aktif mengakses database serta efektivitas lapisan cache aplikasi.
+            </span>
+          </div>
+
+          {/* 4 Cumulative Database KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Total READ Akumulatif
+              </span>
+              <p className="text-2xl font-bold font-mono tabular-nums text-teal-700 dark:text-teal-400">
+                {formatNum(activeFirestore.totals.reads)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Dokumen dibaca dari jaringan
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Total WRITE Akumulatif
+              </span>
+              <p className="text-2xl font-bold font-mono tabular-nums text-indigo-700 dark:text-indigo-400">
+                {formatNum(activeFirestore.totals.writes)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Penulisan sia-sia dilewati:{' '}
+                <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                  {formatNum(activeFirestore.totals.skippedNoOpWrites)}
+                </strong>
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                Total DELETE Akumulatif
+              </span>
+              <p className="text-2xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                {formatNum(activeFirestore.totals.deletes)}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Request duplikat dicegah:{' '}
+                <strong className="font-mono text-slate-700 dark:text-slate-200">
+                  {formatNum(activeFirestore.totals.dedupedRequests)}
+                </strong>
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  Rasio Efisiensi Cache
+                </span>
+                <Zap className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                {dbEfficiency.cacheHitRate}%
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Est. READ dihemat:{' '}
+                <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                  {formatNum(activeFirestore.totals.cacheHits)}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          {/* Cumulative Daily Trend Chart */}
+          {dailyChart && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Tren Harian Aktivitas Akumulatif (Maks. 30 Hari Terakhir)
+                  </h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
+                    <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
+                    READ
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                    <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                    WRITE
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    Cache Dihemat
+                  </span>
+                </div>
+              </div>
+
+              {hoveredDay && (
+                <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono">
+                  <strong className="text-slate-800 dark:text-slate-100">{hoveredDay.date}</strong>
+                  <span className="text-teal-700 dark:text-teal-400">
+                    READ: {formatNum(hoveredDay.reads)}
+                  </span>
+                  <span className="text-indigo-600 dark:text-indigo-400">
+                    WRITE: {formatNum(hoveredDay.writes)}
+                  </span>
+                  <span className="text-rose-600 dark:text-rose-400">
+                    DELETE: {formatNum(hoveredDay.deletes)}
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    Cache Hit: {formatNum(hoveredDay.cacheHits)}
+                  </span>
+                  {hoveredDay.bytesSaved > 0 && (
+                    <span className="text-slate-600 dark:text-slate-300">
+                      Storage Hemat: {formatBytesId(hoveredDay.bytesSaved)}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="w-full overflow-x-auto">
+                <svg
+                  viewBox={`0 0 ${dailyChart.width} ${dailyChart.height}`}
+                  className="w-full min-w-[540px] h-auto select-none"
+                  onMouseLeave={() => setHoveredDayIdx(null)}
+                >
+                  {dailyChart.yTicks.map((t, i) => (
+                    <g key={i}>
+                      <line
+                        x1={dailyChart.padL}
+                        x2={dailyChart.width - dailyChart.padR}
+                        y1={t.y}
+                        y2={t.y}
+                        className="stroke-slate-200 dark:stroke-slate-800"
+                        strokeDasharray="3 3"
+                      />
+                      <text
+                        x={dailyChart.padL - 8}
+                        y={t.y + 4}
+                        textAnchor="end"
+                        className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono"
+                      >
+                        {t.val >= 1000 ? `${(t.val / 1000).toFixed(1)}k` : t.val}
+                      </text>
+                    </g>
+                  ))}
+
+                  {dailyChart.series.length > 1 && (
+                    <>
+                      <path
+                        d={dailyChart.cachePath}
+                        fill="none"
+                        className="stroke-emerald-500"
+                        strokeWidth="2"
+                        strokeDasharray="4 3"
+                      />
+                      <path
+                        d={dailyChart.readsPath}
+                        fill="none"
+                        className="stroke-teal-600 dark:stroke-teal-400"
+                        strokeWidth="2.5"
+                      />
+                      <path
+                        d={dailyChart.writesPath}
+                        fill="none"
+                        className="stroke-indigo-600 dark:stroke-indigo-400"
+                        strokeWidth="2"
+                      />
+                    </>
+                  )}
+
+                  {dailyChart.series.map((row, idx) => {
+                    const cx = dailyChart.getX(idx);
+                    const showLabel =
+                      idx % dailyChart.xLabelStep === 0 || idx === dailyChart.series.length - 1;
+                    return (
+                      <g
+                        key={row.date}
+                        onMouseEnter={() => setHoveredDayIdx(idx)}
+                        className="cursor-pointer"
+                      >
+                        <rect
+                          x={cx - 14}
+                          y={dailyChart.padT}
+                          width={28}
+                          height={dailyChart.plotH}
+                          fill="transparent"
+                        />
+                        <circle
+                          cx={cx}
+                          cy={dailyChart.getY(row.reads)}
+                          r={hoveredDayIdx === idx ? 5 : 3.5}
+                          className="fill-teal-600 dark:fill-teal-400"
+                        />
+                        <circle
+                          cx={cx}
+                          cy={dailyChart.getY(row.writes)}
+                          r={hoveredDayIdx === idx ? 4.5 : 3}
+                          className="fill-indigo-600 dark:fill-indigo-400"
+                        />
+                        {showLabel && (
+                          <text
+                            x={cx}
+                            y={dailyChart.height - 8}
+                            textAnchor="middle"
+                            className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono"
+                          >
+                            {formatShortDate(row.date)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+          )}
+
+          {/* Module Breakdown & Top Operations */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Ranked Modules */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Modul Paling Sering Melakukan Request
+                  </h3>
+                </div>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  {activeFirestore.byFeature.length} modul
+                </span>
+              </div>
+
+              {activeFirestore.byFeature.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 py-6 text-center">
+                  Belum ada aktivitas request tercatat.
+                </p>
+              ) : (
+                <div className="space-y-3.5">
+                  {activeFirestore.byFeature.map((f) => {
+                    const netOps = f.reads + f.writes + f.deletes;
+                    const barWidth = Math.max(4, Math.round((netOps / dbEfficiency.maxFeatureOps) * 100));
+                    const sharePct =
+                      dbEfficiency.totalFeatureNetworkOps > 0
+                        ? ((netOps / dbEfficiency.totalFeatureNetworkOps) * 100).toFixed(1)
+                        : '0.0';
+                    return (
+                      <div key={f.feature} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-bold text-slate-800 dark:text-slate-200 truncate">
+                            {f.feature}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                            <strong className="text-slate-900 dark:text-slate-100">
+                              {formatNum(netOps)}
+                            </strong>{' '}
+                            ops ({sharePct}%)
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-teal-600 dark:bg-teal-500 transition-all duration-300"
+                            style={{ width: `${barWidth}%` }}
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          <span className="text-teal-700 dark:text-teal-400">
+                            R: {formatNum(f.reads)}
+                          </span>
+                          <span className="text-indigo-600 dark:text-indigo-400">
+                            W: {formatNum(f.writes)}
+                          </span>
+                          <span className="text-rose-600 dark:text-rose-400">
+                            D: {formatNum(f.deletes)}
+                          </span>
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            Cache: +{formatNum(f.cacheHits)}
+                          </span>
+                          {f.deduped > 0 && <span>Dedupe: {formatNum(f.deduped)}</span>}
+                          {f.skippedWrites > 0 && <span>Skip: {formatNum(f.skippedWrites)}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Top Operations Table */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Operasi Query Paling Aktif
+                </h3>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  Top {activeFirestore.byOperation.length}
+                </span>
+              </div>
+              {activeFirestore.byOperation.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400 p-6 text-center">
+                  Belum ada operasi query tercatat.
+                </p>
+              ) : (
+                <div className="overflow-x-auto flex-1">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="py-2 px-3.5 font-semibold">Operasi</th>
+                        <th className="py-2 px-3 font-semibold text-right">Call</th>
+                        <th className="py-2 px-3 font-semibold text-right">R</th>
+                        <th className="py-2 px-3 font-semibold text-right">W</th>
+                        <th className="py-2 px-3 font-semibold text-right">Cache</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {activeFirestore.byOperation.slice(0, 15).map((op) => (
+                        <tr
+                          key={`${op.feature}:${op.operation}`}
+                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                        >
+                          <td className="py-2 px-3.5">
+                            <p className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[190px]">
+                              {op.operation}
+                            </p>
+                            <p className="text-[10px] text-slate-400">{op.feature}</p>
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                            {formatNum(op.calls)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
+                            {formatNum(op.reads)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-indigo-600 dark:text-indigo-400 font-semibold">
+                            {formatNum(op.writes)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {formatNum(op.cacheHits)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Recent Live Activity Log (current browser stream) */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Log Aktivitas Request Terbaru (Browser Ini)
+              </h3>
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                {localSnapshot.recentEvents.length} kejadian
+              </span>
+            </div>
+            {localSnapshot.recentEvents.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 p-5 text-center">
+                Belum ada kejadian baru pada tab browser ini.
+              </p>
+            ) : (
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                {localSnapshot.recentEvents.slice(0, 25).map((ev) => {
+                  const badgeStyle =
+                    ev.kind === 'read'
+                      ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                      : ev.kind === 'write'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : ev.kind === 'delete'
+                          ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                          : ev.kind === 'cache_hit'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : ev.kind === 'compression'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+                  const kindLabel =
+                    ev.kind === 'read'
+                      ? `READ +${ev.count}`
+                      : ev.kind === 'write'
+                        ? `WRITE +${ev.count}`
+                        : ev.kind === 'delete'
+                          ? `DEL +${ev.count}`
+                          : ev.kind === 'cache_hit'
+                            ? `CACHE +${ev.count}`
+                            : ev.kind === 'dedupe'
+                              ? 'DEDUPE'
+                              : ev.kind === 'compression'
+                                ? 'KOMPRES'
+                                : `SKIP +${ev.count}`;
+                  return (
+                    <div
+                      key={ev.id}
+                      className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-bold shrink-0 ${badgeStyle}`}
+                        >
+                          {kindLabel}
+                        </span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200 shrink-0">
+                          {ev.feature}
+                        </span>
+                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {ev.operation}
+                          {ev.target ? ` · ${ev.target}` : ''}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10.5px] text-slate-400 shrink-0">
+                        {new Date(ev.timestamp).toLocaleTimeString('id-ID')}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 };

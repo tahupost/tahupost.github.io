@@ -1515,7 +1515,7 @@ function AcademicWorkspace() {
     ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Ekspor Excel', icon: FileSpreadsheet }] : []),
     { id: 'history', label: 'Riwayat', icon: History },
     ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
-    ...(isAdmin ? [{ id: 'dbMonitor' as NavTab, label: 'Monitor Database', icon: Activity }] : []),
+    ...(isAdmin ? [{ id: 'dbMonitor' as NavTab, label: 'Monitor & Efisiensi', icon: Activity }] : []),
   ];
 
   const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = canUseTeachingWorkspace

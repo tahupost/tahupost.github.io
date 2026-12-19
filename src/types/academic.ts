@@ -314,16 +314,36 @@ export interface LearningActivity {
   customTypeLabel: string;
   docText: string;
   hasPhoto: boolean;
+  hasDocFile?: boolean;
   orderIndex: number;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
+export type StorageProviderKind = 'firestore' | 'cloudinary';
+
 export interface ActivityDocumentation {
   activityId: string;
   docText: string;
   docPhotoDataUrl: string;
+  docPhotoOriginalSize?: number;
+  docPhotoCompressedSize?: number;
+  docPhotoStorageProvider?: StorageProviderKind;
+  docPhotoCloudinaryPublicId?: string;
+  docPhotoCloudinaryVersion?: number;
+  docPhotoCloudinaryFormat?: string;
+  docPhotoMimeType?: string;
+  docFileName?: string;
+  docFileMimeType?: string;
+  docFileOriginalSize?: number;
+  docFileStoredSize?: number;
+  docFileEncoding?: 'none' | 'gzip';
+  docFileChunkCount?: number;
+  docFileStorageProvider?: StorageProviderKind;
+  docFileCloudinaryPublicId?: string;
+  docFileCloudinaryVersion?: number;
+  docFileCloudinaryFormat?: string;
   updatedBy: string;
 }
 
@@ -857,7 +877,32 @@ export interface SharedActivitySnapshot {
   dayName: string;
   activityType: ActivityType;
   customTypeLabel: string;
+  docText?: string;
+  hasPhoto?: boolean;
+  hasDocFile?: boolean;
   orderIndex: number;
+}
+
+export interface SharedActivityDocMeta {
+  docText?: string;
+  hasPhoto?: boolean;
+  photoStorageProvider?: StorageProviderKind;
+  photoCloudinaryPublicId?: string;
+  photoCloudinaryVersion?: number;
+  photoCloudinaryFormat?: string;
+  photoMimeType?: string;
+  photoOriginalSize?: number;
+  photoCompressedSize?: number;
+  hasDocFile?: boolean;
+  docFileStorageProvider?: StorageProviderKind;
+  docFileCloudinaryPublicId?: string;
+  docFileCloudinaryVersion?: number;
+  docFileCloudinaryFormat?: string;
+  docFileName?: string;
+  docFileMimeType?: string;
+  docFileOriginalSize?: number;
+  docFileStoredSize?: number;
+  docFileEncoding?: 'none' | 'gzip';
 }
 
 export interface SharedAttendanceSessionSnapshot {
@@ -880,6 +925,7 @@ export interface SharedAcademicLink {
   students: SharedStudentSnapshot[];
   chapters: SharedChapterSnapshot[];
   activities: SharedActivitySnapshot[];
+  activityDocsMeta?: Record<string, SharedActivityDocMeta>;
   grades: Record<string, Record<string, number | null>>;
   sessions: SharedAttendanceSessionSnapshot[];
   combinedStudents?: SharedStudentSnapshot[];
@@ -912,6 +958,10 @@ export const FIELD_LIMITS = {
   docTextBriefMax: 2000,
   docTextFullMax: 5000,
   photoDataUrlMax: 450000,
+  docFileNameMax: 180,
+  docFileMimeMax: 120,
+  docFileChunkMax: 700000,
+  cloudinaryPublicIdMax: 240,
   topicMax: 200,
   presetNameMax: 100,
   schoolNameMax: 120,

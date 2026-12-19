@@ -24,7 +24,12 @@ import {
   isFirestorePermissionError,
 } from '../lib/firebase';
 import { clearAllFirestoreCache, syncCacheScopeUid } from '../lib/firestoreCache';
-import { trackFirestoreRead, trackFirestoreWrite } from '../lib/firestoreUsageTracker';
+import {
+  flushPendingTelemetryNow,
+  setTelemetryAuthUser,
+  trackFirestoreRead,
+  trackFirestoreWrite,
+} from '../lib/firestoreUsageTracker';
 import { recordUserLogin, setAuditActorContext } from '../services/academicService';
 import {
   OperatorFeatureKey,
@@ -275,6 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
+      setTelemetryAuthUser(user);
       void resolveStaffProfile(user);
     });
     return unsubscribe;
@@ -315,6 +321,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (firebaseUser?.uid) {
       sessionStorage.removeItem(`siakad_login_logged_${firebaseUser.uid}`);
     }
+    await flushPendingTelemetryNow(true);
+    setTelemetryAuthUser(null);
     setAuditActorContext(null);
     clearAllFirestoreCache();
     syncCacheScopeUid(null);

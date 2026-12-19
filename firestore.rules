@@ -256,7 +256,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'classId', 'subjectId', 'chapterId', 'category', 'title',
         'date', 'dayName', 'activityType', 'customTypeLabel', 'docText',
-        'hasPhoto', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
+        'hasPhoto', 'hasDocFile', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       data.classId == classId &&
       data.subjectId == subjectId &&
@@ -272,6 +272,7 @@ service cloud.firestore {
       data.customTypeLabel is string && data.customTypeLabel.size() <= 60 &&
       data.docText is string && data.docText.size() <= 2000 &&
       data.hasPhoto is bool &&
+      (!('hasDocFile' in data) || data.hasDocFile is bool) &&
       data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 1000 &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
       data.createdAt is timestamp &&
@@ -280,10 +281,48 @@ service cloud.firestore {
 
     function isValidActivityDoc(data, activityId) {
       return data.keys().hasAll(['activityId', 'docText', 'docPhotoDataUrl', 'updatedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['activityId', 'docText', 'docPhotoDataUrl', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'activityId', 'docText', 'docPhotoDataUrl',
+          'docPhotoOriginalSize', 'docPhotoCompressedSize',
+          'docPhotoStorageProvider', 'docPhotoCloudinaryPublicId',
+          'docPhotoCloudinaryVersion', 'docPhotoCloudinaryFormat', 'docPhotoMimeType',
+          'docFileName', 'docFileMimeType', 'docFileOriginalSize',
+          'docFileStoredSize', 'docFileEncoding', 'docFileChunkCount',
+          'docFileStorageProvider', 'docFileCloudinaryPublicId',
+          'docFileCloudinaryVersion', 'docFileCloudinaryFormat',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
         data.activityId == activityId &&
         data.docText is string && data.docText.size() <= 5000 &&
         data.docPhotoDataUrl is string && data.docPhotoDataUrl.size() <= 450000 &&
+        (!('docPhotoOriginalSize' in data) || (data.docPhotoOriginalSize is number && data.docPhotoOriginalSize >= 0 && data.docPhotoOriginalSize <= 10000000)) &&
+        (!('docPhotoCompressedSize' in data) || (data.docPhotoCompressedSize is number && data.docPhotoCompressedSize >= 0 && data.docPhotoCompressedSize <= 10000000)) &&
+        (!('docPhotoStorageProvider' in data) || data.docPhotoStorageProvider in ['firestore', 'cloudinary']) &&
+        (!('docPhotoCloudinaryPublicId' in data) || (data.docPhotoCloudinaryPublicId is string && data.docPhotoCloudinaryPublicId.size() <= 240)) &&
+        (!('docPhotoCloudinaryVersion' in data) || (data.docPhotoCloudinaryVersion is number && data.docPhotoCloudinaryVersion >= 0)) &&
+        (!('docPhotoCloudinaryFormat' in data) || (data.docPhotoCloudinaryFormat is string && data.docPhotoCloudinaryFormat.size() <= 20)) &&
+        (!('docPhotoMimeType' in data) || (data.docPhotoMimeType is string && data.docPhotoMimeType.size() <= 80)) &&
+        (!('docFileName' in data) || (data.docFileName is string && data.docFileName.size() <= 180)) &&
+        (!('docFileMimeType' in data) || (data.docFileMimeType is string && data.docFileMimeType.size() <= 120)) &&
+        (!('docFileOriginalSize' in data) || (data.docFileOriginalSize is number && data.docFileOriginalSize >= 0 && data.docFileOriginalSize <= 5000000)) &&
+        (!('docFileStoredSize' in data) || (data.docFileStoredSize is number && data.docFileStoredSize >= 0 && data.docFileStoredSize <= 5000000)) &&
+        (!('docFileEncoding' in data) || data.docFileEncoding in ['none', 'gzip']) &&
+        (!('docFileChunkCount' in data) || (data.docFileChunkCount is number && data.docFileChunkCount >= 0 && data.docFileChunkCount <= 6)) &&
+        (!('docFileStorageProvider' in data) || data.docFileStorageProvider in ['firestore', 'cloudinary']) &&
+        (!('docFileCloudinaryPublicId' in data) || (data.docFileCloudinaryPublicId is string && data.docFileCloudinaryPublicId.size() <= 240)) &&
+        (!('docFileCloudinaryVersion' in data) || (data.docFileCloudinaryVersion is number && data.docFileCloudinaryVersion >= 0)) &&
+        (!('docFileCloudinaryFormat' in data) || (data.docFileCloudinaryFormat is string && data.docFileCloudinaryFormat.size() <= 20)) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityDocChunk(data, activityId) {
+      return data.keys().hasAll(['activityId', 'chunkIndex', 'data', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['activityId', 'chunkIndex', 'data', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.activityId == activityId &&
+        data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 5 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 700000 &&
         data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -559,7 +598,7 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'shortId', 'classId', 'subjectId', 'ownerUid', 'enabled', 'visibility',
-        'meta', 'students', 'chapters', 'activities', 'grades', 'sessions',
+        'meta', 'students', 'chapters', 'activities', 'activityDocsMeta', 'grades', 'sessions',
         'combinedStudents', 'combinedChapters', 'combinedActivities', 'combinedGrades', 'combinedSessions',
         'createdAt', 'updatedAt'
       ]) &&
@@ -595,6 +634,7 @@ service cloud.firestore {
       data.students is list && data.students.size() <= 300 &&
       data.chapters is list && data.chapters.size() <= 100 &&
       data.activities is list && data.activities.size() <= 300 &&
+      (!('activityDocsMeta' in data) || (data.activityDocsMeta is map && data.activityDocsMeta.size() <= 300)) &&
       data.grades is map && data.grades.size() <= 300 &&
       data.sessions is list && data.sessions.size() <= 300 &&
       (!('combinedStudents' in data) || (data.combinedStudents is list && data.combinedStudents.size() <= 300)) &&
@@ -780,7 +820,7 @@ service cloud.firestore {
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'chapterId', 'category', 'title', 'date', 'dayName',
-              'activityType', 'customTypeLabel', 'docText', 'hasPhoto',
+              'activityType', 'customTypeLabel', 'docText', 'hasPhoto', 'hasDocFile',
               'orderIndex', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
@@ -806,9 +846,42 @@ service cloud.firestore {
             incoming().updatedBy == request.auth.uid &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'docText', 'docPhotoDataUrl', 'updatedBy', 'updatedAt'
+              'docText', 'docPhotoDataUrl',
+              'docPhotoOriginalSize', 'docPhotoCompressedSize',
+              'docPhotoStorageProvider', 'docPhotoCloudinaryPublicId',
+              'docPhotoCloudinaryVersion', 'docPhotoCloudinaryFormat', 'docPhotoMimeType',
+              'docFileName', 'docFileMimeType', 'docFileOriginalSize',
+              'docFileStoredSize', 'docFileEncoding', 'docFileChunkCount',
+              'docFileStorageProvider', 'docFileCloudinaryPublicId',
+              'docFileCloudinaryVersion', 'docFileCloudinaryFormat',
+              'updatedBy', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
+
+          match /fileChunks/{chunkId} {
+            allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && isValidId(chunkId) && canAccessSubject(classId, subjectId);
+            allow list: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId) && resource.data.activityId == activityId;
+            allow create: if isSignedIn() &&
+              isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && isValidId(chunkId) &&
+              isValidActivityDocChunk(incoming(), activityId) &&
+              incoming().updatedBy == request.auth.uid &&
+              incoming().createdAt == request.time &&
+              incoming().updatedAt == request.time &&
+              canAccessSubject(classId, subjectId) &&
+              subjectExists(classId, subjectId);
+            allow update: if isSignedIn() &&
+              isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && isValidId(chunkId) &&
+              isValidActivityDocChunk(incoming(), activityId) &&
+              canAccessSubject(classId, subjectId) &&
+              incoming().activityId == existing().activityId &&
+              incoming().createdAt == existing().createdAt &&
+              incoming().updatedBy == request.auth.uid &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'chunkIndex', 'data', 'updatedBy', 'updatedAt'
+              ]);
+            allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && isValidId(chunkId) && canAccessSubject(classId, subjectId);
+          }
         }
 
         match /studentGrades/{studentId} {
@@ -1168,7 +1241,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'enabled', 'visibility', 'meta', 'students', 'chapters', 'activities',
+          'enabled', 'visibility', 'meta', 'students', 'chapters', 'activities', 'activityDocsMeta',
           'grades', 'sessions', 'combinedStudents', 'combinedChapters',
           'combinedActivities', 'combinedGrades', 'combinedSessions', 'updatedAt'
         ]);
