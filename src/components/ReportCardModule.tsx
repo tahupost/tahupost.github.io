@@ -402,9 +402,22 @@ function ReportCardDataTableView({
   const detachedScrollRef = useRef<HTMLDivElement | null>(null);
   const useDockedAcademicScroll = !compactPreview && !inModal;
   const adaptiveNameTier = useAdaptiveNameTier();
+  const [isNarrowScreen, setIsNarrowScreen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+  );
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
 
-  const tableSignature = `${table.format.id}_${table.format.direction}_${table.headerDepth}_${table.leafColumns.length}_${table.rows.length}_${table.options.stickyLeftCount}`;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const syncNarrow = () => setIsNarrowScreen(mq.matches);
+    syncNarrow();
+    mq.addEventListener('change', syncNarrow);
+    return () => mq.removeEventListener('change', syncNarrow);
+  }, []);
+
+  const hideRowNumberCol = !inModal && isNarrowScreen;
+  const tableSignature = `${table.format.id}_${table.format.direction}_${table.headerDepth}_${table.leafColumns.length}_${table.rows.length}_${table.options.stickyLeftCount}_${hideRowNumberCol ? 'narrow' : 'wide'}`;
 
   // Attach SIAKAD's two-phase sticky docking + orthogonal scroll + dynamic shadow tracking on main view
   useStickyTableScroll(
@@ -598,11 +611,11 @@ function ReportCardDataTableView({
                   const isPrimary = leaf.highlight === 'primary';
                   const isSubtle = leaf.highlight === 'subtle';
                   const stickyFallbackBg = isPrimary
-                    ? 'bg-teal-50 dark:bg-teal-950 group-hover:bg-teal-100/80 dark:group-hover:bg-teal-900'
+                    ? 'bg-teal-50 dark:bg-teal-950 group-hover:bg-teal-100 dark:group-hover:bg-teal-900'
                     : isSubtle
-                      ? 'bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
+                      ? 'bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-700'
                       : opts.zebraStriping && rIdx % 2 === 1
-                        ? 'bg-slate-50 dark:bg-slate-900 group-hover:bg-slate-100/80 dark:group-hover:bg-slate-800'
+                        ? 'bg-slate-50 dark:bg-slate-900 group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
                         : 'bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800';
                   const bodyBaseBg = isPrimary
                     ? 'bg-teal-50/70 dark:bg-teal-950/35'
@@ -712,11 +725,46 @@ function ReportCardDataTableView({
   }
 
   // ==================== HORIZONTAL MODE (SEAMLESS SIAKAD ACADEMIC TABLE) ====================
-  const leafCount = table.leafColumns.length;
-  const stickyCount = Math.min(opts.stickyLeftCount, Math.max(0, leafCount - 1));
+  // Hide No (row_number) column on narrow screens (<640px) to match other SIAKAD academic tables
+  const visibleLeafEntries = table.leafColumns
+    .map((leaf, origIdx) => ({ leaf, origIdx }))
+    .filter(
+      ({ leaf }) =>
+        !(hideRowNumberCol && table.leafColumns.length > 1 && leaf.sourceType === 'row_number'),
+    );
+  const visibleLeafColumns = visibleLeafEntries.map((entry) => entry.leaf);
+  const origToVisibleIdx = new Map<number, number>();
+  visibleLeafEntries.forEach((entry, visIdx) => {
+    origToVisibleIdx.set(entry.origIdx, visIdx);
+  });
+
+  const visibleHeaderRows = table.headerRows.map((rowCells) =>
+    rowCells
+      .map((hc) => {
+        const mappedIndices: number[] = [];
+        for (let i = hc.leafStartIndex; i < hc.leafStartIndex + hc.colSpan; i++) {
+          const visIdx = origToVisibleIdx.get(i);
+          if (visIdx !== undefined) mappedIndices.push(visIdx);
+        }
+        if (mappedIndices.length === 0) return null;
+        return {
+          ...hc,
+          leafStartIndex: mappedIndices[0],
+          colSpan: mappedIndices.length,
+        };
+      })
+      .filter((hc): hc is NonNullable<typeof hc> => hc !== null),
+  );
+
+  const leafCount = visibleLeafColumns.length;
+  const rawStickyCount = Math.min(opts.stickyLeftCount, Math.max(0, table.leafColumns.length - 1));
+  const stickyCount = Math.min(
+    visibleLeafEntries.filter((entry) => entry.origIdx < rawStickyCount).length,
+    Math.max(0, leafCount - 1),
+  );
 
   // Responsive effective column widths so sticky identity columns stay sleek on smartphones
-  const effectiveWidths = table.leafColumns.map((leaf, idx) => {
+  const effectiveWidths = visibleLeafColumns.map((leaf, idx) => {
     if (idx < stickyCount) {
       if (leaf.sourceType === 'row_number') {
         return adaptiveNameTier === 'ultra' ? Math.min(leaf.widthPx, 36) : Math.min(leaf.widthPx, 44);
@@ -736,7 +784,7 @@ function ReportCardDataTableView({
     runningLeft += effectiveWidths[i];
   }
 
-  const rawFirstNumericIdx = table.leafColumns.findIndex((c) => c.isNumeric);
+  const rawFirstNumericIdx = visibleLeafColumns.findIndex((c) => c.isNumeric);
   const firstNumericIdx = rawFirstNumericIdx > 0 ? rawFirstNumericIdx : Math.max(1, stickyCount);
   const footerPinnedSpan =
     stickyCount > 0 ? Math.min(stickyCount, firstNumericIdx) : 0;
@@ -750,13 +798,13 @@ function ReportCardDataTableView({
       >
         <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
           <colgroup>
-            {table.leafColumns.map((leaf, idx) => (
+            {visibleLeafColumns.map((leaf, idx) => (
               <col key={leaf.key} style={{ width: `${effectiveWidths[idx]}px` }} />
             ))}
           </colgroup>
 
           <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-            {table.headerRows.map((rowCells, depthIdx) => (
+            {visibleHeaderRows.map((rowCells, depthIdx) => (
               <tr key={`hdr_row_${depthIdx}`}>
                 {rowCells.map((hc) => {
                   // Only pin a header cell horizontally if its entire span lies strictly inside stickyCount
@@ -776,7 +824,7 @@ function ReportCardDataTableView({
                   const inCrosshair = isColumnInCrosshair(activeCell, hc.leafStartIndex, endsAt);
                   const isIdentityAlignLeft =
                     hc.colSpan === 1 &&
-                    table.leafColumns[hc.leafStartIndex]?.sourceType === 'student_name';
+                    visibleLeafColumns[hc.leafStartIndex]?.sourceType === 'student_name';
 
                   return (
                     <th
@@ -830,7 +878,7 @@ function ReportCardDataTableView({
                     key={row.student.id}
                     className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                   >
-                    {table.leafColumns.map((leaf, cIdx) => {
+                    {visibleLeafColumns.map((leaf, cIdx) => {
                       const cell = row.cells[leaf.key];
                       const isStickyCol = cIdx < stickyCount;
                       const isLastSticky = isStickyCol && cIdx === stickyCount - 1;
@@ -846,13 +894,13 @@ function ReportCardDataTableView({
                             ? 'text-right'
                             : 'text-center';
 
-                      // 100% opaque backgrounds on sticky cells so scrolled content never bleeds through
+                      // 100% opaque backgrounds on sticky cells (including hover) so scrolled content never bleeds through
                       const stickyFallbackBg = isPrimary
-                        ? 'bg-teal-50 dark:bg-teal-950 group-hover:bg-teal-100/80 dark:group-hover:bg-teal-900'
+                        ? 'bg-teal-50 dark:bg-teal-950 group-hover:bg-teal-100 dark:group-hover:bg-teal-900'
                         : isSubtle
-                          ? 'bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
+                          ? 'bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-700'
                           : isZebraOdd
-                            ? 'bg-slate-50 dark:bg-slate-900 group-hover:bg-slate-100/80 dark:group-hover:bg-slate-800'
+                            ? 'bg-slate-50 dark:bg-slate-900 group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
                             : 'bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800';
 
                       const nonStickyBaseBg = isPrimary
@@ -954,7 +1002,7 @@ function ReportCardDataTableView({
                       </td>
                     )}
 
-                    {table.leafColumns.slice(firstNumericIdx).map((leaf, offsetIdx) => {
+                    {visibleLeafColumns.slice(firstNumericIdx).map((leaf, offsetIdx) => {
                       const absColIdx = firstNumericIdx + offsetIdx;
                       const inCol = isColumnInCrosshair(activeCell, absColIdx);
                       return (
