@@ -25,6 +25,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { CombinedRecapModule } from './CombinedRecapModule';
 import { StudentReportCardPreview } from './StudentReportCardPreview';
 import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
@@ -37,11 +38,17 @@ import { useAdaptiveNameTier, useStickyTableScroll } from '../hooks/useTableInte
 import { syncStatusBarWithHeader } from '../utils/statusBarSync';
 import { NotFoundView } from './NotFoundView';
 import {
+  AcademicSemester,
   AttendanceSession,
   AttendanceStatus,
+  Chapter,
+  LearningActivity,
+  SchoolClass,
   SchoolExcelFormat,
   SharedAcademicLink,
   SharedActivitySnapshot,
+  Student,
+  Subject,
   computeAttendanceSummary,
   computeAverage,
   computeSemesterAverage,
@@ -409,70 +416,56 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     };
   }, [link]);
 
-  const combinedRows = useMemo(() => {
-    if (!link) return [];
-    const weights = link.meta.weights || {
-      attendance: 15,
-      daily: 35,
-      midSemester: 25,
-      semester: 25,
+  const sharedCombinedData = useMemo(() => {
+    if (!link) return null;
+    const schoolClass: SchoolClass = {
+      id: link.classId,
+      name: link.meta.className,
+      academicYear: link.meta.academicYear,
+      semester: (link.meta.semester === 'Genap' ? 'Genap' : 'Ganjil') as AcademicSemester,
+      majorName: link.meta.majorName,
+      homeroomTeacher: link.meta.homeroomTeacher || '',
+      createdBy: '',
     };
-    const dailyActs = combinedSource.activities.filter((a) => isDailyActivity(a));
-    const midActs = combinedSource.activities.filter((a) => isMidSemesterActivity(a));
-    const semActs = combinedSource.activities.filter((a) => isSemesterExamActivity(a));
-    const q = searchQuery.trim().toLowerCase();
-
-    return combinedSource.students
-      .filter((stu) => !q || stu.name.toLowerCase().includes(q) || stu.nis.toLowerCase().includes(q))
-      .map((stu) => {
-        const att = computeAttendanceSummary(stu.id, combinedSource.sessions);
-        const stuScores = combinedSource.grades[stu.id] || {};
-        const chapterAvgs: Record<string, number | null> = {};
-        combinedSource.chapters.forEach((ch) => {
-          const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
-          chapterAvgs[ch.id] = computeAverage(chActs.map((a) => stuScores[a.id]));
-        });
-        const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
-        const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
-        const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
-        const semesterAvg = computeSemesterAverage(midAvg, semAvg);
-
-        let weightedSum = 0;
-        let activeWeight = 0;
-        if (att.score !== null && weights.attendance > 0) {
-          weightedSum += att.score * weights.attendance;
-          activeWeight += weights.attendance;
-        }
-        if (dailyAvg !== null && weights.daily > 0) {
-          weightedSum += dailyAvg * weights.daily;
-          activeWeight += weights.daily;
-        }
-        if (midAvg !== null && weights.midSemester > 0) {
-          weightedSum += midAvg * weights.midSemester;
-          activeWeight += weights.midSemester;
-        }
-        if (semAvg !== null && weights.semester > 0) {
-          weightedSum += semAvg * weights.semester;
-          activeWeight += weights.semester;
-        }
-
-        const finalScore =
-          activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 10) / 10 : null;
-        const completion = getCompletionStatus(finalScore, kkm);
-
-        return {
-          student: stu,
-          att,
-          chapterAvgs,
-          dailyAvg,
-          midAvg,
-          semAvg,
-          semesterAvg,
-          finalScore,
-          completion,
-        };
-      });
-  }, [link, combinedSource, searchQuery, kkm]);
+    const subject: Subject = {
+      id: link.subjectId,
+      classId: link.classId,
+      name: link.meta.subjectName,
+      teacherEmail: '',
+      teacherName: link.meta.teacherName,
+      kkm: link.meta.kkm || 75,
+      majorName: link.meta.majorName,
+      createdBy: '',
+    };
+    const studentsList: Student[] = combinedSource.students.map((s) => ({
+      ...s,
+      classId: link.classId,
+      createdBy: '',
+    }));
+    const chaptersList: Chapter[] = combinedSource.chapters.map((c) => ({
+      ...c,
+      classId: link.classId,
+      subjectId: link.subjectId,
+      createdBy: '',
+    }));
+    const activitiesList: LearningActivity[] = combinedSource.activities.map((a) => ({
+      ...a,
+      classId: link.classId,
+      subjectId: link.subjectId,
+      docText: a.docText || '',
+      hasPhoto: Boolean(a.hasPhoto),
+      createdBy: '',
+    }));
+    return {
+      schoolClass,
+      subject,
+      students: studentsList,
+      chapters: chaptersList,
+      activities: activitiesList,
+      grades: combinedSource.grades,
+      sessions: combinedSource.sessions,
+    };
+  }, [link, combinedSource]);
 
   if (status === 'loading') {
     return (
@@ -1133,132 +1126,24 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         )}
 
         {/* ==================== TAB: REKAP GABUNGAN ==================== */}
-        {activeTab === 'combined' && link.visibility.combined && (
+        {activeTab === 'combined' && link.visibility.combined && sharedCombinedData && (
           <motion.div
             key="shared-tab-combined"
             initial={SUBTAB_TRANSITION.initial}
             animate={SUBTAB_TRANSITION.animate}
             exit={SUBTAB_TRANSITION.exit}
-            className="space-y-3"
           >
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5">
-              <span className="font-semibold">Bobot Nilai Akhir:</span>
-              <span className="font-mono">Kehadiran {link.meta.weights?.attendance ?? 15}%</span>
-              <span>·</span>
-              <span className="font-mono">Harian {link.meta.weights?.daily ?? 35}%</span>
-              <span>·</span>
-              <span className="font-mono">UTS {link.meta.weights?.midSemester ?? 25}%</span>
-              <span>·</span>
-              <span className="font-mono">UAS {link.meta.weights?.semester ?? 25}%</span>
-            </div>
-
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <StickyTableScrollContainer reattachKey={`combined:${combinedRows.length}:${combinedSource.chapters.length}`}>
-                <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                  <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-                    <tr>
-                      <th className="hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10">
-                        No
-                      </th>
-                      <th className="sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-3 font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[130px] sm:min-w-[190px] sticky-col-shadow">
-                        Nama Siswa
-                      </th>
-                      <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[92px]">
-                        Skor Hadir
-                      </th>
-                      {combinedSource.chapters.map((ch) => (
-                        <th
-                          key={ch.id}
-                          className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[90px]"
-                        >
-                          <div className="truncate max-w-[120px]">{formatBabText(ch.title)}</div>
-                        </th>
-                      ))}
-                      <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[85px]">
-                        Rata Harian
-                      </th>
-                      <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[78px]">
-                        UTS
-                      </th>
-                      <th className="py-3 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[78px]">
-                        UAS
-                      </th>
-                      <th className="py-3 px-2.5 text-center font-semibold bg-indigo-50/60 dark:bg-indigo-950/50 border-r border-slate-200 dark:border-slate-700 min-w-[95px]">
-                        Rata Semester
-                      </th>
-                      <th className="py-3 px-3 text-center font-bold bg-teal-50 dark:bg-teal-950/50 border-r border-slate-200 dark:border-slate-700 min-w-[95px]">
-                        Nilai Akhir
-                      </th>
-                      <th className="py-3 px-3 text-center font-bold bg-teal-50 dark:bg-teal-950/50 min-w-[115px]">
-                        Ketuntasan
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {combinedRows.map((row, idx) => (
-                      <tr key={row.student.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                        <td className="hidden sm:table-cell sticky left-0 z-10 bg-white dark:bg-slate-900 py-2.5 px-2 text-center font-mono text-xs text-slate-400 border-r border-slate-100 dark:border-slate-800">
-                          {idx + 1}
-                        </td>
-                        <td className="sticky left-0 sm:left-[40px] z-10 bg-white dark:bg-slate-900 py-2.5 px-3 border-r border-slate-100 dark:border-slate-800 sticky-col-shadow">
-                          <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {formatAdaptiveStudentName(row.student.name, adaptiveNameTier)}
-                          </p>
-                          {(row.student.nis || row.student.className) && (
-                            <p className="text-[10px] font-mono text-slate-400 truncate">
-                              {[row.student.nis, row.student.className].filter(Boolean).join(' · ')}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-center font-mono font-semibold text-teal-700 dark:text-teal-400 border-r border-slate-100 dark:border-slate-800">
-                          {row.att.score !== null ? `${row.att.score}%` : '-'}
-                        </td>
-                        {combinedSource.chapters.map((ch) => (
-                          <td
-                            key={ch.id}
-                            className="py-2.5 px-2.5 text-center font-mono border-r border-slate-100 dark:border-slate-800"
-                          >
-                            {row.chapterAvgs[ch.id] !== null && row.chapterAvgs[ch.id] !== undefined
-                              ? row.chapterAvgs[ch.id]
-                              : '-'}
-                          </td>
-                        ))}
-                        <td className="py-2.5 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
-                          {row.dailyAvg !== null ? row.dailyAvg : '-'}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
-                          {row.midAvg !== null ? row.midAvg : '-'}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800">
-                          {row.semAvg !== null ? row.semAvg : '-'}
-                        </td>
-                        <td className="py-2.5 px-2.5 text-center font-mono font-semibold text-indigo-800 dark:text-indigo-300 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20">
-                          {row.semesterAvg !== null ? row.semesterAvg : '-'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 bg-teal-50/30 dark:bg-teal-950/20">
-                          {row.finalScore !== null ? row.finalScore : '-'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center bg-teal-50/30 dark:bg-teal-950/20">
-                          {row.completion === 'Belum Dinilai' ? (
-                            <span className="text-xs text-slate-400">-</span>
-                          ) : row.completion === 'Tuntas' ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Tuntas
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
-                              <AlertCircle className="w-3.5 h-3.5" />
-                              Tidak Tuntas
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </StickyTableScrollContainer>
-            </div>
+            <CombinedRecapModule
+              embedded
+              externalSearchQuery={searchQuery}
+              schoolClass={sharedCombinedData.schoolClass}
+              subject={sharedCombinedData.subject}
+              students={sharedCombinedData.students}
+              chapters={sharedCombinedData.chapters}
+              activities={sharedCombinedData.activities}
+              grades={sharedCombinedData.grades}
+              sessions={sharedCombinedData.sessions}
+            />
           </motion.div>
         )}
 

@@ -2423,6 +2423,7 @@ function AcademicWorkspace() {
               {activeTab === 'combined' &&
                 (selectedClass && selectedSubject ? (
                   <CombinedRecapModule
+                    schoolClass={selectedClass}
                     subject={selectedSubject}
                     students={combinedScope.combinedStudents}
                     chapters={effectiveCombinedRecap.chapters}
