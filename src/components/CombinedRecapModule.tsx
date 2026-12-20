@@ -227,6 +227,19 @@ interface ChapterChartProps {
   onFocusChapter: (chapterId: string | null) => void;
 }
 
+function buildTopRoundedBarPath(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): string {
+  const r = Math.max(0, Math.min(radius, width / 2, height));
+  const bottom = y + height;
+  const right = x + width;
+  return `M ${x} ${bottom} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${right - r} ${y} Q ${right} ${y} ${right} ${y + r} L ${right} ${bottom} Z`;
+}
+
 const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
   points,
   kkm,
@@ -260,11 +273,12 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
   }, []);
 
   const count = points.length;
-  // Always fit 100% inside the measured container width (zero horizontal scrolling, fixed position)
+  // Always fit 100% inside the measured container width with symmetrical left & right margins
   const svgWidth = Math.max(240, measuredWidth);
   const isCompact = svgWidth < 400;
-  const padLeft = isCompact ? 28 : 36;
-  const padRight = isCompact ? 46 : 56; // Dedicated right gutter for KKM label so it never overlaps bars/scores
+  const sidePad = isCompact ? 34 : 42;
+  const padLeft = sidePad;
+  const padRight = sidePad;
   const padTop = 28;
   const padBottom = 46;
   const chartHeight = 248;
@@ -350,11 +364,15 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                 x2={plotRight}
                 y1={ty}
                 y2={ty}
-                className="stroke-slate-200/80 dark:stroke-slate-800"
+                className={
+                  tick === 0
+                    ? 'stroke-slate-300 dark:stroke-slate-700'
+                    : 'stroke-slate-200/80 dark:stroke-slate-800'
+                }
                 strokeWidth="1"
               />
               <text
-                x={padLeft - 6}
+                x={padLeft - 7}
                 y={ty + 3.5}
                 textAnchor="end"
                 fontSize={tickFontSize}
@@ -366,7 +384,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
           );
         })}
 
-        {/* KKM Reference Line (Label sits safely in right gutter — zero bar overlap) */}
+        {/* KKM Reference Line (Stacked compact label in equal right gutter for visual symmetry) */}
         {kkm > 0 && kkm <= 100 && (
           <g>
             <line
@@ -379,18 +397,27 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
               strokeDasharray="4 4"
             />
             <text
-              x={plotRight + 5}
-              y={kkmY + 3.5}
+              x={plotRight + 7}
+              y={kkmY - 1.5}
+              textAnchor="start"
+              fontSize={isCompact ? 8 : 8.5}
+              className="fill-amber-700/90 dark:fill-amber-400/90 font-mono font-semibold"
+            >
+              KKM
+            </text>
+            <text
+              x={plotRight + 7}
+              y={kkmY + 8.5}
               textAnchor="start"
               fontSize={tickFontSize}
-              className="fill-amber-700 dark:fill-amber-400 font-mono font-semibold"
+              className="fill-amber-700 dark:fill-amber-400 font-mono font-bold"
             >
-              KKM {kkm}
+              {kkm}
             </text>
           </g>
         )}
 
-        {/* Bar Mode */}
+        {/* Bar Mode (Flat bottom anchored on baseline, rounded top corners) */}
         {mode === 'bar' &&
           points.map((pt, idx) => {
             const cx = xCenterForIndex(idx);
@@ -410,12 +437,14 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                   }
                   className="cursor-pointer"
                 >
-                  <rect
-                    x={cx - barWidth / 2}
-                    y={py}
-                    width={barWidth}
-                    height={placeholderH}
-                    rx={barRadius}
+                  <path
+                    d={buildTopRoundedBarPath(
+                      cx - barWidth / 2,
+                      py,
+                      barWidth,
+                      placeholderH,
+                      barRadius,
+                    )}
                     className="fill-slate-100/80 dark:fill-slate-800/60 stroke-slate-300 dark:stroke-slate-700"
                     strokeWidth="1"
                     strokeDasharray="3 3"
@@ -472,12 +501,14 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                     className="fill-slate-100/70 dark:fill-slate-800/40"
                   />
                 )}
-                <rect
-                  x={cx - barWidth / 2}
-                  y={topY}
-                  width={barWidth}
-                  height={barH}
-                  rx={barRadius}
+                <path
+                  d={buildTopRoundedBarPath(
+                    cx - barWidth / 2,
+                    topY,
+                    barWidth,
+                    barH,
+                    barRadius,
+                  )}
                   className={barFillClass}
                   opacity={focusedChapterId && !isFocused ? 0.65 : 1}
                 />

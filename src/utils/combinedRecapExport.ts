@@ -334,8 +334,9 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
       lx -= 3.5;
     }
 
-    const plotLeft = chartBoxX + 10.5;
-    const plotRight = chartBoxX + chartBoxW - 15.5;
+    const sidePadMm = 12;
+    const plotLeft = chartBoxX + sidePadMm;
+    const plotRight = chartBoxX + chartBoxW - sidePadMm;
     const plotTop = chartBoxY + 12.5;
     const plotBottom = chartBoxY + chartBoxH - 10.5;
     const plotW = Math.max(40, plotRight - plotLeft);
@@ -348,17 +349,17 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     const gridTicks = [0, 25, 50, 75, 100];
     gridTicks.forEach((tick) => {
       const ty = yForScore(tick);
-      doc.setDrawColor(226, 232, 240);
-      doc.setLineWidth(0.2);
+      doc.setDrawColor(tick === 0 ? 203 : 226, tick === 0 ? 213 : 232, tick === 0 ? 225 : 240);
+      doc.setLineWidth(tick === 0 ? 0.25 : 0.2);
       doc.line(plotLeft, ty, plotRight, ty);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.4);
       doc.setTextColor(148, 163, 184);
-      doc.text(String(tick), plotLeft - 2, ty + 1, { align: 'right' });
+      doc.text(String(tick), plotLeft - 2.2, ty + 1, { align: 'right' });
     });
 
-    // Dashed KKM Reference Line
+    // Dashed KKM Reference Line (Stacked compact label in equal right gutter)
     if (payload.kkm > 0 && payload.kkm <= 100) {
       const kkmY = yForScore(payload.kkm);
       doc.setDrawColor(217, 119, 6);
@@ -368,9 +369,11 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
       doc.setLineDashPattern([], 0);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.5);
+      doc.setFontSize(5.6);
       doc.setTextColor(180, 83, 9);
-      doc.text(`KKM ${payload.kkm}`, plotRight + 2, kkmY + 1);
+      doc.text('KKM', plotRight + 2.2, kkmY - 0.5);
+      doc.setFontSize(6.5);
+      doc.text(String(payload.kkm), plotRight + 2.2, kkmY + 2.2);
     }
 
     const count = payload.chapterPoints.length;
@@ -396,7 +399,7 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
           doc.setDrawColor(203, 213, 225);
           doc.setLineWidth(0.25);
           doc.setLineDashPattern([1, 1], 0);
-          doc.roundedRect(cx - barW / 2, plotBottom - ph, barW, ph, 1, 1, 'FD');
+          doc.rect(cx - barW / 2, plotBottom - ph, barW, ph, 'FD');
           doc.setLineDashPattern([], 0);
 
           doc.setFont('helvetica', 'normal');
@@ -406,10 +409,15 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
         } else {
           const topY = yForScore(pt.score);
           const barH = Math.max(1.4, plotBottom - topY);
+          const cornerR = Math.min(1.2, barW / 2, barH / 2);
           if (pt.belowKkm) doc.setFillColor(225, 29, 72);
           else if (pt.isHighest) doc.setFillColor(5, 150, 105);
           else doc.setFillColor(15, 118, 110);
-          doc.roundedRect(cx - barW / 2, topY, barW, barH, 1.1, 1.1, 'F');
+          // Rounded top, flat bottom flush on baseline
+          doc.roundedRect(cx - barW / 2, topY, barW, barH, cornerR, cornerR, 'F');
+          if (cornerR > 0) {
+            doc.rect(cx - barW / 2, plotBottom - cornerR, barW, cornerR, 'F');
+          }
 
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(slotW < 10 ? 6.1 : 6.9);
@@ -689,13 +697,27 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
     </div>
   `;
 
+  const buildTopRoundedSvgBarPath = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    radius: number,
+  ): string => {
+    const r = Math.max(0, Math.min(radius, width / 2, height));
+    const bottom = y + height;
+    const right = x + width;
+    return `M ${x} ${bottom} L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} L ${right - r} ${y} Q ${right} ${y} ${right} ${y + r} L ${right} ${bottom} Z`;
+  };
+
   const buildPrintChartSvgHtml = (): string => {
     const pts = payload.chapterPoints;
     if (pts.length === 0) return '';
     const svgW = 680;
     const svgH = 224;
-    const padL = 34;
-    const padR = 54;
+    const sidePad = 42;
+    const padL = sidePad;
+    const padR = sidePad;
     const padT = 24;
     const padB = 40;
     const plotR = svgW - padR;
@@ -718,7 +740,7 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
     const gridSvg = [0, 25, 50, 75, 100]
       .map((tick) => {
         const ty = yFor(tick);
-        return `<line x1="${padL}" x2="${plotR}" y1="${ty}" y2="${ty}" stroke="#e2e8f0" stroke-width="1" />
+        return `<line x1="${padL}" x2="${plotR}" y1="${ty}" y2="${ty}" stroke="${tick === 0 ? '#cbd5e1' : '#e2e8f0'}" stroke-width="1" />
                 <text x="${padL - 7}" y="${ty + 3.5}" text-anchor="end" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">${tick}</text>`;
       })
       .join('');
@@ -726,12 +748,14 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
     const kkmSvg =
       payload.kkm > 0 && payload.kkm <= 100
         ? `<line x1="${padL}" x2="${plotR}" y1="${yFor(payload.kkm)}" y2="${yFor(payload.kkm)}" stroke="#d97706" stroke-width="1.25" stroke-dasharray="4 4" />
-           <text x="${plotR + 6}" y="${yFor(payload.kkm) + 3.5}" text-anchor="start" fill="#b45309" font-size="10" font-weight="700" font-family="JetBrains Mono, monospace">KKM ${payload.kkm}</text>`
+           <text x="${plotR + 7}" y="${yFor(payload.kkm) - 1.5}" text-anchor="start" fill="#b45309" font-size="8.5" font-weight="600" font-family="JetBrains Mono, monospace">KKM</text>
+           <text x="${plotR + 7}" y="${yFor(payload.kkm) + 8.5}" text-anchor="start" fill="#b45309" font-size="10" font-weight="700" font-family="JetBrains Mono, monospace">${payload.kkm}</text>`
         : '';
 
     let seriesSvg = '';
     if (payload.chartMode === 'bar') {
       const barW = Math.min(42, Math.max(12, slotW * 0.5));
+      const barR = barW < 14 ? 3 : 5.5;
       seriesSvg = pts
         .map((pt, idx) => {
           const cx = xFor(idx);
@@ -739,7 +763,7 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
           if (pt.score === null) {
             const ph = 22;
             const py = padT + plotH - ph;
-            return `<rect x="${cx - barW / 2}" y="${py}" width="${barW}" height="${ph}" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="3 3" />
+            return `<path d="${buildTopRoundedSvgBarPath(cx - barW / 2, py, barW, ph, barR)}" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="3 3" />
                     <text x="${cx}" y="${py - 5}" text-anchor="middle" fill="#94a3b8" font-size="9">${slotW >= 36 ? 'Belum' : '—'}</text>
                     <text x="${cx}" y="${padT + plotH + 16}" text-anchor="middle" fill="#64748b" font-size="10.5" font-weight="600">${xLbl}</text>`;
           }
@@ -755,7 +779,7 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
                   ? `<text x="${cx}" y="${padT + plotH + 29}" text-anchor="middle" fill="#b45309" font-size="8.5" font-weight="600">Terendah</text>`
                   : ''
               : '';
-          return `<rect x="${cx - barW / 2}" y="${topY}" width="${barW}" height="${barH}" rx="5" fill="${fill}" />
+          return `<path d="${buildTopRoundedSvgBarPath(cx - barW / 2, topY, barW, barH, barR)}" fill="${fill}" />
                   <text x="${cx}" y="${Math.max(13, topY - 6)}" text-anchor="middle" fill="${scoreColor}" font-size="10.5" font-weight="700" font-family="JetBrains Mono, monospace">${escapeHtml(formatScoreNumber(pt.score))}</text>
                   <text x="${cx}" y="${padT + plotH + 16}" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">${xLbl}</text>
                   ${subTag}`;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlignCenter,
@@ -56,6 +56,8 @@ import {
   useStickyTableScroll,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
+import { LayoutGroup, motion } from 'motion/react';
+import { INDICATOR_SPRING } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
   AttendanceSession,
@@ -1082,6 +1084,7 @@ export const ReportCardModule: React.FC<Props> = ({
 
   // View filters
   const [searchQuery, setSearchQuery] = useState('');
+  const filterTabsId = useId();
   const [statusFilter, setStatusFilter] = useState<'all' | 'passed' | 'failed' | 'ungraded'>('all');
   const [originClassFilter, setOriginClassFilter] = useState<string>('ALL');
   const [exportingExcel, setExportingExcel] = useState(false);
@@ -3260,42 +3263,8 @@ export const ReportCardModule: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header & Format Selector Card */}
-      {embedded ? (
-        !loadingFormats && formats.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-3.5 space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
-                  {activeFormat?.name || 'Nilai Rapor'}
-                </h2>
-                {activeFormat?.schoolName && formats.length === 1 && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {activeFormat.schoolName}
-                  </p>
-                )}
-              </div>
-              {formats.length > 1 && (
-                <div className="w-full sm:w-80 shrink-0 min-w-0">
-                  <SeamlessSelect
-                    size="compact"
-                    ariaLabel="Pilih Format Nilai Rapor"
-                    value={activeFormat?.id || ''}
-                    onChange={(val) => setSelectedFormatId(val)}
-                    options={formatDropdownOptions}
-                    placeholder="Pilih format penilaian rapor..."
-                  />
-                </div>
-              )}
-            </div>
-            {activeFormat?.description && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                {activeFormat.description}
-              </p>
-            )}
-          </div>
-        )
-      ) : (
+      {/* Header & Format Selector Card (Hidden on shared student link view) */}
+      {!embedded && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1 min-w-0">
@@ -3677,29 +3646,48 @@ export const ReportCardModule: React.FC<Props> = ({
                   </div>
                 )}
 
-                <div className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950 p-0.5 text-[11px]">
-                  {(
-                    [
-                      { id: 'all', label: 'Semua' },
-                      { id: 'passed', label: 'Tuntas' },
-                      { id: 'failed', label: 'Belum Tuntas' },
-                      { id: 'ungraded', label: 'Kosong' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setStatusFilter(tab.id)}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
-                        statusFilter === tab.id
-                          ? 'bg-teal-700 text-white'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                <LayoutGroup id={`report-card-status-tabs-${filterTabsId}`}>
+                  <div
+                    role="tablist"
+                    aria-label="Filter status ketuntasan siswa"
+                    className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 max-w-full overflow-x-auto"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'Semua' },
+                        { id: 'passed', label: 'Tuntas' },
+                        { id: 'failed', label: 'Belum Tuntas' },
+                        { id: 'ungraded', label: 'Kosong' },
+                      ] as const
+                    ).map((tab) => {
+                      const isActive = statusFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setStatusFilter(tab.id)}
+                          className={`relative min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            isActive
+                              ? 'text-slate-900 dark:text-slate-100'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId={`report-card-status-pill-${filterTabsId}`}
+                              transition={INDICATOR_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </LayoutGroup>
 
                 {originClassOptions.length > 1 && (
                   <div className="inline-flex items-center gap-1.5 min-w-[168px]">
