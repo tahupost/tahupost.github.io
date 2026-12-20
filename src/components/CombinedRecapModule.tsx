@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   ChevronDown,
@@ -11,8 +11,12 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { AnimatePresence } from 'motion/react';
-import { ModalOverlay } from './MotionPrimitives';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import {
+  INDICATOR_SPRING,
+  ModalOverlay,
+  SUBTAB_TRANSITION,
+} from './MotionPrimitives';
 import styles from './CombinedRecapModule.module.css';
 import {
   AttendanceSession,
@@ -231,9 +235,11 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
   onFocusChapter,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const rawGradientId = useId();
+  const gradientId = `siakad-eval-area-${rawGradientId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [measuredWidth, setMeasuredWidth] = useState<number>(640);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
@@ -254,28 +260,39 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
   }, []);
 
   const count = points.length;
-  const padLeft = 36;
-  const padRight = 56; // Dedicated right gutter for KKM label so it never overlaps bars/scores
+  // Always fit 100% inside the measured container width (zero horizontal scrolling, fixed position)
+  const svgWidth = Math.max(240, measuredWidth);
+  const isCompact = svgWidth < 400;
+  const padLeft = isCompact ? 28 : 36;
+  const padRight = isCompact ? 46 : 56; // Dedicated right gutter for KKM label so it never overlaps bars/scores
   const padTop = 28;
   const padBottom = 46;
   const chartHeight = 248;
   const plotHeight = chartHeight - padTop - padBottom;
-
-  // 1:1 CSS pixel width so text never stretches giant on wide desktop or shrinks unreadable on phones
-  const minSlotWidth = 64;
-  const requiredMinWidth = padLeft + padRight + Math.max(1, count) * minSlotWidth;
-  const svgWidth = Math.max(measuredWidth, requiredMinWidth);
   const plotRight = svgWidth - padRight;
   const plotWidth = Math.max(120, plotRight - padLeft);
+  const slotWidth = plotWidth / Math.max(1, count);
 
   const yForScore = (val: number) =>
     padTop + plotHeight - (Math.min(100, Math.max(0, val)) / 100) * plotHeight;
 
   const xCenterForIndex = (idx: number) => {
     if (count === 1) return padLeft + plotWidth / 2;
-    const step = plotWidth / count;
-    return padLeft + step * idx + step / 2;
+    return padLeft + slotWidth * idx + slotWidth / 2;
   };
+
+  const formatAxisLabel = (shortLabel: string) => {
+    if (slotWidth >= 46) return shortLabel;
+    if (slotWidth >= 30) return shortLabel.replace(/^Bab\s*/i, 'B');
+    return shortLabel.replace(/^Bab\s*/i, '');
+  };
+
+  const scoreFontSize = slotWidth < 28 ? 8.5 : slotWidth < 42 ? 9.5 : 11;
+  const axisFontSize = slotWidth < 30 ? 9.5 : slotWidth < 46 ? 10 : 11;
+  const tickFontSize = isCompact ? 9 : 10;
+  const ungradedLabel = slotWidth >= 38 ? 'Belum' : '—';
+  const highSubLabel = slotWidth >= 48 ? 'Tertinggi' : slotWidth >= 34 ? 'Maks' : '';
+  const lowSubLabel = slotWidth >= 48 ? 'Terendah' : slotWidth >= 34 ? 'Min' : '';
 
   const kkmY = yForScore(kkm);
   const gridTicks = [0, 25, 50, 75, 100];
@@ -302,20 +319,22 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
       ? `${linePath} L ${gradedCoords[gradedCoords.length - 1].x} ${padTop + plotHeight} L ${gradedCoords[0].x} ${padTop + plotHeight} Z`
       : '';
 
-  const barWidth = Math.min(44, Math.max(22, (plotWidth / Math.max(1, count)) * 0.46));
+  const barWidth = Math.min(44, Math.max(8, slotWidth * 0.54));
+  const barRadius = barWidth < 14 ? 3 : 6;
+  const pointBaseRadius = slotWidth < 26 ? 3.5 : slotWidth < 40 ? 4.2 : 5;
 
   return (
     <div ref={containerRef} className={styles.chartContainer}>
       <svg
-        width={svgWidth}
+        width="100%"
         height={chartHeight}
         viewBox={`0 0 ${svgWidth} ${chartHeight}`}
-        className="block select-none"
+        className="block w-full select-none"
         role="img"
         aria-label="Grafik perkembangan nilai per bab"
       >
         <defs>
-          <linearGradient id="siakad-eval-area-grad" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#0f766e" stopOpacity="0.22" />
             <stop offset="100%" stopColor="#0f766e" stopOpacity="0.01" />
           </linearGradient>
@@ -335,10 +354,11 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                 strokeWidth="1"
               />
               <text
-                x={padLeft - 8}
+                x={padLeft - 6}
                 y={ty + 3.5}
                 textAnchor="end"
-                className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono"
+                fontSize={tickFontSize}
+                className="fill-slate-400 dark:fill-slate-500 font-mono"
               >
                 {tick}
               </text>
@@ -359,10 +379,11 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
               strokeDasharray="4 4"
             />
             <text
-              x={plotRight + 6}
+              x={plotRight + 5}
               y={kkmY + 3.5}
               textAnchor="start"
-              className="fill-amber-700 dark:fill-amber-400 text-[10px] font-mono font-semibold"
+              fontSize={tickFontSize}
+              className="fill-amber-700 dark:fill-amber-400 font-mono font-semibold"
             >
               KKM {kkm}
             </text>
@@ -374,6 +395,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
           points.map((pt, idx) => {
             const cx = xCenterForIndex(idx);
             const isFocused = focusedChapterId === pt.chapterId;
+            const axisLabel = formatAxisLabel(pt.shortLabel);
 
             if (pt.score === null) {
               const placeholderH = 26;
@@ -393,7 +415,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                     y={py}
                     width={barWidth}
                     height={placeholderH}
-                    rx={6}
+                    rx={barRadius}
                     className="fill-slate-100/80 dark:fill-slate-800/60 stroke-slate-300 dark:stroke-slate-700"
                     strokeWidth="1"
                     strokeDasharray="3 3"
@@ -402,21 +424,23 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                     x={cx}
                     y={py - 6}
                     textAnchor="middle"
-                    className="fill-slate-400 dark:fill-slate-500 text-[9.5px] font-medium"
+                    fontSize={9}
+                    className="fill-slate-400 dark:fill-slate-500 font-medium"
                   >
-                    Belum
+                    {ungradedLabel}
                   </text>
                   <text
                     x={cx}
                     y={padTop + plotHeight + 17}
                     textAnchor="middle"
-                    className={`text-[11px] font-semibold ${
+                    fontSize={axisFontSize}
+                    className={`font-semibold ${
                       isFocused
                         ? 'fill-teal-700 dark:fill-teal-300'
                         : 'fill-slate-500 dark:fill-slate-400'
                     }`}
                   >
-                    {pt.shortLabel}
+                    {axisLabel}
                   </text>
                 </g>
               );
@@ -440,11 +464,11 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
               >
                 {isFocused && (
                   <rect
-                    x={cx - barWidth / 2 - 4}
+                    x={cx - barWidth / 2 - 3}
                     y={padTop}
-                    width={barWidth + 8}
+                    width={barWidth + 6}
                     height={plotHeight}
-                    rx={8}
+                    rx={Math.min(8, barRadius + 2)}
                     className="fill-slate-100/70 dark:fill-slate-800/40"
                   />
                 )}
@@ -453,7 +477,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                   y={topY}
                   width={barWidth}
                   height={barH}
-                  rx={6}
+                  rx={barRadius}
                   className={barFillClass}
                   opacity={focusedChapterId && !isFocused ? 0.65 : 1}
                 />
@@ -461,7 +485,8 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                   x={cx}
                   y={Math.max(14, topY - 7)}
                   textAnchor="middle"
-                  className={`text-[11px] font-mono font-bold ${
+                  fontSize={scoreFontSize}
+                  className={`font-mono font-bold ${
                     pt.belowKkm
                       ? 'fill-rose-700 dark:fill-rose-400'
                       : pt.isHighest
@@ -475,32 +500,35 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                   x={cx}
                   y={padTop + plotHeight + 17}
                   textAnchor="middle"
-                  className={`text-[11px] font-semibold ${
+                  fontSize={axisFontSize}
+                  className={`font-semibold ${
                     isFocused
                       ? 'fill-teal-700 dark:fill-teal-300'
                       : 'fill-slate-600 dark:fill-slate-300'
                   }`}
                 >
-                  {pt.shortLabel}
+                  {axisLabel}
                 </text>
-                {pt.isHighest && (
+                {pt.isHighest && highSubLabel && (
                   <text
                     x={cx}
                     y={padTop + plotHeight + 31}
                     textAnchor="middle"
-                    className="fill-emerald-700 dark:fill-emerald-400 text-[9px] font-semibold"
+                    fontSize={9}
+                    className="fill-emerald-700 dark:fill-emerald-400 font-semibold"
                   >
-                    Tertinggi
+                    {highSubLabel}
                   </text>
                 )}
-                {pt.isLowest && !pt.isHighest && (
+                {pt.isLowest && !pt.isHighest && lowSubLabel && (
                   <text
                     x={cx}
                     y={padTop + plotHeight + 31}
                     textAnchor="middle"
-                    className="fill-amber-700 dark:fill-amber-400 text-[9px] font-semibold"
+                    fontSize={9}
+                    className="fill-amber-700 dark:fill-amber-400 font-semibold"
                   >
-                    Terendah
+                    {lowSubLabel}
                   </text>
                 )}
               </g>
@@ -510,7 +538,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
         {/* Line Mode */}
         {mode === 'line' && (
           <>
-            {areaPath && <path d={areaPath} fill="url(#siakad-eval-area-grad)" />}
+            {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
             {linePath && (
               <path
                 d={linePath}
@@ -525,6 +553,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
             {points.map((pt, idx) => {
               const cx = xCenterForIndex(idx);
               const isFocused = focusedChapterId === pt.chapterId;
+              const axisLabel = formatAxisLabel(pt.shortLabel);
 
               if (pt.score === null) {
                 return (
@@ -538,7 +567,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                     <circle
                       cx={cx}
                       cy={padTop + plotHeight - 12}
-                      r={4.5}
+                      r={Math.max(3, pointBaseRadius - 0.5)}
                       className="fill-slate-100 dark:fill-slate-800 stroke-slate-400 dark:stroke-slate-500"
                       strokeWidth="1.5"
                       strokeDasharray="2 2"
@@ -547,17 +576,19 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                       x={cx}
                       y={padTop + plotHeight - 22}
                       textAnchor="middle"
-                      className="fill-slate-400 dark:fill-slate-500 text-[9.5px] font-medium"
+                      fontSize={9}
+                      className="fill-slate-400 dark:fill-slate-500 font-medium"
                     >
-                      Belum
+                      {ungradedLabel}
                     </text>
                     <text
                       x={cx}
                       y={padTop + plotHeight + 17}
                       textAnchor="middle"
-                      className="fill-slate-500 dark:fill-slate-400 text-[11px] font-semibold"
+                      fontSize={axisFontSize}
+                      className="fill-slate-500 dark:fill-slate-400 font-semibold"
                     >
-                      {pt.shortLabel}
+                      {axisLabel}
                     </text>
                   </g>
                 );
@@ -592,7 +623,7 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                   <circle
                     cx={cx}
                     cy={cy}
-                    r={isFocused ? 6.5 : 5}
+                    r={isFocused ? pointBaseRadius + 1.5 : pointBaseRadius}
                     className={`${pointColorClass} stroke-white dark:stroke-slate-900`}
                     strokeWidth="2"
                   />
@@ -600,7 +631,8 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                     x={cx}
                     y={Math.max(14, cy - 10)}
                     textAnchor="middle"
-                    className={`text-[11px] font-mono font-bold ${
+                    fontSize={scoreFontSize}
+                    className={`font-mono font-bold ${
                       pt.belowKkm
                         ? 'fill-rose-700 dark:fill-rose-400'
                         : pt.isHighest
@@ -614,32 +646,35 @@ const ChapterProgressionChart: React.FC<ChapterChartProps> = ({
                     x={cx}
                     y={padTop + plotHeight + 17}
                     textAnchor="middle"
-                    className={`text-[11px] font-semibold ${
+                    fontSize={axisFontSize}
+                    className={`font-semibold ${
                       isFocused
                         ? 'fill-teal-700 dark:fill-teal-300'
                         : 'fill-slate-600 dark:fill-slate-300'
                     }`}
                   >
-                    {pt.shortLabel}
+                    {axisLabel}
                   </text>
-                  {pt.isHighest && (
+                  {pt.isHighest && highSubLabel && (
                     <text
                       x={cx}
                       y={padTop + plotHeight + 31}
                       textAnchor="middle"
-                      className="fill-emerald-700 dark:fill-emerald-400 text-[9px] font-semibold"
+                      fontSize={9}
+                      className="fill-emerald-700 dark:fill-emerald-400 font-semibold"
                     >
-                      Tertinggi
+                      {highSubLabel}
                     </text>
                   )}
-                  {pt.isLowest && !pt.isHighest && (
+                  {pt.isLowest && !pt.isHighest && lowSubLabel && (
                     <text
                       x={cx}
                       y={padTop + plotHeight + 31}
                       textAnchor="middle"
-                      className="fill-amber-700 dark:fill-amber-400 text-[9px] font-semibold"
+                      fontSize={9}
+                      className="fill-amber-700 dark:fill-amber-400 font-semibold"
                     >
-                      Terendah
+                      {lowSubLabel}
                     </text>
                   )}
                 </g>
@@ -664,6 +699,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
   embedded = false,
   externalSearchQuery = '',
 }) => {
+  const chartTabsGroupId = useId();
   const [searchQuery, setSearchQuery] = useState('');
   const [originClassFilter, setOriginClassFilter] = useState<string>('all');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
@@ -813,6 +849,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       semester: semesterLabel || '-',
       periodLabel,
       kkm,
+      chartMode,
       attendance: activeEval.att,
       chapterPoints: activeEval.chapterPoints,
       chapterStats: activeEval.chapterStats,
@@ -1395,38 +1432,60 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {/* Interactive Bar / Line Chart Toggle */}
+                {/* Interactive Bar / Line Chart Toggle with Seamless Sliding Indicator */}
                 {activeEval.chapterPoints.length > 0 && (
-                  <div
-                    role="group"
-                    aria-label="Mode tampilan grafik nilai per bab"
-                    className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 w-fit shrink-0"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setChartMode('bar')}
-                      className={`min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        chartMode === 'bar'
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
+                  <LayoutGroup id={`eval-chart-tabs-${chartTabsGroupId}`}>
+                    <div
+                      role="tablist"
+                      aria-label="Mode tampilan grafik nilai per bab"
+                      className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-fit shrink-0"
                     >
-                      <BarChart3 className="w-3.5 h-3.5" />
-                      Batang
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChartMode('line')}
-                      className={`min-h-[32px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        chartMode === 'line'
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                      }`}
-                    >
-                      <TrendingUp className="w-3.5 h-3.5" />
-                      Garis
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={chartMode === 'bar'}
+                        onClick={() => setChartMode('bar')}
+                        className={`relative min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          chartMode === 'bar'
+                            ? 'text-slate-900 dark:text-slate-100'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {chartMode === 'bar' && (
+                          <motion.span
+                            layoutId={`eval-chart-mode-pill-${chartTabsGroupId}`}
+                            transition={INDICATOR_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                          />
+                        )}
+                        <BarChart3 className="relative z-10 w-3.5 h-3.5" />
+                        <span className="relative z-10">Batang</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={chartMode === 'line'}
+                        onClick={() => setChartMode('line')}
+                        className={`relative min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          chartMode === 'line'
+                            ? 'text-slate-900 dark:text-slate-100'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {chartMode === 'line' && (
+                          <motion.span
+                            layoutId={`eval-chart-mode-pill-${chartTabsGroupId}`}
+                            transition={INDICATOR_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                          />
+                        )}
+                        <TrendingUp className="relative z-10 w-3.5 h-3.5" />
+                        <span className="relative z-10">Garis</span>
+                      </button>
+                    </div>
+                  </LayoutGroup>
                 )}
               </div>
 
@@ -1443,13 +1502,22 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 <>
                   {/* Chart Canvas */}
                   <div className="space-y-3">
-                    <ChapterProgressionChart
-                      points={activeEval.chapterPoints}
-                      kkm={kkm}
-                      mode={chartMode}
-                      focusedChapterId={focusedChapterId}
-                      onFocusChapter={setFocusedChapterId}
-                    />
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={chartMode}
+                        initial={SUBTAB_TRANSITION.initial}
+                        animate={SUBTAB_TRANSITION.animate}
+                        exit={SUBTAB_TRANSITION.exit}
+                      >
+                        <ChapterProgressionChart
+                          points={activeEval.chapterPoints}
+                          kkm={kkm}
+                          mode={chartMode}
+                          focusedChapterId={focusedChapterId}
+                          onFocusChapter={setFocusedChapterId}
+                        />
+                      </motion.div>
+                    </AnimatePresence>
 
                     {/* Focused Chapter Inspection Bar / Legend */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
@@ -1836,10 +1904,29 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Perkembangan Nilai per Bab
-                  </p>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Perkembangan Nilai per Bab
+                    </p>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {printPreviewPayload.chartMode === 'line'
+                        ? 'Grafik Garis'
+                        : 'Grafik Batang'}{' '}
+                      · KKM {printPreviewPayload.kkm}
+                    </span>
+                  </div>
+                  {printPreviewPayload.chapterPoints.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+                      <ChapterProgressionChart
+                        points={printPreviewPayload.chapterPoints}
+                        kkm={printPreviewPayload.kkm}
+                        mode={printPreviewPayload.chartMode}
+                        focusedChapterId={null}
+                        onFocusChapter={() => {}}
+                      />
+                    </div>
+                  )}
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                     {printPreviewPayload.chapterPoints.map((pt) => (
                       <div

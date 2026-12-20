@@ -8,6 +8,8 @@ import {
   formatScoreNumber,
 } from './evaluationAnalytics';
 
+export type EvaluationChartMode = 'bar' | 'line';
+
 export interface CombinedRecapExportPayload {
   studentId: string;
   studentName: string;
@@ -20,6 +22,7 @@ export interface CombinedRecapExportPayload {
   semester: string;
   periodLabel: string;
   kkm: number;
+  chartMode: EvaluationChartMode;
   attendance: AttendanceSummary;
   chapterPoints: ChapterEvaluationPoint[];
   chapterStats: ChapterEvaluationStats;
@@ -284,7 +287,7 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
 
   y += statH + 5;
 
-  // Chapter bar rows
+  // Chapter Visual Chart (matches currently selected chartMode: 'bar' or 'line')
   if (payload.chapterPoints.length === 0) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.8);
@@ -292,6 +295,202 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     doc.text('Belum ada bab yang tercatat pada mata pelajaran ini.', marginX, y + 3);
     y += 9;
   } else {
+    const chartBoxH = 60;
+    ensureSpace(chartBoxH + 5);
+
+    const chartBoxX = marginX;
+    const chartBoxY = y;
+    const chartBoxW = contentWidth;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(chartBoxX, chartBoxY, chartBoxW, chartBoxH, 2.2, 2.2, 'FD');
+
+    // Chart header & compact legend
+    const modeLabel = payload.chartMode === 'line' ? 'Grafik Garis' : 'Grafik Batang';
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(51, 65, 85);
+    doc.text(`Visualisasi Perkembangan Nilai (${modeLabel})`, chartBoxX + 4, chartBoxY + 5.2);
+
+    const legendItems: { label: string; color: [number, number, number] }[] = [
+      { label: 'Tertinggi', color: [5, 150, 105] },
+      { label: `>= ${payload.kkm}`, color: [15, 118, 110] },
+      { label: `< ${payload.kkm}`, color: [225, 29, 72] },
+    ];
+    let lx = chartBoxX + chartBoxW - 4;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    for (let i = legendItems.length - 1; i >= 0; i -= 1) {
+      const item = legendItems[i];
+      const textW = doc.getTextWidth(item.label);
+      lx -= textW;
+      doc.setTextColor(100, 116, 139);
+      doc.text(item.label, lx, chartBoxY + 5.1);
+      lx -= 3.2;
+      doc.setFillColor(item.color[0], item.color[1], item.color[2]);
+      doc.roundedRect(lx, chartBoxY + 3.2, 2.2, 2.2, 0.5, 0.5, 'F');
+      lx -= 3.5;
+    }
+
+    const plotLeft = chartBoxX + 10.5;
+    const plotRight = chartBoxX + chartBoxW - 15.5;
+    const plotTop = chartBoxY + 12.5;
+    const plotBottom = chartBoxY + chartBoxH - 10.5;
+    const plotW = Math.max(40, plotRight - plotLeft);
+    const plotH = Math.max(20, plotBottom - plotTop);
+
+    const yForScore = (val: number) =>
+      plotBottom - (Math.min(100, Math.max(0, val)) / 100) * plotH;
+
+    // Gridlines & Y-axis ticks
+    const gridTicks = [0, 25, 50, 75, 100];
+    gridTicks.forEach((tick) => {
+      const ty = yForScore(tick);
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.2);
+      doc.line(plotLeft, ty, plotRight, ty);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.4);
+      doc.setTextColor(148, 163, 184);
+      doc.text(String(tick), plotLeft - 2, ty + 1, { align: 'right' });
+    });
+
+    // Dashed KKM Reference Line
+    if (payload.kkm > 0 && payload.kkm <= 100) {
+      const kkmY = yForScore(payload.kkm);
+      doc.setDrawColor(217, 119, 6);
+      doc.setLineWidth(0.35);
+      doc.setLineDashPattern([1.6, 1.4], 0);
+      doc.line(plotLeft, kkmY, plotRight, kkmY);
+      doc.setLineDashPattern([], 0);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(180, 83, 9);
+      doc.text(`KKM ${payload.kkm}`, plotRight + 2, kkmY + 1);
+    }
+
+    const count = payload.chapterPoints.length;
+    const slotW = plotW / Math.max(1, count);
+    const xCenter = (idx: number) =>
+      count === 1 ? plotLeft + plotW / 2 : plotLeft + slotW * idx + slotW / 2;
+
+    const compactAxisLabel = (shortLabel: string) => {
+      if (slotW >= 14) return shortLabel;
+      if (slotW >= 9.5) return shortLabel.replace(/^Bab\s*/i, 'B');
+      return shortLabel.replace(/^Bab\s*/i, '');
+    };
+
+    if (payload.chartMode === 'bar') {
+      const barW = Math.min(13, Math.max(3.6, slotW * 0.5));
+      payload.chapterPoints.forEach((pt, idx) => {
+        const cx = xCenter(idx);
+        const axisLabel = compactAxisLabel(pt.shortLabel);
+
+        if (pt.score === null) {
+          const ph = 5.5;
+          doc.setFillColor(241, 245, 249);
+          doc.setDrawColor(203, 213, 225);
+          doc.setLineWidth(0.25);
+          doc.setLineDashPattern([1, 1], 0);
+          doc.roundedRect(cx - barW / 2, plotBottom - ph, barW, ph, 1, 1, 'FD');
+          doc.setLineDashPattern([], 0);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6);
+          doc.setTextColor(148, 163, 184);
+          doc.text(slotW >= 12 ? 'Belum' : '-', cx, plotBottom - ph - 1.5, { align: 'center' });
+        } else {
+          const topY = yForScore(pt.score);
+          const barH = Math.max(1.4, plotBottom - topY);
+          if (pt.belowKkm) doc.setFillColor(225, 29, 72);
+          else if (pt.isHighest) doc.setFillColor(5, 150, 105);
+          else doc.setFillColor(15, 118, 110);
+          doc.roundedRect(cx - barW / 2, topY, barW, barH, 1.1, 1.1, 'F');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(slotW < 10 ? 6.1 : 6.9);
+          if (pt.belowKkm) doc.setTextColor(190, 18, 60);
+          else if (pt.isHighest) doc.setTextColor(4, 120, 87);
+          else doc.setTextColor(15, 23, 42);
+          doc.text(formatScoreNumber(pt.score), cx, Math.max(chartBoxY + 9.8, topY - 1.5), {
+            align: 'center',
+          });
+        }
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(slotW < 10 ? 6.1 : 6.8);
+        doc.setTextColor(71, 85, 105);
+        doc.text(axisLabel, cx, plotBottom + 4.4, { align: 'center' });
+      });
+    } else {
+      // Line Mode
+      const gradedCoords = payload.chapterPoints
+        .map((pt, idx) =>
+          pt.score !== null ? { pt, x: xCenter(idx), y: yForScore(pt.score) } : null,
+        )
+        .filter((item): item is { pt: ChapterEvaluationPoint; x: number; y: number } => item !== null);
+
+      if (gradedCoords.length >= 2) {
+        doc.setDrawColor(15, 118, 110);
+        doc.setLineWidth(0.7);
+        for (let i = 0; i < gradedCoords.length - 1; i += 1) {
+          doc.line(
+            gradedCoords[i].x,
+            gradedCoords[i].y,
+            gradedCoords[i + 1].x,
+            gradedCoords[i + 1].y,
+          );
+        }
+      }
+
+      const ptRadius = slotW < 10 ? 1.1 : 1.45;
+      payload.chapterPoints.forEach((pt, idx) => {
+        const cx = xCenter(idx);
+        const axisLabel = compactAxisLabel(pt.shortLabel);
+
+        if (pt.score === null) {
+          doc.setFillColor(241, 245, 249);
+          doc.setDrawColor(148, 163, 184);
+          doc.setLineWidth(0.35);
+          doc.circle(cx, plotBottom - 2.6, ptRadius, 'FD');
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6);
+          doc.setTextColor(148, 163, 184);
+          doc.text(slotW >= 12 ? 'Belum' : '-', cx, plotBottom - 5.4, { align: 'center' });
+        } else {
+          const cy = yForScore(pt.score);
+          if (pt.belowKkm) doc.setFillColor(225, 29, 72);
+          else if (pt.isHighest) doc.setFillColor(5, 150, 105);
+          else doc.setFillColor(15, 118, 110);
+          doc.setDrawColor(255, 255, 255);
+          doc.setLineWidth(0.5);
+          doc.circle(cx, cy, ptRadius, 'FD');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(slotW < 10 ? 6.1 : 6.9);
+          if (pt.belowKkm) doc.setTextColor(190, 18, 60);
+          else if (pt.isHighest) doc.setTextColor(4, 120, 87);
+          else doc.setTextColor(15, 23, 42);
+          doc.text(formatScoreNumber(pt.score), cx, Math.max(chartBoxY + 9.8, cy - 2.4), {
+            align: 'center',
+          });
+        }
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(slotW < 10 ? 6.1 : 6.8);
+        doc.setTextColor(71, 85, 105);
+        doc.text(axisLabel, cx, plotBottom + 4.4, { align: 'center' });
+      });
+    }
+
+    y += chartBoxH + 4.5;
+
+    // Compact Per-Chapter Reference Rows
     const labelColW = 66;
     const scoreColW = 24;
     const barColW = contentWidth - labelColW - scoreColW - 6;
@@ -490,6 +689,156 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
     </div>
   `;
 
+  const buildPrintChartSvgHtml = (): string => {
+    const pts = payload.chapterPoints;
+    if (pts.length === 0) return '';
+    const svgW = 680;
+    const svgH = 224;
+    const padL = 34;
+    const padR = 54;
+    const padT = 24;
+    const padB = 40;
+    const plotR = svgW - padR;
+    const plotW = plotR - padL;
+    const plotH = svgH - padT - padB;
+    const count = pts.length;
+    const slotW = plotW / Math.max(1, count);
+
+    const yFor = (val: number) =>
+      padT + plotH - (Math.min(100, Math.max(0, val)) / 100) * plotH;
+    const xFor = (idx: number) =>
+      count === 1 ? padL + plotW / 2 : padL + slotW * idx + slotW / 2;
+
+    const axisLabelFor = (shortLabel: string) => {
+      if (slotW >= 46) return shortLabel;
+      if (slotW >= 28) return shortLabel.replace(/^Bab\s*/i, 'B');
+      return shortLabel.replace(/^Bab\s*/i, '');
+    };
+
+    const gridSvg = [0, 25, 50, 75, 100]
+      .map((tick) => {
+        const ty = yFor(tick);
+        return `<line x1="${padL}" x2="${plotR}" y1="${ty}" y2="${ty}" stroke="#e2e8f0" stroke-width="1" />
+                <text x="${padL - 7}" y="${ty + 3.5}" text-anchor="end" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">${tick}</text>`;
+      })
+      .join('');
+
+    const kkmSvg =
+      payload.kkm > 0 && payload.kkm <= 100
+        ? `<line x1="${padL}" x2="${plotR}" y1="${yFor(payload.kkm)}" y2="${yFor(payload.kkm)}" stroke="#d97706" stroke-width="1.25" stroke-dasharray="4 4" />
+           <text x="${plotR + 6}" y="${yFor(payload.kkm) + 3.5}" text-anchor="start" fill="#b45309" font-size="10" font-weight="700" font-family="JetBrains Mono, monospace">KKM ${payload.kkm}</text>`
+        : '';
+
+    let seriesSvg = '';
+    if (payload.chartMode === 'bar') {
+      const barW = Math.min(42, Math.max(12, slotW * 0.5));
+      seriesSvg = pts
+        .map((pt, idx) => {
+          const cx = xFor(idx);
+          const xLbl = escapeHtml(axisLabelFor(pt.shortLabel));
+          if (pt.score === null) {
+            const ph = 22;
+            const py = padT + plotH - ph;
+            return `<rect x="${cx - barW / 2}" y="${py}" width="${barW}" height="${ph}" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="3 3" />
+                    <text x="${cx}" y="${py - 5}" text-anchor="middle" fill="#94a3b8" font-size="9">${slotW >= 36 ? 'Belum' : '—'}</text>
+                    <text x="${cx}" y="${padT + plotH + 16}" text-anchor="middle" fill="#64748b" font-size="10.5" font-weight="600">${xLbl}</text>`;
+          }
+          const topY = yFor(pt.score);
+          const barH = Math.max(4, padT + plotH - topY);
+          const fill = pt.belowKkm ? '#e11d48' : pt.isHighest ? '#059669' : '#0f766e';
+          const scoreColor = pt.belowKkm ? '#be123c' : pt.isHighest ? '#047857' : '#0f172a';
+          const subTag =
+            slotW >= 46
+              ? pt.isHighest
+                ? `<text x="${cx}" y="${padT + plotH + 29}" text-anchor="middle" fill="#047857" font-size="8.5" font-weight="600">Tertinggi</text>`
+                : pt.isLowest
+                  ? `<text x="${cx}" y="${padT + plotH + 29}" text-anchor="middle" fill="#b45309" font-size="8.5" font-weight="600">Terendah</text>`
+                  : ''
+              : '';
+          return `<rect x="${cx - barW / 2}" y="${topY}" width="${barW}" height="${barH}" rx="5" fill="${fill}" />
+                  <text x="${cx}" y="${Math.max(13, topY - 6)}" text-anchor="middle" fill="${scoreColor}" font-size="10.5" font-weight="700" font-family="JetBrains Mono, monospace">${escapeHtml(formatScoreNumber(pt.score))}</text>
+                  <text x="${cx}" y="${padT + plotH + 16}" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">${xLbl}</text>
+                  ${subTag}`;
+        })
+        .join('');
+    } else {
+      const graded = pts
+        .map((pt, idx) => (pt.score !== null ? { pt, x: xFor(idx), y: yFor(pt.score) } : null))
+        .filter((c): c is { pt: ChapterEvaluationPoint; x: number; y: number } => c !== null);
+
+      const linePath =
+        graded.length >= 2
+          ? graded.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ')
+          : '';
+      const areaPath =
+        graded.length >= 2
+          ? `${linePath} L ${graded[graded.length - 1].x} ${padT + plotH} L ${graded[0].x} ${padT + plotH} Z`
+          : '';
+
+      const pathSvg = `${areaPath ? `<path d="${areaPath}" fill="url(#ev-print-area-grad)" />` : ''}${
+        linePath
+          ? `<path d="${linePath}" fill="none" stroke="#0f766e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />`
+          : ''
+      }`;
+
+      const nodesSvg = pts
+        .map((pt, idx) => {
+          const cx = xFor(idx);
+          const xLbl = escapeHtml(axisLabelFor(pt.shortLabel));
+          if (pt.score === null) {
+            return `<circle cx="${cx}" cy="${padT + plotH - 11}" r="4.2" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="2 2" />
+                    <text x="${cx}" y="${padT + plotH - 20}" text-anchor="middle" fill="#94a3b8" font-size="9">${slotW >= 36 ? 'Belum' : '—'}</text>
+                    <text x="${cx}" y="${padT + plotH + 16}" text-anchor="middle" fill="#64748b" font-size="10.5" font-weight="600">${xLbl}</text>`;
+          }
+          const cy = yFor(pt.score);
+          const fill = pt.belowKkm ? '#e11d48' : pt.isHighest ? '#059669' : '#0f766e';
+          const scoreColor = pt.belowKkm ? '#be123c' : pt.isHighest ? '#047857' : '#0f172a';
+          const subTag =
+            slotW >= 46
+              ? pt.isHighest
+                ? `<text x="${cx}" y="${padT + plotH + 29}" text-anchor="middle" fill="#047857" font-size="8.5" font-weight="600">Tertinggi</text>`
+                : pt.isLowest
+                  ? `<text x="${cx}" y="${padT + plotH + 29}" text-anchor="middle" fill="#b45309" font-size="8.5" font-weight="600">Terendah</text>`
+                  : ''
+              : '';
+          return `<circle cx="${cx}" cy="${cy}" r="4.8" fill="${fill}" stroke="#ffffff" stroke-width="2" />
+                  <text x="${cx}" y="${Math.max(13, cy - 9)}" text-anchor="middle" fill="${scoreColor}" font-size="10.5" font-weight="700" font-family="JetBrains Mono, monospace">${escapeHtml(formatScoreNumber(pt.score))}</text>
+                  <text x="${cx}" y="${padT + plotH + 16}" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">${xLbl}</text>
+                  ${subTag}`;
+        })
+        .join('');
+
+      seriesSvg = `${pathSvg}${nodesSvg}`;
+    }
+
+    const modeTitle = payload.chartMode === 'line' ? 'Grafik Garis' : 'Grafik Batang';
+    return `
+      <div class="ev-chart-box">
+        <div class="ev-chart-head">
+          <span class="ev-chart-title">Visualisasi Perkembangan Nilai (${modeTitle})</span>
+          <div class="ev-chart-legend">
+            <span><i style="background:#059669;"></i>Tertinggi</span>
+            <span><i style="background:#0f766e;"></i>Tuntas (&ge; ${payload.kkm})</span>
+            <span><i style="background:#e11d48;"></i>&lt; ${payload.kkm}</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 ${svgW} ${svgH}" width="100%" style="display:block;height:auto;" role="img" aria-label="Grafik perkembangan nilai per bab">
+          <defs>
+            <linearGradient id="ev-print-area-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0f766e" stop-opacity="0.2" />
+              <stop offset="100%" stop-color="#0f766e" stop-opacity="0.01" />
+            </linearGradient>
+          </defs>
+          ${gridSvg}
+          ${kkmSvg}
+          ${seriesSvg}
+        </svg>
+      </div>
+    `;
+  };
+
+  const chartSvgHtml = buildPrintChartSvgHtml();
+
   const chapterRowsHtml =
     payload.chapterPoints.length === 0
       ? '<p class="ev-muted">Belum ada bab yang tercatat pada mata pelajaran ini.</p>'
@@ -573,6 +922,7 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
           <div class="ev-muted-sm">Statistik evaluasi pembelajaran · KKM ${payload.kkm} (bukan nilai akhir rapor)</div>
         </div>
         ${statsHtml}
+        ${chartSvgHtml}
         <div class="ev-ch-list">${chapterRowsHtml}</div>
       </section>
 
@@ -651,6 +1001,12 @@ function ensurePrintStylesInjected(): void {
       #${PRINT_ROOT_ID} .ev-stat-label { font-size: 9.5px; color: #64748b; }
       #${PRINT_ROOT_ID} .ev-stat-val { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
       #${PRINT_ROOT_ID} .ev-sub { font-weight: 500; color: #64748b; font-size: 9.5px; }
+      #${PRINT_ROOT_ID} .ev-chart-box { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px 6px; margin-bottom: 10px; break-inside: avoid; }
+      #${PRINT_ROOT_ID} .ev-chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+      #${PRINT_ROOT_ID} .ev-chart-title { font-size: 10px; font-weight: 700; color: #334155; }
+      #${PRINT_ROOT_ID} .ev-chart-legend { display: flex; align-items: center; gap: 10px; font-size: 9px; color: #64748b; }
+      #${PRINT_ROOT_ID} .ev-chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
+      #${PRINT_ROOT_ID} .ev-chart-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; }
       #${PRINT_ROOT_ID} .ev-ch-list { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
       #${PRINT_ROOT_ID} .ev-ch-row { display: grid; grid-template-columns: 180px 1fr 78px; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid #f1f5f9; }
       #${PRINT_ROOT_ID} .ev-ch-row:last-child { border-bottom: none; }

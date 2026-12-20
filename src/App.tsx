@@ -2896,7 +2896,9 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
-          <SharedStudentView shortId={route.shortId} />
+          <DeleteConfirmProvider>
+            <SharedStudentView shortId={route.shortId} />
+          </DeleteConfirmProvider>
         </ErrorBoundary>
       </MotionConfig>
     );
