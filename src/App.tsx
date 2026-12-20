@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Award,
   BookOpen,
   CalendarCheck2,
   ClipboardList,
@@ -37,6 +38,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { LoginView } from './components/LoginView';
+import { ReportCardModule } from './components/ReportCardModule';
 import { SeamlessSelect } from './components/SeamlessSelect';
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
 import {
@@ -113,6 +115,7 @@ type NavTab =
   | 'grades'
   | 'attendance'
   | 'combined'
+  | 'reportCard'
   | 'excel'
   | 'history'
   | 'accounts'
@@ -174,6 +177,7 @@ function AcademicWorkspace() {
     return tabs;
   }, [canManageMasterClasses, canManageMasterSubjects, canManageMasterStudents, canManageMasterMerge]);
   const canAccessExcelModule = canUseTeachingWorkspace || canManageExcelFormats;
+  const canAccessReportCardModule = canUseTeachingWorkspace || isAdmin;
   const showOperatorViewSwitcher = isActualOperator && canUseTeachingWorkspace;
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
@@ -472,12 +476,16 @@ function AcademicWorkspace() {
     if (!canAccessExcelModule && activeTab === 'excel') {
       setActiveTab(canManageMasterData ? 'master' : 'overview');
     }
+    if (!canAccessReportCardModule && activeTab === 'reportCard') {
+      setActiveTab(canManageMasterData ? 'master' : 'overview');
+    }
   }, [
     canManageMasterData,
     isAdmin,
     canViewTeacherClasses,
     canUseTeachingWorkspace,
     canAccessExcelModule,
+    canAccessReportCardModule,
     activeTab,
   ]);
 
@@ -840,6 +848,7 @@ function AcademicWorkspace() {
       const needAll =
         activeTab === 'overview' ||
         activeTab === 'combined' ||
+        activeTab === 'reportCard' ||
         activeTab === 'excel' ||
         Boolean(shareModalTarget);
       const needGradesSlice = needAll || activeTab === 'grades';
@@ -959,6 +968,7 @@ function AcademicWorkspace() {
 
     const needCombinedClasses =
       activeTab === 'combined' ||
+      activeTab === 'reportCard' ||
       activeTab === 'excel' ||
       Boolean(shareModalTarget);
 
@@ -1205,7 +1215,7 @@ function AcademicWorkspace() {
   // so editing a score or attendance in the active class never triggers duplicate Firestore sibling fetches.
   const siblingFetchKey = useMemo(() => {
     if (
-      (activeTab !== 'combined' && activeTab !== 'excel' && !shareModalTarget) ||
+      (activeTab !== 'combined' && activeTab !== 'reportCard' && activeTab !== 'excel' && !shareModalTarget) ||
       !selectedClass ||
       !selectedSubject ||
       combinedScope.sourceMasterClassIds.length === 0
@@ -1540,7 +1550,8 @@ function AcademicWorkspace() {
     ...(canViewTeacherClasses ? [{ id: 'teacherClasses' as NavTab, label: 'Data Kelas Guru', icon: FolderKanban }] : []),
     ...(canUseTeachingWorkspace ? [{ id: 'grades' as NavTab, label: 'Penilaian', icon: ClipboardList }] : []),
     ...(canUseTeachingWorkspace ? [{ id: 'attendance' as NavTab, label: 'Daftar Hadir', icon: CalendarCheck2 }] : []),
-    ...(canUseTeachingWorkspace ? [{ id: 'combined' as NavTab, label: 'Rekap Gabungan', icon: BookOpen }] : []),
+    ...(canUseTeachingWorkspace ? [{ id: 'combined' as NavTab, label: 'Evaluasi Belajar', icon: BookOpen }] : []),
+    ...(canAccessReportCardModule ? [{ id: 'reportCard' as NavTab, label: 'Nilai Rapor', icon: Award }] : []),
     ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Ekspor Excel', icon: FileSpreadsheet }] : []),
     { id: 'history', label: 'Riwayat', icon: History },
     ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
@@ -1552,13 +1563,15 @@ function AcademicWorkspace() {
         { id: 'classes', label: 'Kelas', icon: Layers },
         { id: 'grades', label: 'Nilai', icon: ClipboardList },
         { id: 'attendance', label: 'Hadir', icon: CalendarCheck2 },
-        { id: 'combined', label: 'Gabungan', icon: BookOpen },
-        { id: 'excel', label: 'Excel', icon: FileSpreadsheet },
+        { id: 'combined', label: 'Evaluasi', icon: BookOpen },
+        ...(canAccessReportCardModule ? [{ id: 'reportCard' as NavTab, label: 'Rapor', icon: Award }] : []),
+        ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Excel', icon: FileSpreadsheet }] : []),
       ]
     : [
         { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
         ...(canManageMasterData ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
         ...(canViewTeacherClasses ? [{ id: 'teacherClasses' as NavTab, label: 'Kelas Guru', icon: FolderKanban }] : []),
+        ...(canAccessReportCardModule ? [{ id: 'reportCard' as NavTab, label: 'Rapor', icon: Award }] : []),
         ...(canManageExcelFormats ? [{ id: 'excel' as NavTab, label: 'Excel', icon: FileSpreadsheet }] : []),
         { id: 'history', label: 'Riwayat', icon: History },
       ];
@@ -1676,7 +1689,7 @@ function AcademicWorkspace() {
                     />
                   )}
                   <Icon className="relative z-10 w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && <span className="relative z-10">{item.label}</span>}
+                  {!sidebarCollapsed && <span className="relative z-10 truncate">{item.label}</span>}
                 </button>
               );
             })}
@@ -2243,9 +2256,9 @@ function AcademicWorkspace() {
                           className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
                         >
                           <BookOpen className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                          <h3 className="text-base font-bold font-display">Rekap Gabungan</h3>
+                          <h3 className="text-base font-bold font-display">Evaluasi Belajar</h3>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                            Gabungkan skor kehadiran, rata-rata Bab, UTS, dan UAS dengan bobot fleksibel serta dukungan penggabungan siswa lintas kelas sesuai aturan Data Induk.
+                            Pantau ringkasan kehadiran (5 status), grafik perkembangan nilai per bab, dan kesimpulan evaluasi perkembangan belajar setiap siswa secara ringkas.
                           </p>
                         </button>
                       </>
@@ -2484,7 +2497,46 @@ function AcademicWorkspace() {
                     }
                   />
                 ) : (
-                  renderSubjectRequiredNotice('Rekap Gabungan')
+                  renderSubjectRequiredNotice('Evaluasi Belajar')
+                ))}
+
+              {activeTab === 'reportCard' &&
+                canAccessReportCardModule &&
+                (selectedClass && selectedSubject ? (
+                  <ReportCardModule
+                    isAdmin={isAdmin}
+                    schoolClass={selectedClass}
+                    subject={selectedSubject}
+                    students={combinedScope.combinedStudents}
+                    chapters={effectiveCombinedRecap.chapters}
+                    activities={effectiveCombinedRecap.activities}
+                    grades={effectiveCombinedRecap.grades}
+                    sessions={effectiveCombinedRecap.sessions}
+                    weights={weights}
+                    teacherName={selectedSubject.teacherName || staffProfile?.displayName}
+                    onSubjectNonTestSourceUpdated={(nextSrc) => {
+                      setSubjects((prev) =>
+                        prev.map((s) =>
+                          s.id === selectedSubject.id ? { ...s, nonTestSource: nextSrc } : s,
+                        ),
+                      );
+                    }}
+                  />
+                ) : isAdmin ? (
+                  <ReportCardModule
+                    isAdmin={true}
+                    schoolClass={selectedClass}
+                    subject={selectedSubject}
+                    students={combinedScope.combinedStudents}
+                    chapters={effectiveCombinedRecap.chapters}
+                    activities={effectiveCombinedRecap.activities}
+                    grades={effectiveCombinedRecap.grades}
+                    sessions={effectiveCombinedRecap.sessions}
+                    weights={weights}
+                    teacherName={staffProfile?.displayName}
+                  />
+                ) : (
+                  renderSubjectRequiredNotice('Nilai Rapor')
                 ))}
 
               {activeTab === 'excel' &&
@@ -2584,7 +2636,7 @@ function AcademicWorkspace() {
                   type="button"
                   onClick={() => navigateToTab(tab.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex-1 h-full flex flex-col items-center justify-center gap-1 cursor-pointer select-none transition-colors duration-200 active:scale-95 ${
+                  className={`relative flex-1 min-w-0 h-full px-0.5 flex flex-col items-center justify-center gap-1 cursor-pointer select-none transition-colors duration-200 active:scale-95 ${
                     active
                       ? 'text-teal-700 dark:text-teal-400'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
@@ -2595,7 +2647,7 @@ function AcademicWorkspace() {
                       layoutId="mobile-footer-active-indicator"
                       transition={INDICATOR_SPRING}
                       aria-hidden="true"
-                      className="absolute -top-px inset-x-2.5 h-[3.5px] rounded-b-full bg-teal-700 dark:bg-teal-400"
+                      className="absolute -top-px inset-x-1.5 sm:inset-x-2.5 h-[3.5px] rounded-b-full bg-teal-700 dark:bg-teal-400"
                     />
                   )}
                   <Icon
@@ -2603,7 +2655,7 @@ function AcademicWorkspace() {
                       active ? '-translate-y-0.5' : ''
                     }`}
                   />
-                  <span className="text-[10px] leading-none font-semibold tracking-tight">
+                  <span className="max-w-full truncate text-[10px] leading-none font-semibold tracking-tight">
                     {tab.label}
                   </span>
                 </button>

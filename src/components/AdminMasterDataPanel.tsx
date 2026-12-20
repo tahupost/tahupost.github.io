@@ -1006,7 +1006,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             Dasbor Data Induk Sekolah
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Kelola kelas induk, mata pelajaran, daftar siswa, kenaikan kelas, serta aturan penggabungan siswa Kelas X untuk Rekap Gabungan dan Ekspor Excel.
+            Kelola kelas induk, mata pelajaran, daftar siswa, kenaikan kelas, serta aturan penggabungan siswa Kelas X untuk Evaluasi Belajar dan Ekspor Excel.
           </p>
         </div>
       </div>
@@ -1574,7 +1574,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               <div className="p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/70 text-xs text-teal-900 dark:text-teal-200 flex items-start gap-2.5">
                 <GitMerge className="w-4 h-4 shrink-0 mt-0.5 text-teal-700 dark:text-teal-400" />
                 <span>
-                  Aturan penggabungan siswa Kelas X ini <strong>hanya berlaku pada modul Rekap Gabungan dan Ekspor Excel</strong>. Pada modul <strong>Penilaian</strong> dan <strong>Daftar Hadir</strong>, data siswa tetap terpisah per kelas jurusan masing-masing.
+                  Aturan penggabungan siswa Kelas X ini <strong>hanya berlaku pada modul Evaluasi Belajar dan Ekspor Excel</strong>. Pada modul <strong>Penilaian</strong> dan <strong>Daftar Hadir</strong>, data siswa tetap terpisah per kelas jurusan masing-masing.
                 </span>
               </div>
 
@@ -2370,7 +2370,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   className="mt-0.5 w-4 h-4 accent-teal-700"
                 />
                 <span className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Terapkan gabungan siswa ini pada Rekap Gabungan &amp; Ekspor Excel saat guru membuka salah satu kelas sumber di atas. Penilaian dan Daftar Hadir tetap terpisah per kelas.
+                  Terapkan gabungan siswa ini pada Evaluasi Belajar &amp; Ekspor Excel saat guru membuka salah satu kelas sumber di atas. Penilaian dan Daftar Hadir tetap terpisah per kelas.
                 </span>
               </label>
             </div>

@@ -1410,6 +1410,84 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SchoolReportCardFormat": {
+      "title": "SchoolReportCardFormat",
+      "description": "Format resmi tabel nilai rapor sekolah (kolom, sub-kolom, arah vertikal/horizontal, sumber data database/manual, rumus antar sel, dan baris ringkasan) yang dibuat khusus oleh Admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["horizontal", "vertical"]
+        },
+        "roundingMode": {
+          "type": "string",
+          "enum": ["integer", "1_decimal", "2_decimal"]
+        },
+        "kkmOverride": {
+          "type": ["number", "null"]
+        },
+        "primaryScoreColumnKey": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "publishedForTeachers": {
+          "type": "boolean"
+        },
+        "columns": {
+          "type": "array",
+          "description": "Definisi kolom utama, grup sub-kolom, seri ekspansi otomatis dari database, label manual, serta rumus rata-rata/bobot/ekspresi antar kolom."
+        },
+        "footerRows": {
+          "type": "array",
+          "description": "Definisi baris ringkasan bawah tabel (rata-rata kelas, tertinggi, terendah, jumlah tuntas, atau teks manual)."
+        },
+        "tableOptions": {
+          "type": "object",
+          "description": "Pengaturan fleksibel tampilan tabel (jumlah kolom sticky kiri, simbol sel kosong, kerapatan, garis tepi, skala predikat kustom, dan panel statistik)."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "schoolName",
+        "description",
+        "direction",
+        "roundingMode",
+        "kkmOverride",
+        "primaryScoreColumnKey",
+        "publishedForTeachers",
+        "columns",
+        "footerRows",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1468,6 +1546,10 @@
     "/schoolExcelFormats/{formatId}": {
       "schema": { "$ref": "#/entities/SchoolExcelFormat" },
       "description": "Format Excel patokan tingkat sekolah yang berlaku untuk semua kelas dan mapel beserta preset pemetaan pasangannya."
+    },
+    "/schoolReportCardFormats/{formatId}": {
+      "schema": { "$ref": "#/entities/SchoolReportCardFormat" },
+      "description": "Format resmi tabel nilai rapor tingkat sekolah yang dibuat dan dikelola oleh Admin; guru/non-admin hanya memilih format yang dipublikasikan."
     },
     "/masterMajors/{majorId}": {
       "schema": { "$ref": "#/entities/MasterMajor" },

@@ -16,6 +16,7 @@ export type FirestoreFeatureArea =
   | 'Penilaian'
   | 'Daftar Hadir'
   | 'Rekap Gabungan'
+  | 'Nilai Rapor'
   | 'Ekspor Excel'
   | 'Riwayat'
   | 'Berbagi Laporan'

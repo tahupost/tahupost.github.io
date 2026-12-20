@@ -91,7 +91,7 @@ export const OPERATOR_FEATURE_OPTIONS: OperatorFeatureOption[] = [
     key: 'workspace_teaching',
     label: 'Ruang Kerja Mengajar (Mode Guru)',
     shortLabel: 'Mode Mengajar',
-    description: 'Akses kelas sendiri, penilaian, daftar hadir, rekap gabungan, dan ekspor Excel.',
+    description: 'Akses kelas sendiri, penilaian, daftar hadir, evaluasi belajar, dan ekspor Excel.',
     group: 'teaching',
   },
 ];
@@ -706,6 +706,157 @@ export interface SchoolExcelFormat {
   matchByColumn: string;
   mappings: ExcelColumnMapping[];
   publishedForTeachers: boolean;
+  createdBy: string;
+}
+
+export type ReportCardDirection = 'horizontal' | 'vertical';
+
+export type ReportCardRoundingMode = 'integer' | '1_decimal' | '2_decimal';
+
+export type ReportCardHeaderColor =
+  | 'default'
+  | 'teal'
+  | 'blue'
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'slate';
+
+export type ReportCardAutoExpandKind =
+  | 'none'
+  | 'chapters'
+  | 'daily_activities'
+  | 'chapter_activities'
+  | 'mid_activities'
+  | 'sem_activities'
+  | 'manual_series';
+
+export type ReportCardDataSource =
+  | 'row_number'
+  | 'student_name'
+  | 'student_nis'
+  | 'student_gender'
+  | 'student_class'
+  | 'student_major'
+  | 'attendance_hadir'
+  | 'attendance_sakit'
+  | 'attendance_izin'
+  | 'attendance_alpa'
+  | 'attendance_bolos'
+  | 'attendance_score'
+  | 'attendance_label'
+  | 'chapter_avg'
+  | 'daily_avg'
+  | 'practice_avg'
+  | 'other_avg'
+  | 'non_test_auto'
+  | 'mid_avg'
+  | 'sem_avg'
+  | 'semester_avg'
+  | 'weighted_combined'
+  | 'completion_status'
+  | 'predicate_letter'
+  | 'predicate_desc'
+  | 'manual_text'
+  | 'formula_avg'
+  | 'formula_weighted'
+  | 'formula_sum'
+  | 'formula_min'
+  | 'formula_max'
+  | 'formula_custom';
+
+export type ReportCardSubHeaderMode =
+  | 'none'
+  | 'manual'
+  | 'chapter_title'
+  | 'chapter_objective'
+  | 'activity_title'
+  | 'activity_date'
+  | 'custom_template';
+
+export interface ReportCardColumnDef {
+  id: string;
+  label: string;
+  kind: 'leaf' | 'group';
+  autoExpand?: ReportCardAutoExpandKind;
+  sourceType: ReportCardDataSource;
+  chapterIndex?: number;
+  manualValue?: string;
+  manualPrefix?: string;
+  manualCount?: number;
+  labelTemplate?: string;
+  subHeaderMode?: ReportCardSubHeaderMode;
+  subHeaderText?: string;
+  formulaTargets?: string[];
+  formulaWeights?: Record<string, number>;
+  formulaExpression?: string;
+  align?: 'left' | 'center' | 'right';
+  widthPx?: number;
+  highlight?: 'none' | 'primary' | 'subtle';
+  headerColor?: ReportCardHeaderColor;
+  decimalPlaces?: number | null;
+  suffix?: string;
+  emptyDisplay?: string;
+  fontBold?: boolean;
+  textWrap?: boolean;
+  subColumns?: ReportCardColumnDef[];
+}
+
+export type ReportCardSubColumnDef = ReportCardColumnDef;
+
+export type ReportCardFooterAggregation =
+  | 'class_avg'
+  | 'class_max'
+  | 'class_min'
+  | 'class_sum'
+  | 'pass_count'
+  | 'pass_rate'
+  | 'manual';
+
+export interface ReportCardFooterRowDef {
+  id: string;
+  label: string;
+  aggregation: ReportCardFooterAggregation;
+  manualValue?: string;
+}
+
+export interface ReportCardPredicateRules {
+  mode: 'auto_kkm' | 'custom';
+  minA: number;
+  minB: number;
+  minC: number;
+  labelA?: string;
+  labelB?: string;
+  labelC?: string;
+  labelD?: string;
+}
+
+export interface ReportCardTableOptions {
+  stickyLeftCount?: number;
+  emptyCellText?: string;
+  density?: 'comfortable' | 'normal' | 'compact';
+  zebraStriping?: boolean;
+  showStatsPanel?: boolean;
+  showPredicateDistribution?: boolean;
+  headerUppercase?: boolean;
+  borderStyle?: 'grid' | 'horizontal';
+  predicateRules?: ReportCardPredicateRules;
+}
+
+export interface SchoolReportCardFormat {
+  id: string;
+  name: string;
+  schoolName: string;
+  description: string;
+  direction: ReportCardDirection;
+  roundingMode: ReportCardRoundingMode;
+  kkmOverride: number | null;
+  primaryScoreColumnKey: string;
+  publishedForTeachers: boolean;
+  columns: ReportCardColumnDef[];
+  footerRows: ReportCardFooterRowDef[];
+  tableOptions?: ReportCardTableOptions;
   createdBy: string;
 }
 

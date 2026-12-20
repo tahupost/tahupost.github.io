@@ -72,6 +72,7 @@ import {
   SHORT_SHARE_ID_REGEX,
   SchoolClass,
   SchoolExcelFormat,
+  SchoolReportCardFormat,
   SharedAcademicLink,
   SharedActivityDocMeta,
   SharedActivitySnapshot,
@@ -3290,6 +3291,309 @@ export async function deleteSchoolExcelFormat(formatId: string): Promise<void> {
     await deleteDoc(doc(db, 'schoolExcelFormats', formatId));
     trackFirestoreDelete('Ekspor Excel', 'deleteSchoolExcelFormat', 1, path);
     patchCachedByPrefix<SchoolExcelFormat[]>('schoolExcelFormats:', (prev) =>
+      prev.filter((item) => item.id !== formatId),
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ==================== FORMAT NILAI RAPOR RESMI SEKOLAH (ADMIN ONLY WRITE) ====================
+
+const VALID_SUB_HEADER_MODES = new Set([
+  'none',
+  'manual',
+  'chapter_title',
+  'chapter_objective',
+  'activity_title',
+  'activity_date',
+  'custom_template',
+]);
+
+function sanitizeReportCardColumnRecursive(
+  col: SchoolReportCardFormat['columns'][number],
+  depth = 0,
+): SchoolReportCardFormat['columns'][number] {
+  const cleanWeights: Record<string, number> = {};
+  if (col.formulaWeights && typeof col.formulaWeights === 'object') {
+    Object.entries(col.formulaWeights).forEach(([k, v]) => {
+      const num = Number(v);
+      if (k.trim() && Number.isFinite(num) && num >= 0 && num <= 1000) {
+        cleanWeights[k.trim().slice(0, 60)] = num;
+      }
+    });
+  }
+  const kind: 'leaf' | 'group' = col.kind === 'group' && depth < 6 ? 'group' : 'leaf';
+  const subColumns =
+    kind === 'group' && Array.isArray(col.subColumns)
+      ? col.subColumns.slice(0, 30).map((sub) => sanitizeReportCardColumnRecursive(sub, depth + 1))
+      : [];
+
+  return {
+    id: String(col.id || createClientId('col')).trim().slice(0, 60),
+    label: String(col.label || 'Kolom').trim().slice(0, 100),
+    kind,
+    sourceType: col.sourceType || 'manual_text',
+    autoExpand: col.autoExpand || 'none',
+    chapterIndex:
+      typeof col.chapterIndex === 'number' && Number.isFinite(col.chapterIndex)
+        ? Math.max(1, Math.min(30, Math.round(col.chapterIndex)))
+        : 1,
+    manualValue: String(col.manualValue ?? '').slice(0, 140),
+    manualPrefix: String(col.manualPrefix ?? 'Kolom').slice(0, 40),
+    manualCount:
+      typeof col.manualCount === 'number' && Number.isFinite(col.manualCount)
+        ? Math.max(1, Math.min(20, Math.round(col.manualCount)))
+        : 3,
+    labelTemplate: String(col.labelTemplate ?? '').slice(0, 80),
+    subHeaderMode:
+      col.subHeaderMode && VALID_SUB_HEADER_MODES.has(col.subHeaderMode)
+        ? col.subHeaderMode
+        : ('none' as const),
+    subHeaderText: String(col.subHeaderText ?? '').slice(0, 260),
+    formulaTargets: Array.isArray(col.formulaTargets)
+      ? col.formulaTargets
+          .map((t) => String(t).trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 40)
+      : [],
+    formulaWeights: cleanWeights,
+    formulaExpression: String(col.formulaExpression ?? '').slice(0, 300),
+    align:
+      col.align === 'left'
+        ? ('left' as const)
+        : col.align === 'right'
+          ? ('right' as const)
+          : ('center' as const),
+    widthPx:
+      typeof col.widthPx === 'number' && Number.isFinite(col.widthPx)
+        ? Math.max(44, Math.min(380, Math.round(col.widthPx)))
+        : 92,
+    highlight:
+      col.highlight === 'primary'
+        ? ('primary' as const)
+        : col.highlight === 'subtle'
+          ? ('subtle' as const)
+          : ('none' as const),
+    headerColor: 'default' as const,
+    decimalPlaces:
+      col.decimalPlaces === 0 || col.decimalPlaces === 1 || col.decimalPlaces === 2
+        ? col.decimalPlaces
+        : null,
+    suffix: String(col.suffix ?? '').slice(0, 16),
+    emptyDisplay: String(col.emptyDisplay ?? '').slice(0, 16),
+    fontBold: Boolean(col.fontBold),
+    textWrap: Boolean(col.textWrap),
+    subColumns,
+  };
+}
+
+function sanitizeReportCardTableOptions(
+  opts?: SchoolReportCardFormat['tableOptions'],
+): NonNullable<SchoolReportCardFormat['tableOptions']> {
+  const pred = opts?.predicateRules;
+  return {
+    stickyLeftCount:
+      typeof opts?.stickyLeftCount === 'number' && Number.isFinite(opts.stickyLeftCount)
+        ? Math.max(0, Math.min(6, Math.round(opts.stickyLeftCount)))
+        : 2,
+    emptyCellText:
+      opts?.emptyCellText !== undefined ? String(opts.emptyCellText).slice(0, 12) : '—',
+    density:
+      opts?.density === 'compact' || opts?.density === 'comfortable'
+        ? opts.density
+        : ('normal' as const),
+    zebraStriping: opts?.zebraStriping !== false,
+    showStatsPanel: opts?.showStatsPanel !== false,
+    showPredicateDistribution: opts?.showPredicateDistribution !== false,
+    headerUppercase: Boolean(opts?.headerUppercase),
+    borderStyle: opts?.borderStyle === 'horizontal' ? ('horizontal' as const) : ('grid' as const),
+    predicateRules: {
+      mode: pred?.mode === 'custom' ? ('custom' as const) : ('auto_kkm' as const),
+      minA:
+        typeof pred?.minA === 'number' && Number.isFinite(pred.minA)
+          ? Math.max(0, Math.min(100, pred.minA))
+          : 90,
+      minB:
+        typeof pred?.minB === 'number' && Number.isFinite(pred.minB)
+          ? Math.max(0, Math.min(100, pred.minB))
+          : 80,
+      minC:
+        typeof pred?.minC === 'number' && Number.isFinite(pred.minC)
+          ? Math.max(0, Math.min(100, pred.minC))
+          : 75,
+      labelA: String(pred?.labelA ?? 'A').trim().slice(0, 16) || 'A',
+      labelB: String(pred?.labelB ?? 'B').trim().slice(0, 16) || 'B',
+      labelC: String(pred?.labelC ?? 'C').trim().slice(0, 16) || 'C',
+      labelD: String(pred?.labelD ?? 'D').trim().slice(0, 16) || 'D',
+    },
+  };
+}
+
+export async function listSchoolReportCardFormats(
+  isAdminUser: boolean,
+  forceRefresh = false,
+): Promise<SchoolReportCardFormat[]> {
+  const path = 'schoolReportCardFormats';
+  const scope = isAdminUser ? 'all' : 'pub';
+  return getOrFetchCached({
+    key: `schoolReportCardFormats:${scope}`,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Nilai Rapor',
+    operation: 'listSchoolReportCardFormats',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = isAdminUser
+          ? query(collection(db, path), limit(50))
+          : query(collection(db, path), where('publishedForTeachers', '==', true), limit(50));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Nilai Rapor', 'listSchoolReportCardFormats', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolReportCardFormat, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function listPublicSchoolReportCardFormats(
+  forceRefresh = false,
+): Promise<SchoolReportCardFormat[]> {
+  const path = 'schoolReportCardFormats';
+  return getOrFetchCached({
+    key: 'publicSchoolReportCardFormats:pub',
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Berbagi Laporan',
+    operation: 'listPublicSchoolReportCardFormats',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, path),
+          where('publishedForTeachers', '==', true),
+          limit(50),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Berbagi Laporan', 'listPublicSchoolReportCardFormats', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<SchoolReportCardFormat, 'id'>) }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      } catch {
+        return [] as SchoolReportCardFormat[];
+      }
+    },
+  });
+}
+
+export async function saveSchoolReportCardFormat(input: {
+  id?: string;
+  name: string;
+  schoolName: string;
+  description: string;
+  direction: SchoolReportCardFormat['direction'];
+  roundingMode: SchoolReportCardFormat['roundingMode'];
+  kkmOverride: number | null;
+  primaryScoreColumnKey: string;
+  publishedForTeachers: boolean;
+  columns: SchoolReportCardFormat['columns'];
+  footerRows: SchoolReportCardFormat['footerRows'];
+  tableOptions?: SchoolReportCardFormat['tableOptions'];
+}): Promise<string> {
+  const uid = requireUid();
+  const id = input.id || createClientId('rcfmt');
+  const path = `schoolReportCardFormats/${id}`;
+  const ref = doc(db, 'schoolReportCardFormats', id);
+
+  const sanitizedKkm =
+    input.kkmOverride === null || input.kkmOverride === undefined
+      ? null
+      : Math.max(0, Math.min(100, Number(input.kkmOverride)));
+
+  const payload = {
+    name: input.name.trim().slice(0, 140) || 'Format Rapor Sekolah',
+    schoolName: input.schoolName.trim().slice(0, 160),
+    description: input.description.trim().slice(0, 400),
+    direction: input.direction === 'vertical' ? ('vertical' as const) : ('horizontal' as const),
+    roundingMode:
+      input.roundingMode === '1_decimal' || input.roundingMode === '2_decimal'
+        ? input.roundingMode
+        : ('integer' as const),
+    kkmOverride: Number.isFinite(sanitizedKkm) ? sanitizedKkm : null,
+    primaryScoreColumnKey: input.primaryScoreColumnKey.trim().slice(0, 80),
+    publishedForTeachers: Boolean(input.publishedForTeachers),
+    columns: (input.columns || []).slice(0, 60).map((col) => sanitizeReportCardColumnRecursive(col, 0)),
+    footerRows: (input.footerRows || []).slice(0, 15).map((f) => ({
+      id: String(f.id || createClientId('rcf')).trim().slice(0, 60),
+      label: String(f.label || 'Ringkasan').trim().slice(0, 80),
+      aggregation: f.aggregation || 'class_avg',
+      manualValue: String(f.manualValue ?? '').slice(0, 80),
+    })),
+    tableOptions: sanitizeReportCardTableOptions(input.tableOptions),
+  };
+
+  try {
+    const cachedExisting = getCachedArrayItem<SchoolReportCardFormat>(
+      'schoolReportCardFormats:',
+      id,
+    );
+    let docExists = Boolean(cachedExisting);
+    if (!cachedExisting && input.id) {
+      trackFirestoreRead('Nilai Rapor', 'checkSchoolReportCardFormatExists', 1, path);
+      docExists = (await getDoc(ref)).exists();
+    }
+
+    if (docExists) {
+      await updateDoc(ref, {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Nilai Rapor', 'updateSchoolReportCardFormat', 1, path);
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Nilai Rapor', 'createSchoolReportCardFormat', 1, path);
+    }
+
+    const savedItem: SchoolReportCardFormat = {
+      id,
+      ...payload,
+      createdBy: cachedExisting?.createdBy || uid,
+    };
+    patchCachedByPrefix<SchoolReportCardFormat[]>('schoolReportCardFormats:', (prev, key) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (key.endsWith(':pub') && !savedItem.publishedForTeachers) {
+        return filtered;
+      }
+      return [...filtered, savedItem].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    });
+    patchCachedByPrefix<SchoolReportCardFormat[]>('publicSchoolReportCardFormats:', (prev) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      if (!savedItem.publishedForTeachers) return filtered;
+      return [...filtered, savedItem].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    });
+
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSchoolReportCardFormat(formatId: string): Promise<void> {
+  const path = `schoolReportCardFormats/${formatId}`;
+  try {
+    await deleteDoc(doc(db, 'schoolReportCardFormats', formatId));
+    trackFirestoreDelete('Nilai Rapor', 'deleteSchoolReportCardFormat', 1, path);
+    patchCachedByPrefix<SchoolReportCardFormat[]>('schoolReportCardFormats:', (prev) =>
+      prev.filter((item) => item.id !== formatId),
+    );
+    patchCachedByPrefix<SchoolReportCardFormat[]>('publicSchoolReportCardFormats:', (prev) =>
       prev.filter((item) => item.id !== formatId),
     );
   } catch (err) {

@@ -26,11 +26,11 @@ import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimi
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { CombinedRecapModule } from './CombinedRecapModule';
-import { StudentReportCardPreview } from './StudentReportCardPreview';
+import { ReportCardModule } from './ReportCardModule';
 import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
   getPublicSharedAcademicLink,
-  listPublicSchoolExcelFormats,
+  listPublicSchoolReportCardFormats,
 } from '../services/academicService';
 import { fetchSharedActivityAssetBlob } from '../lib/cloudinaryClient';
 import { formatBytesId } from '../lib/fileCompression';
@@ -44,7 +44,7 @@ import {
   Chapter,
   LearningActivity,
   SchoolClass,
-  SchoolExcelFormat,
+  SchoolReportCardFormat,
   SharedAcademicLink,
   SharedActivitySnapshot,
   Student,
@@ -103,7 +103,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
   const [status, setStatus] = useState<'loading' | 'ok' | 'not_found' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState<StudentTab>('grades');
-  const [schoolFormats, setSchoolFormats] = useState<SchoolExcelFormat[]>([]);
+  const [reportCardFormats, setReportCardFormats] = useState<SchoolReportCardFormat[]>([]);
   const [loadingFormats, setLoadingFormats] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -257,9 +257,9 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
 
       const [res, formats] = await Promise.all([
         getPublicSharedAcademicLink(shortId, isManualRefresh),
-        listPublicSchoolExcelFormats(isManualRefresh),
+        listPublicSchoolReportCardFormats(isManualRefresh),
       ]);
-      setSchoolFormats(formats);
+      setReportCardFormats(formats);
       setLoadingFormats(false);
 
       if (res.status === 'ok') {
@@ -298,8 +298,8 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     if (!link) return false;
     if (link.visibility.reportCard === false) return false;
     if (link.visibility.reportCard === true) return true;
-    return loadingFormats || schoolFormats.length > 0;
-  }, [link, loadingFormats, schoolFormats.length]);
+    return loadingFormats || reportCardFormats.length > 0;
+  }, [link, loadingFormats, reportCardFormats.length]);
 
   const availableTabs = useMemo(() => {
     if (!link) return [] as { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[];
@@ -311,13 +311,27 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       tabs.push({ id: 'grades', label: 'Penilaian', icon: BookOpen });
     }
     if (link.visibility.combined) {
-      tabs.push({ id: 'combined', label: 'Rekap Gabungan', icon: Layers });
+      tabs.push({ id: 'combined', label: 'Evaluasi Belajar', icon: Layers });
     }
     if (showReportCardTab) {
       tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award });
     }
     return tabs;
   }, [link, showReportCardTab]);
+
+  // Synchronize page title with active shared view section so shared links always reflect "Evaluasi Belajar"
+  useEffect(() => {
+    if (!link) return;
+    const prevTitle = document.title;
+    const activeTabMeta = availableTabs.find((t) => t.id === activeTab);
+    const sectionTitle =
+      activeTabMeta?.label ||
+      (link.visibility.combined ? 'Evaluasi Belajar' : 'Laporan Akademik Siswa');
+    document.title = `${sectionTitle} · ${link.meta.subjectName} (${link.meta.className}) — SIAKAD Presisi`;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [link, activeTab, availableTabs]);
 
   const kkm = link?.meta?.kkm || 75;
 
@@ -435,6 +449,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       teacherName: link.meta.teacherName,
       kkm: link.meta.kkm || 75,
       majorName: link.meta.majorName,
+      nonTestSource: link.meta.nonTestSource,
       createdBy: '',
     };
     const studentsList: Student[] = combinedSource.students.map((s) => ({
@@ -485,7 +500,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       <NotFoundView
         reason="share_link"
         requestedCode={shortId}
-        customDescription="Tautan berbagi nilai, daftar hadir, dan rekap gabungan untuk kode ini tidak ditemukan, sudah kedaluwarsa, atau sedang dinonaktifkan oleh guru pengampu."
+        customDescription="Tautan berbagi nilai, daftar hadir, dan evaluasi belajar untuk kode ini tidak ditemukan, sudah kedaluwarsa, atau sedang dinonaktifkan oleh guru pengampu."
         onRetry={() => void loadData(true)}
         retrying={refreshing}
       />
@@ -1148,19 +1163,36 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         )}
 
         {/* ==================== TAB: NILAI RAPOR ==================== */}
-        {activeTab === 'reportCard' && showReportCardTab && (
+        {activeTab === 'reportCard' && showReportCardTab && sharedCombinedData && (
           <motion.div
             key="shared-tab-report-card"
             initial={SUBTAB_TRANSITION.initial}
             animate={SUBTAB_TRANSITION.animate}
             exit={SUBTAB_TRANSITION.exit}
           >
-            <StudentReportCardPreview
-              link={link}
-              source={combinedSource}
-              formats={schoolFormats}
-              loadingFormats={loadingFormats}
-              searchQuery={searchQuery}
+            <ReportCardModule
+              isAdmin={false}
+              embedded
+              externalSearchQuery={searchQuery}
+              preloadedFormats={reportCardFormats}
+              loadingPreloadedFormats={loadingFormats}
+              preferredFormatId={link.meta?.reportFormatId}
+              schoolClass={sharedCombinedData.schoolClass}
+              subject={sharedCombinedData.subject}
+              students={sharedCombinedData.students}
+              chapters={sharedCombinedData.chapters}
+              activities={sharedCombinedData.activities}
+              grades={sharedCombinedData.grades}
+              sessions={sharedCombinedData.sessions}
+              weights={
+                link.meta?.weights || {
+                  attendance: 15,
+                  daily: 35,
+                  midSemester: 25,
+                  semester: 25,
+                }
+              }
+              teacherName={link.meta.teacherName}
             />
           </motion.div>
         )}

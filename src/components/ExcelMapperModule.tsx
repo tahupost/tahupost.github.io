@@ -35,6 +35,7 @@ import {
   extractWorkbookSnapshot,
   formatWithExcelNumFmt,
 } from '../utils/excelFormulaEngine';
+import { resolveDefaultNonTestSource } from '../utils/excelPreviewEngine';
 import { patchXlsxBufferSurgically } from '../utils/xlsxSurgicalPatcher';
 import {
   AttendanceSession,
@@ -399,11 +400,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
   const [teacherNonTestSource, setTeacherNonTestSource] = useState<
     'practice_avg' | 'other_avg' | 'attendance_score'
-  >(
-    subject.nonTestSource === 'other_avg' || subject.nonTestSource === 'attendance_score'
-      ? subject.nonTestSource
-      : 'practice_avg',
-  );
+  >(() => {
+    const resolved = resolveDefaultNonTestSource(activities, subject.nonTestSource);
+    return resolved === 'both_avg' ? 'practice_avg' : resolved;
+  });
 
   useStickyTableScroll(
     gridScrollRef,
@@ -669,10 +669,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setMappings(loadedMappings);
     setPublishedForTeachers(Boolean(fmt.publishedForTeachers));
 
-    const nonTestMap = loadedMappings.find((m) => m.dataKey === 'series:non_test');
-    setTeacherNonTestSource(
-      nonTestMap?.nonTestSource === 'attendance_score' ? 'attendance_score' : 'practice_avg',
-    );
     const firstKind = loadedMappings[0]?.mappingKind;
     if (firstKind) {
       setBuilderKind(firstKind);
@@ -699,7 +695,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setWorkbookSnapshot({});
     setMappings([]);
     setPublishedForTeachers(false);
-    setTeacherNonTestSource('practice_avg');
     setSelectedCell(null);
   };
 
@@ -805,27 +800,31 @@ export const ExcelMapperModule: React.FC<Props> = ({
     };
   }, [activities]);
 
-  // Sync persisted subject non-test source when switching subjects
+  // Sync persisted subject non-test source with Nilai Rapor & fallback when activity labels are unavailable
   useEffect(() => {
-    if (
-      subject.nonTestSource === 'practice_avg' ||
-      subject.nonTestSource === 'other_avg' ||
-      subject.nonTestSource === 'attendance_score'
-    ) {
-      setTeacherNonTestSource(subject.nonTestSource);
-    } else {
-      setTeacherNonTestSource('practice_avg');
-    }
-  }, [subject.id, subject.nonTestSource]);
+    const resolved = resolveDefaultNonTestSource(activities, subject.nonTestSource);
+    const normalized: 'practice_avg' | 'other_avg' | 'attendance_score' =
+      resolved === 'both_avg'
+        ? hasPracticeActivities
+          ? 'practice_avg'
+          : hasOtherActivities
+            ? 'other_avg'
+            : 'attendance_score'
+        : resolved;
+    setTeacherNonTestSource(normalized);
+  }, [subject.id, subject.nonTestSource, activities, hasPracticeActivities, hasOtherActivities]);
 
-  // Automatically fallback non-test source when selected activity label does not exist on this subject
-  useEffect(() => {
-    if (teacherNonTestSource === 'practice_avg' && !hasPracticeActivities) {
-      setTeacherNonTestSource(hasOtherActivities ? 'other_avg' : 'attendance_score');
-    } else if (teacherNonTestSource === 'other_avg' && !hasOtherActivities) {
-      setTeacherNonTestSource(hasPracticeActivities ? 'practice_avg' : 'attendance_score');
+  const handleSelectTeacherNonTestSource = (
+    nextSrc: 'practice_avg' | 'other_avg' | 'attendance_score',
+  ) => {
+    if (nextSrc === 'practice_avg' && !hasPracticeActivities) return;
+    if (nextSrc === 'other_avg' && !hasOtherActivities) return;
+    setTeacherNonTestSource(nextSrc);
+    if (schoolClass.id && subject.id) {
+      onSubjectNonTestSourceUpdated?.(nextSrc);
+      void updateSubjectNonTestSource(schoolClass, subject, nextSrc);
     }
-  }, [teacherNonTestSource, hasPracticeActivities, hasOtherActivities]);
+  };
 
   // Compute student values including non-test practice avg, other avg, attendance score, midAvg, semAvg, and per-chapter avg
   const studentComputedMap = useMemo(() => {
@@ -1153,9 +1152,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
           const addr = `${colClean}${targetRow}`;
 
           if (m.dataKey === 'series:non_test') {
-            const src = isAdmin
-              ? m.nonTestSource || 'practice_avg'
-              : teacherNonTestSource;
+            const src = subject.id
+              ? teacherNonTestSource
+              : m.nonTestSource || teacherNonTestSource;
             const valKey =
               src === 'attendance_score'
                 ? 'att:score'
@@ -2227,8 +2226,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     )}
                   </div>
                 </>
-              ) : (
-                <div className="space-y-2">
+              ) : null}
+
+              {/* Synchronized Non-Tes Source Selector (shown for Guru and for Admin when a class/subject is selected) */}
+              {(!isAdmin || Boolean(schoolClass.id && subject.id)) && (
+                <div className={`space-y-2 ${isAdmin ? 'pt-2 border-t border-slate-100 dark:border-slate-800' : ''}`}>
                   <label className="block text-xs font-semibold">
                     Sumber Data Nilai Non Tes
                   </label>
@@ -2263,14 +2265,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                           key={opt.value}
                           type="button"
                           disabled={opt.disabled}
-                          onClick={() => {
-                            if (opt.disabled) return;
-                            setTeacherNonTestSource(opt.value);
-                            if (schoolClass.id && subject.id) {
-                              onSubjectNonTestSourceUpdated?.(opt.value);
-                              void updateSubjectNonTestSource(schoolClass, subject, opt.value);
-                            }
-                          }}
+                          onClick={() => handleSelectTeacherNonTestSource(opt.value)}
                           className={`text-left p-3 rounded-xl border transition-colors ${
                             opt.disabled
                               ? 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/40 opacity-55 cursor-not-allowed'

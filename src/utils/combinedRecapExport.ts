@@ -1,59 +1,38 @@
 import { jsPDF } from 'jspdf';
+import { AttendanceSummary } from '../types/academic';
 import {
-  AttendanceSession,
-  AttendanceStatus,
-  AttendanceSummary,
-  formatShortDateId,
-} from '../types/academic';
-
-export interface RecapActivityExportItem {
-  id: string;
-  title: string;
-  typeLabel: string;
-  dateLabel: string;
-  score: number | null;
-}
-
-export interface RecapAssessmentGroupExport {
-  id: string;
-  title: string;
-  gradedCount: number;
-  totalCount: number;
-  items: RecapActivityExportItem[];
-}
+  ATTENDANCE_STATUS_VISUALS,
+  ChapterEvaluationPoint,
+  ChapterEvaluationStats,
+  StudentEvaluationConclusion,
+  formatScoreNumber,
+} from './evaluationAnalytics';
 
 export interface CombinedRecapExportPayload {
+  studentId: string;
   studentName: string;
   studentNis: string;
   className: string;
   majorName: string;
   subjectName: string;
   teacherName: string;
+  academicYear: string;
+  semester: string;
   periodLabel: string;
-  totalMeetings: number;
-  totalAssessments: number;
-  gradedAssessments: number;
+  kkm: number;
   attendance: AttendanceSummary;
-  sessions: AttendanceSession[];
-  studentId: string;
-  groups: RecapAssessmentGroupExport[];
+  chapterPoints: ChapterEvaluationPoint[];
+  chapterStats: ChapterEvaluationStats;
+  conclusion: StudentEvaluationConclusion;
 }
-
-const ATTENDANCE_STATUS_LABEL: Record<AttendanceStatus, string> = {
-  H: 'Hadir',
-  S: 'Sakit',
-  I: 'Izin',
-  A: 'Alpa',
-  B: 'Bolos',
-};
 
 function sanitizeFilePart(raw: string): string {
   return (
-    (raw || 'rekap')
+    (raw || 'evaluasi')
       .trim()
       .replace(/[^a-zA-Z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
-      .slice(0, 40) || 'rekap'
+      .slice(0, 40) || 'evaluasi'
   );
 }
 
@@ -76,6 +55,14 @@ function formatPrintedDateId(): string {
   } catch {
     return new Date().toISOString().slice(0, 10);
   }
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) || 15;
+  const g = parseInt(clean.slice(2, 4), 16) || 23;
+  const b = parseInt(clean.slice(4, 6), 16) || 42;
+  return [r, g, b];
 }
 
 export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): void {
@@ -101,11 +88,11 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
   doc.rect(marginX, y, contentWidth, 1.4, 'F');
   y += 6.5;
 
-  // Document Header
+  // Header
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Rekap Gabungan Kehadiran & Penilaian', marginX, y);
+  doc.text('Evaluasi Belajar', marginX, y);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -114,420 +101,326 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
   y += 5;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.setTextColor(71, 85, 105);
   const subParts = [
     payload.subjectName,
-    payload.periodLabel,
-    payload.teacherName ? `Guru: ${payload.teacherName}` : '',
+    payload.className,
+    payload.periodLabel || [payload.academicYear, payload.semester ? `Semester ${payload.semester}` : ''].filter(Boolean).join(' · '),
   ].filter(Boolean);
-  const headerMetaLines = doc.splitTextToSize(subParts.join('  •  '), contentWidth - 36);
-  doc.text(headerMetaLines, marginX, y);
+  doc.text(subParts.join('  •  '), marginX, y);
 
   doc.setFontSize(8);
-  doc.setTextColor(148, 163, 184);
+  doc.setTextColor(100, 116, 139);
   doc.text(`Dicetak ${formatPrintedDateId()}`, pageWidth - marginX, y, { align: 'right' });
-  y += Math.max(4.5, headerMetaLines.length * 4) + 2;
+  y += 6.5;
 
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.35);
-  doc.line(marginX, y, pageWidth - marginX, y);
-  y += 5.5;
-
-  // Identitas Siswa + Ringkasan Aktivitas Box
-  const leftColWidth = contentWidth * 0.52 - 22;
-  const rightColWidth = contentWidth * 0.48 - 20;
-  const nameLines = doc.splitTextToSize(payload.studentName || '-', leftColWidth);
-  const classLines = doc.splitTextToSize(payload.className || '-', rightColWidth);
-  const nisLines = doc.splitTextToSize(payload.studentNis || '-', leftColWidth);
-  const majorLines = doc.splitTextToSize(payload.majorName || '-', rightColWidth);
-
-  const row1Height = Math.max(nameLines.length, classLines.length) * 4.3 + 2;
-  const row2Height = Math.max(nisLines.length, majorLines.length) * 4.3 + 2;
-  const identityBoxHeight = 8 + row1Height + row2Height + 13;
-
-  ensureSpace(identityBoxHeight + 4);
+  // 1. Identitas Siswa & Informasi Akademik
+  const identityBoxHeight = payload.teacherName ? 27 : 22;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
   doc.setLineWidth(0.3);
   doc.roundedRect(marginX, y, contentWidth, identityBoxHeight, 2.5, 2.5, 'FD');
 
-  const boxStartY = y;
-  y += 5.5;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Identitas Siswa', marginX + 4, y);
-  y += 5;
-
+  const col1X = marginX + 4;
   const col2X = marginX + contentWidth * 0.52;
-  doc.setFontSize(8.8);
+  let iy = y + 5.8;
 
-  // Row 1: Nama & Kelas
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  doc.text('Nama Siswa', marginX + 4, y);
-  doc.text('Kelas', col2X, y);
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text(nameLines, marginX + 25, y);
-  doc.text(classLines, col2X + 18, y);
-  y += row1Height;
+  doc.text(payload.studentName, col1X, iy);
 
-  // Row 2: NIS & Jurusan
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  doc.text('NIS', marginX + 4, y);
-  doc.text('Jurusan', col2X, y);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(nisLines, marginX + 25, y);
-  doc.text(majorLines, col2X + 18, y);
+  doc.setFontSize(8.4);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Mata Pelajaran: ${payload.subjectName}`, col2X, iy);
 
-  // Activity Summary Strip inside card bottom
-  const stripY = boxStartY + identityBoxHeight - 10.5;
-  doc.setDrawColor(226, 232, 240);
-  doc.line(marginX, stripY, pageWidth - marginX, stripY);
+  iy += 5.4;
+  doc.text(`NIS: ${payload.studentNis || '-'}   •   Kelas: ${payload.className}${payload.majorName && payload.majorName !== '-' ? ` (${payload.majorName})` : ''}`, col1X, iy);
+  doc.text(
+    `Tahun Ajaran: ${payload.academicYear || '-'}   •   Semester: ${payload.semester || '-'}`,
+    col2X,
+    iy,
+  );
 
-  const thirdWidth = contentWidth / 3;
-  const summaryCols = [
-    { label: 'Pertemuan', value: `${payload.totalMeetings} sesi` },
-    {
-      label: 'Penilaian',
-      value: `${payload.totalAssessments} (${payload.gradedAssessments} terisi)`,
-    },
-    { label: 'Mata Pelajaran', value: '1 mapel aktif' },
-  ];
+  if (payload.teacherName) {
+    iy += 5.2;
+    doc.text(`Guru Pengampu: ${payload.teacherName}`, col1X, iy);
+    doc.text(`KKM Evaluasi: ${payload.kkm}`, col2X, iy);
+  } else {
+    iy += 5.2;
+    doc.text(`KKM Evaluasi: ${payload.kkm}`, col2X, iy);
+  }
 
-  summaryCols.forEach((col, i) => {
-    const cx = marginX + i * thirdWidth + 4;
-    if (i > 0) {
-      doc.setDrawColor(226, 232, 240);
-      doc.line(marginX + i * thirdWidth, stripY + 1.5, marginX + i * thirdWidth, boxStartY + identityBoxHeight - 1.5);
-    }
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(col.label, cx, stripY + 4);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
-    doc.setTextColor(15, 23, 42);
-    doc.text(col.value, cx, stripY + 8.2);
-  });
+  y += identityBoxHeight + 7;
 
-  y = boxStartY + identityBoxHeight + 7;
-
-  // ==================== RINGKASAN KEHADIRAN ====================
-  ensureSpace(38);
+  // 2. Ringkasan Kehadiran (5 Status terpisah sesuai warna Daftar Hadir)
+  ensureSpace(34);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Ringkasan Kehadiran', marginX, y);
+  doc.text('1. Ringkasan Kehadiran', marginX, y);
 
   const attScore = payload.attendance.score;
-  const attPctText =
+  const attSummaryRight =
     attScore !== null
-      ? `${attScore.toFixed(1)}%  •  ${payload.attendance.label}`
-      : 'Belum Ada Data';
+      ? `${attScore.toFixed(1)}% (${payload.attendance.label})  •  ${payload.attendance.totalMeetings} Pertemuan`
+      : `${payload.attendance.totalMeetings} Pertemuan Tercatat`;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(8.5);
   doc.setTextColor(15, 118, 110);
-  doc.text(attPctText, pageWidth - marginX, y, { align: 'right' });
+  doc.text(attSummaryRight, pageWidth - marginX, y, { align: 'right' });
   y += 3.5;
 
-  // Progress Bar
+  // Progress bar
   const barPct = attScore !== null ? Math.min(100, Math.max(0, attScore)) : 0;
   doc.setFillColor(226, 232, 240);
-  doc.roundedRect(marginX, y, contentWidth, 2.4, 1.2, 1.2, 'F');
+  doc.roundedRect(marginX, y, contentWidth, 2.2, 1.1, 1.1, 'F');
   if (barPct > 0) {
     if (barPct >= 80) doc.setFillColor(15, 118, 110);
     else if (barPct >= 60) doc.setFillColor(217, 119, 6);
     else doc.setFillColor(225, 29, 72);
-    doc.roundedRect(marginX, y, Math.max(2.4, (contentWidth * barPct) / 100), 2.4, 1.2, 1.2, 'F');
+    doc.roundedRect(marginX, y, (contentWidth * barPct) / 100, 2.2, 1.1, 1.1, 'F');
   }
-  y += 5.5;
+  y += 5;
 
-  // 4 Stat Cards
-  const statGap = 3;
-  const statBoxWidth = (contentWidth - statGap * 3) / 4;
-  const totalSess = payload.sessions.length;
-  const statItems: Array<{
-    label: string;
-    value: number;
-    rgb: [number, number, number];
-    bg: [number, number, number];
-    border: [number, number, number];
-    sub: string;
-  }> = [
-    {
-      label: 'Hadir',
-      value: payload.attendance.hadir,
-      rgb: [4, 120, 87],
-      bg: [236, 253, 245],
-      border: [167, 243, 208],
-      sub: totalSess > 0 ? `${Math.round((payload.attendance.hadir / totalSess) * 100)}% pertemuan` : '0 pertemuan',
-    },
-    {
-      label: 'Sakit',
-      value: payload.attendance.sakit,
-      rgb: [3, 105, 161],
-      bg: [240, 249, 255],
-      border: [186, 230, 253],
-      sub: totalSess > 0 ? `${Math.round((payload.attendance.sakit / totalSess) * 100)}% pertemuan` : '0 pertemuan',
-    },
-    {
-      label: 'Izin',
-      value: payload.attendance.izin,
-      rgb: [180, 83, 9],
-      bg: [255, 251, 235],
-      border: [253, 230, 138],
-      sub: totalSess > 0 ? `${Math.round((payload.attendance.izin / totalSess) * 100)}% pertemuan` : '0 pertemuan',
-    },
-    {
-      label: 'Alpa',
-      value: payload.attendance.alpa,
-      rgb: [190, 18, 60],
-      bg: [255, 241, 242],
-      border: [254, 205, 211],
-      sub:
-        payload.attendance.bolos > 0
-          ? `+${payload.attendance.bolos} bolos`
-          : totalSess > 0
-            ? `${Math.round((payload.attendance.alpa / totalSess) * 100)}% pertemuan`
-            : '0 pertemuan',
-    },
-  ];
+  // 5 Attendance Cards (Hadir, Sakit, Izin, Alpa, Bolos)
+  const cardGap = 2.6;
+  const cardW = (contentWidth - cardGap * 4) / 5;
+  const cardH = 15.5;
 
-  statItems.forEach((item, index) => {
-    const bx = marginX + index * (statBoxWidth + statGap);
-    doc.setFillColor(item.bg[0], item.bg[1], item.bg[2]);
-    doc.setDrawColor(item.border[0], item.border[1], item.border[2]);
+  ATTENDANCE_STATUS_VISUALS.forEach((st, idx) => {
+    const cx = marginX + idx * (cardW + cardGap);
+    const [bgR, bgG, bgB] = hexToRgb(st.hexLightBg);
+    const [bdR, bdG, bdB] = hexToRgb(st.hexBorder);
+    const [txR, txG, txB] = hexToRgb(st.hexText);
+    const countVal = payload.attendance[st.countKey];
+
+    doc.setFillColor(bgR, bgG, bgB);
+    doc.setDrawColor(bdR, bdG, bdB);
     doc.setLineWidth(0.3);
-    doc.roundedRect(bx, y, statBoxWidth, 19, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(71, 85, 105);
-    doc.text(item.label, bx + 3.5, y + 5);
+    doc.roundedRect(cx, y, cardW, cardH, 2, 2, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13.5);
-    doc.setTextColor(item.rgb[0], item.rgb[1], item.rgb[2]);
-    doc.text(String(item.value), bx + 3.5, y + 12.2);
+    doc.setFontSize(7.6);
+    doc.setTextColor(txR, txG, txB);
+    doc.text(`${st.label} (${st.code})`, cx + 3, y + 5.3);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
-    doc.text(item.sub, bx + 3.5, y + 16.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(String(countVal), cx + 3, y + 12.2);
   });
 
-  y += 23;
-  if (payload.attendance.bolos > 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(190, 18, 60);
-    doc.text(
-      `Catatan tambahan: ${payload.attendance.bolos} pertemuan tercatat Bolos.`,
-      marginX,
-      y,
-    );
-    y += 4.5;
-  }
+  y += cardH + 8;
 
-  // ==================== RIWAYAT KEHADIRAN ====================
-  y += 2;
-  ensureSpace(22);
+  // 3. Evaluasi Perkembangan Nilai per Bab
+  ensureSpace(45);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Riwayat Kehadiran`, marginX, y);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(`${payload.sessions.length} pertemuan tercatat`, pageWidth - marginX, y, {
-    align: 'right',
-  });
-  y += 4.5;
-
-  const colMeetingW = 30;
-  const colDateW = 40;
-  const colStatusW = 24;
-  const colTopicW = contentWidth - colMeetingW - colDateW - colStatusW;
-
-  const drawAttendanceHeader = () => {
-    doc.setFillColor(241, 245, 249);
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.25);
-    doc.rect(marginX, y, contentWidth, 7, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.2);
-    doc.setTextColor(51, 65, 85);
-    doc.text('Pertemuan', marginX + 2.5, y + 4.7);
-    doc.text('Hari & Tanggal', marginX + colMeetingW + 2, y + 4.7);
-    doc.text('Topik / Materi', marginX + colMeetingW + colDateW + 2, y + 4.7);
-    doc.text('Status', pageWidth - marginX - 2.5, y + 4.7, { align: 'right' });
-    y += 7;
-  };
-
-  if (payload.sessions.length === 0) {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(8.8);
-    doc.setTextColor(148, 163, 184);
-    doc.text('Belum ada sesi absensi yang tercatat.', marginX, y + 3);
-    y += 8;
-  } else {
-    drawAttendanceHeader();
-
-    payload.sessions.forEach((session, idx) => {
-      const status = session.records?.[payload.studentId];
-      const statusText = status ? ATTENDANCE_STATUS_LABEL[status] : 'Belum Diisi';
-      const meetingLabel = `Pertemuan ke-${session.meetingNumber}`;
-      const dateStr = `${session.dayName ? `${session.dayName}, ` : ''}${formatShortDateId(session.date)}`;
-      const topicText = session.topic?.trim() || 'Pertemuan pembelajaran';
-      const topicLines = doc.splitTextToSize(topicText, colTopicW - 4);
-      const rowHeight = Math.max(6.8, topicLines.length * 3.9 + 3);
-
-      if (ensureSpace(rowHeight + 2)) {
-        drawAttendanceHeader();
-      }
-
-      if (idx % 2 === 1) {
-        doc.setFillColor(250, 251, 253);
-        doc.rect(marginX, y, contentWidth, rowHeight, 'F');
-      }
-
-      doc.setDrawColor(241, 245, 249);
-      doc.setLineWidth(0.2);
-      doc.line(marginX, y + rowHeight, pageWidth - marginX, y + rowHeight);
-
-      const textY = y + 4.4;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.setTextColor(30, 41, 59);
-      doc.text(meetingLabel, marginX + 2.5, textY);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.1);
-      doc.setTextColor(71, 85, 105);
-      doc.text(dateStr, marginX + colMeetingW + 2, textY);
-
-      doc.setTextColor(30, 41, 59);
-      doc.text(topicLines, marginX + colMeetingW + colDateW + 2, textY);
-
-      doc.setFont('helvetica', status ? 'bold' : 'italic');
-      doc.setFontSize(8.2);
-      if (status === 'H') doc.setTextColor(4, 120, 87);
-      else if (status === 'S') doc.setTextColor(3, 105, 161);
-      else if (status === 'I') doc.setTextColor(180, 83, 9);
-      else if (status === 'A' || status === 'B') doc.setTextColor(190, 18, 60);
-      else doc.setTextColor(148, 163, 184);
-      doc.text(statusText, pageWidth - marginX - 2.5, textY, { align: 'right' });
-
-      y += rowHeight;
-    });
-  }
-
-  // ==================== HASIL PENILAIAN ====================
-  y += 7;
-  ensureSpace(22);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`Hasil Penilaian — ${payload.subjectName}`, marginX, y);
+  doc.text('2. Evaluasi Perkembangan Nilai per Bab', marginX, y);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    `${payload.gradedAssessments}/${payload.totalAssessments} penilaian terisi`,
+    'Statistik evaluasi pembelajaran (bukan nilai akhir rapor)',
     pageWidth - marginX,
     y,
     { align: 'right' },
   );
-  y += 5;
+  y += 4.5;
 
-  if (payload.groups.length === 0) {
-    doc.setFont('helvetica', 'italic');
+  // Descriptive stats strip
+  const { chapterStats } = payload;
+  const statItems = [
+    {
+      label: 'Rata-rata Bab Dinilai',
+      value: chapterStats.averageScore !== null ? formatScoreNumber(chapterStats.averageScore) : 'Belum dinilai',
+    },
+    {
+      label: 'Tertinggi',
+      value: chapterStats.highest
+        ? `${formatScoreNumber(chapterStats.highest.score)} (${chapterStats.highest.shortLabel})`
+        : '-',
+    },
+    {
+      label: 'Terendah',
+      value: chapterStats.lowest
+        ? `${formatScoreNumber(chapterStats.lowest.score)} (${chapterStats.lowest.shortLabel})`
+        : '-',
+    },
+    {
+      label: 'Bab Dinilai',
+      value: `${chapterStats.gradedCount} / ${chapterStats.totalChapters}`,
+    },
+    {
+      label: 'Belum Dinilai',
+      value: `${chapterStats.ungradedCount} bab`,
+    },
+  ];
+
+  const statW = (contentWidth - cardGap * 4) / 5;
+  const statH = 13.5;
+  statItems.forEach((item, idx) => {
+    const sx = marginX + idx * (statW + cardGap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(sx, y, statW, statH, 1.8, 1.8, 'FD');
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.9);
+    doc.setTextColor(100, 116, 139);
+    doc.text(item.label, sx + 2.5, y + 4.8);
+
+    doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.8);
-    doc.setTextColor(148, 163, 184);
-    doc.text('Belum ada bab atau aktivitas penilaian yang tercatat.', marginX, y + 2);
-    y += 7;
+    doc.setTextColor(15, 23, 42);
+    doc.text(item.value, sx + 2.5, y + 10.6);
+  });
+
+  y += statH + 5;
+
+  // Chapter bar rows
+  if (payload.chapterPoints.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Belum ada bab yang tercatat pada mata pelajaran ini.', marginX, y + 3);
+    y += 9;
   } else {
-    for (const group of payload.groups) {
-      ensureSpace(15);
-      doc.setFillColor(241, 245, 249);
-      doc.setDrawColor(226, 232, 240);
-      doc.setLineWidth(0.25);
-      doc.roundedRect(marginX, y, contentWidth, 7.2, 1.2, 1.2, 'FD');
+    const labelColW = 66;
+    const scoreColW = 24;
+    const barColW = contentWidth - labelColW - scoreColW - 6;
+
+    for (const pt of payload.chapterPoints) {
+      ensureSpace(9.5);
+      const rowH = 8.2;
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.8);
-      doc.setTextColor(30, 41, 59);
-      const groupTitleLines = doc.splitTextToSize(group.title, contentWidth - 32);
-      doc.text(groupTitleLines[0] || group.title, marginX + 3, y + 4.9);
+      doc.setFontSize(8.3);
+      doc.setTextColor(15, 23, 42);
+      const trimmedTitle =
+        pt.fullLabel.length > 36 ? `${pt.fullLabel.slice(0, 35)}…` : pt.fullLabel;
+      doc.text(trimmedTitle, marginX, y + 4.5);
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(100, 116, 139);
-      doc.text(
-        `${group.gradedCount}/${group.totalCount} dinilai`,
-        pageWidth - marginX - 3,
-        y + 4.9,
-        { align: 'right' },
-      );
-      y += 8.2;
+      const barX = marginX + labelColW + 2;
+      const barY = y + 2.2;
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(barX, barY, barColW, 3.6, 1.2, 1.2, 'F');
 
-      if (group.items.length === 0) {
-        ensureSpace(7);
-        doc.setFont('helvetica', 'italic');
-        doc.setFontSize(8.2);
-        doc.setTextColor(148, 163, 184);
-        doc.text('Belum ada aktivitas penilaian pada bagian ini.', marginX + 3, y + 3);
-        y += 7;
-        continue;
-      }
-
-      for (const item of group.items) {
-        const titleLines = doc.splitTextToSize(item.title, contentWidth - 38);
-        const rowHeight = Math.max(9.5, titleLines.length * 4 + 5.2);
-        ensureSpace(rowHeight + 1.5);
+      if (pt.score !== null) {
+        const w = (barColW * Math.min(100, Math.max(0, pt.score))) / 100;
+        if (pt.belowKkm) doc.setFillColor(225, 29, 72);
+        else if (pt.isHighest) doc.setFillColor(5, 150, 105);
+        else doc.setFillColor(15, 118, 110);
+        doc.roundedRect(barX, barY, Math.max(1.5, w), 3.6, 1.2, 1.2, 'F');
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.8);
-        doc.setTextColor(15, 23, 42);
-        doc.text(titleLines, marginX + 3, y + 3.8);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.6);
-        doc.setTextColor(100, 116, 139);
-        const metaLine = [item.typeLabel, item.dateLabel].filter(Boolean).join('  •  ');
-        doc.text(metaLine, marginX + 3, y + 3.8 + titleLines.length * 4);
-
-        if (item.score !== null) {
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(10.5);
-          doc.setTextColor(15, 23, 42);
-          doc.text(String(item.score), pageWidth - marginX - 3, y + 5, { align: 'right' });
-        } else {
-          doc.setFont('helvetica', 'italic');
-          doc.setFontSize(8);
-          doc.setTextColor(148, 163, 184);
-          doc.text('Belum dinilai', pageWidth - marginX - 3, y + 5, { align: 'right' });
-        }
-
-        y += rowHeight;
-        doc.setDrawColor(241, 245, 249);
-        doc.setLineWidth(0.25);
-        doc.line(marginX, y, pageWidth - marginX, y);
-        y += 1.2;
+        doc.setFontSize(8.6);
+        doc.setTextColor(pt.belowKkm ? 190 : 15, pt.belowKkm ? 18 : 23, pt.belowKkm ? 60 : 42);
+        doc.text(formatScoreNumber(pt.score), pageWidth - marginX, y + 4.8, { align: 'right' });
+      } else {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(8);
+        doc.setTextColor(148, 163, 184);
+        doc.text('Belum dinilai', pageWidth - marginX, y + 4.8, { align: 'right' });
       }
 
-      y += 2.5;
+      doc.setDrawColor(241, 245, 249);
+      doc.setLineWidth(0.2);
+      doc.line(marginX, y + rowH - 0.6, pageWidth - marginX, y + rowH - 0.6);
+      y += rowH;
     }
+    y += 4;
   }
 
-  // Page Footers on all pages
+  // 4. Kesimpulan Evaluasi Perkembangan Belajar
+  ensureSpace(44);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('3. Kesimpulan Evaluasi Perkembangan Belajar', marginX, y);
+  y += 5;
+
+  const drawNarrativeSection = (title: string, headline: string, summary: string, bullets: string[]) => {
+    const summaryLines = doc.splitTextToSize(summary, contentWidth - 8);
+    const bulletLinesAll = bullets.map((b) => doc.splitTextToSize(`• ${b}`, contentWidth - 10));
+    const totalBulletHeight = bulletLinesAll.reduce((acc, lines) => acc + lines.length * 4 + 1, 0);
+    const boxH = 12 + summaryLines.length * 4.1 + totalBulletHeight + 3;
+
+    ensureSpace(boxH + 4);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX, y, contentWidth, boxH, 2.2, 2.2, 'FD');
+
+    let ny = y + 5.2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(15, 118, 110);
+    doc.text(title, marginX + 4, ny);
+
+    ny += 4.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(headline, marginX + 4, ny);
+
+    ny += 4.6;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.3);
+    doc.setTextColor(51, 65, 85);
+    doc.text(summaryLines, marginX + 4, ny);
+    ny += summaryLines.length * 4.1 + 1.5;
+
+    for (const lines of bulletLinesAll) {
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(lines, marginX + 5.5, ny);
+      ny += lines.length * 4 + 1;
+    }
+
+    y += boxH + 3.5;
+  };
+
+  drawNarrativeSection(
+    'A. Aspek Kehadiran',
+    payload.conclusion.attendanceHeadline,
+    payload.conclusion.attendanceSummary,
+    payload.conclusion.attendanceDetailPoints,
+  );
+
+  drawNarrativeSection(
+    'B. Aspek Perkembangan Hasil Belajar',
+    payload.conclusion.learningHeadline,
+    payload.conclusion.learningSummary,
+    payload.conclusion.learningDetailPoints,
+  );
+
+  // Kesimpulan Terpadu
+  const overallLines = doc.splitTextToSize(payload.conclusion.overallSummary, contentWidth - 8);
+  const overallH = 12 + overallLines.length * 4.3 + 2;
+  ensureSpace(overallH + 4);
+  doc.setFillColor(240, 253, 250);
+  doc.setDrawColor(153, 246, 228);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(marginX, y, contentWidth, overallH, 2.2, 2.2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.4);
+  doc.setTextColor(15, 118, 110);
+  doc.text(`Kesimpulan Terpadu — ${payload.conclusion.overallHeadline}`, marginX + 4, y + 5.8);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(15, 23, 42);
+  doc.text(overallLines, marginX + 4, y + 10.6);
+
+  // Footers
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p += 1) {
     doc.setPage(p);
@@ -539,7 +432,7 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     doc.setFontSize(7.6);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      `SIAKAD Presisi  •  Rekap Gabungan  •  ${payload.studentName}`,
+      `SIAKAD Presisi  •  Evaluasi Belajar  •  ${payload.studentName}`,
       marginX,
       pageHeight - 8.2,
     );
@@ -548,7 +441,7 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     });
   }
 
-  const fileName = `Rekap_Gabungan_${sanitizeFilePart(payload.studentName)}_${sanitizeFilePart(payload.subjectName)}.pdf`;
+  const fileName = `Evaluasi_Belajar_${sanitizeFilePart(payload.studentName)}_${sanitizeFilePart(payload.subjectName)}.pdf`;
   doc.save(fileName);
 }
 
@@ -559,263 +452,259 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
       ? `${attScore.toFixed(1)}% · ${payload.attendance.label}`
       : 'Belum Ada Data';
   const barPct = attScore !== null ? Math.min(100, Math.max(0, attScore)) : 0;
-  const barColor =
-    barPct >= 80 ? '#0f766e' : barPct >= 60 ? '#d97706' : '#e11d48';
+  const barColor = barPct >= 80 ? '#0f766e' : barPct >= 60 ? '#d97706' : '#e11d48';
 
-  const groupsHtml =
-    payload.groups.length === 0
-      ? '<p class="rcp-muted">Belum ada aktivitas penilaian yang tercatat.</p>'
-      : payload.groups
-          .map((group) => {
-            const rowsHtml =
-              group.items.length === 0
-                ? '<div class="rcp-empty-row">Belum ada aktivitas penilaian pada bagian ini.</div>'
-                : group.items
-                    .map(
-                      (item) => `
-                <div class="rcp-activity-row">
-                  <div>
-                    <div class="rcp-activity-title">${escapeHtml(item.title)}</div>
-                    <div class="rcp-activity-meta">${escapeHtml([item.typeLabel, item.dateLabel].filter(Boolean).join(' · '))}</div>
-                  </div>
-                  <div class="rcp-activity-score ${item.score === null ? 'empty' : ''}">
-                    ${item.score !== null ? escapeHtml(String(item.score)) : 'Belum dinilai'}
-                  </div>
-                </div>
-              `,
-                    )
-                    .join('');
+  const attCardsHtml = ATTENDANCE_STATUS_VISUALS.map((st) => {
+    const val = payload.attendance[st.countKey];
+    return `
+      <div class="ev-att-card" style="background:${st.hexLightBg};border-color:${st.hexBorder};">
+        <div class="ev-att-label" style="color:${st.hexText};">${escapeHtml(st.label)} (${st.code})</div>
+        <div class="ev-att-num">${val}</div>
+      </div>
+    `;
+  }).join('');
 
+  const { chapterStats } = payload;
+  const statsHtml = `
+    <div class="ev-stats-grid">
+      <div class="ev-stat-box">
+        <div class="ev-stat-label">Rata-rata Bab Dinilai</div>
+        <div class="ev-stat-val">${chapterStats.averageScore !== null ? escapeHtml(formatScoreNumber(chapterStats.averageScore)) : 'Belum dinilai'}</div>
+      </div>
+      <div class="ev-stat-box">
+        <div class="ev-stat-label">Nilai Tertinggi</div>
+        <div class="ev-stat-val">${chapterStats.highest ? `${escapeHtml(formatScoreNumber(chapterStats.highest.score))} <span class="ev-sub">(${escapeHtml(chapterStats.highest.shortLabel)})</span>` : '-'}</div>
+      </div>
+      <div class="ev-stat-box">
+        <div class="ev-stat-label">Nilai Terendah</div>
+        <div class="ev-stat-val">${chapterStats.lowest ? `${escapeHtml(formatScoreNumber(chapterStats.lowest.score))} <span class="ev-sub">(${escapeHtml(chapterStats.lowest.shortLabel)})</span>` : '-'}</div>
+      </div>
+      <div class="ev-stat-box">
+        <div class="ev-stat-label">Bab Sudah Dinilai</div>
+        <div class="ev-stat-val">${chapterStats.gradedCount} / ${chapterStats.totalChapters}</div>
+      </div>
+      <div class="ev-stat-box">
+        <div class="ev-stat-label">Bab Belum Dinilai</div>
+        <div class="ev-stat-val">${chapterStats.ungradedCount} bab</div>
+      </div>
+    </div>
+  `;
+
+  const chapterRowsHtml =
+    payload.chapterPoints.length === 0
+      ? '<p class="ev-muted">Belum ada bab yang tercatat pada mata pelajaran ini.</p>'
+      : payload.chapterPoints
+          .map((pt) => {
+            const pct = pt.score !== null ? Math.min(100, Math.max(0, pt.score)) : 0;
+            const fillColor = pt.belowKkm ? '#e11d48' : pt.isHighest ? '#059669' : '#0f766e';
             return `
-              <div class="rcp-group-block">
-                <div class="rcp-group-header">
-                  <span>${escapeHtml(group.title)}</span>
-                  <span class="rcp-mono rcp-muted">${group.gradedCount}/${group.totalCount} dinilai</span>
+              <div class="ev-ch-row">
+                <div class="ev-ch-name">${escapeHtml(pt.fullLabel)}</div>
+                <div class="ev-ch-bar-track">
+                  ${pt.score !== null ? `<div class="ev-ch-bar-fill" style="width:${pct}%;background:${fillColor};"></div>` : ''}
                 </div>
-                ${rowsHtml}
+                <div class="ev-ch-score ${pt.score === null ? 'empty' : pt.belowKkm ? 'low' : ''}">
+                  ${escapeHtml(formatScoreNumber(pt.score))}
+                </div>
               </div>
             `;
           })
           .join('');
 
-  const sessionsHtml =
-    payload.sessions.length === 0
-      ? '<p class="rcp-muted">Belum ada riwayat pertemuan.</p>'
-      : `
-        <table class="rcp-table">
-          <thead>
-            <tr>
-              <th style="width:118px">Pertemuan</th>
-              <th style="width:155px">Hari &amp; Tanggal</th>
-              <th>Topik / Materi</th>
-              <th style="width:96px;text-align:right">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${payload.sessions
-              .map((session) => {
-                const status = session.records?.[payload.studentId];
-                const statusText = status ? ATTENDANCE_STATUS_LABEL[status] : 'Belum Diisi';
-                const statusClass =
-                  status === 'H'
-                    ? 'st-h'
-                    : status === 'S'
-                      ? 'st-s'
-                      : status === 'I'
-                        ? 'st-i'
-                        : status === 'A' || status === 'B'
-                          ? 'st-a'
-                          : 'rcp-muted';
-                const dateStr = `${session.dayName ? `${session.dayName}, ` : ''}${formatShortDateId(session.date)}`;
-                return `
-                  <tr>
-                    <td class="rcp-mono" style="font-weight:600">Pertemuan ke-${session.meetingNumber}</td>
-                    <td>${escapeHtml(dateStr)}</td>
-                    <td>${escapeHtml(session.topic?.trim() || 'Pertemuan pembelajaran')}</td>
-                    <td style="text-align:right" class="rcp-status ${statusClass}">${escapeHtml(statusText)}</td>
-                  </tr>
-                `;
-              })
-              .join('')}
-          </tbody>
-        </table>
-      `;
+  const renderBullets = (items: string[]) =>
+    items.length === 0
+      ? ''
+      : `<ul class="ev-bullets">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
 
   return `
-    <div class="rcp-sheet">
-      <div class="rcp-accent"></div>
-      <div class="rcp-header">
+    <div class="ev-sheet">
+      <div class="ev-top-accent"></div>
+      <div class="ev-header">
         <div>
-          <h1 class="rcp-title">Rekap Gabungan Kehadiran &amp; Penilaian</h1>
-          <div class="rcp-subtitle">
-            ${escapeHtml([payload.subjectName, payload.periodLabel, payload.teacherName ? `Guru: ${payload.teacherName}` : ''].filter(Boolean).join(' · '))}
+          <h1 class="ev-title">Evaluasi Belajar</h1>
+          <div class="ev-subtitle">
+            ${escapeHtml(
+              [
+                payload.subjectName,
+                payload.className,
+                payload.periodLabel || [payload.academicYear, payload.semester ? `Semester ${payload.semester}` : ''].filter(Boolean).join(' · '),
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            )}
           </div>
         </div>
-        <div class="rcp-brand-right">
-          <div class="rcp-brand-name">SIAKAD Presisi</div>
-          <div class="rcp-print-date">Dicetak ${escapeHtml(formatPrintedDateId())}</div>
+        <div class="ev-brand">
+          <div class="ev-brand-name">SIAKAD Presisi</div>
+          <div class="ev-printed">Dicetak ${escapeHtml(formatPrintedDateId())}</div>
         </div>
       </div>
 
-      <div class="rcp-card">
-        <div class="rcp-identity-grid">
-          <div><span class="rcp-kv-label">Nama Siswa</span><div class="rcp-kv-value">${escapeHtml(payload.studentName || '-')}</div></div>
-          <div><span class="rcp-kv-label">Kelas</span><div class="rcp-kv-value">${escapeHtml(payload.className || '-')}</div></div>
-          <div><span class="rcp-kv-label">NIS</span><div class="rcp-kv-value rcp-mono">${escapeHtml(payload.studentNis || '-')}</div></div>
-          <div><span class="rcp-kv-label">Jurusan</span><div class="rcp-kv-value">${escapeHtml(payload.majorName || '-')}</div></div>
+      <div class="ev-id-card">
+        <div>
+          <div class="ev-student-name">${escapeHtml(payload.studentName)}</div>
+          <div class="ev-meta">
+            NIS ${escapeHtml(payload.studentNis || '-')} · Kelas ${escapeHtml(payload.className)}${
+              payload.majorName && payload.majorName !== '-' ? ` · ${escapeHtml(payload.majorName)}` : ''
+            }
+          </div>
         </div>
-        <div class="rcp-summary-strip">
-          <div><span class="rcp-kv-label">Jumlah Pertemuan</span><div class="rcp-kv-value rcp-mono">${payload.totalMeetings} sesi</div></div>
-          <div><span class="rcp-kv-label">Jumlah Penilaian</span><div class="rcp-kv-value rcp-mono">${payload.totalAssessments} (${payload.gradedAssessments} terisi)</div></div>
-          <div><span class="rcp-kv-label">Mata Pelajaran</span><div class="rcp-kv-value">${escapeHtml(payload.subjectName)}</div></div>
+        <div class="ev-id-right">
+          <div>Mapel: <strong>${escapeHtml(payload.subjectName)}</strong></div>
+          ${payload.teacherName ? `<div>Guru Pengampu: <strong>${escapeHtml(payload.teacherName)}</strong></div>` : ''}
+          <div>${escapeHtml([payload.academicYear ? `TA ${payload.academicYear}` : '', payload.semester ? `Semester ${payload.semester}` : ''].filter(Boolean).join(' · '))}</div>
         </div>
       </div>
 
-      <div class="rcp-card">
-        <div class="rcp-section-head">
-          <h2 class="rcp-section-title">Ringkasan Kehadiran</h2>
-          <span class="rcp-mono" style="font-weight:700;color:#0f766e">${escapeHtml(attPctText)}</span>
+      <section class="ev-section">
+        <div class="ev-sec-head">
+          <h2>1. Ringkasan Kehadiran</h2>
+          <div class="ev-mono ev-teal">${escapeHtml(attPctText)} · ${payload.attendance.totalMeetings} Pertemuan</div>
         </div>
-        <div class="rcp-bar-track"><div class="rcp-bar-fill" style="width:${barPct}%;background:${barColor}"></div></div>
-        <div class="rcp-att-grid">
-          <div class="rcp-att-box"><div class="rcp-kv-label">Hadir</div><div class="rcp-att-num st-h">${payload.attendance.hadir}</div></div>
-          <div class="rcp-att-box"><div class="rcp-kv-label">Sakit</div><div class="rcp-att-num st-s">${payload.attendance.sakit}</div></div>
-          <div class="rcp-att-box"><div class="rcp-kv-label">Izin</div><div class="rcp-att-num st-i">${payload.attendance.izin}</div></div>
-          <div class="rcp-att-box"><div class="rcp-kv-label">Alpa</div><div class="rcp-att-num st-a">${payload.attendance.alpa}</div></div>
+        <div class="ev-progress-track">
+          <div class="ev-progress-fill" style="width:${barPct}%;background:${barColor};"></div>
         </div>
-        ${payload.attendance.bolos > 0 ? `<div style="color:#be123c;font-size:11px;margin-bottom:8px">Catatan tambahan: ${payload.attendance.bolos} pertemuan tercatat Bolos.</div>` : ''}
-        ${sessionsHtml}
-      </div>
+        <div class="ev-att-grid">${attCardsHtml}</div>
+      </section>
 
-      <div class="rcp-card">
-        <div class="rcp-section-head">
-          <h2 class="rcp-section-title">Hasil Penilaian · ${escapeHtml(payload.subjectName)}</h2>
-          <span class="rcp-mono rcp-muted">${payload.gradedAssessments}/${payload.totalAssessments} terisi</span>
+      <section class="ev-section">
+        <div class="ev-sec-head">
+          <h2>2. Evaluasi Perkembangan Nilai per Bab</h2>
+          <div class="ev-muted-sm">Statistik evaluasi pembelajaran · KKM ${payload.kkm} (bukan nilai akhir rapor)</div>
         </div>
-        ${groupsHtml}
-      </div>
+        ${statsHtml}
+        <div class="ev-ch-list">${chapterRowsHtml}</div>
+      </section>
+
+      <section class="ev-section">
+        <div class="ev-sec-head">
+          <h2>3. Kesimpulan Evaluasi Perkembangan Belajar</h2>
+        </div>
+        <div class="ev-concl-grid">
+          <div class="ev-concl-box">
+            <div class="ev-concl-kicker">A. Aspek Kehadiran</div>
+            <div class="ev-concl-head">${escapeHtml(payload.conclusion.attendanceHeadline)}</div>
+            <p class="ev-concl-text">${escapeHtml(payload.conclusion.attendanceSummary)}</p>
+            ${renderBullets(payload.conclusion.attendanceDetailPoints)}
+          </div>
+          <div class="ev-concl-box">
+            <div class="ev-concl-kicker">B. Aspek Perkembangan Hasil Belajar</div>
+            <div class="ev-concl-head">${escapeHtml(payload.conclusion.learningHeadline)}</div>
+            <p class="ev-concl-text">${escapeHtml(payload.conclusion.learningSummary)}</p>
+            ${renderBullets(payload.conclusion.learningDetailPoints)}
+          </div>
+        </div>
+        <div class="ev-overall-box">
+          <div class="ev-concl-kicker">Kesimpulan Terpadu — ${escapeHtml(payload.conclusion.overallHeadline)}</div>
+          <p class="ev-concl-text">${escapeHtml(payload.conclusion.overallSummary)}</p>
+        </div>
+      </section>
     </div>
   `;
 }
 
-const PRINT_SCOPED_CSS = `
-  #siakad-recap-print-root { display: none; }
-  @media print {
-    @page { size: A4 portrait; margin: 12mm; }
-    body > *:not(#siakad-recap-print-root) { display: none !important; }
-    #siakad-recap-print-root {
-      display: block !important;
-      background: #ffffff !important;
-      color: #0f172a !important;
-      font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
-      font-size: 12px;
-      line-height: 1.5;
+const PRINT_STYLE_ID = 'siakad-evaluation-print-styles';
+const PRINT_ROOT_ID = 'siakad-evaluation-print-root';
+
+function ensurePrintStylesInjected(): void {
+  if (document.getElementById(PRINT_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = PRINT_STYLE_ID;
+  style.textContent = `
+    #${PRINT_ROOT_ID} { display: none; }
+    @media print {
+      @page { size: A4 portrait; margin: 12mm 14mm; }
+      body > *:not(#${PRINT_ROOT_ID}) { display: none !important; }
+      #${PRINT_ROOT_ID} {
+        display: block !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        font-family: 'DM Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      #${PRINT_ROOT_ID} .ev-top-accent { height: 4px; background: #0f766e; border-radius: 99px; margin-bottom: 14px; }
+      #${PRINT_ROOT_ID} .ev-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+      #${PRINT_ROOT_ID} .ev-title { font-size: 18px; font-weight: 800; margin: 0; color: #0f172a; }
+      #${PRINT_ROOT_ID} .ev-subtitle { font-size: 11px; color: #475569; margin-top: 3px; }
+      #${PRINT_ROOT_ID} .ev-brand { text-align: right; }
+      #${PRINT_ROOT_ID} .ev-brand-name { font-size: 11px; font-weight: 700; color: #0f766e; }
+      #${PRINT_ROOT_ID} .ev-printed { font-size: 10px; color: #64748b; margin-top: 2px; }
+      #${PRINT_ROOT_ID} .ev-id-card { display: flex; justify-content: space-between; align-items: center; gap: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 11px 14px; margin-bottom: 16px; }
+      #${PRINT_ROOT_ID} .ev-student-name { font-size: 14px; font-weight: 700; color: #0f172a; }
+      #${PRINT_ROOT_ID} .ev-meta { font-size: 11px; color: #475569; margin-top: 2px; }
+      #${PRINT_ROOT_ID} .ev-id-right { font-size: 10.5px; color: #475569; text-align: right; line-height: 1.5; }
+      #${PRINT_ROOT_ID} .ev-section { margin-bottom: 16px; break-inside: avoid; }
+      #${PRINT_ROOT_ID} .ev-sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+      #${PRINT_ROOT_ID} .ev-sec-head h2 { font-size: 12.5px; font-weight: 700; margin: 0; color: #0f172a; }
+      #${PRINT_ROOT_ID} .ev-mono { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; }
+      #${PRINT_ROOT_ID} .ev-teal { color: #0f766e; }
+      #${PRINT_ROOT_ID} .ev-muted, #${PRINT_ROOT_ID} .ev-muted-sm { font-size: 10px; color: #64748b; }
+      #${PRINT_ROOT_ID} .ev-progress-track { height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin-bottom: 10px; }
+      #${PRINT_ROOT_ID} .ev-progress-fill { height: 100%; border-radius: 99px; }
+      #${PRINT_ROOT_ID} .ev-att-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+      #${PRINT_ROOT_ID} .ev-att-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; }
+      #${PRINT_ROOT_ID} .ev-att-label { font-size: 10px; font-weight: 700; }
+      #${PRINT_ROOT_ID} .ev-att-num { font-size: 16px; font-weight: 800; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+      #${PRINT_ROOT_ID} .ev-stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }
+      #${PRINT_ROOT_ID} .ev-stat-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; }
+      #${PRINT_ROOT_ID} .ev-stat-label { font-size: 9.5px; color: #64748b; }
+      #${PRINT_ROOT_ID} .ev-stat-val { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+      #${PRINT_ROOT_ID} .ev-sub { font-weight: 500; color: #64748b; font-size: 9.5px; }
+      #${PRINT_ROOT_ID} .ev-ch-list { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+      #${PRINT_ROOT_ID} .ev-ch-row { display: grid; grid-template-columns: 180px 1fr 78px; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid #f1f5f9; }
+      #${PRINT_ROOT_ID} .ev-ch-row:last-child { border-bottom: none; }
+      #${PRINT_ROOT_ID} .ev-ch-name { font-size: 10.5px; font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #${PRINT_ROOT_ID} .ev-ch-bar-track { height: 7px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
+      #${PRINT_ROOT_ID} .ev-ch-bar-fill { height: 100%; border-radius: 99px; }
+      #${PRINT_ROOT_ID} .ev-ch-score { font-size: 11px; font-weight: 700; text-align: right; color: #0f172a; font-variant-numeric: tabular-nums; }
+      #${PRINT_ROOT_ID} .ev-ch-score.low { color: #be123c; }
+      #${PRINT_ROOT_ID} .ev-ch-score.empty { font-weight: 500; font-style: italic; color: #94a3b8; font-size: 10px; }
+      #${PRINT_ROOT_ID} .ev-concl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+      #${PRINT_ROOT_ID} .ev-concl-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+      #${PRINT_ROOT_ID} .ev-overall-box { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 8px; padding: 10px 12px; }
+      #${PRINT_ROOT_ID} .ev-concl-kicker { font-size: 10px; font-weight: 700; color: #0f766e; margin-bottom: 3px; }
+      #${PRINT_ROOT_ID} .ev-concl-head { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+      #${PRINT_ROOT_ID} .ev-concl-text { font-size: 10.5px; color: #334155; line-height: 1.5; margin: 0; }
+      #${PRINT_ROOT_ID} .ev-bullets { margin: 6px 0 0 14px; padding: 0; font-size: 10px; color: #475569; line-height: 1.45; }
+      #${PRINT_ROOT_ID} .ev-bullets li { margin-bottom: 3px; }
     }
-    #siakad-recap-print-root * {
-      box-sizing: border-box;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    #siakad-recap-print-root .rcp-accent { height: 4px; background: #0f766e; border-radius: 2px; margin-bottom: 14px; }
-    #siakad-recap-print-root .rcp-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 1px solid #cbd5e1; padding-bottom: 10px; margin-bottom: 14px; }
-    #siakad-recap-print-root .rcp-title { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 17px; font-weight: 700; margin: 0 0 3px 0; color: #0f172a; }
-    #siakad-recap-print-root .rcp-subtitle { color: #475569; font-size: 11px; }
-    #siakad-recap-print-root .rcp-brand-right { text-align: right; flex-shrink: 0; }
-    #siakad-recap-print-root .rcp-brand-name { font-weight: 700; font-size: 11px; color: #0f766e; }
-    #siakad-recap-print-root .rcp-print-date { font-size: 10px; color: #64748b; }
-    #siakad-recap-print-root .rcp-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
-    #siakad-recap-print-root .rcp-identity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; }
-    #siakad-recap-print-root .rcp-kv-label { color: #64748b; font-size: 10.5px; }
-    #siakad-recap-print-root .rcp-kv-value { font-weight: 600; color: #0f172a; font-size: 12px; }
-    #siakad-recap-print-root .rcp-summary-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; border-top: 1px solid #e2e8f0; margin-top: 10px; padding-top: 8px; }
-    #siakad-recap-print-root .rcp-section-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-    #siakad-recap-print-root .rcp-section-title { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 13px; font-weight: 700; margin: 0; color: #0f172a; }
-    #siakad-recap-print-root .rcp-bar-track { height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-bottom: 10px; }
-    #siakad-recap-print-root .rcp-bar-fill { height: 100%; border-radius: 999px; }
-    #siakad-recap-print-root .rcp-att-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-    #siakad-recap-print-root .rcp-att-box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; background: #f8fafc; }
-    #siakad-recap-print-root .rcp-att-num { font-family: ui-monospace, monospace; font-size: 17px; font-weight: 700; margin-top: 2px; }
-    #siakad-recap-print-root .st-h { color: #047857; }
-    #siakad-recap-print-root .st-s { color: #0369a1; }
-    #siakad-recap-print-root .st-i { color: #b45309; }
-    #siakad-recap-print-root .st-a { color: #be123c; }
-    #siakad-recap-print-root .rcp-mono { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-    #siakad-recap-print-root .rcp-muted { color: #64748b; }
-    #siakad-recap-print-root .rcp-group-block { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; margin-bottom: 8px; page-break-inside: avoid; }
-    #siakad-recap-print-root .rcp-group-header { background: #f1f5f9; padding: 6px 10px; font-weight: 700; display: flex; justify-content: space-between; font-size: 11px; }
-    #siakad-recap-print-root .rcp-activity-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 7px 10px; border-top: 1px solid #f1f5f9; }
-    #siakad-recap-print-root .rcp-activity-title { font-weight: 600; color: #0f172a; font-size: 11.5px; }
-    #siakad-recap-print-root .rcp-activity-meta { color: #64748b; font-size: 10px; }
-    #siakad-recap-print-root .rcp-activity-score { font-family: ui-monospace, monospace; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
-    #siakad-recap-print-root .rcp-activity-score.empty { font-family: inherit; font-weight: 400; font-style: italic; font-size: 10.5px; color: #94a3b8; }
-    #siakad-recap-print-root .rcp-empty-row { padding: 7px 10px; color: #94a3b8; font-style: italic; font-size: 11px; }
-    #siakad-recap-print-root .rcp-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-    #siakad-recap-print-root .rcp-table th, #siakad-recap-print-root .rcp-table td { padding: 5px 7px; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 10.5px; }
-    #siakad-recap-print-root .rcp-table th { background: #f8fafc; color: #475569; font-weight: 600; }
-    #siakad-recap-print-root .rcp-status { font-weight: 700; }
-  }
-`;
+  `;
+  document.head.appendChild(style);
+}
 
 export function triggerDirectBrowserPrint(payload: CombinedRecapExportPayload): {
   triggered: boolean;
 } {
-  if (typeof document === 'undefined' || typeof window === 'undefined') {
-    return { triggered: false };
-  }
-
-  const prevRoot = document.getElementById('siakad-recap-print-root');
-  if (prevRoot) prevRoot.remove();
-  const prevStyle = document.getElementById('siakad-recap-print-style');
-  if (prevStyle) prevStyle.remove();
-
-  const styleEl = document.createElement('style');
-  styleEl.id = 'siakad-recap-print-style';
-  styleEl.textContent = PRINT_SCOPED_CSS;
-
-  const rootEl = document.createElement('div');
-  rootEl.id = 'siakad-recap-print-root';
-  rootEl.innerHTML = buildCombinedRecapPrintBodyHtml(payload);
-
-  document.head.appendChild(styleEl);
-  document.body.appendChild(rootEl);
-
-  let beforePrintFired = false;
-  let cleaned = false;
-
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    window.removeEventListener('beforeprint', handleBeforePrint);
-    window.removeEventListener('afterprint', handleAfterPrint);
-    rootEl.remove();
-    styleEl.remove();
-  };
-
-  const handleBeforePrint = () => {
-    beforePrintFired = true;
-  };
-
-  const handleAfterPrint = () => {
-    cleanup();
-  };
-
-  window.addEventListener('beforeprint', handleBeforePrint);
-  window.addEventListener('afterprint', handleAfterPrint);
-
-  const startedAt = performance.now();
   try {
+    ensurePrintStylesInjected();
+    let rootEl = document.getElementById(PRINT_ROOT_ID);
+    if (!rootEl) {
+      rootEl = document.createElement('div');
+      rootEl.id = PRINT_ROOT_ID;
+      document.body.appendChild(rootEl);
+    }
+    rootEl.innerHTML = buildCombinedRecapPrintBodyHtml(payload);
+
+    let afterPrintFired = false;
+    const cleanup = () => {
+      afterPrintFired = true;
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    const startTs = Date.now();
     window.print();
+    const elapsedMs = Date.now() - startTs;
+
+    // Detect sandboxed iframe / WebView where window.print() is silently ignored
+    const likelyBlocked = window.self !== window.top && elapsedMs < 35 && !afterPrintFired;
+    if (likelyBlocked) {
+      window.removeEventListener('afterprint', cleanup);
+      return { triggered: false };
+    }
+    return { triggered: true };
   } catch {
-    cleanup();
     return { triggered: false };
   }
-  const elapsedMs = performance.now() - startedAt;
-
-  // Fallback cleanup if browser never fires afterprint (e.g. sandboxed iframe)
-  window.setTimeout(cleanup, 1500);
-
-  // If browser print dialog was blocked by sandboxed iframe, print() returns immediately
-  // without firing beforeprint and with negligible elapsed time.
-  const triggered = beforePrintFired || elapsedMs >= 120;
-  return { triggered };
 }

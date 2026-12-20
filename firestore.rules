@@ -431,6 +431,34 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidSchoolReportCardFormat(data) {
+      return data.keys().hasAll([
+        'name', 'schoolName', 'description', 'direction', 'roundingMode',
+        'kkmOverride', 'primaryScoreColumnKey', 'publishedForTeachers',
+        'columns', 'footerRows', 'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'schoolName', 'description', 'direction', 'roundingMode',
+        'kkmOverride', 'primaryScoreColumnKey', 'publishedForTeachers',
+        'columns', 'footerRows', 'tableOptions', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+      data.schoolName is string && data.schoolName.size() <= 160 &&
+      data.description is string && data.description.size() <= 400 &&
+      data.direction in ['horizontal', 'vertical'] &&
+      data.roundingMode in ['integer', '1_decimal', '2_decimal'] &&
+      (data.kkmOverride == null || (data.kkmOverride is number && data.kkmOverride >= 0 && data.kkmOverride <= 100)) &&
+      data.primaryScoreColumnKey is string && data.primaryScoreColumnKey.size() <= 80 &&
+      data.publishedForTeachers is bool &&
+      data.columns is list && data.columns.size() <= 60 &&
+      (data.columns.size() == 0 || data.columns[0] is map) &&
+      data.footerRows is list && data.footerRows.size() <= 15 &&
+      (data.footerRows.size() == 0 || data.footerRows[0] is map) &&
+      (!('tableOptions' in data) || data.tableOptions is map) &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidMasterMajor(data) {
       return data.keys().hasAll(['name', 'code', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['name', 'code', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
@@ -1022,6 +1050,33 @@ service cloud.firestore {
           'startRow', 'matchByColumn', 'mappings', 'publishedForTeachers', 'updatedAt'
         ]);
       allow delete: if isValidId(formatId) && canManageExcelFormats();
+    }
+
+    match /schoolReportCardFormats/{formatId} {
+      allow get: if isValidId(formatId) && (
+        isAdmin() || (resource != null && existing().publishedForTeachers == true)
+      );
+      allow list: if isAdmin() || resource.data.publishedForTeachers == true;
+      allow create: if isSignedIn() &&
+        isValidId(formatId) &&
+        isAdmin() &&
+        isValidSchoolReportCardFormat(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(formatId) &&
+        isAdmin() &&
+        isValidSchoolReportCardFormat(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'schoolName', 'description', 'direction', 'roundingMode',
+          'kkmOverride', 'primaryScoreColumnKey', 'publishedForTeachers',
+          'columns', 'footerRows', 'tableOptions', 'updatedAt'
+        ]);
+      allow delete: if isValidId(formatId) && isAdmin();
     }
 
     match /masterMajors/{majorId} {

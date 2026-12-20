@@ -166,7 +166,7 @@ export const ShareReportModal: React.FC<Props> = ({
 
     if (enabled && selectedCount === 0) {
       setErrorMsg(
-        'Centang minimal satu bagian (Daftar Hadir, Penilaian, Rekap Gabungan, atau Nilai Rapor) agar tautan aktif dapat dilihat siswa.',
+        'Centang minimal satu bagian (Daftar Hadir, Penilaian, Evaluasi Belajar, atau Nilai Rapor) agar tautan aktif dapat dilihat siswa.',
       );
       return;
     }
@@ -372,13 +372,13 @@ export const ShareReportModal: React.FC<Props> = ({
                     },
                     {
                       key: 'combined' as const,
-                      title: 'Rekap Gabungan',
-                      desc: 'Integrasi skor kehadiran, rata-rata harian, UTS, UAS & nilai akhir tertimbang.',
+                      title: 'Evaluasi Belajar',
+                      desc: 'Ringkasan kehadiran (5 status), grafik perkembangan nilai per bab, serta kesimpulan evaluasi perkembangan belajar siswa.',
                     },
                     {
                       key: 'reportCard' as const,
                       title: 'Nilai Rapor',
-                      desc: 'Pratinjau Nilai Rapor lengkap dengan fokus langsung ke lembar Sumatif.',
+                      desc: 'Tampilan Nilai Rapor resmi sekolah lengkap dengan statistik dan tabel rincian nilai.',
                     },
                   ].map((item) => {
                     const checked =

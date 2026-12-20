@@ -138,7 +138,7 @@ export const NotFoundView: React.FC<Props> = ({
   const description =
     customDescription ||
     (isShareLink
-      ? 'Kode tautan berbagi nilai, daftar hadir, dan rekap gabungan yang Anda akses tidak valid atau tidak terdaftar. Pastikan tautan dari guru pengampu sudah benar.'
+      ? 'Kode tautan berbagi nilai, daftar hadir, dan evaluasi belajar yang Anda akses tidak valid atau tidak terdaftar. Pastikan tautan dari guru pengampu sudah benar.'
       : 'Direktori atau alamat halaman web app yang Anda tuju tidak tersedia di SIAKAD Presisi. Periksa kembali penulisan alamat URL atau kembali ke halaman utama.');
 
   const targetLabel = isShareLink ? 'Kode Tautan' : 'Direktori';
