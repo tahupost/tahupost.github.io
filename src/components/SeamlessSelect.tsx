@@ -56,7 +56,7 @@ export function SeamlessSelect({
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const viewportW = window.innerWidth;
+    const viewportW = document.documentElement.clientWidth || window.innerWidth;
     const viewportH = window.innerHeight;
 
     if (rect.bottom < 0 || rect.top > viewportH) {
@@ -64,9 +64,12 @@ export function SeamlessSelect({
       return;
     }
 
-    const safeMargin = 10;
-    const width = Math.min(rect.width, viewportW - safeMargin * 2);
-    const left = Math.max(safeMargin, Math.min(rect.left, viewportW - width - safeMargin));
+    const triggerWidth = rect.right - rect.left;
+    const width = Math.min(triggerWidth, viewportW);
+    let left = rect.left;
+    if (left < 0) left = 0;
+    if (left + width > viewportW) left = Math.max(0, viewportW - width);
+
     const availableBelow = viewportH - rect.bottom - 12;
     const maxHeight = Math.max(120, Math.min(280, availableBelow));
 
@@ -89,6 +92,15 @@ export function SeamlessSelect({
     const handleScrollOrResize = () => {
       updateCoords();
     };
+
+    const el = triggerRef.current;
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        updateCoords();
+      });
+      ro.observe(el);
+    }
 
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
@@ -134,6 +146,7 @@ export function SeamlessSelect({
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      ro?.disconnect();
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('wheel', handleWheelInMenu);
@@ -189,8 +202,8 @@ export function SeamlessSelect({
 
   const sizeClass =
     size === 'compact'
-      ? 'min-h-[38px] pl-3.5 pr-3.5 py-1.5 text-xs gap-2.5'
-      : 'min-h-[44px] pl-3.5 pr-3.5 py-2 text-sm gap-3';
+      ? `min-h-[38px] pl-3.5 pr-3.5 ${open ? 'pt-1.5 pb-[7px]' : 'py-1.5'} text-xs gap-2.5`
+      : `min-h-[44px] pl-3.5 pr-3.5 ${open ? 'pt-2 pb-[9px]' : 'py-2'} text-sm gap-3`;
 
   return (
     <div className={`relative ${className}`}>
@@ -204,10 +217,10 @@ export function SeamlessSelect({
         aria-controls={open ? listId : undefined}
         onClick={handleToggle}
         onKeyDown={handleTriggerKeyDown}
-        className={`w-full flex items-center justify-between border font-medium transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/70 ${sizeClass} ${
+        className={`w-full flex items-center justify-between border font-medium transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none ${sizeClass} ${
           open
-            ? 'rounded-t-xl rounded-b-none bg-white dark:bg-slate-900 border-teal-600/80 dark:border-teal-500/80 border-b-transparent dark:border-b-transparent text-slate-900 dark:text-slate-100 shadow-xs'
-            : `rounded-xl text-slate-800 dark:text-slate-100 ${closedSurfaceClass}`
+            ? 'rounded-t-xl rounded-b-none bg-white dark:bg-slate-900 border-teal-600 dark:border-teal-500 border-b-0 text-slate-900 dark:text-slate-100'
+            : `rounded-xl text-slate-800 dark:text-slate-100 focus-visible:ring-2 focus-visible:ring-teal-600/70 ${closedSurfaceClass}`
         }`}
       >
         <span className="flex-1 min-w-0 truncate text-left">
@@ -232,17 +245,16 @@ export function SeamlessSelect({
                 id={listId}
                 role="listbox"
                 aria-label={ariaLabel}
-                initial={DROPDOWN_MOTION.initial}
-                animate={DROPDOWN_MOTION.animate}
-                exit={DROPDOWN_MOTION.exit}
+                initial={{ opacity: 0, y: -3 }}
+                animate={{ opacity: 1, y: 0, transition: DROPDOWN_MOTION.animate.transition }}
+                exit={{ opacity: 0, y: -3, transition: DROPDOWN_MOTION.exit.transition }}
                 style={{
                   position: 'fixed',
                   top: `${coords.top}px`,
                   left: `${coords.left}px`,
                   width: `${coords.width}px`,
-                  transformOrigin: 'top center',
                 }}
-                className="z-[90] rounded-t-none rounded-b-xl border border-t-0 border-teal-600/80 dark:border-teal-500/80 bg-white dark:bg-slate-900 shadow-xl shadow-slate-950/10 dark:shadow-black/50 overflow-hidden"
+                className="z-[90] box-border rounded-t-none rounded-b-xl border border-t-0 border-teal-600 dark:border-teal-500 bg-white dark:bg-slate-900 shadow-xl shadow-slate-950/10 dark:shadow-black/50 overflow-hidden"
               >
                 <div className="mx-3 border-t border-slate-100 dark:border-slate-800" />
                 <div

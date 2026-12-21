@@ -2626,19 +2626,20 @@ export const ReportCardModule: React.FC<Props> = ({
     return (
       <div className="space-y-5">
         {/* Builder Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-          <div className="flex items-start gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setBuilderOpen(false)}
-              className="mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              aria-label="Kembali ke Tabel Nilai Rapor"
+              className="mt-0.5 inline-flex items-center justify-center w-9 h-9 min-w-9 min-h-9 shrink-0 aspect-square rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               title="Kembali ke Tabel Nilai Rapor"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 shrink-0" />
             </button>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-snug">
                   Perancang Tabel Nilai Rapor Resmi
                 </h2>
                 <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
@@ -2655,11 +2656,11 @@ export const ReportCardModule: React.FC<Props> = ({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowBuilderPreview((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               {showBuilderPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               {showBuilderPreview ? 'Sembunyikan Pratinjau' : 'Tampilkan Pratinjau'}
@@ -2668,7 +2669,7 @@ export const ReportCardModule: React.FC<Props> = ({
               type="button"
               disabled={savingDraft}
               onClick={() => void handleSaveDraft()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               {savingDraft ? 'Menyimpan...' : 'Simpan Format Resmi'}

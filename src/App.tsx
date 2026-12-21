@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -48,7 +48,7 @@ import {
 } from './components/MotionPrimitives';
 import { ShareReportModal } from './components/ShareReportModal';
 import { SharedStudentView } from './components/SharedStudentView';
-import { NotFoundView } from './components/NotFoundView';
+import { NotFoundView, useLockScrollAndZoom } from './components/NotFoundView';
 import {
   AdminViewMode,
   AuthProvider,
@@ -140,6 +140,134 @@ interface RawSiblingRecapState {
   payloads: RawSiblingPayload[];
 }
 
+interface ModeSwitchOption<T extends string> {
+  value: T;
+  label: string;
+  title?: string;
+  icon?: React.ReactNode;
+  activeBgClass: string;
+}
+
+interface ModeSegmentedSwitchProps<T extends string> {
+  value: T;
+  options: [ModeSwitchOption<T>, ModeSwitchOption<T>];
+  onChange: (next: T) => void;
+  ariaLabel: string;
+  variant: 'header' | 'sidebar' | 'drawer';
+}
+
+function ModeSegmentedSwitch<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  variant,
+}: ModeSegmentedSwitchProps<T>) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const btnRefs = useRef<[HTMLButtonElement | null, HTMLButtonElement | null]>([null, null]);
+  const prevValueRef = useRef<T>(value);
+  const activeValueRef = useRef<T>(value);
+  const lastWidthRef = useRef<number>(0);
+  const [indicator, setIndicator] = useState<{
+    left: number;
+    width: number;
+    animate: boolean;
+  }>({ left: 0, width: 0, animate: false });
+
+  const activeIdx = value === options[1].value ? 1 : 0;
+  const activeOption = options[activeIdx];
+  activeValueRef.current = value;
+
+  useLayoutEffect(() => {
+    const idx = value === options[1].value ? 1 : 0;
+    const btn = btnRefs.current[idx];
+    if (!btn) return;
+    const nextWidth = btn.offsetWidth;
+    const nextLeft = btn.offsetLeft;
+    const shouldAnimate =
+      prevValueRef.current !== value && lastWidthRef.current > 0 && nextWidth > 0;
+    prevValueRef.current = value;
+    lastWidthRef.current = nextWidth;
+    setIndicator({
+      left: nextLeft,
+      width: nextWidth,
+      animate: shouldAnimate,
+    });
+  }, [value, options[0].value, options[1].value]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof ResizeObserver === 'undefined') return;
+    const syncGeometry = () => {
+      const idx = activeValueRef.current === options[1].value ? 1 : 0;
+      const btn = btnRefs.current[idx];
+      if (!btn) return;
+      const nextWidth = btn.offsetWidth;
+      const nextLeft = btn.offsetLeft;
+      lastWidthRef.current = nextWidth;
+      setIndicator((prev) =>
+        prev.left === nextLeft && prev.width === nextWidth
+          ? prev
+          : { left: nextLeft, width: nextWidth, animate: false },
+      );
+    };
+    const ro = new ResizeObserver(syncGeometry);
+    ro.observe(track);
+    return () => ro.disconnect();
+  }, [options[1].value]);
+
+  const isHeader = variant === 'header';
+  const trackClass = isHeader
+    ? 'relative inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 overflow-hidden'
+    : 'relative grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 overflow-hidden';
+
+  const pillRadiusClass = isHeader ? 'rounded-lg' : 'rounded-md';
+  const buttonBaseClass = isHeader
+    ? 'relative z-10 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap'
+    : variant === 'drawer'
+      ? 'relative z-10 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap'
+      : 'relative z-10 min-h-[28px] inline-flex items-center justify-center px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap';
+
+  return (
+    <div ref={trackRef} role="group" aria-label={ariaLabel} className={trackClass}>
+      {indicator.width > 0 && (
+        <motion.span
+          aria-hidden="true"
+          initial={false}
+          animate={{ x: indicator.left, width: indicator.width }}
+          transition={indicator.animate ? INDICATOR_SPRING : { duration: 0 }}
+          className={`pointer-events-none absolute top-0.5 bottom-0.5 left-0 ${pillRadiusClass} shadow-xs transition-colors duration-200 ${activeOption.activeBgClass}`}
+        />
+      )}
+      {options.map((opt, idx) => {
+        const isActive = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            ref={(el) => {
+              btnRefs.current[idx] = el;
+            }}
+            type="button"
+            title={opt.title}
+            aria-pressed={isActive}
+            onClick={() => onChange(opt.value)}
+            className={`${buttonBaseClass} ${
+              isActive
+                ? indicator.width > 0
+                  ? 'text-white'
+                  : `${opt.activeBgClass} text-white shadow-xs`
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {opt.icon}
+            <span>{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function AcademicWorkspace() {
   const {
     authReady,
@@ -184,6 +312,10 @@ function AcademicWorkspace() {
   const [tabDirection, setTabDirection] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const desktopNavRef = useRef<HTMLElement | null>(null);
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+  const [desktopNavShadow, setDesktopNavShadow] = useState({ top: false, bottom: false });
+  const [mobileNavShadow, setMobileNavShadow] = useState({ top: false, bottom: false });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPwaApp, setIsPwaApp] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1524,10 +1656,84 @@ function AcademicWorkspace() {
     };
   }, [students, sessions, activities, grades, chapters]);
 
-  if (!authReady || authStatus === 'loading') {
+  const syncNavScrollShadow = useCallback(
+    (
+      el: HTMLElement | null,
+      setter: React.Dispatch<React.SetStateAction<{ top: boolean; bottom: boolean }>>,
+    ) => {
+      if (!el) {
+        setter((prev) => (prev.top || prev.bottom ? { top: false, bottom: false } : prev));
+        return;
+      }
+      const nextTop = el.scrollTop > 1;
+      const nextBottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      setter((prev) =>
+        prev.top === nextTop && prev.bottom === nextBottom
+          ? prev
+          : { top: nextTop, bottom: nextBottom },
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (authStatus !== 'authorized') return;
+    const syncAll = () => {
+      syncNavScrollShadow(desktopNavRef.current, setDesktopNavShadow);
+      syncNavScrollShadow(mobileNavRef.current, setMobileNavShadow);
+    };
+    const rafId = window.requestAnimationFrame(syncAll);
+    window.addEventListener('resize', syncAll);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncAll);
+      if (desktopNavRef.current) ro.observe(desktopNavRef.current);
+      if (mobileNavRef.current) ro.observe(mobileNavRef.current);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncAll);
+      ro?.disconnect();
+    };
+  }, [
+    authStatus,
+    sidebarCollapsed,
+    mobileMenuOpen,
+    adminViewMode,
+    operatorViewMode,
+    isAdmin,
+    canManageMasterData,
+    canUseTeachingWorkspace,
+    canViewTeacherClasses,
+    canAccessReportCardModule,
+    canAccessExcelModule,
+    syncNavScrollShadow,
+  ]);
+
+  const isInitialAuthLoading = !authReady || authStatus === 'loading';
+  useLockScrollAndZoom(isInitialAuthLoading);
+
+  if (isInitialAuthLoading) {
+    const blockInteraction = (e: React.SyntheticEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="flex flex-col items-center gap-3">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        onClick={blockInteraction}
+        onMouseDown={blockInteraction}
+        onPointerDown={blockInteraction}
+        onTouchStart={blockInteraction}
+        onDoubleClick={blockInteraction}
+        onContextMenu={blockInteraction}
+        className="fixed inset-0 z-[100] w-screen h-[100dvh] flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6 text-center overflow-hidden overscroll-none touch-none select-none cursor-default"
+      >
+        <div className="pointer-events-none select-none flex flex-col items-center justify-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center animate-pulse">
             <GraduationCap className="w-5 h-5" />
           </div>
@@ -1620,13 +1826,17 @@ function AcademicWorkspace() {
     >
       {/* Desktop Left Sidebar (Seamless L-Frame Chrome) */}
       <aside
-        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-screen flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] lg:max-h-[100dvh] overflow-hidden flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
         }`}
       >
         <div
-          className={`h-16 lg:h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 flex items-center gap-2 shrink-0 overflow-hidden ${
+          className={`sticky top-0 z-10 bg-white dark:bg-slate-900 h-16 lg:h-[calc(4rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] px-4 flex items-center gap-2 shrink-0 overflow-hidden transition-shadow duration-200 ${
             sidebarCollapsed ? 'justify-center px-2' : 'justify-between'
+          } ${
+            desktopNavShadow.top
+              ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)]'
+              : 'shadow-none'
           }`}
         >
           {!sidebarCollapsed && (
@@ -1664,7 +1874,11 @@ function AcademicWorkspace() {
         </div>
 
         <LayoutGroup id="desktop-sidebar-nav">
-          <nav className="flex-1 px-3 pt-1 pb-3 space-y-1 overflow-y-auto academic-scroll">
+          <nav
+            ref={desktopNavRef}
+            onScroll={(e) => syncNavScrollShadow(e.currentTarget, setDesktopNavShadow)}
+            className="flex-1 min-h-0 px-3 pt-1 pb-3 space-y-1 overflow-y-auto overscroll-contain academic-scroll"
+          >
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -1696,7 +1910,13 @@ function AcademicWorkspace() {
           </nav>
         </LayoutGroup>
 
-        <div className="px-3 pb-3 pt-1 shrink-0">
+        <div
+          className={`sticky bottom-0 z-10 bg-white dark:bg-slate-900 px-3 pb-3 pt-1 shrink-0 transition-shadow duration-200 ${
+            desktopNavShadow.bottom
+              ? 'shadow-[0_-6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_-8px_18px_-6px_rgba(0,0,0,0.55)]'
+              : 'shadow-none'
+          }`}
+        >
           <div className="border-t border-slate-200/80 dark:border-slate-800/80 pt-3 space-y-2">
           {!sidebarCollapsed && staffProfile && (
             <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
@@ -1713,56 +1933,28 @@ function AcademicWorkspace() {
                 </p>
               </div>
               {isActualAdmin && (
-                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchAdminViewMode('admin')}
-                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      adminViewMode === 'admin'
-                        ? 'bg-teal-700 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    Admin
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchAdminViewMode('guru')}
-                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      adminViewMode === 'guru'
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    Guru
-                  </button>
-                </div>
+                <ModeSegmentedSwitch
+                  variant="sidebar"
+                  ariaLabel="Pengalih Mode Admin dan Guru Pengampu"
+                  value={adminViewMode}
+                  onChange={handleSwitchAdminViewMode}
+                  options={[
+                    { value: 'admin', label: 'Admin', activeBgClass: 'bg-teal-700' },
+                    { value: 'guru', label: 'Guru', activeBgClass: 'bg-amber-600' },
+                  ]}
+                />
               )}
               {showOperatorViewSwitcher && (
-                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchOperatorViewMode('operator')}
-                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      operatorViewMode === 'operator'
-                        ? 'bg-indigo-700 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    Operator
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchOperatorViewMode('guru')}
-                    className={`min-h-[28px] px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      operatorViewMode === 'guru'
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    Guru
-                  </button>
-                </div>
+                <ModeSegmentedSwitch
+                  variant="sidebar"
+                  ariaLabel="Pengalih Mode Operator dan Guru Pengampu"
+                  value={operatorViewMode}
+                  onChange={handleSwitchOperatorViewMode}
+                  options={[
+                    { value: 'operator', label: 'Operator', activeBgClass: 'bg-indigo-700' },
+                    { value: 'guru', label: 'Guru', activeBgClass: 'bg-amber-600' },
+                  ]}
+                />
               )}
             </div>
           )}
@@ -1922,108 +2114,52 @@ function AcademicWorkspace() {
           {/* Right: Admin/Operator/Guru Mode Switcher + Theme Toggle + Fullscreen App Toggle */}
           <div className="flex items-center gap-1.5 shrink-0">
             {isActualAdmin && (
-              <LayoutGroup id="header-admin-mode">
-                <div
-                  role="group"
-                  aria-label="Pengalih Mode Admin dan Guru Pengampu"
-                  className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchAdminViewMode('admin')}
-                    title="Tampilan & Akses Administrator"
-                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      adminViewMode === 'admin'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {adminViewMode === 'admin' && (
-                      <motion.span
-                        layoutId="header-admin-mode-pill"
-                        transition={INDICATOR_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-lg bg-teal-700 shadow-xs"
-                      />
-                    )}
-                    <ShieldCheck className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                    <span className="relative z-10">Admin</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchAdminViewMode('guru')}
-                    title="Tampilan & Akses Guru Pengampu"
-                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      adminViewMode === 'guru'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {adminViewMode === 'guru' && (
-                      <motion.span
-                        layoutId="header-admin-mode-pill"
-                        transition={INDICATOR_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-lg bg-amber-600 shadow-xs"
-                      />
-                    )}
-                    <UserCheck className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                    <span className="relative z-10">Guru</span>
-                  </button>
-                </div>
-              </LayoutGroup>
+              <ModeSegmentedSwitch
+                variant="header"
+                ariaLabel="Pengalih Mode Admin dan Guru Pengampu"
+                value={adminViewMode}
+                onChange={handleSwitchAdminViewMode}
+                options={[
+                  {
+                    value: 'admin',
+                    label: 'Admin',
+                    title: 'Tampilan & Akses Administrator',
+                    icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
+                    activeBgClass: 'bg-teal-700',
+                  },
+                  {
+                    value: 'guru',
+                    label: 'Guru',
+                    title: 'Tampilan & Akses Guru Pengampu',
+                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
+                    activeBgClass: 'bg-amber-600',
+                  },
+                ]}
+              />
             )}
             {showOperatorViewSwitcher && (
-              <LayoutGroup id="header-operator-mode">
-                <div
-                  role="group"
-                  aria-label="Pengalih Mode Operator dan Guru Pengampu"
-                  className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchOperatorViewMode('operator')}
-                    title="Tampilan & Akses Operator"
-                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      operatorViewMode === 'operator'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {operatorViewMode === 'operator' && (
-                      <motion.span
-                        layoutId="header-operator-mode-pill"
-                        transition={INDICATOR_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-lg bg-indigo-700 shadow-xs"
-                      />
-                    )}
-                    <Database className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                    <span className="relative z-10">Operator</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchOperatorViewMode('guru')}
-                    title="Tampilan & Akses Guru Pengampu"
-                    className={`relative min-h-[32px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      operatorViewMode === 'guru'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {operatorViewMode === 'guru' && (
-                      <motion.span
-                        layoutId="header-operator-mode-pill"
-                        transition={INDICATOR_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-lg bg-amber-600 shadow-xs"
-                      />
-                    )}
-                    <UserCheck className="relative z-10 w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-                    <span className="relative z-10">Guru</span>
-                  </button>
-                </div>
-              </LayoutGroup>
+              <ModeSegmentedSwitch
+                variant="header"
+                ariaLabel="Pengalih Mode Operator dan Guru Pengampu"
+                value={operatorViewMode}
+                onChange={handleSwitchOperatorViewMode}
+                options={[
+                  {
+                    value: 'operator',
+                    label: 'Operator',
+                    title: 'Tampilan & Akses Operator',
+                    icon: <Database className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
+                    activeBgClass: 'bg-indigo-700',
+                  },
+                  {
+                    value: 'guru',
+                    label: 'Guru',
+                    title: 'Tampilan & Akses Guru Pengampu',
+                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
+                    activeBgClass: 'bg-amber-600',
+                  },
+                ]}
+              />
             )}
             <button
               type="button"
@@ -2686,64 +2822,81 @@ function AcademicWorkspace() {
               onClick={() => setMobileMenuOpen(false)}
             />
             <motion.div
-              data-popup-scroll="true"
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: 0.24, ease: MOTION_EASE_OUT }}
-              className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full flex flex-col justify-between p-4 shadow-2xl overflow-y-auto overscroll-contain"
+              className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full max-h-[100dvh] flex flex-col shadow-2xl overflow-hidden"
             >
-              <div>
-                <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0">
-                      <GraduationCap className="w-4 h-4" />
-                    </div>
-                    <div className="flex flex-col justify-center min-w-0">
-                      <span className="font-bold font-display text-[15px] leading-[1.15] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-                        SIAKAD Presisi
-                      </span>
-                      <span className="mt-0.5 text-[10.5px] font-normal leading-[1.2] text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
-                        Sistem Informasi Akademik
-                      </span>
-                    </div>
+              {/* Sticky Mobile Drawer Header */}
+              <div
+                className={`shrink-0 sticky top-0 z-10 bg-white dark:bg-slate-900 px-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 transition-shadow duration-200 ${
+                  mobileNavShadow.top
+                    ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)]'
+                    : 'shadow-none'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0">
+                    <GraduationCap className="w-4 h-4" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+                  <div className="flex flex-col justify-center min-w-0">
+                    <span className="font-bold font-display text-[15px] leading-[1.15] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                      SIAKAD Presisi
+                    </span>
+                    <span className="mt-0.5 text-[10.5px] font-normal leading-[1.2] text-slate-500 dark:text-slate-400 whitespace-nowrap truncate">
+                      Sistem Informasi Akademik
+                    </span>
+                  </div>
                 </div>
-
-                <div className="mt-4 space-y-1">
-                  {navItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          navigateToTab(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              {/* Scrollable Feature Menu List Only */}
+              <nav
+                ref={mobileNavRef}
+                data-popup-scroll="true"
+                onScroll={(e) => syncNavScrollShadow(e.currentTarget, setMobileNavShadow)}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain academic-scroll px-4 py-3 space-y-1"
+              >
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        navigateToTab(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 font-semibold'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Sticky Mobile Drawer Footer */}
+              <div
+                className={`shrink-0 sticky bottom-0 z-10 bg-white dark:bg-slate-900 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 space-y-3 transition-shadow duration-200 ${
+                  mobileNavShadow.bottom
+                    ? 'shadow-[0_-6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_-8px_18px_-6px_rgba(0,0,0,0.55)]'
+                    : 'shadow-none'
+                }`}
+              >
                 {staffProfile && (
                   <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 space-y-2">
                     <div>
@@ -2758,72 +2911,54 @@ function AcademicWorkspace() {
                       </p>
                     </div>
                     {isActualAdmin && (
-                      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleSwitchAdminViewMode('admin');
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                            adminViewMode === 'admin'
-                              ? 'bg-teal-700 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Mode Admin
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleSwitchAdminViewMode('guru');
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                            adminViewMode === 'guru'
-                              ? 'bg-amber-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          <UserCheck className="w-3.5 h-3.5" />
-                          Mode Guru
-                        </button>
-                      </div>
+                      <ModeSegmentedSwitch
+                        variant="drawer"
+                        ariaLabel="Pengalih Mode Admin dan Guru Pengampu"
+                        value={adminViewMode}
+                        onChange={(mode) => {
+                          handleSwitchAdminViewMode(mode);
+                          setMobileMenuOpen(false);
+                        }}
+                        options={[
+                          {
+                            value: 'admin',
+                            label: 'Mode Admin',
+                            icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
+                            activeBgClass: 'bg-teal-700',
+                          },
+                          {
+                            value: 'guru',
+                            label: 'Mode Guru',
+                            icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
+                            activeBgClass: 'bg-amber-600',
+                          },
+                        ]}
+                      />
                     )}
                     {showOperatorViewSwitcher && (
-                      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleSwitchOperatorViewMode('operator');
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                            operatorViewMode === 'operator'
-                              ? 'bg-indigo-700 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          <Database className="w-3.5 h-3.5" />
-                          Mode Operator
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleSwitchOperatorViewMode('guru');
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                            operatorViewMode === 'guru'
-                              ? 'bg-amber-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          <UserCheck className="w-3.5 h-3.5" />
-                          Mode Guru
-                        </button>
-                      </div>
+                      <ModeSegmentedSwitch
+                        variant="drawer"
+                        ariaLabel="Pengalih Mode Operator dan Guru Pengampu"
+                        value={operatorViewMode}
+                        onChange={(mode) => {
+                          handleSwitchOperatorViewMode(mode);
+                          setMobileMenuOpen(false);
+                        }}
+                        options={[
+                          {
+                            value: 'operator',
+                            label: 'Mode Operator',
+                            icon: <Database className="w-3.5 h-3.5 shrink-0" />,
+                            activeBgClass: 'bg-indigo-700',
+                          },
+                          {
+                            value: 'guru',
+                            label: 'Mode Guru',
+                            icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
+                            activeBgClass: 'bg-amber-600',
+                          },
+                        ]}
+                      />
                     )}
                   </div>
                 )}

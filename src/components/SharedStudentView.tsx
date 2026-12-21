@@ -36,7 +36,7 @@ import { fetchSharedActivityAssetBlob } from '../lib/cloudinaryClient';
 import { formatBytesId } from '../lib/fileCompression';
 import { useAdaptiveNameTier, useStickyTableScroll } from '../hooks/useTableInteractions';
 import { syncStatusBarWithHeader } from '../utils/statusBarSync';
-import { NotFoundView } from './NotFoundView';
+import { NotFoundView, useLockScrollAndZoom } from './NotFoundView';
 import {
   AcademicSemester,
   AttendanceSession,
@@ -482,15 +482,34 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     };
   }, [link, combinedSource]);
 
+  useLockScrollAndZoom(status === 'loading');
+
   if (status === 'loading') {
+    const blockInteraction = (e: React.SyntheticEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
-          <GraduationCap className="w-6 h-6" />
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        onClick={blockInteraction}
+        onMouseDown={blockInteraction}
+        onPointerDown={blockInteraction}
+        onTouchStart={blockInteraction}
+        onDoubleClick={blockInteraction}
+        onContextMenu={blockInteraction}
+        className="fixed inset-0 z-[100] w-screen h-[100dvh] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6 text-center overflow-hidden overscroll-none touch-none select-none cursor-default"
+      >
+        <div className="pointer-events-none select-none flex flex-col items-center justify-center">
+          <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
+            <GraduationCap className="w-6 h-6" />
+          </div>
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Memuat Laporan Akademik Siswa...
+          </p>
         </div>
-        <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-          Memuat Laporan Akademik Siswa...
-        </p>
       </div>
     );
   }
