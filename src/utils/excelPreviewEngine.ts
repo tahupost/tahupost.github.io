@@ -13,9 +13,12 @@ import {
   getCompletionStatus,
   getTodayIsoDate,
   isDailyActivity,
+  isFormatifActivity,
   isMidSemesterActivity,
   isSemesterExamActivity,
+  isSumatifActivity,
   parseLearningObjectives,
+  resolveActivityObjective,
   stripBabPrefix,
 } from '../types/academic';
 import {
@@ -80,6 +83,9 @@ export interface PreviewActivityInput {
   chapterId: string;
   title: string;
   category: LearningActivity['category'];
+  assessmentCategory?: LearningActivity['assessmentCategory'];
+  objectiveIndex?: number;
+  objectiveText?: string;
   activityType: LearningActivity['activityType'];
   customTypeLabel: string;
 }
@@ -563,6 +569,8 @@ export function computeStudentExcelMetrics(params: {
   const { students, chapters, activities, grades, sessions, weights, kkm } = params;
 
   const dailyActs = activities.filter((a) => isDailyActivity(a));
+  const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
+  const sumatifActs = dailyActs.filter((a) => isSumatifActivity(a));
   const practiceActs = dailyActs.filter(
     (a) =>
       a.activityType === 'Tugas Praktik' ||
@@ -599,8 +607,14 @@ export function computeStudentExcelMetrics(params: {
 
     chapters.forEach((ch) => {
       const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
+      const chFmtActs = chActs.filter((a) => isFormatifActivity(a));
+      const chSumActs = chActs.filter((a) => isSumatifActivity(a));
       const avg = computeAverage(chActs.map((a) => stuScores[a.id]));
+      const fmtAvg = computeAverage(chFmtActs.map((a) => stuScores[a.id]));
+      const sumAvg = computeAverage(chSumActs.map((a) => stuScores[a.id]));
       record[`chAvg:${ch.id}`] = avg ?? '';
+      record[`chFmtAvg:${ch.id}`] = fmtAvg ?? '';
+      record[`chSumAvg:${ch.id}`] = sumAvg ?? '';
       record[`chStatus:${ch.id}`] = getCompletionStatus(avg, kkm);
     });
 
@@ -610,6 +624,8 @@ export function computeStudentExcelMetrics(params: {
     });
 
     const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
+    const formatifAvg = computeAverage(formatifActs.map((a) => stuScores[a.id]));
+    const sumatifAvg = computeAverage(sumatifActs.map((a) => stuScores[a.id]));
     const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
     const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
     const midSemAvg = computeSemesterAverage(midAvg, semAvg);
@@ -637,6 +653,8 @@ export function computeStudentExcelMetrics(params: {
       activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 10) / 10 : null;
 
     record.dailyAvg = dailyAvg ?? '';
+    record.formatifAvg = formatifAvg ?? '';
+    record.sumatifAvg = sumatifAvg ?? '';
     record.midAvg = midAvg ?? '';
     record.semAvg = semAvg ?? '';
     record.midSemAvg = midSemAvg ?? '';
@@ -834,6 +852,35 @@ export function computeAllWorkbookInjections(params: {
           const colL = colNumberToLetter(startColNum + idx * step);
           put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
         });
+        return;
+      }
+      if (m.dataKey === 'series:activity_tp') {
+        const chapterMap = new Map(chapters.map((ch) => [ch.id, ch]));
+        activities.forEach((act, idx) => {
+          const colL = colNumberToLetter(startColNum + idx * step);
+          const resolved = resolveActivityObjective(act, chapterMap.get(act.chapterId));
+          if (resolved) {
+            put(targetSheet, `${colL}${targetRow}`, resolved.text);
+          }
+        });
+        return;
+      }
+      if (m.dataKey === 'series:formatif_titles') {
+        activities
+          .filter((a) => isDailyActivity(a) && isFormatifActivity(a))
+          .forEach((act, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
+          });
+        return;
+      }
+      if (m.dataKey === 'series:sumatif_titles') {
+        activities
+          .filter((a) => isDailyActivity(a) && isSumatifActivity(a))
+          .forEach((act, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
+          });
         return;
       }
       if (m.dataKey === 'student:name') {

@@ -60,9 +60,12 @@ import {
   getCompletionStatus,
   getTodayIsoDate,
   isDailyActivity,
+  isFormatifActivity,
   isMidSemesterActivity,
   isSemesterExamActivity,
+  isSumatifActivity,
   parseLearningObjectives,
+  resolveActivityObjective,
   stripBabPrefix,
 } from '../types/academic';
 
@@ -127,6 +130,8 @@ const COL_SERIES_OPTIONS: DataOption[] = [
   { key: 'student:name', label: 'Nama Siswa (otomatis ke bawah)' },
   { key: 'series:non_test', label: 'Nilai Non Tes (Praktik / Lain-lain / Skor Kehadiran)' },
   { key: 'dailyAvg', label: 'Rata-rata Nilai Harian (Bab · tanpa UTS & UAS)' },
+  { key: 'formatifAvg', label: 'Rata-rata Nilai Formatif (Aktivitas Formatif)' },
+  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif (Aktivitas Sumatif)' },
   { key: 'midSemAvg', label: 'Rata-rata Nilai Semester (UTS & UAS)' },
 ];
 
@@ -134,6 +139,9 @@ const ROW_SERIES_OPTIONS: DataOption[] = [
   { key: 'series:bab_titles', label: 'Judul Bab (tanpa kata "Bab" · kiri → kanan)' },
   { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · kiri → kanan)' },
   { key: 'series:activity_titles', label: 'Judul Aktivitas Pembelajaran (kiri → kanan)' },
+  { key: 'series:activity_tp', label: 'TP Terkait Aktivitas Pembelajaran (kiri → kanan)' },
+  { key: 'series:formatif_titles', label: 'Judul Aktivitas Formatif (kiri → kanan)' },
+  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif (kiri → kanan)' },
   { key: 'student:name', label: 'Nama Siswa (kiri → kanan)' },
 ];
 
@@ -826,9 +834,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
     }
   };
 
-  // Compute student values including non-test practice avg, other avg, attendance score, midAvg, semAvg, and per-chapter avg
+  // Compute student values including non-test practice avg, other avg, formatif/sumatif avg, attendance score, midAvg, semAvg, and per-chapter avg
   const studentComputedMap = useMemo(() => {
     const dailyActs = activities.filter((a) => isDailyActivity(a));
+    const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
+    const sumatifActs = dailyActs.filter((a) => isSumatifActivity(a));
     const practiceActs = dailyActs.filter(
       (a) =>
         a.activityType === 'Tugas Praktik' ||
@@ -865,8 +875,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
       chapters.forEach((ch) => {
         const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
+        const chFmtActs = chActs.filter((a) => isFormatifActivity(a));
+        const chSumActs = chActs.filter((a) => isSumatifActivity(a));
         const avg = computeAverage(chActs.map((a) => stuScores[a.id]));
+        const fmtAvg = computeAverage(chFmtActs.map((a) => stuScores[a.id]));
+        const sumAvg = computeAverage(chSumActs.map((a) => stuScores[a.id]));
         record[`chAvg:${ch.id}`] = avg ?? '';
+        record[`chFmtAvg:${ch.id}`] = fmtAvg ?? '';
+        record[`chSumAvg:${ch.id}`] = sumAvg ?? '';
         record[`chStatus:${ch.id}`] = getCompletionStatus(avg, kkm);
       });
 
@@ -876,6 +892,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
       });
 
       const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
+      const formatifAvg = computeAverage(formatifActs.map((a) => stuScores[a.id]));
+      const sumatifAvg = computeAverage(sumatifActs.map((a) => stuScores[a.id]));
       const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
       const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
       const midSemAvg = computeSemesterAverage(midAvg, semAvg);
@@ -903,6 +921,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
         activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 10) / 10 : null;
 
       record.dailyAvg = dailyAvg ?? '';
+      record.formatifAvg = formatifAvg ?? '';
+      record.sumatifAvg = sumatifAvg ?? '';
       record.midAvg = midAvg ?? '';
       record.semAvg = semAvg ?? '';
       record.midSemAvg = midSemAvg ?? '';
@@ -1202,6 +1222,35 @@ export const ExcelMapperModule: React.FC<Props> = ({
             const colL = colNumberToLetter(startColNum + idx * step);
             put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
           });
+          return;
+        }
+        if (m.dataKey === 'series:activity_tp') {
+          const chapterMap = new Map(chapters.map((ch) => [ch.id, ch]));
+          activities.forEach((act, idx) => {
+            const colL = colNumberToLetter(startColNum + idx * step);
+            const resolved = resolveActivityObjective(act, chapterMap.get(act.chapterId));
+            if (resolved) {
+              put(targetSheet, `${colL}${targetRow}`, resolved.text);
+            }
+          });
+          return;
+        }
+        if (m.dataKey === 'series:formatif_titles') {
+          activities
+            .filter((a) => isDailyActivity(a) && isFormatifActivity(a))
+            .forEach((act, idx) => {
+              const colL = colNumberToLetter(startColNum + idx * step);
+              put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
+            });
+          return;
+        }
+        if (m.dataKey === 'series:sumatif_titles') {
+          activities
+            .filter((a) => isDailyActivity(a) && isSumatifActivity(a))
+            .forEach((act, idx) => {
+              const colL = colNumberToLetter(startColNum + idx * step);
+              put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
+            });
           return;
         }
         if (m.dataKey === 'student:name') {

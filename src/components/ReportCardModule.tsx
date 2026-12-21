@@ -43,6 +43,7 @@ import {
   listSchoolReportCardFormats,
   saveSchoolReportCardFormat,
   updateSubjectNonTestSource,
+  updateSubjectReportFormatId,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import {
@@ -118,6 +119,7 @@ interface Props {
   weights: CombinedWeights;
   teacherName?: string;
   onSubjectNonTestSourceUpdated?: (nextSrc: NonTestSourceType) => void;
+  onSubjectReportFormatUpdated?: (nextFormatId: string) => void;
   embedded?: boolean;
   externalSearchQuery?: string;
   preloadedFormats?: SchoolReportCardFormat[];
@@ -1044,6 +1046,7 @@ export const ReportCardModule: React.FC<Props> = ({
   weights,
   teacherName,
   onSubjectNonTestSourceUpdated,
+  onSubjectReportFormatUpdated,
   embedded = false,
   externalSearchQuery,
   preloadedFormats,
@@ -1152,10 +1155,13 @@ export const ReportCardModule: React.FC<Props> = ({
       const list = await listSchoolReportCardFormats(effectiveIsAdmin, force);
       setFetchedFormats(list);
       setSelectedFormatId((prev) => {
-        if (prev && list.some((f) => f.id === prev)) return prev;
+        if (!embedded && subject?.reportFormatId && list.some((f) => f.id === subject.reportFormatId)) {
+          return subject.reportFormatId;
+        }
         if (preferredFormatId && list.some((f) => f.id === preferredFormatId)) {
           return preferredFormatId;
         }
+        if (prev && list.some((f) => f.id === prev)) return prev;
         try {
           const stored = localStorage.getItem(LAST_FORMAT_STORAGE_KEY);
           if (stored && list.some((f) => f.id === stored)) return stored;
@@ -1175,6 +1181,28 @@ export const ReportCardModule: React.FC<Props> = ({
     if (embedded && preloadedFormats !== undefined) return;
     void loadFormats(false);
   }, [effectiveIsAdmin, embedded, preloadedFormats !== undefined]);
+
+  // Synchronize selectedFormatId when switching subjects (teacher) or when preferredFormatId updates (shared link)
+  useEffect(() => {
+    if (formats.length === 0) return;
+    if (embedded) {
+      if (preferredFormatId && formats.some((f) => f.id === preferredFormatId)) {
+        setSelectedFormatId(preferredFormatId);
+      }
+      return;
+    }
+    if (subject?.reportFormatId && formats.some((f) => f.id === subject.reportFormatId)) {
+      setSelectedFormatId(subject.reportFormatId);
+    }
+  }, [embedded, preferredFormatId, subject?.id, subject?.reportFormatId, formats]);
+
+  const handleFormatChange = (nextFormatId: string) => {
+    setSelectedFormatId(nextFormatId);
+    if (!embedded && nextFormatId && schoolClass?.id && subject?.id) {
+      onSubjectReportFormatUpdated?.(nextFormatId);
+      void updateSubjectReportFormatId(schoolClass, subject, nextFormatId);
+    }
+  };
 
   // Preload configured Ekspor Excel templates for teacher/admin so the Excel button downloads the original template
   useEffect(() => {
@@ -1214,6 +1242,10 @@ export const ReportCardModule: React.FC<Props> = ({
 
   const activeFormat = useMemo(() => {
     if (formats.length === 0) return null;
+    if (embedded && preferredFormatId) {
+      const pref = formats.find((f) => f.id === preferredFormatId);
+      if (pref) return pref;
+    }
     if (selectedFormatId) {
       const exact = formats.find((f) => f.id === selectedFormatId);
       if (exact) return exact;
@@ -1223,7 +1255,7 @@ export const ReportCardModule: React.FC<Props> = ({
       if (pref) return pref;
     }
     return formats[0] || null;
-  }, [formats, selectedFormatId, preferredFormatId]);
+  }, [formats, embedded, selectedFormatId, preferredFormatId]);
 
   const originClassOptions = useMemo(() => {
     const set = new Set<string>();
@@ -2007,10 +2039,17 @@ export const ReportCardModule: React.FC<Props> = ({
     const subHeaderMode = col.subHeaderMode || 'none';
     const sourceMeta = REPORT_CARD_DATA_SOURCE_OPTIONS.find((s) => s.value === col.sourceType);
     const subHeaderMeta = REPORT_CARD_SUB_HEADER_OPTIONS.find((s) => s.value === subHeaderMode);
+    const isChapterGroupedAutoExpand =
+      autoExpand === 'chapter_activities' ||
+      autoExpand === 'chapter_formatif_activities' ||
+      autoExpand === 'chapter_sumatif_activities';
     const hasAutoDbExpand =
       autoExpand === 'chapters' ||
-      autoExpand === 'chapter_activities' ||
+      isChapterGroupedAutoExpand ||
+      autoExpand === 'chapter_objectives' ||
       autoExpand === 'daily_activities' ||
+      autoExpand === 'formatif_activities' ||
+      autoExpand === 'sumatif_activities' ||
       autoExpand === 'mid_activities' ||
       autoExpand === 'sem_activities';
     const canHaveStackedSubHeader = !isGroup || autoExpand !== 'none';
@@ -2284,38 +2323,42 @@ export const ReportCardModule: React.FC<Props> = ({
                   >
                     <div
                       className={`${
-                        autoExpand === 'manual_series' || autoExpand === 'chapter_activities'
+                        autoExpand === 'manual_series' || isChapterGroupedAutoExpand
                           ? ''
                           : 'sm:col-span-3'
                       } min-w-0`}
                     >
                       <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 break-words">
-                        {autoExpand === 'chapter_activities'
+                        {isChapterGroupedAutoExpand
                           ? 'Pola Nama Header Bab Otomatis'
                           : 'Pola Nama Kolom Otomatis'}{' '}
                         (opsional — <code className="font-mono">{'{n}'}</code>,{' '}
                         <code className="font-mono">{'{title}'}</code>,{' '}
-                        <code className="font-mono">{'{bab}'}</code>)
+                        <code className="font-mono">{'{bab}'}</code>,{' '}
+                        <code className="font-mono">{'{tp}'}</code>,{' '}
+                        <code className="font-mono">{'{category}'}</code>)
                       </label>
                       <input
                         type="text"
                         value={col.labelTemplate || ''}
                         onChange={(e) => handleUpdateNode(col.id, { labelTemplate: e.target.value })}
                         placeholder={
-                          autoExpand === 'chapter_activities'
+                          isChapterGroupedAutoExpand
                             ? 'Kosong = default (mis. Bab {n} atau LM {n}: {title})'
-                            : 'Kosong = default (mis. Sumatif {n} atau LM {n})'
+                            : 'Kosong = default (mis. Sumatif {n} atau TP {n})'
                         }
                         className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
                       />
                     </div>
-                    {autoExpand === 'chapter_activities' && (
+                    {isChapterGroupedAutoExpand && (
                       <div className="min-w-0">
                         <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 break-words">
                           Pola Nama Sub-Tugas Otomatis (opsional —{' '}
                           <code className="font-mono">{'{n}'}</code>,{' '}
                           <code className="font-mono">{'{title}'}</code>,{' '}
-                          <code className="font-mono">{'{bab}'}</code>)
+                          <code className="font-mono">{'{bab}'}</code>,{' '}
+                          <code className="font-mono">{'{tp}'}</code>,{' '}
+                          <code className="font-mono">{'{category}'}</code>)
                         </label>
                         <input
                           type="text"
@@ -2388,7 +2431,10 @@ export const ReportCardModule: React.FC<Props> = ({
                         />
                       </div>
 
-                      {col.sourceType === 'chapter_avg' && autoExpand !== 'manual_series' && (
+                      {(col.sourceType === 'chapter_avg' ||
+                        col.sourceType === 'chapter_formatif_avg' ||
+                        col.sourceType === 'chapter_sumatif_avg') &&
+                        autoExpand !== 'manual_series' && (
                         <div className="min-w-0">
                           <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                             Nomor Bab (1, 2, ...)
@@ -2484,7 +2530,7 @@ export const ReportCardModule: React.FC<Props> = ({
                           <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1 break-words">
                             {subHeaderMode === 'manual'
                               ? 'Teks Sub-Judul Manual'
-                              : 'Template Sub-Judul ({n}, {title}, {bab}, {date})'}
+                              : 'Template Sub-Judul ({n}, {title}, {bab}, {tp}, {category}, {date})'}
                           </label>
                           <input
                             type="text"
@@ -3500,7 +3546,7 @@ export const ReportCardModule: React.FC<Props> = ({
                     size="compact"
                     ariaLabel="Pilih Format Penilaian Rapor"
                     value={activeFormat?.id || ''}
-                    onChange={(val) => setSelectedFormatId(val)}
+                    onChange={handleFormatChange}
                     options={formatDropdownOptions}
                     placeholder="Pilih format resmi sekolah..."
                   />

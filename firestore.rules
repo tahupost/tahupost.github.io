@@ -212,7 +212,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId',
           'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds',
-          'combinedWeights', 'nonTestSource', 'createdBy', 'createdAt', 'updatedAt'
+          'combinedWeights', 'nonTestSource', 'reportFormatId', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.classId == classId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
@@ -231,6 +231,7 @@ service cloud.firestore {
         )) &&
         (!('combinedWeights' in data) || isValidCombinedWeights(data.combinedWeights)) &&
         (!('nonTestSource' in data) || data.nonTestSource in ['practice_avg', 'other_avg', 'attendance_score', 'both_avg']) &&
+        (!('reportFormatId' in data) || (data.reportFormatId is string && data.reportFormatId.size() <= 128)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -255,14 +256,18 @@ service cloud.firestore {
         'date', 'dayName', 'activityType', 'customTypeLabel', 'docText',
         'hasPhoto', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'classId', 'subjectId', 'chapterId', 'category', 'title',
-        'date', 'dayName', 'activityType', 'customTypeLabel', 'docText',
+        'classId', 'subjectId', 'chapterId', 'category',
+        'assessmentCategory', 'objectiveIndex', 'objectiveText',
+        'title', 'date', 'dayName', 'activityType', 'customTypeLabel', 'docText',
         'hasPhoto', 'hasDocFile', 'hasLink', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       data.classId == classId &&
       data.subjectId == subjectId &&
       data.chapterId is string && data.chapterId.size() <= 128 &&
       data.category in ['chapter_activity', 'mid_semester', 'semester'] &&
+      (!('assessmentCategory' in data) || data.assessmentCategory in ['formatif', 'sumatif']) &&
+      (!('objectiveIndex' in data) || (data.objectiveIndex is number && data.objectiveIndex >= 0 && data.objectiveIndex <= 50)) &&
+      (!('objectiveText' in data) || (data.objectiveText is string && data.objectiveText.size() <= 300)) &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
       data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
       data.dayName is string && data.dayName.size() >= 1 && data.dayName.size() <= 20 &&
@@ -806,7 +811,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'nonTestSource', 'updatedAt'
+            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'nonTestSource', 'reportFormatId', 'updatedAt'
           ]);
         allow delete: if isValidId(classId) && isValidId(subjectId) && (
           isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
@@ -859,7 +864,8 @@ service cloud.firestore {
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'chapterId', 'category', 'title', 'date', 'dayName',
+              'chapterId', 'category', 'assessmentCategory', 'objectiveIndex', 'objectiveText',
+              'title', 'date', 'dayName',
               'activityType', 'customTypeLabel', 'docText', 'hasPhoto', 'hasDocFile', 'hasLink',
               'orderIndex', 'updatedAt'
             ]);

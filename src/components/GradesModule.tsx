@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence } from 'motion/react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -28,7 +28,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ModalOverlay } from './MotionPrimitives';
+import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import {
@@ -76,6 +76,7 @@ import {
   ActivityCategory,
   ActivityDocumentation,
   ActivityType,
+  AssessmentCategory,
   CHAPTER_ACTIVITY_TYPES,
   Chapter,
   FIELD_LIMITS,
@@ -86,6 +87,7 @@ import {
   computeAverage,
   computeSemesterAverage,
   formatAdaptiveStudentName,
+  formatAssessmentCategoryLabel,
   formatBabText,
   formatShortDateId,
   getCompletionStatus,
@@ -95,6 +97,7 @@ import {
   isMidSemesterActivity,
   isSemesterExamActivity,
   parseLearningObjectives,
+  resolveActivityObjective,
 } from '../types/academic';
 
 interface Props {
@@ -153,11 +156,72 @@ export const GradesModule: React.FC<Props> = ({
   const [editingActivity, setEditingActivity] = useState<LearningActivity | null>(null);
   const [actCategory, setActCategory] = useState<ActivityCategory>('chapter_activity');
   const [actChapterId, setActChapterId] = useState('');
+  const [actAssessmentCategory, setActAssessmentCategory] =
+    useState<AssessmentCategory>('formatif');
+  const [actObjectiveIndex, setActObjectiveIndex] = useState<number | null>(null);
   const [actTitle, setActTitle] = useState('');
   const [actDate, setActDate] = useState(getTodayIsoDate());
   const [actType, setActType] = useState<ActivityType>('Tugas Individu');
   const [actCustomType, setActCustomType] = useState('');
   const [actDocText, setActDocText] = useState('');
+
+  // Seamless sliding indicator for viewMode switch (strictly bounded, supports multi-line wrap)
+  const viewSwitchTrackRef = useRef<HTMLDivElement | null>(null);
+  const viewSwitchBtnRefs = useRef<Record<'table' | 'quick' | 'missing', HTMLButtonElement | null>>({
+    table: null,
+    quick: null,
+    missing: null,
+  });
+  const [viewPillRect, setViewPillRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const assessmentSwitchGroupId = useId();
+
+  useLayoutEffect(() => {
+    const track = viewSwitchTrackRef.current;
+    const btn = viewSwitchBtnRefs.current[viewMode];
+    if (!track || !btn) return;
+    const updateRect = () => {
+      setViewPillRect({
+        left: btn.offsetLeft,
+        top: btn.offsetTop,
+        width: btn.offsetWidth,
+        height: btn.offsetHeight,
+      });
+    };
+    updateRect();
+    const ro = new ResizeObserver(updateRect);
+    ro.observe(track);
+    ro.observe(btn);
+    return () => ro.disconnect();
+  }, [viewMode]);
+
+  const selectedModalChapter = useMemo(
+    () => chapters.find((ch) => ch.id === actChapterId) || null,
+    [chapters, actChapterId],
+  );
+
+  const selectedModalChapterObjectives = useMemo(
+    () =>
+      selectedModalChapter
+        ? parseLearningObjectives(selectedModalChapter.learningObjective)
+        : [],
+    [selectedModalChapter],
+  );
+
+  const handleModalChapterChange = (nextChapterId: string) => {
+    setActChapterId(nextChapterId);
+    const ch = chapters.find((c) => c.id === nextChapterId) || null;
+    const objs = ch ? parseLearningObjectives(ch.learningObjective) : [];
+    if (objs.length === 0) {
+      setActObjectiveIndex(null);
+    } else {
+      setActObjectiveIndex(0);
+    }
+  };
   const [actPhotoDataUrl, setActPhotoDataUrl] = useState<string>('');
   const [actPhotoResult, setActPhotoResult] = useState<CompressedPhotoResult | null>(null);
   const [actPhotoRemoved, setActPhotoRemoved] = useState(false);
@@ -647,9 +711,20 @@ export const GradesModule: React.FC<Props> = ({
     category: ActivityCategory,
     defaultChapterId?: string,
   ) => {
+    const targetChapterId = defaultChapterId || chapters[0]?.id || '';
+    const targetChapter = chapters.find((c) => c.id === targetChapterId) || null;
+    const targetObjs = targetChapter
+      ? parseLearningObjectives(targetChapter.learningObjective)
+      : [];
     setEditingActivity(null);
     setActCategory(category);
-    setActChapterId(defaultChapterId || chapters[0]?.id || '');
+    setActChapterId(targetChapterId);
+    setActAssessmentCategory(
+      category === 'mid_semester' || category === 'semester' ? 'sumatif' : 'formatif',
+    );
+    setActObjectiveIndex(
+      category === 'chapter_activity' && targetObjs.length > 0 ? 0 : null,
+    );
     setActTitle(
       category === 'mid_semester'
         ? `Mid Semester ${midActivities.length + 1}`
@@ -688,9 +763,38 @@ export const GradesModule: React.FC<Props> = ({
   };
 
   const openEditActivity = async (act: LearningActivity) => {
+    const parentChapter = act.chapterId
+      ? chapters.find((c) => c.id === act.chapterId) || null
+      : null;
+    const chObjs = parentChapter
+      ? parseLearningObjectives(parentChapter.learningObjective)
+      : [];
+    const resolvedObj = resolveActivityObjective(act, parentChapter);
+    let initialObjIdx: number | null = null;
+    if (act.category === 'chapter_activity' && chObjs.length > 0) {
+      if (chObjs.length === 1) {
+        initialObjIdx = 0;
+      } else if (
+        resolvedObj &&
+        resolvedObj.index >= 0 &&
+        resolvedObj.index < chObjs.length
+      ) {
+        initialObjIdx = resolvedObj.index;
+      } else {
+        initialObjIdx = 0;
+      }
+    }
+
     setEditingActivity(act);
     setActCategory(act.category);
     setActChapterId(act.chapterId);
+    setActAssessmentCategory(
+      act.assessmentCategory ||
+        (isMidSemesterActivity(act) || isSemesterExamActivity(act)
+          ? 'sumatif'
+          : 'formatif'),
+    );
+    setActObjectiveIndex(initialObjIdx);
     setActTitle(act.title);
     setActDate(act.date);
     setActType(act.activityType);
@@ -1029,10 +1133,31 @@ export const GradesModule: React.FC<Props> = ({
         docProvider?: StorageProviderKind;
       } = {};
 
+      let finalObjectiveIndex: number | null = null;
+      let finalObjectiveText: string | undefined = undefined;
+      if (actCategory === 'chapter_activity' && selectedModalChapterObjectives.length > 0) {
+        if (selectedModalChapterObjectives.length === 1) {
+          finalObjectiveIndex = 0;
+          finalObjectiveText = selectedModalChapterObjectives[0];
+        } else {
+          const safeIdx =
+            actObjectiveIndex !== null &&
+            actObjectiveIndex >= 0 &&
+            actObjectiveIndex < selectedModalChapterObjectives.length
+              ? actObjectiveIndex
+              : 0;
+          finalObjectiveIndex = safeIdx;
+          finalObjectiveText = selectedModalChapterObjectives[safeIdx];
+        }
+      }
+
       await saveActivity(classId, subject.id, {
         id: editingActivity?.id,
         chapterId: actCategory === 'chapter_activity' ? actChapterId : '',
         category: actCategory,
+        assessmentCategory: actAssessmentCategory,
+        objectiveIndex: finalObjectiveIndex,
+        objectiveText: finalObjectiveText,
         title: actTitle,
         date: actDate,
         dayName,
@@ -1476,36 +1601,70 @@ export const GradesModule: React.FC<Props> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+          <div
+            ref={viewSwitchTrackRef}
+            role="tablist"
+            aria-label="Mode tampilan penilaian"
+            className="relative flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-hidden"
+          >
+            {viewPillRect && (
+              <motion.span
+                aria-hidden="true"
+                initial={false}
+                animate={{
+                  x: viewPillRect.left,
+                  y: viewPillRect.top,
+                  width: viewPillRect.width,
+                  height: viewPillRect.height,
+                }}
+                transition={INDICATOR_SPRING}
+                className="pointer-events-none absolute top-0 left-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+              />
+            )}
             <button
+              ref={(el) => {
+                viewSwitchBtnRefs.current.table = el;
+              }}
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'table'}
               onClick={() => setViewMode('table')}
-              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'table'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'text-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               Tabel Rekap Lengkap
             </button>
             <button
+              ref={(el) => {
+                viewSwitchBtnRefs.current.quick = el;
+              }}
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'quick'}
               onClick={() => setViewMode('quick')}
-              className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'quick'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'text-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               Input & Edit Nilai
             </button>
             <button
+              ref={(el) => {
+                viewSwitchBtnRefs.current.missing = el;
+              }}
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'missing'}
               onClick={() => setViewMode('missing')}
-              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'missing'
-                  ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'text-rose-700 dark:text-rose-400'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <ClipboardList className="w-3.5 h-3.5" />
@@ -2017,49 +2176,76 @@ export const GradesModule: React.FC<Props> = ({
                     const chStart = colRanges.chapterRanges[ch.id]?.start ?? 2;
                     return (
                       <React.Fragment key={ch.id}>
-                        {chActs.map((act, aIdx) => (
-                          <th
-                            key={act.id}
-                            className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
-                          >
-                            <div className="flex flex-col gap-0.5">
-                              <span
-                                title={act.title}
-                                className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
-                              >
-                                {act.title}
-                              </span>
-                              <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400 truncate block leading-tight">
-                                {act.activityType === 'Lain-lain' && act.customTypeLabel
-                                  ? act.customTypeLabel
-                                  : act.activityType}
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
-                                {formatShortDateId(act.date)}
-                              </span>
-                              <div className="flex items-center gap-1 mt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => void openDetailModal(act)}
-                                  title="Lihat detail lengkap & pengaturan kolom"
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                        {chActs.map((act, aIdx) => {
+                          const linkedObj = resolveActivityObjective(act, ch);
+                          const assessLabel = formatAssessmentCategoryLabel(act.assessmentCategory);
+                          return (
+                            <th
+                              key={act.id}
+                              className={`py-1.5 px-2 min-w-[106px] max-w-[132px] w-[114px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
+                            >
+                              <div className="flex flex-col gap-0.5">
+                                <span
+                                  title={act.title}
+                                  className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
                                 >
-                                  <Info className="w-2.5 h-2.5 text-teal-700 dark:text-teal-400" />
-                                  Detail
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openActivityScoreEditor(act)}
-                                  title="Edit nilai khusus kolom ini"
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
-                                >
-                                  <SlidersHorizontal className="w-2.5 h-2.5" />
-                                  Nilai
-                                </button>
+                                  {act.title}
+                                </span>
+                                <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400 truncate block leading-tight">
+                                  {act.activityType === 'Lain-lain' && act.customTypeLabel
+                                    ? act.customTypeLabel
+                                    : act.activityType}
+                                </span>
+                                {(assessLabel || linkedObj) && (
+                                  <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                    {assessLabel && (
+                                      <span
+                                        className={`inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-semibold leading-tight ${
+                                          act.assessmentCategory === 'sumatif'
+                                            ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                                            : 'bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300'
+                                        }`}
+                                      >
+                                        {assessLabel}
+                                      </span>
+                                    )}
+                                    {linkedObj && (
+                                      <span
+                                        title={`${linkedObj.label}: ${linkedObj.text}`}
+                                        className="inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-mono font-semibold leading-tight bg-teal-100/80 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300"
+                                      >
+                                        {linkedObj.label}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
+                                  {formatShortDateId(act.date)}
+                                </span>
+                                <div className="flex items-center gap-1 mt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openDetailModal(act)}
+                                    title="Lihat detail lengkap & pengaturan kolom"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                                  >
+                                    <Info className="w-2.5 h-2.5 text-teal-700 dark:text-teal-400" />
+                                    Detail
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openActivityScoreEditor(act)}
+                                    title="Edit nilai khusus kolom ini"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
+                                  >
+                                    <SlidersHorizontal className="w-2.5 h-2.5" />
+                                    Nilai
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          </th>
-                        ))}
+                            </th>
+                          );
+                        })}
                         <th
                           className={`py-2 px-2.5 min-w-[82px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + chActs.length))}`}
                         >
@@ -2469,13 +2655,115 @@ export const GradesModule: React.FC<Props> = ({
                   <SeamlessSelect
                     ariaLabel="Pilih Bab"
                     value={actChapterId}
-                    onChange={setActChapterId}
+                    onChange={handleModalChapterChange}
                     placeholder="Pilih Bab"
                     options={chapters.map((ch) => ({
                       value: ch.id,
                       label: formatBabText(ch.title),
                     }))}
                   />
+                </div>
+              )}
+
+              {/* Kategori Penilaian: Formatif / Sumatif */}
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Kategori Penilaian
+                </label>
+                <LayoutGroup id={`assessment-cat-${assessmentSwitchGroupId}`}>
+                  <div
+                    role="radiogroup"
+                    aria-label="Kategori Penilaian"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70"
+                  >
+                    {(
+                      [
+                        { value: 'formatif', label: 'Formatif', desc: 'Proses & umpan balik belajar' },
+                        { value: 'sumatif', label: 'Sumatif', desc: 'Capaian akhir lingkup materi' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = actAssessmentCategory === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setActAssessmentCategory(opt.value)}
+                          className={`relative min-h-[42px] px-3 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'text-slate-900 dark:text-slate-100'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId={`assessment-cat-pill-${assessmentSwitchGroupId}`}
+                              transition={INDICATOR_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs border border-slate-200/80 dark:border-slate-700"
+                            />
+                          )}
+                          <span className="relative z-10 block text-xs font-bold leading-tight">
+                            {opt.label}
+                          </span>
+                          <span className="relative z-10 block text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5 truncate">
+                            {opt.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </LayoutGroup>
+              </div>
+
+              {/* Tujuan Pembelajaran (TP) Terkait */}
+              {actCategory === 'chapter_activity' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1.5">
+                    Tujuan Pembelajaran (TP) Terkait
+                  </label>
+                  {selectedModalChapterObjectives.length === 0 ? (
+                    <div className="px-3 py-2.5 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 text-xs text-slate-500 dark:text-slate-400">
+                      Bab ini belum memiliki Tujuan Pembelajaran (TP). Tambahkan TP pada pengaturan Bab agar dapat ditautkan.
+                    </div>
+                  ) : selectedModalChapterObjectives.length === 1 ? (
+                    <div className="px-3.5 py-2.5 rounded-xl border border-teal-200 dark:border-teal-800/80 bg-teal-50/60 dark:bg-teal-950/30 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-teal-800 dark:text-teal-300">
+                          <Target className="w-3.5 h-3.5 shrink-0" />
+                          TP 1
+                        </span>
+                        <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200">
+                          Terpilih Otomatis
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                        {selectedModalChapterObjectives[0]}
+                      </p>
+                    </div>
+                  ) : (
+                    <SeamlessSelect
+                      ariaLabel="Tujuan Pembelajaran Terkait"
+                      value={String(
+                        actObjectiveIndex !== null &&
+                          actObjectiveIndex >= 0 &&
+                          actObjectiveIndex < selectedModalChapterObjectives.length
+                          ? actObjectiveIndex
+                          : 0,
+                      )}
+                      onChange={(val) => {
+                        const parsed = Number(val);
+                        setActObjectiveIndex(Number.isFinite(parsed) ? parsed : 0);
+                      }}
+                      placeholder="Pilih Tujuan Pembelajaran (TP)"
+                      options={selectedModalChapterObjectives.map((tp, idx) => ({
+                        value: String(idx),
+                        label: `TP ${idx + 1} — ${tp.length > 72 ? `${tp.slice(0, 72)}…` : tp}`,
+                        sublabel: tp.length > 72 ? tp : undefined,
+                      }))}
+                    />
+                  )}
                 </div>
               )}
 
@@ -3243,11 +3531,20 @@ export const GradesModule: React.FC<Props> = ({
                 data-popup-scroll="true"
                 className="p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 min-h-0"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">Label / Jenis</p>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                       {labelText}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Kategori Penilaian</p>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {formatAssessmentCategoryLabel(detailModalActivity.assessmentCategory) ||
+                        (isMidSemesterActivity(detailModalActivity) || isSemesterExamActivity(detailModalActivity)
+                          ? 'Sumatif'
+                          : 'Belum diatur')}
                     </p>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
@@ -3258,29 +3555,55 @@ export const GradesModule: React.FC<Props> = ({
                   </div>
                 </div>
 
-                {parentChapter && (
-                  <div className="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-800/60 space-y-2">
-                    <p className="text-xs font-bold text-teal-900 dark:text-teal-200">
-                      {formatBabText(parentChapter.title)}
-                    </p>
-                    {tpList.length > 0 ? (
-                      <ol className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
-                        {tpList.map((tp, idx) => (
-                          <li key={idx} className="flex items-start gap-1.5">
-                            <span className="font-mono font-bold text-teal-700 dark:text-teal-400 shrink-0">
-                              {idx + 1}.
-                            </span>
-                            <span className="leading-relaxed">{tp}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Tujuan pembelajaran Bab belum diisi.
-                      </p>
-                    )}
-                  </div>
-                )}
+                {parentChapter && (() => {
+                  const linkedObj = resolveActivityObjective(detailModalActivity, parentChapter);
+                  return (
+                    <div className="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-800/60 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-teal-900 dark:text-teal-200">
+                          {formatBabText(parentChapter.title)}
+                        </p>
+                        {linkedObj && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-teal-700 text-white">
+                            <Target className="w-3 h-3" />
+                            Terkait {linkedObj.label}
+                          </span>
+                        )}
+                      </div>
+                      {tpList.length > 0 ? (
+                        <ol className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                          {tpList.map((tp, idx) => {
+                            const isLinked = linkedObj?.index === idx;
+                            return (
+                              <li
+                                key={idx}
+                                className={`flex items-start gap-1.5 rounded-lg px-2 py-1 ${
+                                  isLinked
+                                    ? 'bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 font-medium text-slate-900 dark:text-slate-100'
+                                    : ''
+                                }`}
+                              >
+                                <span className="font-mono font-bold text-teal-700 dark:text-teal-400 shrink-0">
+                                  TP {idx + 1}.
+                                </span>
+                                <span className="leading-relaxed flex-1">{tp}</span>
+                                {isLinked && (
+                                  <span className="shrink-0 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+                                    Dipilih
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      ) : (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Tujuan pembelajaran Bab belum diisi.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {loadingDetailDoc ? (
                   <div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />

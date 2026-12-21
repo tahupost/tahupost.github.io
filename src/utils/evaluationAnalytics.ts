@@ -7,6 +7,9 @@ import {
   computeAverage,
   formatBabText,
   isDailyActivity,
+  isFormatifActivity,
+  isSumatifActivity,
+  resolveActivityObjective,
   stripBabPrefix,
 } from '../types/academic';
 
@@ -103,6 +106,9 @@ export interface ChapterEvaluationPoint {
   fullLabel: string;
   /** Aggregate score computed via existing computeAverage over chapter daily activities; null = Belum dinilai */
   score: number | null;
+  formatifScore: number | null;
+  sumatifScore: number | null;
+  linkedObjectives: string[];
   belowKkm: boolean;
   isHighest: boolean;
   isLowest: boolean;
@@ -120,6 +126,8 @@ export interface ChapterEvaluationStats {
   gradedCount: number;
   ungradedCount: number;
   averageScore: number | null;
+  formatifAverage: number | null;
+  sumatifAverage: number | null;
   highest: ChapterEvaluationPoint | null;
   lowest: ChapterEvaluationPoint | null;
   belowKkmChapters: ChapterEvaluationPoint[];
@@ -163,7 +171,18 @@ export function buildChapterEvaluationSeries(
 
   const rawPoints: ChapterEvaluationPoint[] = sortedChapters.map((ch, idx) => {
     const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
+    const chFmtActs = chActs.filter((a) => isFormatifActivity(a));
+    const chSumActs = chActs.filter((a) => isSumatifActivity(a));
     const aggScore = computeAverage(chActs.map((a) => scoresMap[a.id]));
+    const formatifScore = computeAverage(chFmtActs.map((a) => scoresMap[a.id]));
+    const sumatifScore = computeAverage(chSumActs.map((a) => scoresMap[a.id]));
+    const objectiveSet = new Set<string>();
+    chActs.forEach((act) => {
+      const resolved = resolveActivityObjective(act, ch);
+      if (resolved) {
+        objectiveSet.add(`TP ${resolved.index + 1}: ${resolved.text}`);
+      }
+    });
     const cleanTitle = stripBabPrefix(ch.title);
     const shortLabel = `Bab ${idx + 1}`;
     const displayTitle = cleanTitle || formatBabText(ch.title) || shortLabel;
@@ -176,6 +195,9 @@ export function buildChapterEvaluationSeries(
       title: displayTitle,
       fullLabel,
       score: aggScore,
+      formatifScore,
+      sumatifScore,
+      linkedObjectives: Array.from(objectiveSet),
       belowKkm: aggScore !== null && aggScore < kkm,
       isHighest: false,
       isLowest: false,
@@ -245,6 +267,13 @@ export function buildChapterEvaluationSeries(
     }
   }
 
+  const formatifAverage = computeAverage(
+    dailyActs.filter((a) => isFormatifActivity(a)).map((a) => scoresMap[a.id]),
+  );
+  const sumatifAverage = computeAverage(
+    dailyActs.filter((a) => isSumatifActivity(a)).map((a) => scoresMap[a.id]),
+  );
+
   return {
     points,
     stats: {
@@ -252,6 +281,8 @@ export function buildChapterEvaluationSeries(
       gradedCount: gradedPoints.length,
       ungradedCount: points.length - gradedPoints.length,
       averageScore,
+      formatifAverage,
+      sumatifAverage,
       highest,
       lowest,
       belowKkmChapters,

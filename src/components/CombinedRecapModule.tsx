@@ -1620,7 +1620,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     {/* Focused Chapter Inspection Bar / Legend */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
                       {focusedChapter ? (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-700 dark:text-slate-200">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700 dark:text-slate-200">
                           <span className="font-semibold">{focusedChapter.fullLabel}</span>
                           <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                             ·
@@ -1628,6 +1628,24 @@ export const CombinedRecapModule: React.FC<Props> = ({
                           <span className="font-mono tabular-nums font-bold">
                             {formatScoreNumber(focusedChapter.score)}
                           </span>
+                          {focusedChapter.formatifScore !== null && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/70 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono tabular-nums">
+                              Formatif {formatScoreNumber(focusedChapter.formatifScore)}
+                            </span>
+                          )}
+                          {focusedChapter.sumatifScore !== null && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950/60 border border-violet-200/80 dark:border-violet-800/70 text-[10px] font-semibold text-violet-700 dark:text-violet-300 font-mono tabular-nums">
+                              Sumatif {formatScoreNumber(focusedChapter.sumatifScore)}
+                            </span>
+                          )}
+                          {focusedChapter.linkedObjectives.length > 0 && (
+                            <span
+                              title={focusedChapter.linkedObjectives.join('\n')}
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
+                            >
+                              {focusedChapter.linkedObjectives.length} TP terkait
+                            </span>
+                          )}
                           {focusedChapter.score !== null && (
                             <>
                               <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
@@ -1766,6 +1784,32 @@ export const CombinedRecapModule: React.FC<Props> = ({
                         </p>
                       </div>
                     </div>
+
+                    {(activeEval.chapterStats.formatifAverage !== null ||
+                      activeEval.chapterStats.sumatifAverage !== null) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                        <div className="min-w-0 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/70 dark:border-sky-800/60 px-3 py-2 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                            Rata-rata Formatif
+                          </span>
+                          <span className="text-sm font-bold font-mono tabular-nums text-sky-900 dark:text-sky-200">
+                            {activeEval.chapterStats.formatifAverage !== null
+                              ? formatScoreNumber(activeEval.chapterStats.formatifAverage)
+                              : 'Belum dinilai'}
+                          </span>
+                        </div>
+                        <div className="min-w-0 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-800/60 px-3 py-2 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-violet-800 dark:text-violet-300">
+                            Rata-rata Sumatif
+                          </span>
+                          <span className="text-sm font-bold font-mono tabular-nums text-violet-900 dark:text-violet-200">
+                            {activeEval.chapterStats.sumatifAverage !== null
+                              ? formatScoreNumber(activeEval.chapterStats.sumatifAverage)
+                              : 'Belum dinilai'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Compact Per-Chapter Aggregate Reference List (One Aggregate Per Bab — Zero Individual Tasks) */}

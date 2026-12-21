@@ -21,12 +21,17 @@ import {
   computeAverage,
   computeSemesterAverage,
   formatAcademicYearWithSemester,
+  formatAssessmentCategoryLabel,
   formatBabText,
   formatShortDateId,
   isDailyActivity,
+  isFormatifActivity,
   isMidSemesterActivity,
   isSemesterExamActivity,
+  isSumatifActivity,
   normalizeCombinedWeights,
+  parseLearningObjectives,
+  resolveActivityObjective,
   stripBabPrefix,
 } from '../types/academic';
 import { resolveDefaultNonTestSource } from './excelPreviewEngine';
@@ -56,6 +61,8 @@ export interface ExpandedLeafColumn {
   chapterId?: string;
   activityId?: string;
   chapterIndex?: number;
+  objectiveIndex?: number;
+  objectiveText?: string;
   manualValue?: string;
   formulaTargets?: string[];
   formulaWeights?: Record<string, number>;
@@ -146,10 +153,12 @@ export const REPORT_CARD_SUB_HEADER_OPTIONS: Array<{
   { value: 'none', label: 'Tidak Ada Sub-Baris', sublabel: '1 baris judul kolom saja' },
   { value: 'chapter_title', label: 'Judul Bab / Lingkup Materi', sublabel: 'Otomatis dari database Bab' },
   { value: 'chapter_objective', label: 'Tujuan Pembelajaran Bab', sublabel: 'Otomatis dari database Bab' },
+  { value: 'activity_objective', label: 'TP Terkait Aktivitas / Bab', sublabel: 'Otomatis dari TP yang ditautkan pada aktivitas' },
+  { value: 'assessment_category', label: 'Kategori Penilaian (Formatif / Sumatif)', sublabel: 'Otomatis dari kategori aktivitas' },
   { value: 'activity_title', label: 'Nama Aktivitas / Tugas', sublabel: 'Otomatis dari database Penilaian' },
   { value: 'activity_date', label: 'Tanggal Aktivitas', sublabel: 'Otomatis dari database Penilaian' },
   { value: 'manual', label: 'Teks Manual', sublabel: 'Ketik bebas (pakai | untuk seri kolom)' },
-  { value: 'custom_template', label: 'Template Campuran', sublabel: 'Pakai {n}, {title}, {bab}, {date}' },
+  { value: 'custom_template', label: 'Template Campuran', sublabel: 'Pakai {n}, {title}, {bab}, {tp}, {category}, {date}' },
 ];
 
 export const REPORT_CARD_DATA_SOURCE_OPTIONS: Array<{
@@ -174,7 +183,11 @@ export const REPORT_CARD_DATA_SOURCE_OPTIONS: Array<{
   { value: 'attendance_label', label: 'Ringkasan H/S/I/A', group: 'Kehadiran', numeric: false },
 
   { value: 'chapter_avg', label: 'Rata-rata Bab Tertentu / Per Bab', group: 'Penilaian Database', numeric: true },
+  { value: 'chapter_formatif_avg', label: 'Rata-rata Formatif Bab Tertentu', group: 'Penilaian Database', numeric: true },
+  { value: 'chapter_sumatif_avg', label: 'Rata-rata Sumatif Bab Tertentu', group: 'Penilaian Database', numeric: true },
   { value: 'daily_avg', label: 'Rata-rata Tugas Harian / SLM', group: 'Penilaian Database', numeric: true },
+  { value: 'formatif_avg', label: 'Rata-rata Nilai Formatif', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_avg', label: 'Rata-rata Nilai Sumatif', group: 'Penilaian Database', numeric: true },
   { value: 'practice_avg', label: 'Rata-rata Nilai Praktik', group: 'Penilaian Database', numeric: true },
   { value: 'other_avg', label: 'Rata-rata Tugas Lainnya', group: 'Penilaian Database', numeric: true },
   { value: 'non_test_auto', label: 'Nilai Non-Tes (Opsi Mapel)', group: 'Penilaian Database', numeric: true },
@@ -204,7 +217,12 @@ export const REPORT_CARD_AUTO_EXPAND_OPTIONS: Array<{
   { value: 'none', label: 'Manual (Tanpa Ekspansi Otomatis)', hint: 'Tentukan nama & sub-kolom secara bebas manual' },
   { value: 'chapters', label: 'Otomatis Per Bab (Database)', hint: 'Membuat kolom otomatis untuk setiap Bab aktif' },
   { value: 'chapter_activities', label: 'Otomatis Per Bab + Sub-Tugas', hint: 'Setiap Bab menjadi sub-grup dengan sub-kolom tiap aktivitasnya' },
+  { value: 'chapter_formatif_activities', label: 'Otomatis Per Bab + Sub-Tugas Formatif', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas kategori Formatif' },
+  { value: 'chapter_sumatif_activities', label: 'Otomatis Per Bab + Sub-Tugas Sumatif', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas kategori Sumatif' },
+  { value: 'chapter_objectives', label: 'Otomatis Per TP (Tujuan Pembelajaran)', hint: '1 kolom rata-rata untuk setiap TP pada seluruh Bab' },
   { value: 'daily_activities', label: 'Otomatis Semua Aktivitas Harian', hint: '1 kolom untuk setiap tugas harian / praktik / lainnya' },
+  { value: 'formatif_activities', label: 'Otomatis Aktivitas Formatif', hint: '1 kolom untuk setiap aktivitas berkategori Formatif' },
+  { value: 'sumatif_activities', label: 'Otomatis Aktivitas Sumatif', hint: '1 kolom untuk setiap aktivitas berkategori Sumatif' },
   { value: 'mid_activities', label: 'Otomatis Aktivitas STS / UTS', hint: '1 kolom untuk setiap penilaian Mid Semester' },
   { value: 'sem_activities', label: 'Otomatis Aktivitas SAS / UAS', hint: '1 kolom untuk setiap penilaian Akhir Semester' },
   { value: 'manual_series', label: 'Seri Kolom Bernomor Manual', hint: 'Membuat N kolom bernomor otomatis (mis. LM 1..LM 5)' },
@@ -349,7 +367,7 @@ export function buildPredicateDescription(
 function applyLabelTemplate(
   template: string | undefined,
   fallback: string,
-  vars: { n: number; title?: string; bab?: string },
+  vars: { n: number; title?: string; bab?: string; tp?: string; category?: string },
 ): string {
   const tpl = (template || '').trim();
   if (!tpl) return fallback;
@@ -357,6 +375,8 @@ function applyLabelTemplate(
     .replace(/\{n\}/gi, String(vars.n))
     .replace(/\{title\}/gi, vars.title || '')
     .replace(/\{bab\}/gi, vars.bab || `Bab ${vars.n}`)
+    .replace(/\{tp\}/gi, vars.tp || '')
+    .replace(/\{category\}/gi, vars.category || '')
     .trim() || fallback;
 }
 
@@ -632,6 +652,8 @@ function resolveStackedSubHeader(
     seriesIndex?: number;
     chapter?: Chapter;
     activity?: LearningActivity;
+    objectiveText?: string;
+    objectiveLabel?: string;
     fallbackTitle?: string;
   },
 ): { hasStackedSubHeader: boolean; subHeaderLabel?: string } {
@@ -642,6 +664,13 @@ function resolveStackedSubHeader(
 
   const chapterTitle = ctx.chapter ? stripBabPrefix(formatBabText(ctx.chapter.title)) : '';
   const chapterObjective = (ctx.chapter?.learningObjective || '').trim();
+  const linkedObj = ctx.activity ? resolveActivityObjective(ctx.activity, ctx.chapter) : null;
+  const activityObjective = (ctx.objectiveText || linkedObj?.text || chapterObjective || '').trim();
+  const tpLabel = ctx.objectiveLabel || linkedObj?.label || '';
+  const assessmentCategory = ctx.activity
+    ? formatAssessmentCategoryLabel(ctx.activity.assessmentCategory) ||
+      (isSumatifActivity(ctx.activity) ? 'Sumatif' : '')
+    : '';
   const activityTitle = (ctx.activity?.title || '').trim();
   const activityDate = ctx.activity?.date ? formatShortDateId(ctx.activity.date) : '';
 
@@ -665,6 +694,14 @@ function resolveStackedSubHeader(
     return { hasStackedSubHeader: true, subHeaderLabel: chapterObjective };
   }
 
+  if (mode === 'activity_objective') {
+    return { hasStackedSubHeader: true, subHeaderLabel: activityObjective };
+  }
+
+  if (mode === 'assessment_category') {
+    return { hasStackedSubHeader: true, subHeaderLabel: assessmentCategory };
+  }
+
   if (mode === 'activity_title') {
     return { hasStackedSubHeader: true, subHeaderLabel: activityTitle };
   }
@@ -680,7 +717,9 @@ function resolveStackedSubHeader(
       .replace(/\{n\}/gi, String(ctx.n))
       .replace(/\{title\}/gi, resolvedTitle)
       .replace(/\{bab\}/gi, ctx.chapter ? `Bab ${ctx.n}` : '')
-      .replace(/\{objective\}/gi, chapterObjective)
+      .replace(/\{tp\}/gi, tpLabel)
+      .replace(/\{objective\}/gi, activityObjective)
+      .replace(/\{category\}/gi, assessmentCategory)
       .replace(/\{date\}/gi, activityDate)
       .trim();
     return { hasStackedSubHeader: true, subHeaderLabel: rendered };
@@ -829,6 +868,8 @@ function buildAutoExpandedLeaves(
     }
     return dailyActs.map((act, idx) => {
       const linkedChapter = sortedChapters.find((c) => c.id === act.chapterId);
+      const linkedObj = resolveActivityObjective(act, linkedChapter);
+      const catLabel = formatAssessmentCategoryLabel(act.assessmentCategory);
       const subHdr = resolveStackedSubHeader(def, {
         n: idx + 1,
         seriesIndex: idx,
@@ -843,6 +884,8 @@ function buildAutoExpandedLeaves(
         label: applyLabelTemplate(def.labelTemplate, act.title || `Tugas ${idx + 1}`, {
           n: idx + 1,
           title: act.title || `Tugas ${idx + 1}`,
+          tp: linkedObj?.label || '',
+          category: catLabel,
         }),
         sourceType: 'daily_avg',
         isNumeric: true,
@@ -850,6 +893,137 @@ function buildAutoExpandedLeaves(
         align: 'center',
         widthPx: Math.max(baseWidth, 88),
         activityId: act.id,
+      };
+    });
+  }
+
+  if (autoExpand === 'formatif_activities' || autoExpand === 'sumatif_activities') {
+    const isFmt = autoExpand === 'formatif_activities';
+    const targetActs = [...activities]
+      .filter((a) => (isFmt ? isFormatifActivity(a) : isSumatifActivity(a)))
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+    const fallbackBase = isFmt ? 'Formatif' : 'Sumatif';
+    const fallbackSource: ReportCardDataSource = isFmt ? 'formatif_avg' : 'sumatif_avg';
+
+    if (targetActs.length === 0) {
+      const subHdr = resolveStackedSubHeader(def, { n: 1, seriesIndex: 0 });
+      return [
+        {
+          ...makeCommon(),
+          ...subHdr,
+          key: `${def.id}__empty_${autoExpand}`,
+          label: applyLabelTemplate(def.labelTemplate, `${fallbackBase} 1`, {
+            n: 1,
+            title: `${fallbackBase} 1`,
+            category: fallbackBase,
+          }),
+          sourceType: fallbackSource,
+          isNumeric: true,
+          isIdentity: false,
+          align: 'center',
+          widthPx: baseWidth,
+        },
+      ];
+    }
+
+    return targetActs.map((act, idx) => {
+      const linkedChapter = sortedChapters.find((c) => c.id === act.chapterId);
+      const linkedObj = resolveActivityObjective(act, linkedChapter);
+      const subHdr = resolveStackedSubHeader(def, {
+        n: idx + 1,
+        seriesIndex: idx,
+        chapter: linkedChapter,
+        activity: act,
+        fallbackTitle: act.title || `${fallbackBase} ${idx + 1}`,
+      });
+      return {
+        ...makeCommon(),
+        ...subHdr,
+        key: `${def.id}__${isFmt ? 'fmt' : 'sum'}_${idx + 1}`,
+        label: applyLabelTemplate(def.labelTemplate, act.title || `${fallbackBase} ${idx + 1}`, {
+          n: idx + 1,
+          title: act.title || `${fallbackBase} ${idx + 1}`,
+          tp: linkedObj?.label || '',
+          category: fallbackBase,
+        }),
+        sourceType: fallbackSource,
+        isNumeric: true,
+        isIdentity: false,
+        align: 'center',
+        widthPx: Math.max(baseWidth, 88),
+        activityId: act.id,
+      };
+    });
+  }
+
+  if (autoExpand === 'chapter_objectives') {
+    const tpEntries: Array<{
+      chapter: Chapter;
+      chapterIdx: number;
+      objIdx: number;
+      objText: string;
+    }> = [];
+    sortedChapters.forEach((ch, chIdx) => {
+      const objs = parseLearningObjectives(ch.learningObjective);
+      objs.forEach((objText, objIdx) => {
+        tpEntries.push({ chapter: ch, chapterIdx: chIdx, objIdx, objText });
+      });
+    });
+
+    if (tpEntries.length === 0) {
+      const subHdr = resolveStackedSubHeader(def, { n: 1, seriesIndex: 0 });
+      return [
+        {
+          ...makeCommon(),
+          ...subHdr,
+          key: `${def.id}__empty_tp`,
+          label: applyLabelTemplate(def.labelTemplate, 'TP 1', {
+            n: 1,
+            title: '',
+            bab: 'Bab 1',
+            tp: 'TP 1',
+          }),
+          sourceType: 'chapter_avg',
+          isNumeric: true,
+          isIdentity: false,
+          align: 'center',
+          widthPx: baseWidth,
+          chapterIndex: 1,
+        },
+      ];
+    }
+
+    return tpEntries.map((entry, globalIdx) => {
+      const n = globalIdx + 1;
+      const tpCode = `TP ${n}`;
+      const subHdr = resolveStackedSubHeader(def, {
+        n,
+        seriesIndex: globalIdx,
+        chapter: entry.chapter,
+        objectiveText: entry.objText,
+        objectiveLabel: tpCode,
+        fallbackTitle: entry.objText,
+      });
+      return {
+        ...makeCommon(),
+        ...subHdr,
+        key: `${def.id}__tp_${n}`,
+        label: applyLabelTemplate(def.labelTemplate, tpCode, {
+          n,
+          title: entry.objText,
+          bab: `Bab ${entry.chapterIdx + 1}`,
+          tp: tpCode,
+        }),
+        shortLabel: entry.objText,
+        sourceType: 'chapter_avg',
+        isNumeric: true,
+        isIdentity: false,
+        align: 'center',
+        widthPx: baseWidth,
+        chapterId: entry.chapter.id,
+        chapterIndex: entry.chapterIdx + 1,
+        objectiveIndex: entry.objIdx,
+        objectiveText: entry.objText,
       };
     });
   }
@@ -862,7 +1036,7 @@ function buildAutoExpandedLeaves(
           ...makeCommon(),
           ...subHdr,
           key: `${def.id}__mid_1`,
-          label: applyLabelTemplate(def.labelTemplate, 'STS', { n: 1, title: 'STS' }),
+          label: applyLabelTemplate(def.labelTemplate, 'STS', { n: 1, title: 'STS', category: 'Sumatif' }),
           sourceType: 'mid_avg',
           isNumeric: true,
           isIdentity: false,
@@ -872,6 +1046,7 @@ function buildAutoExpandedLeaves(
       ];
     }
     return midActs.map((act, idx) => {
+      const catLabel = formatAssessmentCategoryLabel(act.assessmentCategory) || 'Sumatif';
       const subHdr = resolveStackedSubHeader(def, {
         n: idx + 1,
         seriesIndex: idx,
@@ -885,6 +1060,7 @@ function buildAutoExpandedLeaves(
         label: applyLabelTemplate(def.labelTemplate, act.title || `STS ${idx + 1}`, {
           n: idx + 1,
           title: act.title || `STS ${idx + 1}`,
+          category: catLabel,
         }),
         sourceType: 'mid_avg',
         isNumeric: true,
@@ -904,7 +1080,7 @@ function buildAutoExpandedLeaves(
           ...makeCommon(),
           ...subHdr,
           key: `${def.id}__sem_1`,
-          label: applyLabelTemplate(def.labelTemplate, 'SAS', { n: 1, title: 'SAS' }),
+          label: applyLabelTemplate(def.labelTemplate, 'SAS', { n: 1, title: 'SAS', category: 'Sumatif' }),
           sourceType: 'sem_avg',
           isNumeric: true,
           isIdentity: false,
@@ -914,6 +1090,7 @@ function buildAutoExpandedLeaves(
       ];
     }
     return semActs.map((act, idx) => {
+      const catLabel = formatAssessmentCategoryLabel(act.assessmentCategory) || 'Sumatif';
       const subHdr = resolveStackedSubHeader(def, {
         n: idx + 1,
         seriesIndex: idx,
@@ -927,6 +1104,7 @@ function buildAutoExpandedLeaves(
         label: applyLabelTemplate(def.labelTemplate, act.title || `SAS ${idx + 1}`, {
           n: idx + 1,
           title: act.title || `SAS ${idx + 1}`,
+          category: catLabel,
         }),
         sourceType: 'sem_avg',
         isNumeric: true,
@@ -965,7 +1143,12 @@ function buildAutoExpandedLeaves(
         isIdentity: isIdentityDataSource(def.sourceType),
         align: baseAlign,
         widthPx: baseWidth,
-        chapterIndex: def.sourceType === 'chapter_avg' ? idx + 1 : def.chapterIndex,
+        chapterIndex:
+          def.sourceType === 'chapter_avg' ||
+          def.sourceType === 'chapter_formatif_avg' ||
+          def.sourceType === 'chapter_sumatif_avg'
+            ? idx + 1
+            : def.chapterIndex,
         manualValue: def.manualValue,
         formulaTargets: def.formulaTargets,
         formulaWeights: def.formulaWeights,
@@ -975,7 +1158,9 @@ function buildAutoExpandedLeaves(
   }
 
   const singleChapter =
-    def.sourceType === 'chapter_avg'
+    def.sourceType === 'chapter_avg' ||
+    def.sourceType === 'chapter_formatif_avg' ||
+    def.sourceType === 'chapter_sumatif_avg'
       ? sortedChapters[(def.chapterIndex || 1) - 1]
       : undefined;
   const subHdr = resolveStackedSubHeader(def, {
@@ -1019,8 +1204,31 @@ function buildHeaderTreeNodes(
     const nextAncestorIds = [...ancestorIds, colDef.id];
     const nextAncestorLabels = [...ancestorLabels, colDef.label || 'Grup'];
 
-    if (autoExpand === 'chapter_activities') {
+    if (
+      autoExpand === 'chapter_activities' ||
+      autoExpand === 'chapter_formatif_activities' ||
+      autoExpand === 'chapter_sumatif_activities'
+    ) {
       let globalSubTaskIndex = 0;
+      const filterCat: 'formatif' | 'sumatif' | null =
+        autoExpand === 'chapter_formatif_activities'
+          ? 'formatif'
+          : autoExpand === 'chapter_sumatif_activities'
+            ? 'sumatif'
+            : null;
+      const fallbackAvgSource: ReportCardDataSource =
+        filterCat === 'formatif'
+          ? 'chapter_formatif_avg'
+          : filterCat === 'sumatif'
+            ? 'chapter_sumatif_avg'
+            : 'chapter_avg';
+      const fallbackTaskSource: ReportCardDataSource =
+        filterCat === 'formatif'
+          ? 'formatif_avg'
+          : filterCat === 'sumatif'
+            ? 'sumatif_avg'
+            : 'daily_avg';
+
       const babNodes: HeaderTreeNode[] =
         sortedChapters.length === 0
           ? [
@@ -1046,8 +1254,9 @@ function buildHeaderTreeNodes(
                       n: 1,
                       title: 'Tugas 1',
                       bab: 'Bab 1',
+                      category: filterCat === 'formatif' ? 'Formatif' : filterCat === 'sumatif' ? 'Sumatif' : '',
                     }),
-                    sourceType: 'chapter_avg',
+                    sourceType: fallbackAvgSource,
                     isNumeric: true,
                     isIdentity: false,
                     align: 'center',
@@ -1062,7 +1271,12 @@ function buildHeaderTreeNodes(
             ]
           : sortedChapters.map((ch, chIdx) => {
               const chActs = activities
-                .filter((a) => isDailyActivity(a) && a.chapterId === ch.id)
+                .filter((a) => {
+                  if (!isDailyActivity(a) || a.chapterId !== ch.id) return false;
+                  if (filterCat === 'formatif') return isFormatifActivity(a);
+                  if (filterCat === 'sumatif') return isSumatifActivity(a);
+                  return true;
+                })
                 .sort((a, b) => a.orderIndex - b.orderIndex);
               const cleanTitle = stripBabPrefix(formatBabText(ch.title));
               const groupLabel = applyLabelTemplate(
@@ -1075,6 +1289,8 @@ function buildHeaderTreeNodes(
                   ? chActs.map((act, actIdx) => {
                       globalSubTaskIndex += 1;
                       const continuousN = globalSubTaskIndex;
+                      const linkedObj = resolveActivityObjective(act, ch);
+                      const catLabel = formatAssessmentCategoryLabel(act.assessmentCategory);
                       return leafToHeaderNode({
                         key: `${colDef.id}__b${chIdx + 1}_a${actIdx + 1}`,
                         defId: colDef.id,
@@ -1092,9 +1308,11 @@ function buildHeaderTreeNodes(
                             n: continuousN,
                             title: act.title || `Tugas ${continuousN}`,
                             bab: `Bab ${chIdx + 1}`,
+                            tp: linkedObj?.label || '',
+                            category: catLabel,
                           },
                         ),
-                        sourceType: 'daily_avg',
+                        sourceType: fallbackTaskSource,
                         isNumeric: true,
                         isIdentity: false,
                         align: 'center',
@@ -1136,9 +1354,10 @@ function buildHeaderTreeNodes(
                               n: continuousN,
                               title: `Rata Bab ${chIdx + 1}`,
                               bab: `Bab ${chIdx + 1}`,
+                              category: filterCat === 'formatif' ? 'Formatif' : filterCat === 'sumatif' ? 'Sumatif' : '',
                             },
                           ),
-                          sourceType: 'chapter_avg',
+                          sourceType: fallbackAvgSource,
                           isNumeric: true,
                           isIdentity: false,
                           align: 'center',
@@ -1346,6 +1565,8 @@ export function buildReportCardTable(params: {
   const defaultEmpty = options.emptyCellText;
   const sortedChapters = [...chapters].sort((a, b) => a.orderIndex - b.orderIndex);
   const dailyActs = activities.filter((a) => isDailyActivity(a));
+  const formatifActs = activities.filter((a) => isFormatifActivity(a));
+  const sumatifActs = activities.filter((a) => isSumatifActivity(a));
   const practiceActs = activities.filter((a) => isDailyActivity(a) && a.activityType === 'Tugas Praktik');
   const otherActs = activities.filter((a) => isDailyActivity(a) && a.activityType === 'Lain-lain');
   const midActs = activities.filter((a) => isMidSemesterActivity(a));
@@ -1435,12 +1656,47 @@ export function buildReportCardTable(params: {
           ? sortedChapters.find((c) => c.id === leaf.chapterId)
           : sortedChapters[(leaf.chapterIndex || 1) - 1];
         if (!targetCh) return { rawNumeric: null };
-        const chActs = dailyActs.filter((a) => a.chapterId === targetCh.id);
+        const chActs = dailyActs.filter((a) => {
+          if (a.chapterId !== targetCh.id) return false;
+          if (typeof leaf.objectiveIndex === 'number') {
+            const linked = resolveActivityObjective(a, targetCh);
+            return linked?.index === leaf.objectiveIndex;
+          }
+          return true;
+        });
+        return { rawNumeric: computeAverage(chActs.map((a) => stGrades[a.id])) };
+      }
+
+      case 'chapter_formatif_avg': {
+        const targetCh = leaf.chapterId
+          ? sortedChapters.find((c) => c.id === leaf.chapterId)
+          : sortedChapters[(leaf.chapterIndex || 1) - 1];
+        if (!targetCh) return { rawNumeric: null };
+        const chActs = dailyActs.filter(
+          (a) => a.chapterId === targetCh.id && isFormatifActivity(a),
+        );
+        return { rawNumeric: computeAverage(chActs.map((a) => stGrades[a.id])) };
+      }
+
+      case 'chapter_sumatif_avg': {
+        const targetCh = leaf.chapterId
+          ? sortedChapters.find((c) => c.id === leaf.chapterId)
+          : sortedChapters[(leaf.chapterIndex || 1) - 1];
+        if (!targetCh) return { rawNumeric: null };
+        const chActs = dailyActs.filter(
+          (a) => a.chapterId === targetCh.id && isSumatifActivity(a),
+        );
         return { rawNumeric: computeAverage(chActs.map((a) => stGrades[a.id])) };
       }
 
       case 'daily_avg':
         return { rawNumeric: computeAverage(dailyActs.map((a) => stGrades[a.id])) };
+
+      case 'formatif_avg':
+        return { rawNumeric: computeAverage(formatifActs.map((a) => stGrades[a.id])) };
+
+      case 'sumatif_avg':
+        return { rawNumeric: computeAverage(sumatifActs.map((a) => stGrades[a.id])) };
 
       case 'practice_avg':
         return { rawNumeric: computeAverage(practiceActs.map((a) => stGrades[a.id])) };

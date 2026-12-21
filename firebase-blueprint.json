@@ -249,6 +249,11 @@
           "enum": ["practice_avg", "other_avg", "attendance_score", "both_avg"],
           "description": "Ketetapan guru pengampu untuk sumber data Nilai Non Tes pada Nilai Rapor."
         },
+        "reportFormatId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID format tabel Nilai Rapor resmi yang dipilih guru untuk mata pelajaran ini."
+        },
         "createdBy": {
           "type": "string",
           "maxLength": 128
@@ -332,6 +337,20 @@
         "category": {
           "type": "string",
           "enum": ["chapter_activity", "mid_semester", "semester"]
+        },
+        "assessmentCategory": {
+          "type": "string",
+          "enum": ["formatif", "sumatif"],
+          "description": "Kategori penilaian aktivitas pembelajaran (Formatif atau Sumatif)."
+        },
+        "objectiveIndex": {
+          "type": "number",
+          "description": "Indeks 0-based Tujuan Pembelajaran (TP) terkait pada Bab."
+        },
+        "objectiveText": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Teks ringkas Tujuan Pembelajaran (TP) terkait pada aktivitas."
         },
         "title": {
           "type": "string",

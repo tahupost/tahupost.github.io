@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   documentId,
   getDoc,
@@ -1505,6 +1506,9 @@ export async function saveActivity(
     dayName: string;
     activityType: LearningActivity['activityType'];
     customTypeLabel: string;
+    assessmentCategory?: LearningActivity['assessmentCategory'];
+    objectiveIndex?: number | null;
+    objectiveText?: string;
     docText: string;
     docPhotoDataUrl?: string;
     docPhotoFileName?: string;
@@ -1652,9 +1656,28 @@ export async function saveActivity(
       }
     }
 
+    const cleanAssessmentCategory =
+      input.assessmentCategory === 'formatif' || input.assessmentCategory === 'sumatif'
+        ? input.assessmentCategory
+        : undefined;
+    const cleanObjectiveIndex =
+      typeof input.objectiveIndex === 'number' &&
+      Number.isFinite(input.objectiveIndex) &&
+      input.objectiveIndex >= 0 &&
+      input.objectiveIndex <= 50
+        ? Math.floor(input.objectiveIndex)
+        : undefined;
+    const cleanObjectiveText =
+      cleanObjectiveIndex !== undefined && typeof input.objectiveText === 'string' && input.objectiveText.trim()
+        ? input.objectiveText.trim().slice(0, 300)
+        : undefined;
+
     const actPayload = {
       chapterId: input.chapterId,
       category: input.category,
+      ...(cleanAssessmentCategory ? { assessmentCategory: cleanAssessmentCategory } : {}),
+      ...(cleanObjectiveIndex !== undefined ? { objectiveIndex: cleanObjectiveIndex } : {}),
+      ...(cleanObjectiveText ? { objectiveText: cleanObjectiveText } : {}),
       title: input.title.trim().slice(0, FIELD_LIMITS.activityTitleMax),
       date: input.date,
       dayName: input.dayName.trim().slice(0, 20),
@@ -1677,10 +1700,20 @@ export async function saveActivity(
         const snap = await getDoc(actRef);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
-      await updateDoc(actRef, {
+      const updateBody: Record<string, unknown> = {
         ...actPayload,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (!cleanAssessmentCategory) {
+        updateBody.assessmentCategory = deleteField();
+      }
+      if (cleanObjectiveIndex === undefined) {
+        updateBody.objectiveIndex = deleteField();
+        updateBody.objectiveText = deleteField();
+      } else if (!cleanObjectiveText) {
+        updateBody.objectiveText = deleteField();
+      }
+      await updateDoc(actRef, updateBody);
       trackFirestoreWrite('Penilaian', 'updateActivity', 1, path);
     } else {
       await setDoc(actRef, {
@@ -1703,6 +1736,13 @@ export async function saveActivity(
         subjectId,
         ...actPayload,
       };
+      if (!cleanAssessmentCategory) delete nextItem.assessmentCategory;
+      if (cleanObjectiveIndex === undefined) {
+        delete nextItem.objectiveIndex;
+        delete nextItem.objectiveText;
+      } else if (!cleanObjectiveText) {
+        delete nextItem.objectiveText;
+      }
       return [...prev.filter((a) => a.id !== id), nextItem].sort(
         (a, b) => a.orderIndex - b.orderIndex || a.date.localeCompare(b.date),
       );
@@ -3305,6 +3345,8 @@ const VALID_SUB_HEADER_MODES = new Set([
   'manual',
   'chapter_title',
   'chapter_objective',
+  'activity_objective',
+  'assessment_category',
   'activity_title',
   'activity_date',
   'custom_template',
@@ -4901,6 +4943,12 @@ export async function mergeGradeXMajorSubjects(params: {
               id: matched.id,
               chapterId: matched.chapterId,
               category: matched.category,
+              assessmentCategory: matched.assessmentCategory || srcAct.assessmentCategory,
+              objectiveIndex:
+                typeof matched.objectiveIndex === 'number'
+                  ? matched.objectiveIndex
+                  : srcAct.objectiveIndex,
+              objectiveText: matched.objectiveText || srcAct.objectiveText,
               title: matched.title,
               date: matched.date,
               dayName: matched.dayName,
@@ -4926,6 +4974,9 @@ export async function mergeGradeXMajorSubjects(params: {
         const newActId = await saveActivity(target.classObj.id, target.subject.id, {
           chapterId: mappedChapterId,
           category: srcAct.category,
+          assessmentCategory: srcAct.assessmentCategory,
+          objectiveIndex: srcAct.objectiveIndex,
+          objectiveText: srcAct.objectiveText,
           title: srcAct.title,
           date: srcAct.date,
           dayName: srcAct.dayName,
@@ -5980,6 +6031,13 @@ function toSharedActivities(list: LearningActivity[]): SharedActivitySnapshot[] 
     id: a.id,
     chapterId: a.chapterId || '',
     category: a.category,
+    ...(a.assessmentCategory === 'formatif' || a.assessmentCategory === 'sumatif'
+      ? { assessmentCategory: a.assessmentCategory }
+      : {}),
+    ...(typeof a.objectiveIndex === 'number' && a.objectiveIndex >= 0
+      ? { objectiveIndex: Math.floor(a.objectiveIndex) }
+      : {}),
+    ...(a.objectiveText ? { objectiveText: a.objectiveText.slice(0, 300) } : {}),
     title: (a.title || '').slice(0, FIELD_LIMITS.activityTitleMax),
     date: a.date || '',
     dayName: a.dayName || '',
@@ -6230,7 +6288,9 @@ export async function saveSharedAcademicLink(
     const homeroomTeacherClean = (input.schoolClass.homeroomTeacher || '')
       .trim()
       .slice(0, FIELD_LIMITS.displayNameMax);
-    const reportFormatIdClean = (input.reportFormatId || '').trim().slice(0, 128);
+    const reportFormatIdClean = (input.reportFormatId || input.subject.reportFormatId || '')
+      .trim()
+      .slice(0, 128);
     const resolvedNonTestSource = input.nonTestSource || input.subject.nonTestSource;
 
     const meta: SharedReportMeta = {
@@ -6522,7 +6582,8 @@ export async function syncActiveSharedAcademicLink(
         combined: Boolean(existing.visibility?.combined),
         reportCard: existing.visibility?.reportCard !== false,
       },
-      reportFormatId: input.reportFormatId || existing.meta?.reportFormatId,
+      reportFormatId:
+        input.reportFormatId || input.subject.reportFormatId || existing.meta?.reportFormatId,
       nonTestSource: input.nonTestSource || input.subject.nonTestSource || existing.meta?.nonTestSource,
       weights: input.weights || existing.meta?.weights,
     });
@@ -6564,6 +6625,55 @@ export async function updateSubjectNonTestSource(
         updatedAt: serverTimestamp(),
       });
       trackFirestoreWrite('Berbagi Laporan', 'syncSharedLinkNonTestSource', 1, linkRef.path);
+      setCachedValue<SharedAcademicLink>(
+        `sharedLink:${shortId}`,
+        { ...existingLink, meta: nextMeta },
+        CACHE_TTL.SHARED_LINK,
+        1,
+      );
+      invalidateCacheKey(`publicSharedLink:${shortId}`);
+    }
+  } catch {
+    // Non-fatal silent sync
+  }
+}
+
+export async function updateSubjectReportFormatId(
+  schoolClass: SchoolClass,
+  subject: Subject,
+  reportFormatId: string,
+): Promise<void> {
+  const cleanId = reportFormatId.trim().slice(0, 128);
+  if (!cleanId) return;
+
+  try {
+    const subjRef = doc(db, 'classes', schoolClass.id, 'subjects', subject.id);
+    await updateDoc(subjRef, {
+      reportFormatId: cleanId,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Kelas & Mapel', 'updateSubjectReportFormatId', 1, subjRef.path);
+    patchCachedByPrefix<Subject[]>(`subjects:${schoolClass.id}:`, (prev) =>
+      prev.map((s) => (s.id === subject.id ? { ...s, reportFormatId: cleanId } : s)),
+    );
+  } catch {
+    // Non-fatal if teacher lacks permission on subject doc
+  }
+
+  try {
+    const shortId = resolveSubjectShortId(subject, schoolClass);
+    const existingLink = await getSharedAcademicLink(shortId);
+    if (existingLink && existingLink.meta?.reportFormatId !== cleanId) {
+      const nextMeta: SharedReportMeta = {
+        ...existingLink.meta,
+        reportFormatId: cleanId,
+      };
+      const linkRef = doc(db, 'sharedAcademicLinks', shortId);
+      await updateDoc(linkRef, {
+        meta: nextMeta,
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Berbagi Laporan', 'syncSharedLinkReportFormat', 1, linkRef.path);
       setCachedValue<SharedAcademicLink>(
         `sharedLink:${shortId}`,
         { ...existingLink, meta: nextMeta },

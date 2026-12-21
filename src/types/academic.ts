@@ -266,6 +266,7 @@ export interface Subject {
   mergedMasterClassIds?: string[];
   combinedWeights?: CombinedWeights;
   nonTestSource?: NonTestSourceType;
+  reportFormatId?: string;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -284,6 +285,8 @@ export interface Chapter {
 }
 
 export type ActivityCategory = 'chapter_activity' | 'mid_semester' | 'semester';
+
+export type AssessmentCategory = 'formatif' | 'sumatif';
 
 export type ActivityType =
   | 'Tugas Individu'
@@ -308,6 +311,9 @@ export interface LearningActivity {
   subjectId: string;
   chapterId: string;
   category: ActivityCategory;
+  assessmentCategory?: AssessmentCategory;
+  objectiveIndex?: number;
+  objectiveText?: string;
   title: string;
   date: string; // YYYY-MM-DD
   dayName: string;
@@ -728,6 +734,11 @@ export type ReportCardAutoExpandKind =
   | 'chapters'
   | 'daily_activities'
   | 'chapter_activities'
+  | 'formatif_activities'
+  | 'sumatif_activities'
+  | 'chapter_formatif_activities'
+  | 'chapter_sumatif_activities'
+  | 'chapter_objectives'
   | 'mid_activities'
   | 'sem_activities'
   | 'manual_series';
@@ -747,7 +758,11 @@ export type ReportCardDataSource =
   | 'attendance_score'
   | 'attendance_label'
   | 'chapter_avg'
+  | 'chapter_formatif_avg'
+  | 'chapter_sumatif_avg'
   | 'daily_avg'
+  | 'formatif_avg'
+  | 'sumatif_avg'
   | 'practice_avg'
   | 'other_avg'
   | 'non_test_auto'
@@ -771,6 +786,8 @@ export type ReportCardSubHeaderMode =
   | 'manual'
   | 'chapter_title'
   | 'chapter_objective'
+  | 'activity_objective'
+  | 'assessment_category'
   | 'activity_title'
   | 'activity_date'
   | 'custom_template';
@@ -1035,6 +1052,9 @@ export interface SharedActivitySnapshot {
   id: string;
   chapterId: string;
   category: ActivityCategory;
+  assessmentCategory?: AssessmentCategory;
+  objectiveIndex?: number;
+  objectiveText?: string;
   title: string;
   date: string;
   dayName: string;
@@ -1498,6 +1518,65 @@ export function isDailyActivity(
     !isMidSemesterActivity(act) &&
     !isSemesterExamActivity(act)
   );
+}
+
+export function isFormatifActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory'>,
+): boolean {
+  return act.assessmentCategory === 'formatif';
+}
+
+export function isSumatifActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory'>,
+): boolean {
+  if (act.assessmentCategory === 'sumatif') return true;
+  if (act.assessmentCategory === 'formatif') return false;
+  return isMidSemesterActivity(act) || isSemesterExamActivity(act);
+}
+
+export function formatAssessmentCategoryLabel(
+  cat?: AssessmentCategory,
+): string {
+  if (cat === 'formatif') return 'Formatif';
+  if (cat === 'sumatif') return 'Sumatif';
+  return '';
+}
+
+export function resolveActivityObjective(
+  act: Pick<LearningActivity, 'chapterId' | 'objectiveIndex' | 'objectiveText'>,
+  chapter?: Pick<Chapter, 'learningObjective'> | null,
+): { index: number; label: string; text: string } | null {
+  const objectives = chapter ? parseLearningObjectives(chapter.learningObjective) : [];
+  if (typeof act.objectiveIndex === 'number' && act.objectiveIndex >= 0) {
+    const resolvedText =
+      (objectives[act.objectiveIndex] || act.objectiveText || '').trim();
+    if (resolvedText) {
+      return {
+        index: act.objectiveIndex,
+        label: `TP ${act.objectiveIndex + 1}`,
+        text: resolvedText,
+      };
+    }
+  }
+  if (act.objectiveText && act.objectiveText.trim()) {
+    const matchIdx = objectives.findIndex(
+      (tp) => tp.trim().toLowerCase() === act.objectiveText!.trim().toLowerCase(),
+    );
+    const idx = matchIdx >= 0 ? matchIdx : 0;
+    return {
+      index: idx,
+      label: `TP ${idx + 1}`,
+      text: act.objectiveText.trim(),
+    };
+  }
+  if (objectives.length === 1) {
+    return {
+      index: 0,
+      label: 'TP 1',
+      text: objectives[0],
+    };
+  }
+  return null;
 }
 
 export function computeSemesterAverage(

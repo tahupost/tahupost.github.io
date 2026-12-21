@@ -2691,6 +2691,15 @@ function AcademicWorkspace() {
                         ),
                       );
                     }}
+                    onSubjectReportFormatUpdated={(nextFormatId) => {
+                      setSubjects((prev) =>
+                        prev.map((s) =>
+                          s.id === selectedSubject.id
+                            ? { ...s, reportFormatId: nextFormatId }
+                            : s,
+                        ),
+                      );
+                    }}
                   />
                 ) : isAdmin ? (
                   <ReportCardModule

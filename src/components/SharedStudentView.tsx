@@ -54,12 +54,14 @@ import {
   computeSemesterAverage,
   formatAcademicYearWithSemester,
   formatAdaptiveStudentName,
+  formatAssessmentCategoryLabel,
   formatBabText,
   formatShortDateId,
   getCompletionStatus,
   isDailyActivity,
   isMidSemesterActivity,
   isSemesterExamActivity,
+  resolveActivityObjective,
 } from '../types/academic';
 
 interface Props {
@@ -450,6 +452,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       kkm: link.meta.kkm || 75,
       majorName: link.meta.majorName,
       nonTestSource: link.meta.nonTestSource,
+      reportFormatId: link.meta.reportFormatId,
       createdBy: '',
     };
     const studentsList: Student[] = combinedSource.students.map((s) => ({
@@ -883,6 +886,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                             {chActs.map((act) => {
                               const hasDoc = hasActivityAttachment(act);
                               const meta = link.activityDocsMeta?.[act.id];
+                              const resolvedObj = resolveActivityObjective(act, ch);
                               return (
                                 <th
                                   key={act.id}
@@ -892,6 +896,29 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                                   <div className="text-[10px] font-normal text-slate-400">
                                     {formatShortDateId(act.date)}
                                   </div>
+                                  {(act.assessmentCategory || resolvedObj) && (
+                                    <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
+                                      {act.assessmentCategory && (
+                                        <span
+                                          className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-semibold ${
+                                            act.assessmentCategory === 'sumatif'
+                                              ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300'
+                                              : 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                                          }`}
+                                        >
+                                          {formatAssessmentCategoryLabel(act.assessmentCategory)}
+                                        </span>
+                                      )}
+                                      {resolvedObj && (
+                                        <span
+                                          title={`TP ${resolvedObj.index + 1}: ${resolvedObj.text}`}
+                                          className="inline-flex items-center px-1.5 py-0.2 rounded bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 text-[9.5px] font-semibold"
+                                        >
+                                          TP {resolvedObj.index + 1}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                   {hasDoc && (
                                     <button
                                       type="button"
@@ -1227,6 +1254,8 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
               ? selectedDocActivity.customTypeLabel
               : selectedDocActivity.activityType;
           const noteText = meta?.docText || selectedDocActivity.docText || '';
+          const docChapter = sortedChapters.find((c) => c.id === selectedDocActivity.chapterId);
+          const docResolvedObj = resolveActivityObjective(selectedDocActivity, docChapter);
 
           return (
             <ModalOverlay
@@ -1239,7 +1268,12 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                     {selectedDocActivity.title}
                   </h3>
                   <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
-                    {typeLabel} · {selectedDocActivity.dayName}, {formatShortDateId(selectedDocActivity.date)}
+                    {typeLabel}
+                    {selectedDocActivity.assessmentCategory
+                      ? ` · ${formatAssessmentCategoryLabel(selectedDocActivity.assessmentCategory)}`
+                      : ''}
+                    {' · '}
+                    {selectedDocActivity.dayName}, {formatShortDateId(selectedDocActivity.date)}
                   </p>
                 </div>
                 <button
@@ -1256,6 +1290,16 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                 data-popup-scroll="true"
                 className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
               >
+                {docResolvedObj && (
+                  <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/60">
+                    <p className="text-[11px] font-bold text-teal-800 dark:text-teal-300">
+                      Tujuan Pembelajaran Terkait (TP {docResolvedObj.index + 1})
+                    </p>
+                    <p className="text-xs text-slate-700 dark:text-slate-200 mt-1 leading-relaxed">
+                      {docResolvedObj.text}
+                    </p>
+                  </div>
+                )}
                 {loadingSharedPhoto ? (
                   <div className="h-44 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
                 ) : sharedPhotoUrl ? (
