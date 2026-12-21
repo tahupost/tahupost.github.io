@@ -212,6 +212,21 @@ export const GradesModule: React.FC<Props> = ({
     [selectedModalChapter],
   );
 
+  const computeNextAssessmentTitle = (targetChapterId: string): string => {
+    const dailyActs = activities.filter((a) => isDailyActivity(a));
+    const targetIdx = chapters.findIndex((c) => c.id === targetChapterId);
+    if (targetIdx < 0) {
+      return `Asesmen ${dailyActs.length + 1}`;
+    }
+    const includedChapterIds = new Set(
+      chapters.slice(0, targetIdx + 1).map((c) => c.id),
+    );
+    const countUpToChapter = dailyActs.filter((a) =>
+      includedChapterIds.has(a.chapterId),
+    ).length;
+    return `Asesmen ${countUpToChapter + 1}`;
+  };
+
   const handleModalChapterChange = (nextChapterId: string) => {
     setActChapterId(nextChapterId);
     const ch = chapters.find((c) => c.id === nextChapterId) || null;
@@ -220,6 +235,13 @@ export const GradesModule: React.FC<Props> = ({
       setActObjectiveIndex(null);
     } else {
       setActObjectiveIndex(0);
+    }
+    if (
+      !editingActivity &&
+      actCategory === 'chapter_activity' &&
+      (!actTitle.trim() || /^Asesmen \d+$/i.test(actTitle.trim()))
+    ) {
+      setActTitle(computeNextAssessmentTitle(nextChapterId));
     }
   };
   const [actPhotoDataUrl, setActPhotoDataUrl] = useState<string>('');
@@ -730,7 +752,7 @@ export const GradesModule: React.FC<Props> = ({
         ? `Mid Semester ${midActivities.length + 1}`
         : category === 'semester'
           ? `Semester ${semesterActivities.length + 1}`
-          : '',
+          : computeNextAssessmentTitle(targetChapterId),
     );
     setActDate(getTodayIsoDate());
     setActType(
@@ -1837,11 +1859,11 @@ export const GradesModule: React.FC<Props> = ({
               </div>
               <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                  Tugas Kosong / Nilai 0
+                  Asesmen Kosong / Nilai 0
                 </p>
                 <p className="text-xl font-bold font-mono text-amber-800 dark:text-amber-300 mt-1">
                   {missingTrackerData.totalUnsubmitted}
-                  <span className="text-xs font-normal ml-1.5">item tugas</span>
+                  <span className="text-xs font-normal ml-1.5">item asesmen</span>
                 </p>
               </div>
               <div className="p-3.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/50">
@@ -1850,7 +1872,7 @@ export const GradesModule: React.FC<Props> = ({
                 </p>
                 <p className="text-xl font-bold font-mono text-rose-700 dark:text-rose-300 mt-1">
                   {missingTrackerData.totalBelowKkm}
-                  <span className="text-xs font-normal ml-1.5">item tugas</span>
+                  <span className="text-xs font-normal ml-1.5">item asesmen</span>
                 </p>
               </div>
             </div>
@@ -1879,13 +1901,13 @@ export const GradesModule: React.FC<Props> = ({
 
               <div className="w-full md:w-72">
                 <SeamlessSelect
-                  ariaLabel="Filter berdasarkan tugas"
+                  ariaLabel="Filter berdasarkan asesmen"
                   variant="subtle"
                   value={missingActivityFilter}
                   onChange={setMissingActivityFilter}
                   placeholder="Semua Aktivitas Penilaian"
                   options={[
-                    { value: 'all', label: 'Semua Tugas & Penilaian' },
+                    { value: 'all', label: 'Semua Asesmen & Penilaian' },
                     ...orderedActivitiesWithGroup.map(({ activity, groupLabel }) => ({
                       value: activity.id,
                       label: `${activity.title} · ${groupLabel}`,
@@ -1900,7 +1922,7 @@ export const GradesModule: React.FC<Props> = ({
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
               <CheckCircle2 className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto mb-3" />
               <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Tidak ada tugas kosong atau nilai di bawah KKM pada filter ini
+                Tidak ada asesmen kosong atau nilai di bawah KKM pada filter ini
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 Semua siswa yang ditampilkan sudah menyetor dan memenuhi ketuntasan KKM {kkm}.
@@ -2004,12 +2026,12 @@ export const GradesModule: React.FC<Props> = ({
                                 </span>
                               </div>
 
-                              {/* Detail Dokumentasi Tugas */}
+                              {/* Detail Dokumentasi Asesmen */}
                               <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 space-y-1">
                                 <div className="flex items-center justify-between gap-1.5">
                                   <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
                                     <FileText className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
-                                    Dokumentasi Tugas
+                                    Dokumentasi Asesmen
                                   </span>
                                   <div className="flex items-center gap-2">
                                     {activity.hasPhoto && (
@@ -2044,8 +2066,8 @@ export const GradesModule: React.FC<Props> = ({
                                       if (activity.hasDocFile) parts.push('dokumen');
                                       if (activity.hasLink) parts.push('tautan web');
                                       return parts.length > 0
-                                        ? `Dokumentasi berupa lampiran ${parts.join(', ')} tugas.`
-                                        : 'Belum ada catatan dokumentasi pada tugas ini.';
+                                        ? `Dokumentasi berupa lampiran ${parts.join(', ')} asesmen.`
+                                        : 'Belum ada catatan dokumentasi pada asesmen ini.';
                                     })()}
                                   </p>
                                 )}
@@ -2059,18 +2081,18 @@ export const GradesModule: React.FC<Props> = ({
                                 className="flex-1 min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-500 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
                                 title={
                                   hasAnyDoc
-                                    ? 'Buka detail & dokumentasi lengkap tugas ini'
-                                    : 'Buka detail tugas ini'
+                                    ? 'Buka detail & dokumentasi lengkap asesmen ini'
+                                    : 'Buka detail asesmen ini'
                                 }
                               >
                                 <Info className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
-                                {hasAnyDoc ? 'Lihat Dokumentasi' : 'Detail Tugas'}
+                                {hasAnyDoc ? 'Lihat Dokumentasi' : 'Detail Asesmen'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => openActivityScoreEditor(activity)}
                                 className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
-                                title="Edit nilai pada kolom tugas ini"
+                                title="Edit nilai pada kolom asesmen ini"
                               >
                                 <Edit3 className="w-3 h-3 shrink-0" />
                                 Edit Nilai
@@ -2777,7 +2799,7 @@ export const GradesModule: React.FC<Props> = ({
                   maxLength={FIELD_LIMITS.activityTitleMax}
                   value={actTitle}
                   onChange={(e) => setActTitle(e.target.value)}
-                  placeholder="Misal: Kuis Persamaan, Praktikum Kimia, UTS Ganjil"
+                  placeholder="Misal: Asesmen 1, Kuis Persamaan, Praktikum"
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </div>
@@ -2837,7 +2859,7 @@ export const GradesModule: React.FC<Props> = ({
                   maxLength={FIELD_LIMITS.docTextBriefMax}
                   value={actDocText}
                   onChange={(e) => setActDocText(e.target.value)}
-                  placeholder="Catatan pelaksanaan aktivitas, rubrik singkat, atau deskripsi tugas..."
+                  placeholder="Catatan pelaksanaan aktivitas, rubrik singkat, atau deskripsi asesmen..."
                   className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </div>
@@ -3098,7 +3120,7 @@ export const GradesModule: React.FC<Props> = ({
                           void handleLoadLinkPreview();
                         }
                       }}
-                      placeholder="https://contoh.com/materi-atau-tugas"
+                      placeholder="https://contoh.com/materi-atau-asesmen"
                       className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
                     />
                   </div>

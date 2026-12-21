@@ -156,9 +156,9 @@ const PREVIEW_SAMPLE_CHAPTERS: Chapter[] = [
 ];
 
 const PREVIEW_SAMPLE_ACTIVITIES: LearningActivity[] = [
-  { id: 'pv_a1', classId: 'pv', subjectId: 'pv', chapterId: 'pv_ch1', title: 'Tugas 1', category: 'chapter_activity', date: '2026-01-12', dayName: 'Senin', activityType: 'Tugas Individu', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 1, createdBy: '' },
+  { id: 'pv_a1', classId: 'pv', subjectId: 'pv', chapterId: 'pv_ch1', title: 'Asesmen 1', category: 'chapter_activity', date: '2026-01-12', dayName: 'Senin', activityType: 'Tugas Individu', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 1, createdBy: '' },
   { id: 'pv_a2', classId: 'pv', subjectId: 'pv', chapterId: 'pv_ch2', title: 'Praktik 1', category: 'chapter_activity', date: '2026-01-19', dayName: 'Senin', activityType: 'Tugas Praktik', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 2, createdBy: '' },
-  { id: 'pv_a3', classId: 'pv', subjectId: 'pv', chapterId: 'pv_ch3', title: 'Tugas 2', category: 'chapter_activity', date: '2026-01-26', dayName: 'Senin', activityType: 'Tugas Individu', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 3, createdBy: '' },
+  { id: 'pv_a3', classId: 'pv', subjectId: 'pv', chapterId: 'pv_ch3', title: 'Asesmen 2', category: 'chapter_activity', date: '2026-01-26', dayName: 'Senin', activityType: 'Tugas Individu', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 3, createdBy: '' },
   { id: 'pv_mid', classId: 'pv', subjectId: 'pv', chapterId: '', title: 'STS', category: 'mid_semester', date: '2026-03-02', dayName: 'Senin', activityType: 'Mid Semester', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 4, createdBy: '' },
   { id: 'pv_sem', classId: 'pv', subjectId: 'pv', chapterId: '', title: 'SAS', category: 'semester', date: '2026-05-18', dayName: 'Senin', activityType: 'Semester', customTypeLabel: '', docText: '', hasPhoto: false, orderIndex: 5, createdBy: '' },
 ];
@@ -2353,7 +2353,7 @@ export const ReportCardModule: React.FC<Props> = ({
                     {isChapterGroupedAutoExpand && (
                       <div className="min-w-0">
                         <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 break-words">
-                          Pola Nama Sub-Tugas Otomatis (opsional —{' '}
+                          Pola Nama Sub-Asesmen Otomatis (opsional —{' '}
                           <code className="font-mono">{'{n}'}</code>,{' '}
                           <code className="font-mono">{'{title}'}</code>,{' '}
                           <code className="font-mono">{'{bab}'}</code>,{' '}
@@ -2366,7 +2366,7 @@ export const ReportCardModule: React.FC<Props> = ({
                           onChange={(e) =>
                             handleUpdateNode(col.id, { subLabelTemplate: e.target.value })
                           }
-                          placeholder="Kosong = nama tugas asli (mis. TP {n} atau Tugas {n})"
+                          placeholder="Kosong = nama asesmen asli (mis. TP {n} atau Asesmen {n})"
                           className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
                         />
                       </div>
