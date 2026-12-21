@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, GraduationCap, Plus, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DROPDOWN_MOTION, MOTION_EASE_OUT } from './MotionPrimitives';
-import { getRootCssZoom } from '../utils/pwaViewportGuard';
+import { getRectZoomScale, getRootCssZoom } from '../utils/pwaViewportGuard';
 import {
   INDONESIAN_DEGREES,
   IndonesianDegree,
@@ -72,11 +72,12 @@ export const DegreePicker: React.FC<DegreePickerProps> = ({
     const el = triggerRef.current;
     if (!el) return;
     const zoom = getRootCssZoom();
+    const rectScale = getRectZoomScale();
     const rect = el.getBoundingClientRect();
-    const rectTop = rect.top / zoom;
-    const rectBottom = rect.bottom / zoom;
-    const rectLeft = rect.left / zoom;
-    const rectWidth = rect.width / zoom;
+    const rectTop = rect.top / rectScale;
+    const rectBottom = rect.bottom / rectScale;
+    const rectLeft = rect.left / rectScale;
+    const rectWidth = rect.width / rectScale;
     const viewportW = window.innerWidth / zoom;
     const viewportH = window.innerHeight / zoom;
 

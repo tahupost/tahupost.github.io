@@ -1,5 +1,10 @@
 import { RefObject, useEffect, useState } from 'react';
-import { getEffectiveViewportWidth, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
+import {
+  getEffectiveViewportWidth,
+  getRectZoomScale,
+  getRootCssZoom,
+  PWA_VIEWPORT_SYNC_EVENT,
+} from '../utils/pwaViewportGuard';
 import { AdaptiveNameTier } from '../types/academic';
 
 export interface ActiveTableCell {
@@ -31,7 +36,20 @@ function getOuterRemainingDown(scroller: HTMLElement | null): number {
     scroller === document.scrollingElement ||
     scroller === document.documentElement
   ) {
-    return Math.max(0, document.documentElement.scrollHeight - (window.scrollY + window.innerHeight));
+    const zoom = getRootCssZoom();
+    if (zoom > 1.001) {
+      const rectScale = getRectZoomScale();
+      const viewportBottomLocal =
+        (window.innerHeight || document.documentElement.clientHeight) / zoom;
+      const docRect = document.documentElement.getBoundingClientRect();
+      const bodyRect = document.body ? document.body.getBoundingClientRect() : docRect;
+      const contentBottomLocal = Math.max(docRect.bottom, bodyRect.bottom) / rectScale;
+      return Math.max(0, contentBottomLocal - viewportBottomLocal);
+    }
+    return Math.max(
+      0,
+      document.documentElement.scrollHeight - (window.scrollY + window.innerHeight),
+    );
   }
   return Math.max(0, scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight));
 }
@@ -39,7 +57,9 @@ function getOuterRemainingDown(scroller: HTMLElement | null): number {
 const TABLE_HEADER_CLEARANCE_PX = 16;
 
 function getDashboardHeaderBottom(): number {
-  const header = document.querySelector('header');
+  const header =
+    document.querySelector<HTMLElement>('[data-app-header="true"]') ||
+    document.querySelector<HTMLElement>('header');
   if (!header) return 0;
   const style = window.getComputedStyle(header);
   if (style.display === 'none' || style.visibility === 'hidden') {
@@ -49,20 +69,88 @@ function getDashboardHeaderBottom(): number {
   if (rect.height <= 0 || rect.bottom <= 0) {
     return 0;
   }
-  return Math.max(0, rect.bottom);
+  return Math.max(0, rect.bottom / getRectZoomScale());
 }
 
-function scrollOuterVertically(tableContainer: HTMLElement, deltaY: number) {
-  if (!deltaY) return;
+let cachedWindowScrollScale = 1;
+let windowScrollScaleCalibratedForZoom = 1;
+
+function getWindowScrollScale(): number {
+  const zoom = getRootCssZoom();
+  if (zoom <= 1.001) {
+    cachedWindowScrollScale = 1;
+    windowScrollScaleCalibratedForZoom = 1;
+    return 1;
+  }
+  if (Math.abs(windowScrollScaleCalibratedForZoom - zoom) > 0.05) {
+    cachedWindowScrollScale = 1;
+    windowScrollScaleCalibratedForZoom = 1;
+  }
+  return cachedWindowScrollScale;
+}
+
+function scrollOuterVertically(tableContainer: HTMLElement, deltaLocalY: number) {
+  if (!deltaLocalY) return;
   const scroller = findOuterVerticalScroller(tableContainer);
   if (
     scroller &&
     scroller !== document.scrollingElement &&
     scroller !== document.documentElement
   ) {
-    scroller.scrollTop += deltaY;
-  } else {
-    window.scrollBy(0, deltaY);
+    scroller.scrollTop += deltaLocalY;
+    return;
+  }
+
+  const zoom = getRootCssZoom();
+  if (zoom <= 1.001) {
+    window.scrollBy(0, deltaLocalY);
+    return;
+  }
+
+  const scale = getWindowScrollScale();
+  const hasCalibrationRoom =
+    deltaLocalY > 0
+      ? getOuterRemainingDown(scroller) > deltaLocalY + 6
+      : window.scrollY > Math.abs(deltaLocalY) * zoom + 6;
+  const needsCalibration =
+    hasCalibrationRoom &&
+    Math.abs(windowScrollScaleCalibratedForZoom - zoom) > 0.05 &&
+    Math.abs(deltaLocalY) >= 4;
+
+  if (!needsCalibration) {
+    window.scrollBy(0, deltaLocalY * scale);
+    return;
+  }
+
+  const rectScale = getRectZoomScale();
+  const beforeTop = tableContainer.getBoundingClientRect().top;
+  window.scrollBy(0, deltaLocalY * scale);
+  const afterTop = tableContainer.getBoundingClientRect().top;
+  const actualLocalDelta = (beforeTop - afterTop) / rectScale;
+
+  // Only lock calibration if the page actually moved freely (not clamped at top/bottom edge)
+  if (
+    Math.abs(actualLocalDelta) >= 2 &&
+    Math.sign(actualLocalDelta) === Math.sign(deltaLocalY)
+  ) {
+    const ratio = Math.abs(actualLocalDelta / deltaLocalY);
+    // Distinguish ~1.0 (scrollBy already scales with html zoom) vs ~1/zoom (scrollBy in viewport px)
+    if (ratio < 0.72) {
+      const calibrated = Math.min(zoom * 1.15, Math.max(1, scale / ratio));
+      cachedWindowScrollScale = calibrated;
+      windowScrollScaleCalibratedForZoom = zoom;
+      const remainderLocal = deltaLocalY - actualLocalDelta;
+      if (Math.abs(remainderLocal) > 0.5) {
+        window.scrollBy(0, remainderLocal * calibrated);
+      }
+    } else if (ratio > 1.35) {
+      const calibrated = Math.max(0.25, scale / ratio);
+      cachedWindowScrollScale = calibrated;
+      windowScrollScaleCalibratedForZoom = zoom;
+    } else {
+      cachedWindowScrollScale = scale;
+      windowScrollScaleCalibratedForZoom = zoom;
+    }
   }
 }
 
@@ -141,12 +229,12 @@ export function useStickyTableScroll(
     };
 
     const getOuterScrollTop = (scroller: HTMLElement | null): number => {
-      if (!scroller) return window.scrollY;
+      if (!scroller) return window.scrollY / getWindowScrollScale();
       if (
         scroller === document.scrollingElement ||
         scroller === document.documentElement
       ) {
-        return window.scrollY;
+        return window.scrollY / getWindowScrollScale();
       }
       return scroller.scrollTop;
     };
@@ -159,7 +247,7 @@ export function useStickyTableScroll(
     const getDockMetrics = () => {
       const targetDockTop = getDashboardHeaderBottom() + TABLE_HEADER_CLEARANCE_PX;
       const dockNode = anchorEl || el;
-      const anchorTop = dockNode.getBoundingClientRect().top;
+      const anchorTop = dockNode.getBoundingClientRect().top / getRectZoomScale();
       const distanceToDock = anchorTop - targetDockTop;
       const outer = findOuterVerticalScroller(el);
       const remainingDown = getOuterRemainingDown(outer);
@@ -223,7 +311,8 @@ export function useStickyTableScroll(
     const handleWheel = (e: WheelEvent) => {
       if (!el.isConnected) return;
       cancelMomentum();
-      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientHeight : 1;
+      const zoom = getRootCssZoom();
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientHeight : 1 / zoom;
       let dx = e.deltaX * unit;
       let dy = e.deltaY * unit;
 
@@ -363,9 +452,10 @@ export function useStickyTableScroll(
       const t = e.touches[0];
       const now = performance.now();
       const dt = Math.max(1, now - touchState.lastTime);
-      const dx = touchState.startX - t.clientX;
-      const dy = touchState.startY - t.clientY;
-      const stepY = touchState.lastY - t.clientY;
+      const zoom = getRootCssZoom();
+      const dx = (touchState.startX - t.clientX) / zoom;
+      const dy = (touchState.startY - t.clientY) / zoom;
+      const stepY = (touchState.lastY - t.clientY) / zoom;
       touchState.lastY = t.clientY;
       touchState.lastTime = now;
       touchState.velocityY = touchState.velocityY * 0.4 + ((stepY / dt) * 16.67) * 0.6;
@@ -508,14 +598,14 @@ export function useStickyTableScroll(
     const handleAnchorWheel = (e: WheelEvent) => {
       if (!anchorEl || !el.isConnected) return;
       if (e.target instanceof Node && el.contains(e.target)) return;
+      const zoom = getRootCssZoom();
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1 / zoom;
       if (isInsideHorizontalStrip(e.target)) {
-        const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1;
         const absX = Math.abs(e.deltaX * unit);
         const absY = Math.abs(e.deltaY * unit);
         if (absX > absY || e.shiftKey) return;
       }
       cancelMomentum();
-      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1;
       const dy = e.deltaY * unit;
       const dx = e.deltaX * unit;
       if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
@@ -542,9 +632,10 @@ export function useStickyTableScroll(
       const t = e.touches[0];
       const now = performance.now();
       const dt = Math.max(1, now - touchState.lastTime);
-      const dx = touchState.startX - t.clientX;
-      const dy = touchState.startY - t.clientY;
-      const stepY = touchState.lastY - t.clientY;
+      const zoom = getRootCssZoom();
+      const dx = (touchState.startX - t.clientX) / zoom;
+      const dy = (touchState.startY - t.clientY) / zoom;
+      const stepY = (touchState.lastY - t.clientY) / zoom;
       touchState.lastY = t.clientY;
       touchState.lastTime = now;
       touchState.velocityY = touchState.velocityY * 0.4 + ((stepY / dt) * 16.67) * 0.6;
@@ -574,6 +665,7 @@ export function useStickyTableScroll(
     window.addEventListener('scroll', handleOuterScroll, { passive: true });
     fullscreenScroller?.addEventListener('scroll', handleOuterScroll, { passive: true });
     window.addEventListener('resize', syncScrollAttributes);
+    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, syncScrollAttributes);
 
     if (anchorEl && anchorEl !== el) {
       anchorEl.addEventListener('wheel', handleAnchorWheel, { passive: false });
@@ -595,6 +687,7 @@ export function useStickyTableScroll(
       window.removeEventListener('scroll', handleOuterScroll);
       fullscreenScroller?.removeEventListener('scroll', handleOuterScroll);
       window.removeEventListener('resize', syncScrollAttributes);
+      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, syncScrollAttributes);
       el.style.overscrollBehaviorY = '';
 
       if (anchorEl && anchorEl !== el) {

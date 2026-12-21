@@ -26,12 +26,21 @@ const MAX_SAFE_ZOOM = 3.5;
 export const PWA_VIEWPORT_SYNC_EVENT = 'siakad-pwa-viewport-sync';
 
 const originalMediaTextMap = new WeakMap<CSSMediaRule, string>();
+const originalViewportPropsMap = new WeakMap<
+  CSSStyleDeclaration,
+  Map<string, { value: string; priority: string }>
+>();
 const observedLinks = new WeakSet<HTMLLinkElement>();
 
 let initialized = false;
 let currentZoom = 1;
+let currentRectScale = 1;
+let currentVpUnitInflation = 1;
 let isSyncing = false;
 let headObserver: MutationObserver | null = null;
+
+const VIEWPORT_UNIT_DETECT_RE = /[0-9](?:d|s|l)?v(?:h|w|min|max)\b/i;
+const VIEWPORT_UNIT_REPLACE_RE = /(\d*\.?\d+)((?:d|s|l)?v(?:h|w|min|max))\b/gi;
 
 export function isRunningInPwaMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -112,7 +121,52 @@ function scaleWidthMediaText(mediaText: string, factor: number): string {
   return changed ? next : mediaText;
 }
 
-function walkAndSyncRuleList(rules: CSSRuleList, factor: number): void {
+function scaleViewportUnits(value: string, vpUnitFactor: number): string {
+  if (!value || vpUnitFactor <= 1.001) return value;
+  return value.replace(
+    VIEWPORT_UNIT_REPLACE_RE,
+    (match, numStr: string, unit: string) => {
+      const val = Number.parseFloat(numStr);
+      if (!Number.isFinite(val) || val <= 0) return match;
+      const scaled = (val / vpUnitFactor).toFixed(4).replace(/\.?0+$/, '');
+      return `${scaled}${unit}`;
+    },
+  );
+}
+
+function syncStyleViewportUnits(style: CSSStyleDeclaration, vpUnitFactor: number): void {
+  let cached = originalViewportPropsMap.get(style);
+  if (!cached) {
+    if (vpUnitFactor <= 1.001) return;
+    const rawCssText = style.cssText;
+    if (!rawCssText || !VIEWPORT_UNIT_DETECT_RE.test(rawCssText)) return;
+    cached = new Map();
+    for (let j = 0; j < style.length; j += 1) {
+      const prop = style[j];
+      if (!prop) continue;
+      const val = style.getPropertyValue(prop);
+      if (val && VIEWPORT_UNIT_DETECT_RE.test(val)) {
+        cached.set(prop, { value: val, priority: style.getPropertyPriority(prop) });
+      }
+    }
+    if (cached.size === 0) return;
+    originalViewportPropsMap.set(style, cached);
+  }
+
+  cached.forEach((orig, prop) => {
+    const targetVal =
+      vpUnitFactor > 1.001 ? scaleViewportUnits(orig.value, vpUnitFactor) : orig.value;
+    if (style.getPropertyValue(prop) !== targetVal) {
+      style.setProperty(prop, targetVal, orig.priority);
+    }
+  });
+}
+
+function walkAndSyncRuleList(
+  rules: CSSRuleList,
+  mediaFactor: number,
+  vpUnitFactor: number,
+): void {
   for (let i = 0; i < rules.length; i += 1) {
     const rule = rules[i];
     if (!rule) continue;
@@ -124,24 +178,27 @@ function walkAndSyncRuleList(rules: CSSRuleList, factor: number): void {
         originalMediaTextMap.set(rule, original);
       }
       if (/\bwidth\b/i.test(original)) {
-        const targetText = factor > 1.001 ? scaleWidthMediaText(original, factor) : original;
+        const targetText =
+          mediaFactor > 1.001 ? scaleWidthMediaText(original, mediaFactor) : original;
         if (rule.media.mediaText !== targetText) {
           rule.media.mediaText = targetText;
         }
       }
+    } else if (typeof CSSStyleRule !== 'undefined' && rule instanceof CSSStyleRule) {
+      syncStyleViewportUnits(rule.style, vpUnitFactor);
     }
 
     // Recursively inspect @layer, @supports, @media, and nested CSS rules
     if ('cssRules' in rule) {
       const childRules = (rule as CSSGroupingRule).cssRules;
       if (childRules && childRules.length > 0) {
-        walkAndSyncRuleList(childRules, factor);
+        walkAndSyncRuleList(childRules, mediaFactor, vpUnitFactor);
       }
     }
   }
 }
 
-function syncStylesheetMediaBreakpoints(factor: number): void {
+function syncStylesheetRules(mediaFactor: number, vpUnitFactor: number): void {
   if (typeof document === 'undefined' || !document.styleSheets) return;
   for (let i = 0; i < document.styleSheets.length; i += 1) {
     const sheet = document.styleSheets[i];
@@ -149,12 +206,50 @@ function syncStylesheetMediaBreakpoints(factor: number): void {
     try {
       const rules = sheet.cssRules;
       if (rules && rules.length > 0) {
-        walkAndSyncRuleList(rules, factor);
+        walkAndSyncRuleList(rules, mediaFactor, vpUnitFactor);
       }
     } catch {
       // Skip cross-origin stylesheets (e.g. Google Fonts) safely
     }
   }
+}
+
+interface ZoomProbeMetrics {
+  rectScale: number;
+  vpUnitInflation: number;
+}
+
+function measureZoomMetrics(zoomFactor: number, expectedViewportH: number): ZoomProbeMetrics {
+  if (typeof document === 'undefined' || !document.body || zoomFactor <= 1.001) {
+    return { rectScale: 1, vpUnitInflation: 1 };
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;top:0;left:0;width:100px;height:100vh;height:100dvh;visibility:hidden;pointer-events:none;contain:strict;';
+  document.body.appendChild(probe);
+  const rect = probe.getBoundingClientRect();
+  probe.remove();
+
+  // Exact multiplier applied by getBoundingClientRect() under html { zoom }:
+  // - Chrome 128+ (standardized CSS zoom): rect.width ≈ 100 * zoomFactor -> rectScale ≈ zoomFactor
+  // - Legacy Chrome (pre-128): rect.width ≈ 100 -> rectScale ≈ 1
+  const rawRectScale =
+    Number.isFinite(rect.width) && rect.width > 0 ? rect.width / 100 : zoomFactor;
+  const rectScale = rawRectScale > 1.05 ? rawRectScale : 1;
+
+  // Exact inflation applied to CSS viewport units (100dvh / 100vh / 100vw) under html { zoom }.
+  // A 1-screen-tall element should have local height = expectedViewportH / zoomFactor,
+  // so its getBoundingClientRect().height should equal (expectedViewportH / zoomFactor) * rectScale.
+  let vpUnitInflation = 1;
+  if (expectedViewportH > 0 && Number.isFinite(rect.height) && rect.height > 0) {
+    const expectedRectH = (expectedViewportH / zoomFactor) * rectScale;
+    const ratio = rect.height / expectedRectH;
+    if (ratio > 1.05) {
+      vpUnitInflation = ratio;
+    }
+  }
+
+  return { rectScale, vpUnitInflation };
 }
 
 function dispatchSyncEvent(): void {
@@ -168,8 +263,13 @@ function dispatchSyncEvent(): void {
 
 function clearOverride(restoreViewportMeta = false): void {
   const root = document.documentElement;
-  const wasActive = root.dataset.pwaDesktopOverride === 'true' || currentZoom !== 1;
+  const wasActive =
+    root.dataset.pwaDesktopOverride === 'true' ||
+    currentZoom !== 1 ||
+    currentVpUnitInflation !== 1;
   currentZoom = 1;
+  currentRectScale = 1;
+  currentVpUnitInflation = 1;
   root.style.zoom = '';
   root.style.removeProperty('--pwa-desktop-zoom');
   root.style.removeProperty('--pwa-viewport-w');
@@ -179,7 +279,7 @@ function clearOverride(restoreViewportMeta = false): void {
   delete root.dataset.pwaDesktopOverride;
   delete root.dataset.pwaRealMobile;
   if (wasActive) {
-    syncStylesheetMediaBreakpoints(1);
+    syncStylesheetRules(1, 1);
     dispatchSyncEvent();
   }
   if (restoreViewportMeta && !root.dataset.viewportLocked) {
@@ -199,14 +299,18 @@ export function syncPwaDesktopSiteGuard(): void {
       return;
     }
 
-    // Temporarily clear zoom synchronously before measuring so repeated resize events never compound
-    const prevZoom = root.style.zoom;
-    if (prevZoom) {
-      root.style.zoom = '';
+    // Read unzoomed layout viewport dimensions directly from window.innerWidth/innerHeight
+    // (avoid clearing root.style.zoom during resize so scrolling/keyboard focus never jolts).
+    let rawLayoutW = window.innerWidth || 0;
+    let rawLayoutH = window.innerHeight || 0;
+    if (rawLayoutW <= 0 || rawLayoutH <= 0) {
+      const prevZoom = root.style.zoom;
+      if (prevZoom) root.style.zoom = '';
+      rawLayoutW = root.clientWidth || 0;
+      rawLayoutH = root.clientHeight || 0;
+      if (prevZoom) root.style.zoom = prevZoom;
     }
 
-    const rawLayoutW = window.innerWidth || root.clientWidth || 0;
-    const rawLayoutH = window.innerHeight || root.clientHeight || 0;
     const actualScreenW = getActualCssScreenWidth(rawLayoutW, rawLayoutH);
 
     // Only activate when screen is mobile/compact tablet (< 1024 CSS px) AND browser inflated viewport
@@ -220,16 +324,16 @@ export function syncPwaDesktopSiteGuard(): void {
       return;
     }
 
-    // Step 1: Probe explicit device-width viewport meta (some browsers snap back immediately)
+    // Step 1: Probe explicit device-width viewport meta once on initial detection
     const targetW = Math.round(actualScreenW);
-    if (!root.dataset.viewportLocked) {
+    if (root.dataset.pwaDesktopOverride !== 'true' && !root.dataset.viewportLocked) {
       setViewportMetaContent(
         `width=${targetW}, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover`,
       );
     }
 
-    const afterLayoutW = window.innerWidth || root.clientWidth || rawLayoutW;
-    const afterLayoutH = window.innerHeight || root.clientHeight || rawLayoutH;
+    const afterLayoutW = window.innerWidth || rawLayoutW;
+    const afterLayoutH = window.innerHeight || rawLayoutH;
     if (afterLayoutW <= actualScreenW * OVERRIDE_RATIO_THRESHOLD) {
       clearOverride(false);
       return;
@@ -240,25 +344,35 @@ export function syncPwaDesktopSiteGuard(): void {
       setViewportMetaContent(BASE_VIEWPORT);
     }
 
-    // Step 2: Compensate mathematically with exact root CSS zoom + CSSOM @media breakpoint scaling
+    // Step 2: Compensate mathematically with exact root CSS zoom + CSSOM @media & viewport-unit scaling
     const zoomFactor = Math.min(
       MAX_SAFE_ZOOM,
       Math.max(OVERRIDE_RATIO_THRESHOLD, afterLayoutW / actualScreenW),
     );
     const prevActiveZoom = currentZoom;
+    const prevVpInflation = currentVpUnitInflation;
     currentZoom = zoomFactor;
     const zoomStr = zoomFactor.toFixed(4);
     root.dataset.pwaDesktopOverride = 'true';
     root.dataset.pwaRealMobile = actualScreenW < 1024 ? 'true' : 'false';
-    root.style.zoom = zoomStr;
+    if (root.style.zoom !== zoomStr) {
+      root.style.zoom = zoomStr;
+    }
     root.style.setProperty('-webkit-text-size-adjust', 'none');
     root.style.setProperty('text-size-adjust', 'none');
     root.style.setProperty('--pwa-desktop-zoom', zoomStr);
     root.style.setProperty('--pwa-viewport-w', `${targetW}px`);
     root.style.setProperty('--pwa-viewport-h', `${Math.round(afterLayoutH / zoomFactor)}px`);
 
-    syncStylesheetMediaBreakpoints(zoomFactor);
-    if (Math.abs(prevActiveZoom - zoomFactor) > 0.005) {
+    const metrics = measureZoomMetrics(zoomFactor, afterLayoutH);
+    currentRectScale = metrics.rectScale;
+    currentVpUnitInflation = metrics.vpUnitInflation;
+
+    syncStylesheetRules(zoomFactor, metrics.vpUnitInflation);
+    if (
+      Math.abs(prevActiveZoom - zoomFactor) > 0.005 ||
+      Math.abs(prevVpInflation - metrics.vpUnitInflation) > 0.02
+    ) {
       dispatchSyncEvent();
     }
   } finally {
@@ -272,6 +386,12 @@ export function getRootCssZoom(): number {
   const parsed = Number.parseFloat(document.documentElement.style.zoom || '');
   if (Number.isFinite(parsed) && parsed > 0) return parsed;
   return currentZoom > 0 ? currentZoom : 1;
+}
+
+export function getRectZoomScale(): number {
+  if (typeof document === 'undefined') return 1;
+  if (document.documentElement.dataset.pwaDesktopOverride !== 'true') return 1;
+  return currentRectScale > 0 ? currentRectScale : getRootCssZoom();
 }
 
 export function getEffectiveViewportWidth(): number {

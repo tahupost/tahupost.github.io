@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DROPDOWN_MOTION } from './MotionPrimitives';
-import { getRootCssZoom } from '../utils/pwaViewportGuard';
+import { getRectZoomScale, getRootCssZoom } from '../utils/pwaViewportGuard';
 
 export interface SeamlessSelectOption {
   value: string;
@@ -57,12 +57,13 @@ export function SeamlessSelect({
     const el = triggerRef.current;
     if (!el) return;
     const zoom = getRootCssZoom();
+    const rectScale = getRectZoomScale();
     const rect = el.getBoundingClientRect();
-    const rectTop = rect.top / zoom;
-    const rectBottom = rect.bottom / zoom;
-    const rectLeft = rect.left / zoom;
-    const rectRight = rect.right / zoom;
-    const viewportW = (document.documentElement.clientWidth || window.innerWidth) / zoom;
+    const rectTop = rect.top / rectScale;
+    const rectBottom = rect.bottom / rectScale;
+    const rectLeft = rect.left / rectScale;
+    const rectRight = rect.right / rectScale;
+    const viewportW = window.innerWidth / zoom;
     const viewportH = window.innerHeight / zoom;
 
     if (rectBottom < 0 || rectTop > viewportH) {
