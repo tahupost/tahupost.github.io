@@ -25,27 +25,20 @@ import { User } from 'firebase/auth';
 import { INDICATOR_SPRING, SUBTAB_TRANSITION } from './MotionPrimitives';
 import {
   CompressionSummarySnapshot,
+  DailyTelemetryBucket,
   FeatureUsageBreakdown,
   InternalUsageSnapshot,
   OperationUsageBreakdown,
   flushPendingTelemetryNow,
   getInternalUsageSnapshot,
+  getTodayDateKeyWib,
+  mergeServerDailyHistory,
   resetLocalCumulativeTelemetry,
   subscribeInternalUsage,
 } from '../lib/firestoreUsageTracker';
 import { buildApiUrl } from '../lib/apiBase';
 import { getCacheStats } from '../lib/firestoreCache';
 import { formatBytesId } from '../lib/fileCompression';
-
-interface DailyTelemetryBucket {
-  date: string;
-  reads: number;
-  writes: number;
-  deletes: number;
-  cacheHits: number;
-  filesCompressed: number;
-  bytesSaved: number;
-}
 
 interface CloudinaryFreeTierSpec {
   planName: string;
@@ -189,6 +182,76 @@ function formatShortDate(isoDate: string): string {
   }
 }
 
+function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function computeNiceYMax(maxVal: number): number {
+  if (!Number.isFinite(maxVal) || maxVal <= 8) return 8;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(maxVal)));
+  const normalized = maxVal / magnitude;
+  const steps = [1.2, 1.6, 2, 2.4, 3.2, 4, 5, 6, 8, 10];
+  const chosen = steps.find((s) => normalized <= s) ?? 10;
+  return Math.max(8, Math.ceil(chosen * magnitude));
+}
+
+function buildContinuousDailySeries(
+  rawSeries: DailyTelemetryBucket[],
+  todayKey: string,
+): { series: DailyTelemetryBucket[]; activeDaysCount: number } {
+  const byDate = new Map<string, DailyTelemetryBucket>();
+  for (const row of rawSeries) {
+    if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
+    if (row.date > todayKey) continue;
+    byDate.set(row.date, row);
+  }
+
+  const minWindowStart = shiftDateKey(todayKey, -6); // Minimum 7-day rolling timeline ending today
+  const maxWindowStart = shiftDateKey(todayKey, -29); // Maximum 30-day rolling timeline ending today
+
+  const recordedDates = Array.from(byDate.keys()).sort();
+  let windowStart = minWindowStart;
+  if (recordedDates.length > 0) {
+    const earliest = recordedDates[0];
+    if (earliest < minWindowStart) {
+      windowStart = earliest < maxWindowStart ? maxWindowStart : earliest;
+    }
+  }
+
+  const series: DailyTelemetryBucket[] = [];
+  let cursor = windowStart;
+  let guard = 0;
+  while (cursor <= todayKey && guard < 31) {
+    const existing = byDate.get(cursor);
+    series.push(
+      existing || {
+        date: cursor,
+        reads: 0,
+        writes: 0,
+        deletes: 0,
+        cacheHits: 0,
+        filesCompressed: 0,
+        bytesSaved: 0,
+      },
+    );
+    cursor = shiftDateKey(cursor, 1);
+    guard += 1;
+  }
+
+  const activeDaysCount = series.filter(
+    (d) =>
+      d.reads > 0 ||
+      d.writes > 0 ||
+      d.deletes > 0 ||
+      d.cacheHits > 0 ||
+      d.filesCompressed > 0,
+  ).length;
+
+  return { series, activeDaysCount };
+}
+
 export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) => {
   const [sectionView, setSectionView] = useState<'all' | 'database' | 'storage'>('all');
   const [loading, setLoading] = useState(false);
@@ -198,6 +261,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
   const [serverMetrics, setServerMetrics] = useState<ServerUsageMetricsResponse | null>(null);
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
   const [showCloudinaryGuide, setShowCloudinaryGuide] = useState(false);
+  const [todayDateKey, setTodayDateKey] = useState<string>(() => getTodayDateKeyWib());
 
   // Live local cumulative snapshot (0 Firestore quota)
   const [localSnapshot, setLocalSnapshot] = useState<InternalUsageSnapshot>(() =>
@@ -212,6 +276,22 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
     });
     return unsub;
   }, []);
+
+  // Automatically advance chart X-axis when WIB calendar date rolls over
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const nextKey = getTodayDateKeyWib();
+      setTodayDateKey((prev) => (prev === nextKey ? prev : nextKey));
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Preserve server multi-day history into browser localStorage (protects against ephemeral server restarts)
+  useEffect(() => {
+    if (serverMetrics?.firestore?.dailySeries && serverMetrics.firestore.dailySeries.length > 0) {
+      mergeServerDailyHistory(serverMetrics.firestore.dailySeries);
+    }
+  }, [serverMetrics]);
 
   const fetchServerMetrics = useCallback(
     async (flushFirst = true, forceCloudinaryRefresh = false) => {
@@ -299,13 +379,48 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
     }
   };
 
+  // Merge server-persisted daily history with local cumulative daily buckets (live updates + restart resilience)
+  const mergedDailySeries = useMemo(() => {
+    const map = new Map<string, DailyTelemetryBucket>();
+    const ingest = (rows?: DailyTelemetryBucket[]) => {
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
+        const prev = map.get(row.date);
+        if (!prev) {
+          map.set(row.date, { ...row });
+        } else {
+          map.set(row.date, {
+            date: row.date,
+            reads: Math.max(prev.reads, row.reads),
+            writes: Math.max(prev.writes, row.writes),
+            deletes: Math.max(prev.deletes, row.deletes),
+            cacheHits: Math.max(prev.cacheHits, row.cacheHits),
+            filesCompressed: Math.max(prev.filesCompressed, row.filesCompressed),
+            bytesSaved: Math.max(prev.bytesSaved, row.bytesSaved),
+          });
+        }
+      }
+    };
+    ingest(serverMetrics?.firestore?.dailySeries);
+    ingest(localSnapshot.dailySeries);
+    return Array.from(map.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-30);
+  }, [serverMetrics?.firestore?.dailySeries, localSnapshot.dailySeries]);
+
   // Prefer server-persisted JSON file (accumulated across all browsers/restarts), fallback to local cumulative snapshot
-  const activeFirestore = serverMetrics ? serverMetrics.firestore : {
-    totals: localSnapshot.totals,
-    byFeature: localSnapshot.byFeature,
-    byOperation: localSnapshot.byOperation,
-    dailySeries: [] as DailyTelemetryBucket[],
-  };
+  const activeFirestore = serverMetrics
+    ? {
+        ...serverMetrics.firestore,
+        dailySeries: mergedDailySeries,
+      }
+    : {
+        totals: localSnapshot.totals,
+        byFeature: localSnapshot.byFeature,
+        byOperation: localSnapshot.byOperation,
+        dailySeries: mergedDailySeries,
+      };
   const activeCompression = serverMetrics ? serverMetrics.compression : localSnapshot.compression;
   const startedAt = serverMetrics?.startedAt || localSnapshot.startedAt;
   const updatedAt = serverMetrics?.updatedAt || localSnapshot.updatedAt;
@@ -467,41 +582,51 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
     };
   }, [serverMetrics, activeCompression, storageEfficiency.avgCompressedImageBytes]);
 
-  // SVG chart model for cumulative daily database requests
+  // SVG chart model for continuous daily database requests (min 7 days, grows daily up to 30 days)
   const dailyChart = useMemo(() => {
-    const series = activeFirestore.dailySeries;
-    if (!series || series.length === 0) return null;
+    const { series, activeDaysCount } = buildContinuousDailySeries(
+      activeFirestore.dailySeries,
+      todayDateKey,
+    );
+    if (series.length < 2) return null;
 
     const width = 760;
-    const height = 220;
+    const height = 236;
     const padL = 52;
-    const padR = 16;
-    const padT = 16;
-    const padB = 32;
+    const padR = 20;
+    const padT = 18;
+    const padB = 34;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
-    let maxVal = 10;
+    let maxVal = 0;
     series.forEach((row) => {
       maxVal = Math.max(maxVal, row.reads, row.writes, row.deletes, row.cacheHits);
     });
-    const niceStep = Math.pow(10, Math.floor(Math.log10(maxVal)));
-    const yMax = Math.ceil(maxVal / niceStep) * niceStep || 10;
+    const yMax = computeNiceYMax(maxVal);
 
-    const getX = (idx: number) =>
-      series.length === 1 ? padL + plotW / 2 : padL + (idx / (series.length - 1)) * plotW;
-    const getY = (val: number) => padT + plotH - (val / yMax) * plotH;
+    const getX = (idx: number) => padL + (idx / (series.length - 1)) * plotW;
+    const getY = (val: number) => padT + plotH - (Math.min(yMax, Math.max(0, val)) / yMax) * plotH;
 
     const buildPath = (key: 'reads' | 'writes' | 'deletes' | 'cacheHits') =>
       series
-        .map((row, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx).toFixed(1)} ${getY(row[key]).toFixed(1)}`)
+        .map(
+          (row, idx) =>
+            `${idx === 0 ? 'M' : 'L'} ${getX(idx).toFixed(1)} ${getY(row[key]).toFixed(1)}`,
+        )
         .join(' ');
+
+    const baselineY = (padT + plotH).toFixed(1);
+    const readsPath = buildPath('reads');
+    const readsAreaPath = `${readsPath} L ${getX(series.length - 1).toFixed(1)} ${baselineY} L ${getX(0).toFixed(1)} ${baselineY} Z`;
 
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => ({
       val: Math.round(yMax * ratio),
       y: getY(yMax * ratio),
     }));
-    const xLabelStep = series.length <= 7 ? 1 : series.length <= 14 ? 2 : 5;
+    const xLabelStep =
+      series.length <= 8 ? 1 : series.length <= 15 ? 2 : series.length <= 22 ? 3 : 5;
+    const colStep = plotW / (series.length - 1);
 
     return {
       width,
@@ -512,21 +637,37 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
       padB,
       plotW,
       plotH,
+      colStep,
       yTicks,
       xLabelStep,
       series,
+      activeDaysCount,
+      todayKey: todayDateKey,
       getX,
       getY,
-      readsPath: buildPath('reads'),
+      readsPath,
+      readsAreaPath,
       writesPath: buildPath('writes'),
       cachePath: buildPath('cacheHits'),
     };
-  }, [activeFirestore.dailySeries]);
+  }, [activeFirestore.dailySeries, todayDateKey]);
 
-  const hoveredDay =
-    dailyChart && hoveredDayIdx !== null && dailyChart.series[hoveredDayIdx]
-      ? dailyChart.series[hoveredDayIdx]
-      : null;
+  const activeDaySummary = useMemo(() => {
+    if (!dailyChart || dailyChart.series.length === 0) return null;
+    if (hoveredDayIdx !== null && dailyChart.series[hoveredDayIdx]) {
+      return {
+        bucket: dailyChart.series[hoveredDayIdx],
+        isToday: dailyChart.series[hoveredDayIdx].date === dailyChart.todayKey,
+        isHovered: true,
+      };
+    }
+    const latest = dailyChart.series[dailyChart.series.length - 1];
+    return {
+      bucket: latest,
+      isToday: latest.date === dailyChart.todayKey,
+      isHovered: false,
+    };
+  }, [dailyChart, hoveredDayIdx]);
 
   return (
     <div className="space-y-6">
@@ -1318,11 +1459,14 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
           {dailyChart && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Tren Harian Aktivitas Akumulatif (Maks. 30 Hari Terakhir)
                   </h3>
+                  <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    ({dailyChart.series.length} hari &bull; {dailyChart.activeDaysCount} aktif)
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
                   <span className="inline-flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
@@ -1340,24 +1484,27 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                 </div>
               </div>
 
-              {hoveredDay && (
+              {activeDaySummary && (
                 <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono">
-                  <strong className="text-slate-800 dark:text-slate-100">{hoveredDay.date}</strong>
+                  <strong className="text-slate-800 dark:text-slate-100">
+                    {formatShortDate(activeDaySummary.bucket.date)}
+                    {activeDaySummary.isToday ? ' (Hari Ini)' : ''}
+                  </strong>
                   <span className="text-teal-700 dark:text-teal-400">
-                    READ: {formatNum(hoveredDay.reads)}
+                    READ: {formatNum(activeDaySummary.bucket.reads)}
                   </span>
                   <span className="text-indigo-600 dark:text-indigo-400">
-                    WRITE: {formatNum(hoveredDay.writes)}
+                    WRITE: {formatNum(activeDaySummary.bucket.writes)}
                   </span>
                   <span className="text-rose-600 dark:text-rose-400">
-                    DELETE: {formatNum(hoveredDay.deletes)}
+                    DELETE: {formatNum(activeDaySummary.bucket.deletes)}
                   </span>
                   <span className="text-emerald-700 dark:text-emerald-400">
-                    Cache Hit: {formatNum(hoveredDay.cacheHits)}
+                    Cache Hit: {formatNum(activeDaySummary.bucket.cacheHits)}
                   </span>
-                  {hoveredDay.bytesSaved > 0 && (
+                  {activeDaySummary.bucket.bytesSaved > 0 && (
                     <span className="text-slate-600 dark:text-slate-300">
-                      Storage Hemat: {formatBytesId(hoveredDay.bytesSaved)}
+                      Storage Hemat: {formatBytesId(activeDaySummary.bucket.bytesSaved)}
                     </span>
                   )}
                 </div>
@@ -1369,6 +1516,13 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                   className="w-full min-w-[540px] h-auto select-none"
                   onMouseLeave={() => setHoveredDayIdx(null)}
                 >
+                  <defs>
+                    <linearGradient id="siakadDailyReadsArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#0d9488" stopOpacity="0.18" />
+                      <stop offset="100%" stopColor="#0d9488" stopOpacity="0.01" />
+                    </linearGradient>
+                  </defs>
+
                   {dailyChart.yTicks.map((t, i) => (
                     <g key={i}>
                       <line
@@ -1376,8 +1530,12 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                         x2={dailyChart.width - dailyChart.padR}
                         y1={t.y}
                         y2={t.y}
-                        className="stroke-slate-200 dark:stroke-slate-800"
-                        strokeDasharray="3 3"
+                        className={
+                          i === 0
+                            ? 'stroke-slate-300 dark:stroke-slate-700'
+                            : 'stroke-slate-200 dark:stroke-slate-800'
+                        }
+                        strokeDasharray={i === 0 ? undefined : '3 3'}
                       />
                       <text
                         x={dailyChart.padL - 8}
@@ -1390,34 +1548,54 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                     </g>
                   ))}
 
-                  {dailyChart.series.length > 1 && (
-                    <>
-                      <path
-                        d={dailyChart.cachePath}
-                        fill="none"
-                        className="stroke-emerald-500"
-                        strokeWidth="2"
-                        strokeDasharray="4 3"
-                      />
-                      <path
-                        d={dailyChart.readsPath}
-                        fill="none"
-                        className="stroke-teal-600 dark:stroke-teal-400"
-                        strokeWidth="2.5"
-                      />
-                      <path
-                        d={dailyChart.writesPath}
-                        fill="none"
-                        className="stroke-indigo-600 dark:stroke-indigo-400"
-                        strokeWidth="2"
-                      />
-                    </>
-                  )}
+                  {/* Subtle area gradient under READ trend line */}
+                  <path d={dailyChart.readsAreaPath} fill="url(#siakadDailyReadsArea)" />
 
+                  {/* Trend lines for all 3 series */}
+                  <path
+                    d={dailyChart.cachePath}
+                    fill="none"
+                    className="stroke-emerald-500"
+                    strokeWidth="2"
+                    strokeDasharray="4 3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={dailyChart.writesPath}
+                    fill="none"
+                    className="stroke-indigo-600 dark:stroke-indigo-400"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={dailyChart.readsPath}
+                    fill="none"
+                    className="stroke-teal-600 dark:stroke-teal-400"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+
+                  {/* Interactive hover crosshair & data points */}
                   {dailyChart.series.map((row, idx) => {
                     const cx = dailyChart.getX(idx);
+                    const isHovered = hoveredDayIdx === idx;
+                    const isToday = row.date === dailyChart.todayKey;
+                    const isLast = idx === dailyChart.series.length - 1;
                     const showLabel =
-                      idx % dailyChart.xLabelStep === 0 || idx === dailyChart.series.length - 1;
+                      isLast ||
+                      (idx % dailyChart.xLabelStep === 0 &&
+                        dailyChart.series.length - 1 - idx >= Math.ceil(dailyChart.xLabelStep / 2));
+                    const hitLeft = Math.max(dailyChart.padL, cx - dailyChart.colStep / 2);
+                    const hitRight = Math.min(
+                      dailyChart.width - dailyChart.padR,
+                      cx + dailyChart.colStep / 2,
+                    );
+                    const hasActivity =
+                      row.reads > 0 || row.writes > 0 || row.cacheHits > 0 || isToday;
+
                     return (
                       <g
                         key={row.date}
@@ -1425,30 +1603,58 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                         className="cursor-pointer"
                       >
                         <rect
-                          x={cx - 14}
+                          x={hitLeft}
                           y={dailyChart.padT}
-                          width={28}
-                          height={dailyChart.plotH}
+                          width={Math.max(12, hitRight - hitLeft)}
+                          height={dailyChart.plotH + dailyChart.padB}
                           fill="transparent"
                         />
-                        <circle
-                          cx={cx}
-                          cy={dailyChart.getY(row.reads)}
-                          r={hoveredDayIdx === idx ? 5 : 3.5}
-                          className="fill-teal-600 dark:fill-teal-400"
-                        />
-                        <circle
-                          cx={cx}
-                          cy={dailyChart.getY(row.writes)}
-                          r={hoveredDayIdx === idx ? 4.5 : 3}
-                          className="fill-indigo-600 dark:fill-indigo-400"
-                        />
+                        {isHovered && (
+                          <line
+                            x1={cx}
+                            x2={cx}
+                            y1={dailyChart.padT}
+                            y2={dailyChart.padT + dailyChart.plotH}
+                            className="stroke-slate-300 dark:stroke-slate-600"
+                            strokeWidth="1"
+                            strokeDasharray="3 3"
+                          />
+                        )}
+                        {(isHovered || hasActivity) && (
+                          <>
+                            <circle
+                              cx={cx}
+                              cy={dailyChart.getY(row.cacheHits)}
+                              r={isHovered ? 4.5 : row.cacheHits > 0 ? 3 : 2}
+                              className="fill-emerald-500 stroke-white dark:stroke-slate-900"
+                              strokeWidth="1.5"
+                            />
+                            <circle
+                              cx={cx}
+                              cy={dailyChart.getY(row.writes)}
+                              r={isHovered ? 4.5 : row.writes > 0 ? 3 : 2}
+                              className="fill-indigo-600 dark:fill-indigo-400 stroke-white dark:stroke-slate-900"
+                              strokeWidth="1.5"
+                            />
+                            <circle
+                              cx={cx}
+                              cy={dailyChart.getY(row.reads)}
+                              r={isHovered ? 5.5 : row.reads > 0 || isToday ? 3.8 : 2.2}
+                              className="fill-teal-600 dark:fill-teal-400 stroke-white dark:stroke-slate-900"
+                              strokeWidth="1.5"
+                            />
+                          </>
+                        )}
                         {showLabel && (
                           <text
                             x={cx}
-                            y={dailyChart.height - 8}
-                            textAnchor="middle"
-                            className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono"
+                            y={dailyChart.height - 10}
+                            textAnchor={isLast ? 'end' : idx === 0 ? 'start' : 'middle'}
+                            className={
+                              isToday || isHovered
+                                ? 'fill-teal-700 dark:fill-teal-400 text-[10px] font-mono font-bold'
+                                : 'fill-slate-500 dark:fill-slate-400 text-[10px] font-mono'
+                            }
                           >
                             {formatShortDate(row.date)}
                           </text>

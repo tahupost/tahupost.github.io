@@ -88,6 +88,16 @@ export interface CompressionSummarySnapshot {
   recentUploads: CompressionUploadRecord[];
 }
 
+export interface DailyTelemetryBucket {
+  date: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  cacheHits: number;
+  filesCompressed: number;
+  bytesSaved: number;
+}
+
 export interface InternalUsageSnapshot {
   startedAt: string;
   updatedAt: string;
@@ -102,6 +112,7 @@ export interface InternalUsageSnapshot {
   };
   byFeature: FeatureUsageBreakdown[];
   byOperation: OperationUsageBreakdown[];
+  dailySeries: DailyTelemetryBucket[];
   recentEvents: RecentUsageEvent[];
   compression: CompressionSummarySnapshot;
   pendingSyncCount: number;
@@ -110,7 +121,14 @@ export interface InternalUsageSnapshot {
 const LOCAL_STORAGE_KEY = 'siakad_cumulative_telemetry_v1';
 const MAX_RECENT_EVENTS = 50;
 const MAX_RECENT_UPLOADS = 50;
+const MAX_LOCAL_DAILY_DAYS = 90;
 const FLUSH_INTERVAL_MS = 8_000;
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function getTodayDateKeyWib(nowMs: number = Date.now()): string {
+  return new Date(nowMs + WIB_OFFSET_MS).toISOString().slice(0, 10);
+}
 
 let startedAtIso = new Date().toISOString();
 let updatedAtIso = startedAtIso;
@@ -142,9 +160,36 @@ const compressionTotals: Omit<CompressionSummarySnapshot, 'recentUploads'> = {
 
 const featureMap = new Map<FirestoreFeatureArea, FeatureUsageBreakdown>();
 const operationMap = new Map<string, OperationUsageBreakdown>();
+const dailyMap = new Map<string, DailyTelemetryBucket>();
 const recentEvents: RecentUsageEvent[] = [];
 const recentUploads: CompressionUploadRecord[] = [];
 const listeners = new Set<() => void>();
+
+function getOrCreateDailyBucket(dateKey: string): DailyTelemetryBucket {
+  let entry = dailyMap.get(dateKey);
+  if (!entry) {
+    entry = {
+      date: dateKey,
+      reads: 0,
+      writes: 0,
+      deletes: 0,
+      cacheHits: 0,
+      filesCompressed: 0,
+      bytesSaved: 0,
+    };
+    dailyMap.set(dateKey, entry);
+  }
+  return entry;
+}
+
+function pruneDailyMap(): void {
+  if (dailyMap.size <= MAX_LOCAL_DAILY_DAYS) return;
+  const sortedKeys = Array.from(dailyMap.keys()).sort();
+  const removeCount = sortedKeys.length - MAX_LOCAL_DAILY_DAYS;
+  for (let i = 0; i < removeCount; i += 1) {
+    dailyMap.delete(sortedKeys[i]);
+  }
+}
 
 // Pending delta buffers to flush to server's data/app-usage-metrics.json
 const pendingFeatureDelta = new Map<FirestoreFeatureArea, FeatureUsageBreakdown>();
@@ -171,6 +216,7 @@ function hydrateFromLocalStorage(): void {
       totals?: Partial<typeof totals>;
       byFeature?: FeatureUsageBreakdown[];
       byOperation?: OperationUsageBreakdown[];
+      dailySeries?: DailyTelemetryBucket[];
       compression?: Partial<CompressionSummarySnapshot>;
     };
     if (typeof parsed.startedAt === 'string' && parsed.startedAt) {
@@ -201,6 +247,22 @@ function hydrateFromLocalStorage(): void {
         }
       });
     }
+    if (Array.isArray(parsed.dailySeries)) {
+      parsed.dailySeries.forEach((d) => {
+        if (d && typeof d.date === 'string' && DATE_KEY_RE.test(d.date)) {
+          dailyMap.set(d.date, {
+            date: d.date,
+            reads: Math.max(0, Math.floor(Number(d.reads) || 0)),
+            writes: Math.max(0, Math.floor(Number(d.writes) || 0)),
+            deletes: Math.max(0, Math.floor(Number(d.deletes) || 0)),
+            cacheHits: Math.max(0, Math.floor(Number(d.cacheHits) || 0)),
+            filesCompressed: Math.max(0, Math.floor(Number(d.filesCompressed) || 0)),
+            bytesSaved: Math.max(0, Math.floor(Number(d.bytesSaved) || 0)),
+          });
+        }
+      });
+      pruneDailyMap();
+    }
     if (parsed.compression) {
       compressionTotals.totalFiles = Math.max(0, Number(parsed.compression.totalFiles) || 0);
       compressionTotals.imageFiles = Math.max(0, Number(parsed.compression.imageFiles) || 0);
@@ -218,6 +280,29 @@ function hydrateFromLocalStorage(): void {
         recentUploads.push(...parsed.compression.recentUploads.slice(0, MAX_RECENT_UPLOADS));
       }
     }
+    // Migrate legacy localStorage snapshots that had totals before dailySeries was added
+    if (
+      dailyMap.size === 0 &&
+      (totals.reads > 0 ||
+        totals.writes > 0 ||
+        totals.deletes > 0 ||
+        totals.cacheHits > 0 ||
+        compressionTotals.totalFiles > 0)
+    ) {
+      const parsedUpdatedMs = Date.parse(updatedAtIso);
+      const fallbackDateKey = getTodayDateKeyWib(
+        Number.isFinite(parsedUpdatedMs) ? parsedUpdatedMs : Date.now(),
+      );
+      dailyMap.set(fallbackDateKey, {
+        date: fallbackDateKey,
+        reads: totals.reads,
+        writes: totals.writes,
+        deletes: totals.deletes,
+        cacheHits: totals.cacheHits,
+        filesCompressed: compressionTotals.totalFiles,
+        bytesSaved: compressionTotals.totalSavedBytes,
+      });
+    }
   } catch {
     // Ignore malformed localStorage entries
   }
@@ -230,12 +315,16 @@ function scheduleLocalSave(): void {
   localSaveTimer = setTimeout(() => {
     localSaveTimer = null;
     try {
+      pruneDailyMap();
       const payload = {
         startedAt: startedAtIso,
         updatedAt: updatedAtIso,
         totals: { ...totals },
         byFeature: Array.from(featureMap.values()),
         byOperation: Array.from(operationMap.values()).slice(0, 60),
+        dailySeries: Array.from(dailyMap.values())
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .slice(-MAX_LOCAL_DAILY_DAYS),
         compression: {
           ...compressionTotals,
           recentUploads: recentUploads.slice(0, MAX_RECENT_UPLOADS),
@@ -480,6 +569,7 @@ export function trackFirestoreRead(
   const now = Date.now();
   updatedAtIso = new Date(now).toISOString();
   totals.reads += billed;
+  getOrCreateDailyBucket(getTodayDateKeyWib(now)).reads += billed;
 
   const f = getOrCreateFeature(featureMap, feature);
   f.reads += billed;
@@ -517,6 +607,7 @@ export function trackFirestoreWrite(
   const now = Date.now();
   updatedAtIso = new Date(now).toISOString();
   totals.writes += billed;
+  getOrCreateDailyBucket(getTodayDateKeyWib(now)).writes += billed;
 
   const f = getOrCreateFeature(featureMap, feature);
   f.writes += billed;
@@ -554,6 +645,7 @@ export function trackFirestoreDelete(
   const now = Date.now();
   updatedAtIso = new Date(now).toISOString();
   totals.deletes += billed;
+  getOrCreateDailyBucket(getTodayDateKeyWib(now)).deletes += billed;
 
   const f = getOrCreateFeature(featureMap, feature);
   f.deletes += billed;
@@ -591,6 +683,7 @@ export function trackFirestoreCacheHit(
   const now = Date.now();
   updatedAtIso = new Date(now).toISOString();
   totals.cacheHits += saved;
+  getOrCreateDailyBucket(getTodayDateKeyWib(now)).cacheHits += saved;
 
   const f = getOrCreateFeature(featureMap, feature);
   f.cacheHits += saved;
@@ -698,6 +791,9 @@ export function trackFileCompression(event: {
   compressionTotals.totalOriginalBytes += orig;
   compressionTotals.totalCompressedBytes += comp;
   compressionTotals.totalSavedBytes += saved;
+  const dailyBucket = getOrCreateDailyBucket(getTodayDateKeyWib(now));
+  dailyBucket.filesCompressed += 1;
+  dailyBucket.bytesSaved += saved;
 
   if (event.fileKind === 'image') {
     compressionTotals.imageFiles += 1;
@@ -729,6 +825,54 @@ export function trackFileCompression(event: {
   scheduleServerFlush(true);
 }
 
+export function mergeServerDailyHistory(serverDaily: DailyTelemetryBucket[]): void {
+  if (!Array.isArray(serverDaily) || serverDaily.length === 0) return;
+  let changed = false;
+  for (const row of serverDaily) {
+    if (!row || typeof row.date !== 'string' || !DATE_KEY_RE.test(row.date)) continue;
+    const existing = dailyMap.get(row.date);
+    const nextReads = Math.max(existing?.reads ?? 0, Math.max(0, Math.floor(Number(row.reads) || 0)));
+    const nextWrites = Math.max(existing?.writes ?? 0, Math.max(0, Math.floor(Number(row.writes) || 0)));
+    const nextDeletes = Math.max(existing?.deletes ?? 0, Math.max(0, Math.floor(Number(row.deletes) || 0)));
+    const nextCacheHits = Math.max(
+      existing?.cacheHits ?? 0,
+      Math.max(0, Math.floor(Number(row.cacheHits) || 0)),
+    );
+    const nextFilesCompressed = Math.max(
+      existing?.filesCompressed ?? 0,
+      Math.max(0, Math.floor(Number(row.filesCompressed) || 0)),
+    );
+    const nextBytesSaved = Math.max(
+      existing?.bytesSaved ?? 0,
+      Math.max(0, Math.floor(Number(row.bytesSaved) || 0)),
+    );
+    if (
+      !existing ||
+      existing.reads !== nextReads ||
+      existing.writes !== nextWrites ||
+      existing.deletes !== nextDeletes ||
+      existing.cacheHits !== nextCacheHits ||
+      existing.filesCompressed !== nextFilesCompressed ||
+      existing.bytesSaved !== nextBytesSaved
+    ) {
+      dailyMap.set(row.date, {
+        date: row.date,
+        reads: nextReads,
+        writes: nextWrites,
+        deletes: nextDeletes,
+        cacheHits: nextCacheHits,
+        filesCompressed: nextFilesCompressed,
+        bytesSaved: nextBytesSaved,
+      });
+      changed = true;
+    }
+  }
+  if (changed) {
+    pruneDailyMap();
+    scheduleNotify();
+  }
+}
+
 export function getInternalUsageSnapshot(): InternalUsageSnapshot {
   const byFeature = Array.from(featureMap.values()).sort(
     (a, b) =>
@@ -742,6 +886,10 @@ export function getInternalUsageSnapshot(): InternalUsageSnapshot {
         b.calls - a.calls,
     )
     .slice(0, 20);
+  const dailySeries = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-MAX_LOCAL_DAILY_DAYS)
+    .map((d) => ({ ...d }));
 
   return {
     startedAt: startedAtIso,
@@ -752,6 +900,7 @@ export function getInternalUsageSnapshot(): InternalUsageSnapshot {
     },
     byFeature,
     byOperation,
+    dailySeries,
     recentEvents: [...recentEvents],
     compression: {
       ...compressionTotals,
@@ -773,6 +922,7 @@ export function resetLocalCumulativeTelemetry(scope: 'all' | 'firestore' | 'comp
   updatedAtIso = nowIso;
   if (scope === 'all') {
     startedAtIso = nowIso;
+    dailyMap.clear();
   }
   if (scope === 'all' || scope === 'firestore') {
     totals.reads = 0;
@@ -786,6 +936,17 @@ export function resetLocalCumulativeTelemetry(scope: 'all' | 'firestore' | 'comp
     pendingFeatureDelta.clear();
     pendingOpDelta.clear();
     recentEvents.length = 0;
+    if (scope === 'firestore') {
+      for (const [dateKey, bucket] of dailyMap.entries()) {
+        bucket.reads = 0;
+        bucket.writes = 0;
+        bucket.deletes = 0;
+        bucket.cacheHits = 0;
+        if (bucket.filesCompressed === 0 && bucket.bytesSaved === 0) {
+          dailyMap.delete(dateKey);
+        }
+      }
+    }
   }
   if (scope === 'all' || scope === 'compression') {
     compressionTotals.totalFiles = 0;
@@ -802,6 +963,20 @@ export function resetLocalCumulativeTelemetry(scope: 'all' | 'firestore' | 'comp
     compressionTotals.documentSavedBytes = 0;
     recentUploads.length = 0;
     pendingCompressionEvents.length = 0;
+    if (scope === 'compression') {
+      for (const [dateKey, bucket] of dailyMap.entries()) {
+        bucket.filesCompressed = 0;
+        bucket.bytesSaved = 0;
+        if (
+          bucket.reads === 0 &&
+          bucket.writes === 0 &&
+          bucket.deletes === 0 &&
+          bucket.cacheHits === 0
+        ) {
+          dailyMap.delete(dateKey);
+        }
+      }
+    }
   }
   pendingDeltaCount = 0;
   if (typeof window !== 'undefined') {

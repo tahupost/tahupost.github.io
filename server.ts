@@ -613,10 +613,26 @@ function loadMetricsStoreSync(): CumulativeMetricsStore {
           parsed.firestore?.byOperation && typeof parsed.firestore.byOperation === 'object'
             ? parsed.firestore.byOperation
             : {},
-        daily:
-          parsed.firestore?.daily && typeof parsed.firestore.daily === 'object'
-            ? parsed.firestore.daily
-            : {},
+        daily: (() => {
+          const rawDaily = parsed.firestore?.daily;
+          const sanitized: Record<string, StoredDailyBucket> = {};
+          if (rawDaily && typeof rawDaily === 'object') {
+            for (const [k, v] of Object.entries(rawDaily)) {
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
+              const rec = v as Partial<StoredDailyBucket>;
+              sanitized[k] = {
+                date: k,
+                reads: sanitizeNonNegativeInt(rec.reads, 1_000_000_000),
+                writes: sanitizeNonNegativeInt(rec.writes, 1_000_000_000),
+                deletes: sanitizeNonNegativeInt(rec.deletes, 1_000_000_000),
+                cacheHits: sanitizeNonNegativeInt(rec.cacheHits, 1_000_000_000),
+                filesCompressed: sanitizeNonNegativeInt(rec.filesCompressed, 1_000_000_000),
+                bytesSaved: sanitizeNonNegativeInt(rec.bytesSaved, Number.MAX_SAFE_INTEGER),
+              };
+            }
+          }
+          return sanitized;
+        })(),
       },
       compression: {
         totalFiles: sanitizeNonNegativeInt(parsed.compression?.totalFiles, 1_000_000_000),
