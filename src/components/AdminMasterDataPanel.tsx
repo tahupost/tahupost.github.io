@@ -130,6 +130,14 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
     }
   }, [initialTab, permittedTabs]);
 
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('siakad_master_subtab', masterTab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [masterTab]);
+
   // Master Class
   const [mClassModalOpen, setMClassModalOpen] = useState(false);
   const [editingMClass, setEditingMClass] = useState<MasterClass | null>(null);

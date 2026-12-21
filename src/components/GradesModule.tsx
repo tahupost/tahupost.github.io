@@ -125,7 +125,22 @@ export const GradesModule: React.FC<Props> = ({
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
-  const [viewMode, setViewMode] = useState<'table' | 'quick' | 'missing'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'quick' | 'missing'>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('siakad_grades_viewmode');
+      if (saved === 'table' || saved === 'quick' || saved === 'missing') return saved;
+    } catch {
+      // ignore
+    }
+    return 'table';
+  });
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('siakad_grades_viewmode', viewMode);
+    } catch {
+      // ignore
+    }
+  }, [viewMode]);
   useStickyTableScroll(
     tableScrollRef,
     `${viewMode}:${students.length > 0}:${activities.length > 0}`,

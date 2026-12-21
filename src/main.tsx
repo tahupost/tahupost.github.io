@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import {initStatusBarThemeSync} from './utils/statusBarSync';
+import {initPwaViewportGuard} from './utils/pwaViewportGuard';
 
 declare global {
   interface Window {
@@ -9,6 +10,7 @@ declare global {
   }
 }
 
+initPwaViewportGuard();
 createRoot(document.getElementById('root')!).render(<App />);
 
 initStatusBarThemeSync();

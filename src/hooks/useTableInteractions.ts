@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useState } from 'react';
+import { getEffectiveViewportWidth } from '../utils/pwaViewportGuard';
 import { AdaptiveNameTier } from '../types/academic';
 
 export interface ActiveTableCell {
@@ -610,14 +611,15 @@ export function useStickyTableScroll(
 export function useAdaptiveNameTier(): AdaptiveNameTier {
   const [tier, setTier] = useState<AdaptiveNameTier>(() => {
     if (typeof window === 'undefined') return 'full';
-    if (window.innerWidth < 480) return 'ultra';
-    if (window.innerWidth < 1024) return 'compact';
+    const w = getEffectiveViewportWidth();
+    if (w < 480) return 'ultra';
+    if (w < 1024) return 'compact';
     return 'full';
   });
 
   useEffect(() => {
     const update = () => {
-      const w = window.innerWidth;
+      const w = getEffectiveViewportWidth();
       const next: AdaptiveNameTier = w < 480 ? 'ultra' : w < 1024 ? 'compact' : 'full';
       setTier((prev) => (prev === next ? prev : next));
     };

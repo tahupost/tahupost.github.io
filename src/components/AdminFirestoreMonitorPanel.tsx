@@ -253,7 +253,22 @@ function buildContinuousDailySeries(
 }
 
 export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) => {
-  const [sectionView, setSectionView] = useState<'all' | 'database' | 'storage'>('all');
+  const [sectionView, setSectionView] = useState<'all' | 'database' | 'storage'>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('siakad_monitor_subtab');
+      if (saved === 'all' || saved === 'database' || saved === 'storage') return saved;
+    } catch {
+      // ignore
+    }
+    return 'all';
+  });
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('siakad_monitor_subtab', sectionView);
+    } catch {
+      // ignore
+    }
+  }, [sectionView]);
   const [loading, setLoading] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);

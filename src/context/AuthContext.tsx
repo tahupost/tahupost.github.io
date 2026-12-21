@@ -321,6 +321,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (firebaseUser?.uid) {
       sessionStorage.removeItem(`siakad_login_logged_${firebaseUser.uid}`);
     }
+    try {
+      sessionStorage.removeItem('siakad_active_tab');
+      sessionStorage.removeItem('siakad_master_subtab');
+      sessionStorage.removeItem('siakad_grades_viewmode');
+      sessionStorage.removeItem('siakad_history_subtab');
+      sessionStorage.removeItem('siakad_monitor_subtab');
+      localStorage.removeItem('siakad_active_tab');
+    } catch {
+      // ignore storage errors
+    }
     await flushPendingTelemetryNow(true);
     setTelemetryAuthUser(null);
     setAuditActorContext(null);

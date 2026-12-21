@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, GraduationCap, Plus, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DROPDOWN_MOTION, MOTION_EASE_OUT } from './MotionPrimitives';
+import { getRootCssZoom } from '../utils/pwaViewportGuard';
 import {
   INDONESIAN_DEGREES,
   IndonesianDegree,
@@ -70,25 +71,30 @@ export const DegreePicker: React.FC<DegreePickerProps> = ({
   const updateCoords = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
+    const zoom = getRootCssZoom();
     const rect = el.getBoundingClientRect();
-    const viewportW = window.innerWidth;
-    const viewportH = window.innerHeight;
+    const rectTop = rect.top / zoom;
+    const rectBottom = rect.bottom / zoom;
+    const rectLeft = rect.left / zoom;
+    const rectWidth = rect.width / zoom;
+    const viewportW = window.innerWidth / zoom;
+    const viewportH = window.innerHeight / zoom;
 
-    if (rect.bottom < 0 || rect.top > viewportH) {
+    if (rectBottom < 0 || rectTop > viewportH) {
       setOpen(false);
       return;
     }
 
     const safeMargin = 10;
-    const width = Math.min(Math.max(rect.width, 280), viewportW - safeMargin * 2);
-    const left = Math.max(safeMargin, Math.min(rect.left, viewportW - width - safeMargin));
-    const availableBelow = viewportH - rect.bottom - 14;
-    const availableAbove = rect.top - 14;
+    const width = Math.min(Math.max(rectWidth, 280), viewportW - safeMargin * 2);
+    const left = Math.max(safeMargin, Math.min(rectLeft, viewportW - width - safeMargin));
+    const availableBelow = viewportH - rectBottom - 14;
+    const availableAbove = rectTop - 14;
 
     if (availableBelow < 180 && availableAbove > availableBelow) {
       const maxHeight = Math.max(150, Math.min(280, availableAbove));
       setCoords({
-        top: Math.max(safeMargin, rect.top - maxHeight - 52),
+        top: Math.max(safeMargin, rectTop - maxHeight - 52),
         left,
         width,
         maxHeight,
@@ -96,7 +102,7 @@ export const DegreePicker: React.FC<DegreePickerProps> = ({
     } else {
       const maxHeight = Math.max(150, Math.min(260, availableBelow - 52));
       setCoords({
-        top: rect.bottom + 4,
+        top: rectBottom + 4,
         left,
         width,
         maxHeight,

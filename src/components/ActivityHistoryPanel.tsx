@@ -109,7 +109,22 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
   isAdmin,
   onReloadAfterUndo,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'changes' | 'logins'>('changes');
+  const [activeSubTab, setActiveSubTab] = useState<'changes' | 'logins'>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('siakad_history_subtab');
+      if (saved === 'changes' || saved === 'logins') return saved;
+    } catch {
+      // ignore
+    }
+    return 'changes';
+  });
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem('siakad_history_subtab', activeSubTab);
+    } catch {
+      // ignore
+    }
+  }, [activeSubTab]);
   const [changeLogs, setChangeLogs] = useState<DataChangeLog[]>([]);
   const [loginLogs, setLoginLogs] = useState<UserLoginLog[]>([]);
   const [loading, setLoading] = useState(false);

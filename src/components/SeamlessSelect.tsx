@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DROPDOWN_MOTION } from './MotionPrimitives';
+import { getRootCssZoom } from '../utils/pwaViewportGuard';
 
 export interface SeamlessSelectOption {
   value: string;
@@ -55,26 +56,31 @@ export function SeamlessSelect({
   const updateCoords = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
+    const zoom = getRootCssZoom();
     const rect = el.getBoundingClientRect();
-    const viewportW = document.documentElement.clientWidth || window.innerWidth;
-    const viewportH = window.innerHeight;
+    const rectTop = rect.top / zoom;
+    const rectBottom = rect.bottom / zoom;
+    const rectLeft = rect.left / zoom;
+    const rectRight = rect.right / zoom;
+    const viewportW = (document.documentElement.clientWidth || window.innerWidth) / zoom;
+    const viewportH = window.innerHeight / zoom;
 
-    if (rect.bottom < 0 || rect.top > viewportH) {
+    if (rectBottom < 0 || rectTop > viewportH) {
       setOpen(false);
       return;
     }
 
-    const triggerWidth = rect.right - rect.left;
+    const triggerWidth = rectRight - rectLeft;
     const width = Math.min(triggerWidth, viewportW);
-    let left = rect.left;
+    let left = rectLeft;
     if (left < 0) left = 0;
     if (left + width > viewportW) left = Math.max(0, viewportW - width);
 
-    const availableBelow = viewportH - rect.bottom - 12;
+    const availableBelow = viewportH - rectBottom - 12;
     const maxHeight = Math.max(120, Math.min(280, availableBelow));
 
     setCoords({
-      top: rect.bottom - 1,
+      top: rectBottom - 1,
       left,
       width,
       maxHeight,

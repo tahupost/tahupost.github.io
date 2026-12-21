@@ -121,6 +121,66 @@ type NavTab =
   | 'accounts'
   | 'dbMonitor';
 
+const VALID_NAV_TABS: readonly NavTab[] = [
+  'overview',
+  'master',
+  'classes',
+  'teacherClasses',
+  'grades',
+  'attendance',
+  'combined',
+  'reportCard',
+  'excel',
+  'history',
+  'accounts',
+  'dbMonitor',
+];
+
+const ACTIVE_TAB_STORAGE_KEY = 'siakad_active_tab';
+const MASTER_SUBTAB_STORAGE_KEY = 'siakad_master_subtab';
+
+function readPersistedActiveTab(): NavTab {
+  if (typeof window === 'undefined') return 'overview';
+  try {
+    const raw =
+      window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY) ||
+      window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    if (raw && (VALID_NAV_TABS as readonly string[]).includes(raw)) {
+      return raw as NavTab;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'overview';
+}
+
+function persistActiveTab(tab: NavTab): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+  } catch {
+    // ignore
+  }
+  try {
+    window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+  } catch {
+    // ignore
+  }
+}
+
+function readPersistedMasterSubTab(): 'classes' | 'subjects' | 'students' | 'merge' {
+  if (typeof window === 'undefined') return 'classes';
+  try {
+    const raw = window.sessionStorage.getItem(MASTER_SUBTAB_STORAGE_KEY);
+    if (raw === 'classes' || raw === 'subjects' || raw === 'students' || raw === 'merge') {
+      return raw;
+    }
+  } catch {
+    // ignore
+  }
+  return 'classes';
+}
+
 interface LocalLastContext {
   classId: string;
   subjectId: string;
@@ -308,7 +368,7 @@ function AcademicWorkspace() {
   const canAccessReportCardModule = canUseTeachingWorkspace || isAdmin;
   const showOperatorViewSwitcher = isActualOperator && canUseTeachingWorkspace;
 
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => readPersistedActiveTab());
   const [tabDirection, setTabDirection] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -358,7 +418,7 @@ function AcademicWorkspace() {
   const [masterMergeRules, setMasterMergeRules] = useState<MasterStudentMergeRule[]>([]);
   const [masterInitialTab, setMasterInitialTab] = useState<
     'classes' | 'subjects' | 'students' | 'merge'
-  >('classes');
+  >(() => readPersistedMasterSubTab());
 
   const [weights, setWeights] = useState<CombinedWeights>({ ...DEFAULT_COMBINED_WEIGHTS });
 
@@ -588,6 +648,9 @@ function AcademicWorkspace() {
   );
 
   useEffect(() => {
+    // Wait until auth & staff profile are fully resolved before enforcing tab permissions,
+    // so refreshing any page in browser or PWA never resets activeTab back to Ringkasan.
+    if (!authReady || authStatus !== 'authorized') return;
     if (!canManageMasterData && activeTab === 'master') {
       setActiveTab('overview');
     }
@@ -613,6 +676,8 @@ function AcademicWorkspace() {
       setActiveTab(canManageMasterData ? 'master' : 'overview');
     }
   }, [
+    authReady,
+    authStatus,
     canManageMasterData,
     isAdmin,
     canViewTeacherClasses,
@@ -621,6 +686,11 @@ function AcademicWorkspace() {
     canAccessReportCardModule,
     activeTab,
   ]);
+
+  useEffect(() => {
+    if (!authReady || authStatus !== 'authorized') return;
+    persistActiveTab(activeTab);
+  }, [authReady, authStatus, activeTab]);
 
   // Theme sync
   useEffect(() => {
@@ -1852,6 +1922,7 @@ function AcademicWorkspace() {
 
   return (
     <div
+      data-app-root="true"
       data-fullscreen-scroller={isFullscreen ? 'true' : undefined}
       className={`min-h-screen w-full flex bg-slate-50 lg:bg-white dark:bg-slate-950 lg:dark:bg-slate-900 text-slate-900 dark:text-slate-100 ${
         isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden' : ''
@@ -1859,6 +1930,7 @@ function AcademicWorkspace() {
     >
       {/* Desktop Left Sidebar (Seamless L-Frame Chrome) */}
       <aside
+        data-app-desktop-only="true"
         ref={desktopSidebarRef}
         className={`hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] lg:max-h-[100dvh] overflow-hidden overscroll-none flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
@@ -2067,10 +2139,12 @@ function AcademicWorkspace() {
         >
           {/* Desktop L-Frame seamless top hairline + persistent concave rounded inner corner */}
           <div
+            data-app-desktop-only="true"
             aria-hidden="true"
             className="hidden lg:block pointer-events-none absolute bottom-0 left-[17px] right-0 h-px bg-slate-200 dark:bg-slate-800"
           />
           <svg
+            data-app-desktop-only="true"
             aria-hidden="true"
             viewBox="0 0 17 17"
             className="hidden lg:block pointer-events-none absolute left-0 top-[calc(100%-1px)] w-[17px] h-[17px]"
@@ -2090,6 +2164,7 @@ function AcademicWorkspace() {
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
             <button
+              data-app-mobile-only="true"
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden shrink-0 w-9 h-9 sm:w-10 sm:h-10 aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -2098,13 +2173,13 @@ function AcademicWorkspace() {
               <Menu className="w-5 h-5" />
             </button>
 
-            <span className="lg:hidden font-bold font-display text-sm truncate">
+            <span data-app-mobile-inline="true" className="lg:hidden font-bold font-display text-sm truncate">
               {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
             </span>
 
             {/* Desktop Class & Subject Contextual Switcher */}
             {canUseTeachingWorkspace ? (
-              <div className="hidden lg:flex items-center gap-2">
+              <div data-app-desktop-only="true" className="hidden lg:flex items-center gap-2">
                 <SeamlessSelect
                   ariaLabel="Pilih Kelas"
                   size="compact"
@@ -2139,7 +2214,7 @@ function AcademicWorkspace() {
                 />
               </div>
             ) : (
-              <span className="hidden lg:inline font-bold font-display text-sm text-slate-700 dark:text-slate-200 truncate">
+              <span data-app-desktop-only="true" className="hidden lg:inline font-bold font-display text-sm text-slate-700 dark:text-slate-200 truncate">
                 {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
               </span>
             )}
@@ -2227,10 +2302,13 @@ function AcademicWorkspace() {
         </header>
 
         {/* Recessed Workspace Canvas (Seamless Rounded Inner Sheet on Desktop) */}
-        <div className="flex-1 flex flex-col min-w-0 lg:min-h-[calc(100vh-4rem)] lg:bg-slate-50 lg:dark:bg-slate-950 lg:border-l lg:border-slate-200 lg:dark:border-slate-800 lg:rounded-tl-[16px]">
+        <div
+          data-app-canvas="true"
+          className="flex-1 flex flex-col min-w-0 lg:min-h-[calc(100vh-4rem)] lg:bg-slate-50 lg:dark:bg-slate-950 lg:border-l lg:border-slate-200 lg:dark:border-slate-800 lg:rounded-tl-[16px]"
+        >
           {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
           {canUseTeachingWorkspace && (
-            <div className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
+            <div data-app-mobile-grid="true" className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
               <SeamlessSelect
                 ariaLabel="Pilih Kelas Mobile"
                 size="compact"
@@ -2260,7 +2338,7 @@ function AcademicWorkspace() {
           )}
 
           {/* Workspace Viewport */}
-          <main className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+          <main data-app-main="true" className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
           {loadingData && classes.length === 0 ? (
             <div className="space-y-4">
               <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
@@ -2804,7 +2882,7 @@ function AcademicWorkspace() {
 
       {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, vertically centered with smooth sliding top bar) */}
       <LayoutGroup id="mobile-footer-nav">
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe">
+        <nav data-app-mobile-nav="true" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe">
           <div className="flex items-stretch h-16">
             {mobileTabs.map((tab) => {
               const Icon = tab.icon;
@@ -2849,6 +2927,7 @@ function AcademicWorkspace() {
         {mobileMenuOpen && (
           <motion.div
             key="mobile-drawer"
+            data-app-mobile-only="true"
             data-popup-overlay="true"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

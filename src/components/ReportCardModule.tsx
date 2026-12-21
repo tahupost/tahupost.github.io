@@ -59,6 +59,7 @@ import {
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, MOTION_EASE_IN, MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
+import { getEffectiveViewportWidth } from '../utils/pwaViewportGuard';
 import {
   AttendanceSession,
   Chapter,
@@ -404,17 +405,16 @@ function ReportCardDataTableView({
   const useDockedAcademicScroll = !compactPreview && !inModal;
   const adaptiveNameTier = useAdaptiveNameTier();
   const [isNarrowScreen, setIsNarrowScreen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
+    typeof window !== 'undefined' ? getEffectiveViewportWidth() < 640 : false,
   );
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 639px)');
-    const syncNarrow = () => setIsNarrowScreen(mq.matches);
+    const syncNarrow = () => setIsNarrowScreen(getEffectiveViewportWidth() < 640);
     syncNarrow();
-    mq.addEventListener('change', syncNarrow);
-    return () => mq.removeEventListener('change', syncNarrow);
+    window.addEventListener('resize', syncNarrow);
+    return () => window.removeEventListener('resize', syncNarrow);
   }, []);
 
   const hideRowNumberCol = !inModal && isNarrowScreen;

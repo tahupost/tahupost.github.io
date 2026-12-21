@@ -164,6 +164,53 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Keep installed mobile PWA in native mobile shell even if browser "Desktop site" forces >= 1024px */
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-desktop-only="true"] {
+  display: none !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mobile-only="true"] {
+  display: flex !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mobile-inline="true"] {
+  display: inline !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mobile-grid="true"] {
+  display: grid !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mobile-nav="true"] {
+  display: block !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-root="true"] {
+  min-height: var(--pwa-viewport-h, 100dvh) !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-header="true"] {
+  height: auto !important;
+  border-bottom-width: 1px !important;
+  padding-top: calc(0.4375rem + env(safe-area-inset-top, 0px)) !important;
+  padding-bottom: 0.5625rem !important;
+  padding-left: max(0.875rem, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(0.875rem, env(safe-area-inset-right, 0px)) !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-canvas="true"] {
+  min-height: 0 !important;
+  border-left-width: 0 !important;
+  border-top-left-radius: 0 !important;
+}
+
+html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-main="true"] {
+  padding-left: max(0.875rem, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(0.875rem, env(safe-area-inset-right, 0px)) !important;
+  padding-top: 1rem !important;
+  padding-bottom: 6rem !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

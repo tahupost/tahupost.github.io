@@ -104,7 +104,29 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
   const [link, setLink] = useState<SharedAcademicLink | null>(null);
   const [status, setStatus] = useState<'loading' | 'ok' | 'not_found' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
-  const [activeTab, setActiveTab] = useState<StudentTab>('grades');
+  const [activeTab, setActiveTab] = useState<StudentTab>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(`siakad_shared_tab_${shortId}`);
+      if (
+        saved === 'attendance' ||
+        saved === 'grades' ||
+        saved === 'combined' ||
+        saved === 'reportCard'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'grades';
+  });
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(`siakad_shared_tab_${shortId}`, activeTab);
+    } catch {
+      // ignore
+    }
+  }, [shortId, activeTab]);
   const [reportCardFormats, setReportCardFormats] = useState<SchoolReportCardFormat[]>([]);
   const [loadingFormats, setLoadingFormats] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState('');
