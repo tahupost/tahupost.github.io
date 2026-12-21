@@ -1311,6 +1311,50 @@ export const ReportCardModule: React.FC<Props> = ({
     [draft?.tableOptions],
   );
 
+  const formatDropdownOptions = useMemo(
+    () =>
+      formats.map((f) => {
+        const cleanSchool = (f.schoolName || '').trim();
+        return {
+          value: f.id,
+          label: cleanSchool ? `${f.name} — ${cleanSchool}` : f.name,
+          sublabel: effectiveIsAdmin
+            ? f.publishedForTeachers
+              ? 'Publik untuk Guru'
+              : 'Draf Admin'
+            : undefined,
+        };
+      }),
+    [formats, effectiveIsAdmin],
+  );
+
+  const nonTestDropdownOptions = useMemo(
+    () => [
+      {
+        value: 'practice_avg',
+        label: 'Nilai Praktik',
+        sublabel: hasPracticeActivities
+          ? 'Rata-rata nilai aktivitas berlabel Praktik'
+          : 'Belum ada aktivitas Praktik pada mapel ini',
+        disabled: !hasPracticeActivities,
+      },
+      {
+        value: 'other_avg',
+        label: 'Aktivitas Pembelajaran Lain-lain',
+        sublabel: hasOtherActivities
+          ? 'Rata-rata nilai aktivitas berlabel Lain-lain'
+          : 'Belum ada aktivitas Lain-lain pada mapel ini',
+        disabled: !hasOtherActivities,
+      },
+      {
+        value: 'attendance_score',
+        label: 'Skor Kehadiran (%)',
+        sublabel: 'Persentase skor kehadiran siswa dari daftar hadir',
+      },
+    ],
+    [hasPracticeActivities, hasOtherActivities],
+  );
+
   // ==================== ADMIN BUILDER HANDLERS ====================
 
   const updateDraftOptions = (patch: Partial<ReportCardTableOptions>) => {
@@ -3264,50 +3308,6 @@ export const ReportCardModule: React.FC<Props> = ({
     : '';
   const stats = fullComputedTable?.stats;
   const activeOpts = fullComputedTable?.options;
-
-  const formatDropdownOptions = useMemo(
-    () =>
-      formats.map((f) => {
-        const cleanSchool = (f.schoolName || '').trim();
-        return {
-          value: f.id,
-          label: cleanSchool ? `${f.name} — ${cleanSchool}` : f.name,
-          sublabel: effectiveIsAdmin
-            ? f.publishedForTeachers
-              ? 'Publik untuk Guru'
-              : 'Draf Admin'
-            : undefined,
-        };
-      }),
-    [formats, effectiveIsAdmin],
-  );
-
-  const nonTestDropdownOptions = useMemo(
-    () => [
-      {
-        value: 'practice_avg',
-        label: 'Nilai Praktik',
-        sublabel: hasPracticeActivities
-          ? 'Rata-rata nilai aktivitas berlabel Praktik'
-          : 'Belum ada aktivitas Praktik pada mapel ini',
-        disabled: !hasPracticeActivities,
-      },
-      {
-        value: 'other_avg',
-        label: 'Aktivitas Pembelajaran Lain-lain',
-        sublabel: hasOtherActivities
-          ? 'Rata-rata nilai aktivitas berlabel Lain-lain'
-          : 'Belum ada aktivitas Lain-lain pada mapel ini',
-        disabled: !hasOtherActivities,
-      },
-      {
-        value: 'attendance_score',
-        label: 'Skor Kehadiran (%)',
-        sublabel: 'Persentase skor kehadiran siswa dari daftar hadir',
-      },
-    ],
-    [hasPracticeActivities, hasOtherActivities],
-  );
 
   return (
     <div className="space-y-5">
