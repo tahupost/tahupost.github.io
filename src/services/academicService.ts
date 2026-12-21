@@ -3346,6 +3346,7 @@ function sanitizeReportCardColumnRecursive(
         ? Math.max(1, Math.min(20, Math.round(col.manualCount)))
         : 3,
     labelTemplate: String(col.labelTemplate ?? '').slice(0, 80),
+    subLabelTemplate: String(col.subLabelTemplate ?? '').slice(0, 80),
     subHeaderMode:
       col.subHeaderMode && VALID_SUB_HEADER_MODES.has(col.subHeaderMode)
         ? col.subHeaderMode

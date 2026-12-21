@@ -1025,7 +1025,11 @@ function buildHeaderTreeNodes(
           ? [
               {
                 key: `${colDef.id}__bab1_grp`,
-                label: 'Bab 1',
+                label: applyLabelTemplate(colDef.labelTemplate, 'Bab 1', {
+                  n: 1,
+                  title: '',
+                  bab: 'Bab 1',
+                }),
                 highlight: colDef.highlight || 'none',
                 isIdentity: false,
                 align: 'center',
@@ -1037,7 +1041,11 @@ function buildHeaderTreeNodes(
                     ancestorLabels: [...nextAncestorLabels, 'Bab 1'],
                     parentGroupId: colDef.id,
                     parentGroupLabel: 'Bab 1',
-                    label: 'Belum ada tugas',
+                    label: applyLabelTemplate(colDef.subLabelTemplate, 'Belum ada tugas', {
+                      n: 1,
+                      title: 'Tugas 1',
+                      bab: 'Bab 1',
+                    }),
                     sourceType: 'chapter_avg',
                     isNumeric: true,
                     isIdentity: false,
@@ -1074,7 +1082,15 @@ function buildHeaderTreeNodes(
                         ],
                         parentGroupId: colDef.id,
                         parentGroupLabel: groupLabel,
-                        label: act.title || `Tugas ${actIdx + 1}`,
+                        label: applyLabelTemplate(
+                          colDef.subLabelTemplate,
+                          act.title || `Tugas ${actIdx + 1}`,
+                          {
+                            n: actIdx + 1,
+                            title: act.title || `Tugas ${actIdx + 1}`,
+                            bab: `Bab ${chIdx + 1}`,
+                          },
+                        ),
                         sourceType: 'daily_avg',
                         isNumeric: true,
                         isIdentity: false,
@@ -1107,7 +1123,11 @@ function buildHeaderTreeNodes(
                         ],
                         parentGroupId: colDef.id,
                         parentGroupLabel: groupLabel,
-                        label: `Rata Bab ${chIdx + 1}`,
+                        label: applyLabelTemplate(
+                          colDef.subLabelTemplate,
+                          `Rata Bab ${chIdx + 1}`,
+                          { n: 1, title: `Rata Bab ${chIdx + 1}`, bab: `Bab ${chIdx + 1}` },
+                        ),
                         sourceType: 'chapter_avg',
                         isNumeric: true,
                         isIdentity: false,

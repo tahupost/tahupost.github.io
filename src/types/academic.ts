@@ -786,6 +786,7 @@ export interface ReportCardColumnDef {
   manualPrefix?: string;
   manualCount?: number;
   labelTemplate?: string;
+  subLabelTemplate?: string;
   subHeaderMode?: ReportCardSubHeaderMode;
   subHeaderText?: string;
   formulaTargets?: string[];

@@ -328,7 +328,6 @@ function addChildToGroupInTree(
         ...node,
         kind: 'group',
         autoExpand: 'none',
-        subHeaderMode: 'none',
         subColumns: [...(node.subColumns || []), child],
       };
     }
@@ -2015,13 +2014,6 @@ export const ReportCardModule: React.FC<Props> = ({
       autoExpand === 'mid_activities' ||
       autoExpand === 'sem_activities';
     const canHaveStackedSubHeader = !isGroup || autoExpand !== 'none';
-    const isIdentityColumn =
-      col.sourceType === 'row_number' ||
-      col.sourceType === 'student_name' ||
-      col.sourceType === 'student_nis';
-    const canAddNestedChildren =
-      depth < 5 &&
-      ((isGroup && autoExpand === 'none') || (depth === 1 && !isIdentityColumn));
 
     return (
       <div
@@ -2095,13 +2087,13 @@ export const ReportCardModule: React.FC<Props> = ({
           {/* Clean Action Bar (Wraps cleanly on narrow mobile portrait without overflowing card) */}
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 pt-2 sm:pt-0 border-t border-slate-100 dark:border-slate-800/80 sm:border-t-0 shrink-0">
             <div className="flex flex-wrap items-center gap-1 min-w-0">
-              {canAddNestedChildren && (
+              {isGroup && autoExpand === 'none' && depth < 5 && (
                 <>
                   <button
                     type="button"
                     onClick={() => addChildToGroup(col.id, 'leaf')}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-teal-50/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 transition-colors cursor-pointer"
-                    title="Tambah sub-kolom data di bawah kolom/grup ini"
+                    title="Tambah sub-kolom data di bawah grup ini"
                   >
                     <Plus className="w-3 h-3 shrink-0" />
                     Sub-Kolom
@@ -2110,7 +2102,7 @@ export const ReportCardModule: React.FC<Props> = ({
                     type="button"
                     onClick={() => addChildToGroup(col.id, 'group')}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                    title="Tambah sub-grup bertingkat di bawah kolom/grup ini"
+                    title="Tambah sub-grup bertingkat di bawah grup ini"
                   >
                     <FolderPlus className="w-3 h-3 shrink-0 text-slate-500" />
                     Sub-Grup
@@ -2285,10 +2277,23 @@ export const ReportCardModule: React.FC<Props> = ({
 
                 {/* Row 2: Auto-Expand Template & Manual Series */}
                 {autoExpand !== 'none' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 sm:p-3">
-                    <div className={`${autoExpand === 'manual_series' ? '' : 'sm:col-span-3'} min-w-0`}>
+                  <div
+                    className={`grid grid-cols-1 ${
+                      autoExpand === 'chapter_activities' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+                    } gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 sm:p-3`}
+                  >
+                    <div
+                      className={`${
+                        autoExpand === 'manual_series' || autoExpand === 'chapter_activities'
+                          ? ''
+                          : 'sm:col-span-3'
+                      } min-w-0`}
+                    >
                       <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 break-words">
-                        Pola Nama Kolom Otomatis (opsional — <code className="font-mono">{'{n}'}</code>,{' '}
+                        {autoExpand === 'chapter_activities'
+                          ? 'Pola Nama Header Bab Otomatis'
+                          : 'Pola Nama Kolom Otomatis'}{' '}
+                        (opsional — <code className="font-mono">{'{n}'}</code>,{' '}
                         <code className="font-mono">{'{title}'}</code>,{' '}
                         <code className="font-mono">{'{bab}'}</code>)
                       </label>
@@ -2296,10 +2301,33 @@ export const ReportCardModule: React.FC<Props> = ({
                         type="text"
                         value={col.labelTemplate || ''}
                         onChange={(e) => handleUpdateNode(col.id, { labelTemplate: e.target.value })}
-                        placeholder="Kosong = default (mis. Sumatif {n} atau LM {n})"
+                        placeholder={
+                          autoExpand === 'chapter_activities'
+                            ? 'Kosong = default (mis. Bab {n} atau LM {n}: {title})'
+                            : 'Kosong = default (mis. Sumatif {n} atau LM {n})'
+                        }
                         className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
                       />
                     </div>
+                    {autoExpand === 'chapter_activities' && (
+                      <div className="min-w-0">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 break-words">
+                          Pola Nama Sub-Tugas Otomatis (opsional —{' '}
+                          <code className="font-mono">{'{n}'}</code>,{' '}
+                          <code className="font-mono">{'{title}'}</code>,{' '}
+                          <code className="font-mono">{'{bab}'}</code>)
+                        </label>
+                        <input
+                          type="text"
+                          value={col.subLabelTemplate || ''}
+                          onChange={(e) =>
+                            handleUpdateNode(col.id, { subLabelTemplate: e.target.value })
+                          }
+                          placeholder="Kosong = nama tugas asli (mis. TP {n} atau Tugas {n})"
+                          className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                        />
+                      </div>
+                    )}
                     {autoExpand === 'manual_series' && (
                       <>
                         <div className="min-w-0">
