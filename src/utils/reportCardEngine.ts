@@ -1020,6 +1020,7 @@ function buildHeaderTreeNodes(
     const nextAncestorLabels = [...ancestorLabels, colDef.label || 'Grup'];
 
     if (autoExpand === 'chapter_activities') {
+      let globalSubTaskIndex = 0;
       const babNodes: HeaderTreeNode[] =
         sortedChapters.length === 0
           ? [
@@ -1071,8 +1072,10 @@ function buildHeaderTreeNodes(
               );
               const actChildren: HeaderTreeNode[] =
                 chActs.length > 0
-                  ? chActs.map((act, actIdx) =>
-                      leafToHeaderNode({
+                  ? chActs.map((act, actIdx) => {
+                      globalSubTaskIndex += 1;
+                      const continuousN = globalSubTaskIndex;
+                      return leafToHeaderNode({
                         key: `${colDef.id}__b${chIdx + 1}_a${actIdx + 1}`,
                         defId: colDef.id,
                         ancestorIds: nextAncestorIds,
@@ -1084,10 +1087,10 @@ function buildHeaderTreeNodes(
                         parentGroupLabel: groupLabel,
                         label: applyLabelTemplate(
                           colDef.subLabelTemplate,
-                          act.title || `Tugas ${actIdx + 1}`,
+                          act.title || `Tugas ${continuousN}`,
                           {
-                            n: actIdx + 1,
-                            title: act.title || `Tugas ${actIdx + 1}`,
+                            n: continuousN,
+                            title: act.title || `Tugas ${continuousN}`,
                             bab: `Bab ${chIdx + 1}`,
                           },
                         ),
@@ -1105,41 +1108,53 @@ function buildHeaderTreeNodes(
                         chapterId: ch.id,
                         activityId: act.id,
                         ...resolveStackedSubHeader(colDef, {
-                          n: actIdx + 1,
-                          seriesIndex: actIdx,
+                          n: continuousN,
+                          seriesIndex: continuousN - 1,
                           chapter: ch,
                           activity: act,
                         }),
-                      }),
-                    )
-                  : [
-                      leafToHeaderNode({
-                        key: `${colDef.id}__b${chIdx + 1}_avg`,
-                        defId: colDef.id,
-                        ancestorIds: nextAncestorIds,
-                        ancestorLabels: [
-                          ...(colDef.kind === 'group' ? nextAncestorLabels : ancestorLabels),
-                          groupLabel,
-                        ],
-                        parentGroupId: colDef.id,
-                        parentGroupLabel: groupLabel,
-                        label: applyLabelTemplate(
-                          colDef.subLabelTemplate,
-                          `Rata Bab ${chIdx + 1}`,
-                          { n: 1, title: `Rata Bab ${chIdx + 1}`, bab: `Bab ${chIdx + 1}` },
-                        ),
-                        sourceType: 'chapter_avg',
-                        isNumeric: true,
-                        isIdentity: false,
-                        align: 'center',
-                        widthPx: colDef.widthPx || 86,
-                        highlight: colDef.highlight || 'none',
-                        decimalPlaces: colDef.decimalPlaces ?? null,
-                        chapterId: ch.id,
-                        chapterIndex: chIdx + 1,
-                        ...resolveStackedSubHeader(colDef, { n: chIdx + 1, chapter: ch }),
-                      }),
-                    ];
+                      });
+                    })
+                  : (() => {
+                      globalSubTaskIndex += 1;
+                      const continuousN = globalSubTaskIndex;
+                      return [
+                        leafToHeaderNode({
+                          key: `${colDef.id}__b${chIdx + 1}_avg`,
+                          defId: colDef.id,
+                          ancestorIds: nextAncestorIds,
+                          ancestorLabels: [
+                            ...(colDef.kind === 'group' ? nextAncestorLabels : ancestorLabels),
+                            groupLabel,
+                          ],
+                          parentGroupId: colDef.id,
+                          parentGroupLabel: groupLabel,
+                          label: applyLabelTemplate(
+                            colDef.subLabelTemplate,
+                            `Rata Bab ${chIdx + 1}`,
+                            {
+                              n: continuousN,
+                              title: `Rata Bab ${chIdx + 1}`,
+                              bab: `Bab ${chIdx + 1}`,
+                            },
+                          ),
+                          sourceType: 'chapter_avg',
+                          isNumeric: true,
+                          isIdentity: false,
+                          align: 'center',
+                          widthPx: colDef.widthPx || 86,
+                          highlight: colDef.highlight || 'none',
+                          decimalPlaces: colDef.decimalPlaces ?? null,
+                          chapterId: ch.id,
+                          chapterIndex: chIdx + 1,
+                          ...resolveStackedSubHeader(colDef, {
+                            n: continuousN,
+                            seriesIndex: continuousN - 1,
+                            chapter: ch,
+                          }),
+                        }),
+                      ];
+                    })();
 
               return {
                 key: `${colDef.id}__grp_b${chIdx + 1}`,
