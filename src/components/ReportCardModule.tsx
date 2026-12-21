@@ -59,7 +59,7 @@ import {
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, MOTION_EASE_IN, MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
-import { getEffectiveViewportWidth } from '../utils/pwaViewportGuard';
+import { getEffectiveViewportWidth, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
 import {
   AttendanceSession,
   Chapter,
@@ -414,7 +414,11 @@ function ReportCardDataTableView({
     const syncNarrow = () => setIsNarrowScreen(getEffectiveViewportWidth() < 640);
     syncNarrow();
     window.addEventListener('resize', syncNarrow);
-    return () => window.removeEventListener('resize', syncNarrow);
+    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, syncNarrow);
+    return () => {
+      window.removeEventListener('resize', syncNarrow);
+      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, syncNarrow);
+    };
   }, []);
 
   const hideRowNumberCol = !inModal && isNarrowScreen;

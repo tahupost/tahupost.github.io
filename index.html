@@ -72,7 +72,7 @@
             var realW = sw > 0 && sh > 0 ? (rawW > rawH ? Math.max(sw, sh) : Math.min(sw, sh)) : sw;
             if (realW > 0 && realW < 1024 && rawW > realW * 1.12) {
               var pwaVp = document.querySelector('meta[name="viewport"]');
-              if (pwaVp) {
+              if (pwaVp && !root.dataset.viewportLocked) {
                 pwaVp.setAttribute(
                   'content',
                   'width=' + Math.round(realW) + ', initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover'
@@ -80,10 +80,15 @@
               }
               var afterW = window.innerWidth || root.clientWidth || rawW;
               if (afterW > realW * 1.12) {
+                if (pwaVp && !root.dataset.viewportLocked) {
+                  pwaVp.setAttribute('content', 'width=device-width, initial-scale=1.0, viewport-fit=cover');
+                }
                 var z = Math.min(3.5, Math.max(1.12, afterW / realW));
                 root.dataset.pwaDesktopOverride = 'true';
                 root.dataset.pwaRealMobile = 'true';
                 root.style.zoom = z.toFixed(4);
+                root.style.setProperty('-webkit-text-size-adjust', 'none');
+                root.style.setProperty('text-size-adjust', 'none');
                 root.style.setProperty('--pwa-desktop-zoom', z.toFixed(4));
                 root.style.setProperty('--pwa-viewport-w', Math.round(realW) + 'px');
                 root.style.setProperty('--pwa-viewport-h', Math.round((window.innerHeight || rawH) / z) + 'px');

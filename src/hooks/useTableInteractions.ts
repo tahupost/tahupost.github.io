@@ -1,5 +1,5 @@
 import { RefObject, useEffect, useState } from 'react';
-import { getEffectiveViewportWidth } from '../utils/pwaViewportGuard';
+import { getEffectiveViewportWidth, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
 import { AdaptiveNameTier } from '../types/academic';
 
 export interface ActiveTableCell {
@@ -625,7 +625,11 @@ export function useAdaptiveNameTier(): AdaptiveNameTier {
     };
     update();
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, update);
+    };
   }, []);
 
   return tier;

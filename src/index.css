@@ -10,6 +10,8 @@
 
   html {
     background-color: var(--status-bar-bg, #ffffff);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   html.dark {
@@ -165,6 +167,12 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
 }
 
 /* Keep installed mobile PWA in native mobile shell even if browser "Desktop site" forces >= 1024px */
+html[data-pwa-desktop-override="true"],
+html[data-pwa-desktop-override="true"] body {
+  -webkit-text-size-adjust: none !important;
+  text-size-adjust: none !important;
+}
+
 html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-desktop-only="true"] {
   display: none !important;
 }
