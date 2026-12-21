@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 
 /**
@@ -70,6 +70,62 @@ export const DROPDOWN_MOTION = {
   },
 };
 
+function isVisibleModalElement(el: Element | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  return el.offsetHeight > 0 || el.getBoundingClientRect().height > 0;
+}
+
+function findModalScrollElement(panel: HTMLElement): HTMLElement | null {
+  const marked = Array.from(panel.querySelectorAll('[data-popup-scroll="true"]'));
+  for (const el of marked) {
+    if (el.closest('[role="listbox"]')) continue;
+    if (isVisibleModalElement(el)) return el;
+  }
+  const fallbackCandidates = Array.from(panel.querySelectorAll('div, section, main'));
+  for (const el of fallbackCandidates) {
+    if (el.closest('[role="listbox"]')) continue;
+    if (!isVisibleModalElement(el)) continue;
+    const style = window.getComputedStyle(el);
+    if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+      return el;
+    }
+  }
+  return null;
+}
+
+function findAdjacentModalChrome(
+  panel: HTMLElement,
+  scroller: HTMLElement,
+  direction: 'prev' | 'next',
+): HTMLElement | null {
+  let cursor: HTMLElement | null = scroller;
+  while (cursor && cursor !== panel) {
+    let sib =
+      direction === 'prev'
+        ? cursor.previousElementSibling
+        : cursor.nextElementSibling;
+    while (sib) {
+      if (isVisibleModalElement(sib)) {
+        return sib;
+      }
+      sib =
+        direction === 'prev'
+          ? sib.previousElementSibling
+          : sib.nextElementSibling;
+    }
+    cursor = cursor.parentElement;
+  }
+  return null;
+}
+
+function clearModalShadowAttrs(el: HTMLElement | null): void {
+  if (!el) return;
+  el.removeAttribute('data-modal-shadow-role');
+  el.removeAttribute('data-modal-shadow-active');
+}
+
 interface ModalOverlayProps {
   children: React.ReactNode;
   onBackdropClick?: () => void;
@@ -78,33 +134,163 @@ interface ModalOverlayProps {
 }
 
 /**
- * Direct child of <AnimatePresence> that renders a smooth backdrop fade
- * and restrained dialog scale/lift on both open and close.
+ * Direct child of <AnimatePresence> that renders a smooth backdrop fade,
+ * restrained dialog scale/lift on open/close, and automatic natural scroll
+ * shadows on modal headers & footers matching the sidebar sticky shadow behavior.
  */
 export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   children,
   onBackdropClick,
   overlayClassName = 'bg-slate-950/50 p-4',
   panelClassName,
-}) => (
-  <motion.div
-    data-popup-overlay="true"
-    initial={{ opacity: 0 }}
-    animate={{ opacity: 1 }}
-    exit={{ opacity: 0 }}
-    transition={{ duration: 0.18, ease: MOTION_EASE_OUT }}
-    onClick={onBackdropClick}
-    className={`fixed inset-0 z-50 flex items-center justify-center backdrop-blur-xs ${overlayClassName}`}
-  >
+}) => {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+
+    let activeScroller: HTMLElement | null = null;
+    let activeHeader: HTMLElement | null = null;
+    let activeFooter: HTMLElement | null = null;
+    let rafId: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
+    const syncShadowState = () => {
+      const topActive = activeScroller ? activeScroller.scrollTop > 1 : false;
+      const bottomActive = activeScroller
+        ? activeScroller.scrollTop + activeScroller.clientHeight <
+          activeScroller.scrollHeight - 1
+        : false;
+
+      if (activeHeader) {
+        const nextVal = topActive ? 'true' : 'false';
+        if (activeHeader.getAttribute('data-modal-shadow-active') !== nextVal) {
+          activeHeader.setAttribute('data-modal-shadow-active', nextVal);
+        }
+      }
+
+      if (activeFooter) {
+        const nextVal = bottomActive ? 'true' : 'false';
+        if (activeFooter.getAttribute('data-modal-shadow-active') !== nextVal) {
+          activeFooter.setAttribute('data-modal-shadow-active', nextVal);
+        }
+      }
+    };
+
+    const handleScroll = () => {
+      syncShadowState();
+    };
+
+    const reobserveSizes = () => {
+      if (typeof ResizeObserver === 'undefined') return;
+      resizeObserver?.disconnect();
+      resizeObserver = new ResizeObserver(() => {
+        syncShadowState();
+      });
+      resizeObserver.observe(panel);
+      if (activeScroller) {
+        resizeObserver.observe(activeScroller);
+        Array.from(activeScroller.children).forEach((child) => {
+          if (child instanceof HTMLElement) {
+            resizeObserver?.observe(child);
+          }
+        });
+      }
+    };
+
+    const rebindAndSync = () => {
+      const nextScroller = findModalScrollElement(panel);
+      const nextHeader = nextScroller
+        ? findAdjacentModalChrome(panel, nextScroller, 'prev')
+        : null;
+      const nextFooter = nextScroller
+        ? findAdjacentModalChrome(panel, nextScroller, 'next')
+        : null;
+
+      if (activeHeader && activeHeader !== nextHeader) {
+        clearModalShadowAttrs(activeHeader);
+      }
+      if (activeFooter && activeFooter !== nextFooter) {
+        clearModalShadowAttrs(activeFooter);
+      }
+
+      activeHeader = nextHeader;
+      activeFooter = nextFooter;
+
+      if (activeHeader && activeHeader.getAttribute('data-modal-shadow-role') !== 'header') {
+        activeHeader.setAttribute('data-modal-shadow-role', 'header');
+      }
+      if (activeFooter && activeFooter.getAttribute('data-modal-shadow-role') !== 'footer') {
+        activeFooter.setAttribute('data-modal-shadow-role', 'footer');
+      }
+
+      if (activeScroller !== nextScroller) {
+        activeScroller?.removeEventListener('scroll', handleScroll);
+        activeScroller = nextScroller;
+        activeScroller?.addEventListener('scroll', handleScroll, { passive: true });
+      }
+
+      reobserveSizes();
+      syncShadowState();
+    };
+
+    const scheduleRebind = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        rebindAndSync();
+      });
+    };
+
+    scheduleRebind();
+    const settleTimerId = window.setTimeout(rebindAndSync, 220);
+
+    const mutationObserver = new MutationObserver(() => {
+      scheduleRebind();
+    });
+    mutationObserver.observe(panel, { childList: true, subtree: true });
+
+    const handleAssetLoad = () => {
+      syncShadowState();
+    };
+    panel.addEventListener('load', handleAssetLoad, true);
+    window.addEventListener('resize', scheduleRebind);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimerId);
+      mutationObserver.disconnect();
+      resizeObserver?.disconnect();
+      activeScroller?.removeEventListener('scroll', handleScroll);
+      panel.removeEventListener('load', handleAssetLoad, true);
+      window.removeEventListener('resize', scheduleRebind);
+      clearModalShadowAttrs(activeHeader);
+      clearModalShadowAttrs(activeFooter);
+    };
+  }, []);
+
+  return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.965, y: 10 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.975, y: 6 }}
-      transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
-      onClick={(e) => e.stopPropagation()}
-      className={panelClassName}
+      data-popup-overlay="true"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18, ease: MOTION_EASE_OUT }}
+      onClick={onBackdropClick}
+      className={`fixed inset-0 z-50 flex items-center justify-center backdrop-blur-xs ${overlayClassName}`}
     >
-      {children}
+      <motion.div
+        ref={panelRef}
+        initial={{ opacity: 0, scale: 0.965, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.975, y: 6 }}
+        transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
+        onClick={(e) => e.stopPropagation()}
+        className={panelClassName}
+      >
+        {children}
+      </motion.div>
     </motion.div>
-  </motion.div>
-);
+  );
+};

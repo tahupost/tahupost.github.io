@@ -1980,7 +1980,10 @@ export const CombinedRecapModule: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 max-h-[70vh] overflow-y-auto academic-scroll bg-slate-50 dark:bg-slate-950 space-y-4">
+            <div
+              data-popup-scroll="true"
+              className="p-4 sm:p-5 max-h-[70vh] overflow-y-auto overscroll-contain academic-scroll bg-slate-50 dark:bg-slate-950 space-y-4"
+            >
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
                 <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <div className="min-w-0">

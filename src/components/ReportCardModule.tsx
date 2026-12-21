@@ -57,7 +57,7 @@ import {
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { INDICATOR_SPRING, MOTION_EASE_IN, MOTION_EASE_OUT } from './MotionPrimitives';
+import { INDICATOR_SPRING, MOTION_EASE_IN, MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
   AttendanceSession,
@@ -3884,17 +3884,15 @@ export const ReportCardModule: React.FC<Props> = ({
       )}
 
       {/* Print Preview Modal */}
-      {printPreviewOpen && filteredTable && schoolClass && subject && (
-        <div
-          data-popup-overlay="true"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
-          onClick={() => setPrintPreviewOpen(false)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+      <AnimatePresence>
+        {printPreviewOpen && filteredTable && schoolClass && subject && (
+          <ModalOverlay
+            key="report-card-print-preview-modal"
+            onBackdropClick={() => setPrintPreviewOpen(false)}
+            overlayClassName="bg-slate-900/60 p-3 sm:p-6"
+            panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+            <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Pratinjau Cetak Nilai Rapor
@@ -3929,7 +3927,7 @@ export const ReportCardModule: React.FC<Props> = ({
                 </button>
               </div>
             </div>
-            <div data-popup-scroll="true" className="p-5 overflow-auto space-y-4">
+            <div data-popup-scroll="true" className="flex-1 min-h-0 p-5 overflow-auto overscroll-contain space-y-4">
               <div className="text-center space-y-0.5 pb-2 border-b border-slate-200 dark:border-slate-800">
                 {filteredTable.format.schoolName && (
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -3955,9 +3953,9 @@ export const ReportCardModule: React.FC<Props> = ({
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

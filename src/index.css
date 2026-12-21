@@ -57,6 +57,32 @@
   .dark [data-scrolled-x="true"] .sticky-col-shadow {
     box-shadow: 4px 0 8px -4px rgba(0, 0, 0, 0.45);
   }
+
+  /* Natural header & footer scroll shadows for all SIAKAD popup modals (matches sidebar sticky shadows) */
+  [data-modal-shadow-role="header"],
+  [data-modal-shadow-role="footer"] {
+    position: relative;
+    z-index: 10;
+    transition-property: box-shadow;
+    transition-duration: 200ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  [data-modal-shadow-role="header"][data-modal-shadow-active="true"] {
+    box-shadow: 0 6px 14px -6px rgba(15, 23, 42, 0.14);
+  }
+
+  .dark [data-modal-shadow-role="header"][data-modal-shadow-active="true"] {
+    box-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.55);
+  }
+
+  [data-modal-shadow-role="footer"][data-modal-shadow-active="true"] {
+    box-shadow: 0 -6px 14px -6px rgba(15, 23, 42, 0.14);
+  }
+
+  .dark [data-modal-shadow-role="footer"][data-modal-shadow-active="true"] {
+    box-shadow: 0 -8px 18px -6px rgba(0, 0, 0, 0.55);
+  }
 }
 
 /* Lock background scroll & prevent scroll-chaining whenever any popup/modal/drawer/dropdown is open */
