@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
+import { SeamlessSelect, SeamlessSelectOption } from './SeamlessSelect';
 import {
   listChangeLogs,
   listLoginLogs,
@@ -50,6 +51,14 @@ const ACTION_LABELS: Record<DataChangeAction, { label: string; badge: string }> 
     badge: 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800',
   },
 };
+
+const ACTION_FILTER_OPTIONS: SeamlessSelectOption[] = [
+  { value: 'all', label: 'Semua Aksi' },
+  { value: 'create', label: 'Tambah' },
+  { value: 'update', label: 'Ubah' },
+  { value: 'delete', label: 'Hapus' },
+  { value: 'batch', label: 'Massal / Naik Kelas' },
+];
 
 const ENTITY_LABELS: Record<DataChangeEntityType, string> = {
   masterClass: 'Kelas Induk',
@@ -324,18 +333,15 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {activeSubTab === 'changes' && (
-              <select
-                aria-label="Filter aksi perubahan"
+              <SeamlessSelect
+                ariaLabel="Filter aksi perubahan"
+                size="compact"
+                variant="subtle"
                 value={actionFilter}
-                onChange={(e) => setActionFilter(e.target.value as 'all' | DataChangeAction)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
-              >
-                <option value="all">Semua Aksi</option>
-                <option value="create">Tambah</option>
-                <option value="update">Ubah</option>
-                <option value="delete">Hapus</option>
-                <option value="batch">Massal / Naik Kelas</option>
-              </select>
+                onChange={(val) => setActionFilter(val as 'all' | DataChangeAction)}
+                options={ACTION_FILTER_OPTIONS}
+                className="w-full sm:w-[196px] shrink-0"
+              />
             )}
 
             <div className="relative flex-1 min-w-[200px] sm:w-64">
@@ -349,7 +355,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                     ? 'Cari data, keterangan, aktor...'
                     : 'Cari nama, email, perangkat...'
                 }
-                className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/70"
               />
             </div>
           </div>

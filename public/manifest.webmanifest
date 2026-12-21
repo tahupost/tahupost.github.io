@@ -2,7 +2,7 @@
   "id": "/",
   "name": "SIAKAD Presisi",
   "short_name": "SIAKAD",
-  "description": "Sistem informasi akademik untuk pengelolaan data induk kelas, jurusan, mapel & siswa, penilaian per Bab, daftar hadir otomatis, rekap gabungan, dan ekspor format Excel resmi sekolah.",
+  "description": "SIAKAD Presisi — Sistem informasi akademik sekolah untuk kelola data induk, asesmen, daftar hadir, evaluasi belajar, nilai rapor, dan ekspor Excel.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
