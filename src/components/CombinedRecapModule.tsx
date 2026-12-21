@@ -14,6 +14,8 @@ import {
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   INDICATOR_SPRING,
+  MOTION_EASE_IN,
+  MOTION_EASE_OUT,
   ModalOverlay,
   SUBTAB_TRANSITION,
 } from './MotionPrimitives';
@@ -731,6 +733,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
   externalSearchQuery = '',
 }) => {
   const chartTabsGroupId = useId();
+  const originClassTabsGroupId = useId();
   const [searchQuery, setSearchQuery] = useState('');
   const [originClassFilter, setOriginClassFilter] = useState<string>('all');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
@@ -1021,151 +1024,253 @@ export const CombinedRecapModule: React.FC<Props> = ({
       )}
 
       {/* Search & Student Navigation Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
-            {!embedded && (
-              <div className="relative flex-1 sm:max-w-xs min-w-0">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari nama atau NIS siswa..."
-                  className="w-full min-h-[40px] pl-9 pr-8 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Hapus pencarian"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
+      {(() => {
+        const hasToolbarLeftControls = !embedded || availableOriginClasses.length > 1;
+        return (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4">
+            <div
+              className={
+                hasToolbarLeftControls
+                  ? 'flex flex-col lg:flex-row lg:items-center justify-between gap-3'
+                  : 'flex items-center justify-between gap-2.5 sm:gap-3'
+              }
+            >
+              {hasToolbarLeftControls && (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+                  {!embedded && (
+                    <div className="relative flex-1 sm:max-w-xs min-w-0">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Cari nama atau NIS siswa..."
+                        className="w-full min-h-[40px] pl-9 pr-8 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Hapus pencarian"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-            {availableOriginClasses.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
-                <button
-                  type="button"
-                  onClick={() => setOriginClassFilter('all')}
-                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    originClassFilter === 'all'
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  Semua Kelas
-                </button>
-                {availableOriginClasses.map((clsName) => (
+                  {availableOriginClasses.length > 1 && (
+                    <LayoutGroup id={`eval-origin-class-${originClassTabsGroupId}`}>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+                        <button
+                          type="button"
+                          onClick={() => setOriginClassFilter('all')}
+                          className={`relative min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            originClassFilter === 'all'
+                              ? 'text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {originClassFilter === 'all' && (
+                            <motion.span
+                              layoutId={`eval-origin-pill-${originClassTabsGroupId}`}
+                              transition={INDICATOR_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-lg bg-teal-700 shadow-xs"
+                            />
+                          )}
+                          <span className="relative z-10">Semua Kelas</span>
+                        </button>
+                        {availableOriginClasses.map((clsName) => {
+                          const isActive = originClassFilter === clsName;
+                          return (
+                            <button
+                              key={clsName}
+                              type="button"
+                              onClick={() => setOriginClassFilter(clsName)}
+                              className={`relative min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                isActive
+                                  ? 'text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {isActive && (
+                                <motion.span
+                                  layoutId={`eval-origin-pill-${originClassTabsGroupId}`}
+                                  transition={INDICATOR_SPRING}
+                                  aria-hidden="true"
+                                  className="absolute inset-0 rounded-lg bg-teal-700 shadow-xs"
+                                />
+                              )}
+                              <span className="relative z-10">{clsName}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </LayoutGroup>
+                  )}
+                </div>
+              )}
+
+              <div
+                className={
+                  hasToolbarLeftControls
+                    ? 'flex items-center justify-between lg:justify-end gap-2 min-w-0'
+                    : 'flex items-center justify-between gap-2.5 sm:gap-3 w-full min-w-0'
+                }
+              >
+                {/* Mobile / Tablet Student Picker Trigger */}
+                {filteredEvaluations.length > 0 && (
                   <button
-                    key={clsName}
                     type="button"
-                    onClick={() => setOriginClassFilter(clsName)}
-                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      originClassFilter === clsName
-                        ? 'bg-teal-700 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                    onClick={() => setMobileListOpen((v) => !v)}
+                    aria-expanded={mobileListOpen}
+                    aria-controls="evaluation-student-dropdown-list"
+                    className={`xl:hidden flex-1 min-w-0 ${
+                      hasToolbarLeftControls
+                        ? 'sm:flex-none sm:max-w-[240px]'
+                        : 'sm:max-w-xs'
+                    } min-h-[38px] inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${
+                      mobileListOpen
+                        ? 'border-teal-600/60 dark:border-teal-500/60 bg-white dark:bg-slate-900'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
                     }`}
                   >
-                    {clsName}
+                    <span className="truncate">
+                      {activeEval ? activeEval.student.name : 'Pilih Siswa'}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-200 ease-out ${
+                        mobileListOpen ? 'rotate-180 text-teal-600 dark:text-teal-400' : ''
+                      }`}
+                    />
                   </button>
-                ))}
-              </div>
-            )}
-          </div>
+                )}
 
-          <div className="flex items-center justify-between lg:justify-end gap-2 min-w-0">
-            {/* Mobile / Tablet Student Picker Trigger */}
-            {filteredEvaluations.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setMobileListOpen((v) => !v)}
-                className="xl:hidden flex-1 sm:flex-none min-w-0 sm:max-w-[240px] min-h-[38px] inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
-              >
-                <span className="truncate">
-                  {activeEval ? activeEval.student.name : 'Pilih Siswa'}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform ${
-                    mobileListOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-            )}
+                {/* Desktop balanced active student summary when left toolbar controls are omitted */}
+                {!hasToolbarLeftControls && (
+                  <div className="hidden xl:flex items-center gap-2 min-w-0 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="shrink-0">Siswa dipilih:</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      {activeEval ? activeEval.student.name : 'Tidak ditemukan'}
+                    </span>
+                  </div>
+                )}
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 px-1 whitespace-nowrap">
-                {filteredEvaluations.length > 0
-                  ? `${activeIndex + 1} / ${filteredEvaluations.length}`
-                  : '0 / 0'}
-              </span>
-              <button
-                type="button"
-                onClick={handleSelectPrevStudent}
-                disabled={activeIndex <= 0}
-                aria-label="Siswa sebelumnya"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleSelectNextStudent}
-                disabled={
-                  activeIndex < 0 || activeIndex >= filteredEvaluations.length - 1
-                }
-                aria-label="Siswa berikutnya"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Collapsible Student List for Mobile / Tablet */}
-        {mobileListOpen && filteredEvaluations.length > 0 && (
-          <div className="xl:hidden mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 max-h-60 overflow-y-auto academic-scroll space-y-1">
-            {filteredEvaluations.map((entry, idx) => {
-              const isSelected = activeEval?.student.id === entry.student.id;
-              return (
-                <button
-                  key={entry.student.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedStudentId(entry.student.id);
-                    setMobileListOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200 font-semibold'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200'
+                <div
+                  className={`flex items-center gap-1.5 shrink-0 ${
+                    !hasToolbarLeftControls ? 'ml-auto' : ''
                   }`}
                 >
-                  <div className="min-w-0 flex items-center gap-2">
-                    <span className="text-[11px] font-mono tabular-nums text-slate-400 w-5 shrink-0">
-                      {idx + 1}.
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs truncate">{entry.student.name}</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                        NIS {entry.student.nis || '-'}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                    {entry.att.score !== null ? `${entry.att.score.toFixed(0)}%` : '—'}
+                  <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 px-1 whitespace-nowrap">
+                    {filteredEvaluations.length > 0
+                      ? `${activeIndex + 1} / ${filteredEvaluations.length}`
+                      : '0 / 0'}
                   </span>
-                </button>
-              );
-            })}
+                  <button
+                    type="button"
+                    onClick={handleSelectPrevStudent}
+                    disabled={activeIndex <= 0}
+                    aria-label="Siswa sebelumnya"
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSelectNextStudent}
+                    disabled={
+                      activeIndex < 0 || activeIndex >= filteredEvaluations.length - 1
+                    }
+                    aria-label="Siswa berikutnya"
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Collapsible Student List for Mobile / Tablet (Smooth Height + Opacity Motion) */}
+            <AnimatePresence initial={false}>
+              {mobileListOpen && filteredEvaluations.length > 0 && (
+                <motion.div
+                  id="evaluation-student-dropdown-list"
+                  key="evaluation-student-dropdown-list"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{
+                    height: 'auto',
+                    opacity: 1,
+                    transition: {
+                      height: { duration: 0.24, ease: MOTION_EASE_OUT },
+                      opacity: { duration: 0.18, ease: MOTION_EASE_OUT },
+                    },
+                  }}
+                  exit={{
+                    height: 0,
+                    opacity: 0,
+                    transition: {
+                      height: { duration: 0.19, ease: MOTION_EASE_IN },
+                      opacity: { duration: 0.12, ease: MOTION_EASE_IN },
+                    },
+                  }}
+                  className="xl:hidden overflow-hidden will-change-[height,opacity]"
+                >
+                  <div className="pt-3">
+                    <motion.div
+                      initial={{ y: -6 }}
+                      animate={{
+                        y: 0,
+                        transition: { duration: 0.22, ease: MOTION_EASE_OUT },
+                      }}
+                      exit={{
+                        y: -4,
+                        transition: { duration: 0.15, ease: MOTION_EASE_IN },
+                      }}
+                      className="pt-3 border-t border-slate-100 dark:border-slate-800 max-h-60 overflow-y-auto academic-scroll space-y-1"
+                    >
+                      {filteredEvaluations.map((entry, idx) => {
+                        const isSelected = activeEval?.student.id === entry.student.id;
+                        return (
+                          <button
+                            key={entry.student.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedStudentId(entry.student.id);
+                              setMobileListOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-900 dark:text-teal-200 font-semibold'
+                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              <span className="text-[11px] font-mono tabular-nums text-slate-400 w-5 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs truncate">{entry.student.name}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                                  NIS {entry.student.nis || '-'}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                              {entry.att.score !== null ? `${entry.att.score.toFixed(0)}%` : '—'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Main Content Area: Empty State or Evaluation Dashboard */}
       {!activeEval || !activeConclusion ? (
@@ -1288,7 +1393,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
               </div>
 
               {/* Academic Context Metadata */}
-              <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2.5 pt-3.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+              <dl
+                className={`grid grid-cols-2 ${
+                  teacherName ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+                } gap-x-4 gap-y-2.5 pt-3.5 border-t border-slate-100 dark:border-slate-800 text-xs`}
+              >
                 <div className="min-w-0">
                   <dt className="text-[11px] text-slate-500 dark:text-slate-400">
                     Mata Pelajaran
