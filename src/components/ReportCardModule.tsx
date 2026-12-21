@@ -11,7 +11,6 @@ import {
   BarChart3,
   Calculator,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Columns3,
   Copy,
@@ -56,8 +55,8 @@ import {
   useStickyTableScroll,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
-import { LayoutGroup, motion } from 'motion/react';
-import { INDICATOR_SPRING } from './MotionPrimitives';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { INDICATOR_SPRING, MOTION_EASE_IN, MOTION_EASE_OUT } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
   AttendanceSession,
@@ -1831,14 +1830,14 @@ export const ReportCardModule: React.FC<Props> = ({
           : 0;
 
       return (
-        <div className="mt-2.5 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/40 dark:bg-teal-950/25 p-3 space-y-2.5">
+        <div className="mt-2.5 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/40 dark:bg-teal-950/25 p-2.5 sm:p-3 space-y-2.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
-              <Calculator className="w-3.5 h-3.5" />
-              Pilih Kolom / Grup Sumber ({selectedIds.length} dipilih)
+            <span className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 flex items-center gap-1.5 min-w-0">
+              <Calculator className="w-3.5 h-3.5 shrink-0" />
+              <span className="break-words">Pilih Kolom / Grup Sumber ({selectedIds.length} dipilih)</span>
             </span>
             {sourceType === 'formula_weighted' && (
-              <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
+              <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300 shrink-0">
                 Total Bobot: <strong>{totalWeight}</strong>
               </span>
             )}
@@ -1864,7 +1863,7 @@ export const ReportCardModule: React.FC<Props> = ({
                         onChange({ formulaTargets: nextTargets, formulaWeights: nextWeights });
                       })
                     }
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                    className={`max-w-full px-2.5 py-1 rounded-md text-[11px] font-medium border text-left break-words transition-colors ${
                       active
                         ? 'bg-teal-700 text-white border-teal-700'
                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
@@ -1885,9 +1884,9 @@ export const ReportCardModule: React.FC<Props> = ({
                 return (
                   <div
                     key={tid}
-                    className="flex items-center justify-between gap-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 min-w-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5"
                   >
-                    <span className="text-[11px] text-slate-700 dark:text-slate-300 truncate">
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300 truncate min-w-0 flex-1">
                       {refObj?.label || tid}
                     </span>
                     <input
@@ -1904,7 +1903,7 @@ export const ReportCardModule: React.FC<Props> = ({
                           },
                         })
                       }
-                      className="w-16 rounded border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-right text-xs font-mono text-slate-900 dark:text-slate-100"
+                      className="w-16 shrink-0 rounded border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 px-1.5 py-0.5 text-right text-xs font-mono text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 );
@@ -1922,16 +1921,17 @@ export const ReportCardModule: React.FC<Props> = ({
         onChange({ formulaExpression: `${cur}${sep}${tok}` });
       };
       return (
-        <div className="mt-2.5 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/40 dark:bg-teal-950/25 p-3 space-y-2">
-          <label className="block text-[11px] font-semibold text-teal-800 dark:text-teal-300">
-            Ekspresi Rumus Kustom (contoh: <code className="font-mono">AVG(grp_slm) * 0.6 + col_sas * 0.4</code>)
+        <div className="mt-2.5 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/40 dark:bg-teal-950/25 p-2.5 sm:p-3 space-y-2 min-w-0">
+          <label className="block text-[11px] font-semibold text-teal-800 dark:text-teal-300 break-words">
+            Ekspresi Rumus Kustom (contoh:{' '}
+            <code className="font-mono break-all">AVG(grp_slm) * 0.6 + col_sas * 0.4</code>)
           </label>
           <input
             type="text"
             value={formulaExpression || ''}
             onChange={(e) => onChange({ formulaExpression: e.target.value })}
             placeholder="AVG(col_a, col_b) atau (col_rata_slm * 2 + col_sas) / 3"
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-teal-500 focus:outline-none"
+            className="w-full min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-teal-500 focus:outline-none"
           />
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-[10px] text-slate-500 dark:text-slate-400 mr-1">Fungsi:</span>
@@ -1954,7 +1954,7 @@ export const ReportCardModule: React.FC<Props> = ({
                   key={ref.id}
                   type="button"
                   onClick={() => insertToken(ref.id)}
-                  className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-mono text-teal-700 dark:text-teal-300 hover:border-teal-400"
+                  className="max-w-full truncate px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-mono text-teal-700 dark:text-teal-300 hover:border-teal-400"
                   title={ref.label}
                 >
                   {ref.id}
@@ -2018,22 +2018,27 @@ export const ReportCardModule: React.FC<Props> = ({
     return (
       <div
         key={col.id}
-        className={`rounded-xl border transition-colors ${
+        className={`min-w-0 rounded-xl border overflow-hidden transition-colors ${
           isOpen
             ? 'border-teal-500/70 dark:border-teal-700 bg-white dark:bg-slate-900 shadow-xs'
             : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
         }`}
       >
-        {/* Clean Native Row with Direct Inline Name Editing */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2">
-          <div className="flex items-center gap-2 flex-1 min-w-0">
+        {/* Clean Native Row with Direct Inline Name Editing (Zero-Overlap Mobile Portrait Stack) */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-2.5 sm:px-3 py-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => setExpandedColId(isOpen ? null : col.id)}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
+              aria-expanded={isOpen}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors cursor-pointer"
               title={isOpen ? 'Tutup pengaturan' : 'Buka pengaturan kolom'}
             >
-              {isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              <ChevronRight
+                className={`w-4 h-4 transition-transform duration-200 ease-out ${
+                  isOpen ? 'rotate-90 text-teal-600 dark:text-teal-400' : ''
+                }`}
+              />
             </button>
 
             <span className="inline-flex items-center gap-1 px-1.5 h-5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
@@ -2046,7 +2051,7 @@ export const ReportCardModule: React.FC<Props> = ({
               value={col.label}
               onChange={(e) => handleUpdateNode(col.id, { label: e.target.value })}
               placeholder="Nama header kolom..."
-              className="w-44 sm:w-56 max-w-full rounded-lg border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-teal-500 bg-transparent focus:bg-slate-50/70 dark:focus:bg-slate-950 px-2 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none transition-colors"
+              className="flex-1 min-w-0 sm:flex-none sm:w-56 max-w-full rounded-lg border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-teal-500 bg-transparent focus:bg-slate-50/70 dark:focus:bg-slate-950 px-2 py-1 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none transition-colors"
             />
 
             <div className="hidden md:flex flex-wrap items-center gap-1.5 min-w-0">
@@ -2079,47 +2084,49 @@ export const ReportCardModule: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Clean Action Bar */}
-          <div className="flex items-center gap-1 shrink-0">
-            {isGroup && autoExpand === 'none' && depth < 5 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => addChildToGroup(col.id, 'leaf')}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-teal-50/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 transition-colors"
-                  title="Tambah sub-kolom data di bawah grup ini"
-                >
-                  <Plus className="w-3 h-3" />
-                  Sub-Kolom
-                </button>
-                <button
-                  type="button"
-                  onClick={() => addChildToGroup(col.id, 'group')}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                  title="Tambah sub-grup bertingkat di bawah grup ini"
-                >
-                  <FolderPlus className="w-3 h-3 text-slate-500" />
-                  Sub-Grup
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setExpandedColId(isOpen ? null : col.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                isOpen
-                  ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              {isOpen ? 'Selesai' : 'Atur'}
-            </button>
-            <div className="flex items-center border-l border-slate-200 dark:border-slate-800 pl-1 ml-0.5 gap-0.5">
+          {/* Clean Action Bar (Wraps cleanly on narrow mobile portrait without overflowing card) */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 pt-2 sm:pt-0 border-t border-slate-100 dark:border-slate-800/80 sm:border-t-0 shrink-0">
+            <div className="flex flex-wrap items-center gap-1 min-w-0">
+              {isGroup && autoExpand === 'none' && depth < 5 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => addChildToGroup(col.id, 'leaf')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-teal-50/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 transition-colors cursor-pointer"
+                    title="Tambah sub-kolom data di bawah grup ini"
+                  >
+                    <Plus className="w-3 h-3 shrink-0" />
+                    Sub-Kolom
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addChildToGroup(col.id, 'group')}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    title="Tambah sub-grup bertingkat di bawah grup ini"
+                  >
+                    <FolderPlus className="w-3 h-3 shrink-0 text-slate-500" />
+                    Sub-Grup
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setExpandedColId(isOpen ? null : col.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap border transition-colors cursor-pointer ${
+                  isOpen
+                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {isOpen ? 'Selesai' : 'Atur'}
+              </button>
+            </div>
+            <div className="flex items-center sm:border-l sm:border-slate-200 sm:dark:border-slate-800 sm:pl-1 sm:ml-0.5 gap-0.5 shrink-0 ml-auto sm:ml-0">
               <button
                 type="button"
                 disabled={idx === 0}
                 onClick={() => handleMoveNode(col.id, -1)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                 title="Geser ke atas / kiri"
               >
                 <ArrowUp className="w-3.5 h-3.5" />
@@ -2128,7 +2135,7 @@ export const ReportCardModule: React.FC<Props> = ({
                 type="button"
                 disabled={idx === siblingCount - 1}
                 onClick={() => handleMoveNode(col.id, 1)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                 title="Geser ke bawah / kanan"
               >
                 <ArrowDown className="w-3.5 h-3.5" />
@@ -2136,7 +2143,7 @@ export const ReportCardModule: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => handleDuplicateNode(col.id)}
-                className="p-1 rounded-md text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1 rounded-md text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 title="Duplikat"
               >
                 <Copy className="w-3.5 h-3.5" />
@@ -2144,7 +2151,7 @@ export const ReportCardModule: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => handleRemoveNode(col.id)}
-                className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                 title="Hapus"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -2153,430 +2160,454 @@ export const ReportCardModule: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Expanded Node Configuration Panel */}
-        {isOpen && (
-          <div className="border-t border-slate-200/80 dark:border-slate-800 px-3.5 py-3.5 space-y-3.5 bg-slate-50/40 dark:bg-slate-950/30">
-            {/* Row 1: Identity & Structure */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Nama Header / Label
-                </label>
-                <input
-                  type="text"
-                  value={col.label}
-                  onChange={(e) => handleUpdateNode(col.id, { label: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Kode Kolom (untuk Rumus)
-                </label>
-                <input
-                  type="text"
-                  value={col.id}
-                  onChange={(e) => handleRenameNodeId(col.id, e.target.value, isGroup)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Jenis Node (Tingkat {depth + 1})
-                </label>
-                <SeamlessSelect
-                  size="compact"
-                  value={col.kind}
-                  disabled={depth >= 5 && col.kind === 'leaf'}
-                  onChange={(val) => {
-                    const nextKind = val as 'leaf' | 'group';
-                    handleUpdateNode(col.id, {
-                      kind: nextKind,
-                      subColumns:
-                        nextKind === 'group' && (!col.subColumns || col.subColumns.length === 0)
-                          ? [
-                              {
-                                id: createClientId('sub').slice(0, 16),
-                                label: 'Sub-Kolom 1',
-                                kind: 'leaf',
-                                autoExpand: 'none',
-                                sourceType: 'daily_avg',
-                                align: 'center',
-                                widthPx: 84,
-                              },
-                            ]
-                          : col.subColumns,
-                    });
-                  }}
-                  options={[
-                    { value: 'leaf', label: 'Kolom Data', sublabel: 'Menampilkan isi nilai/data sel' },
-                    ...(depth < 5
-                      ? [
-                          {
-                            value: 'group',
-                            label: 'Header Grup',
-                            sublabel: 'Membawahi sub-kolom / sub-grup',
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Mode Pengisian Kolom
-                </label>
-                <SeamlessSelect
-                  size="compact"
-                  value={autoExpand}
-                  onChange={(val) =>
-                    handleUpdateNode(col.id, {
-                      autoExpand: val as ReportCardAutoExpandKind,
-                    })
-                  }
-                  options={REPORT_CARD_AUTO_EXPAND_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    label: opt.label,
-                    sublabel: opt.hint,
-                  }))}
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Auto-Expand Template & Manual Series */}
-            {autoExpand !== 'none' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-                <div className={autoExpand === 'manual_series' ? '' : 'sm:col-span-3'}>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Pola Nama Kolom Otomatis (opsional — <code className="font-mono">{'{n}'}</code>,{' '}
-                    <code className="font-mono">{'{title}'}</code>,{' '}
-                    <code className="font-mono">{'{bab}'}</code>)
-                  </label>
-                  <input
-                    type="text"
-                    value={col.labelTemplate || ''}
-                    onChange={(e) => handleUpdateNode(col.id, { labelTemplate: e.target.value })}
-                    placeholder="Kosong = default (mis. Sumatif {n} atau LM {n})"
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-                  />
-                </div>
-                {autoExpand === 'manual_series' && (
-                  <>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Awalan Label Seri
-                      </label>
-                      <input
-                        type="text"
-                        value={col.manualPrefix || 'Sumatif'}
-                        onChange={(e) => handleUpdateNode(col.id, { manualPrefix: e.target.value })}
-                        placeholder="Mis. Sumatif"
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Jumlah Kolom (1–20)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={col.manualCount || 5}
-                        onChange={(e) =>
-                          handleUpdateNode(col.id, {
-                            manualCount: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono focus:border-teal-500 focus:outline-none"
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Row 3: Data Source (for leaf or manual_series) */}
-            {(!isGroup || autoExpand === 'manual_series') && !hasAutoDbExpand && (
-              <div className="space-y-2.5">
+        {/* Expanded Node Configuration Panel (Smooth Height + Opacity Motion) */}
+        <AnimatePresence initial={false}>
+          {isOpen && (
+            <motion.div
+              key={`col-config-${col.id}`}
+              initial={{ height: 0, opacity: 0 }}
+              animate={{
+                height: 'auto',
+                opacity: 1,
+                transition: {
+                  height: { duration: 0.24, ease: MOTION_EASE_OUT },
+                  opacity: { duration: 0.18, ease: MOTION_EASE_OUT },
+                },
+              }}
+              exit={{
+                height: 0,
+                opacity: 0,
+                transition: {
+                  height: { duration: 0.19, ease: MOTION_EASE_IN },
+                  opacity: { duration: 0.12, ease: MOTION_EASE_IN },
+                },
+              }}
+              className="overflow-hidden"
+            >
+              <div className="border-t border-slate-200/80 dark:border-slate-800 px-2.5 py-3 sm:px-3.5 sm:py-3.5 space-y-3 sm:space-y-3.5 bg-slate-50/40 dark:bg-slate-950/30">
+                {/* Row 1: Identity & Structure */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="sm:col-span-2">
+                  <div className="min-w-0">
                     <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      Sumber Data Sel
+                      Nama Header / Label
+                    </label>
+                    <input
+                      type="text"
+                      value={col.label}
+                      onChange={(e) => handleUpdateNode(col.id, { label: e.target.value })}
+                      className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Kode Kolom (untuk Rumus)
+                    </label>
+                    <input
+                      type="text"
+                      value={col.id}
+                      onChange={(e) => handleRenameNodeId(col.id, e.target.value, isGroup)}
+                      className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Jenis Node (Tingkat {depth + 1})
                     </label>
                     <SeamlessSelect
                       size="compact"
-                      value={col.sourceType}
+                      value={col.kind}
+                      disabled={depth >= 5 && col.kind === 'leaf'}
+                      onChange={(val) => {
+                        const nextKind = val as 'leaf' | 'group';
+                        handleUpdateNode(col.id, {
+                          kind: nextKind,
+                          subColumns:
+                            nextKind === 'group' && (!col.subColumns || col.subColumns.length === 0)
+                              ? [
+                                  {
+                                    id: createClientId('sub').slice(0, 16),
+                                    label: 'Sub-Kolom 1',
+                                    kind: 'leaf',
+                                    autoExpand: 'none',
+                                    sourceType: 'daily_avg',
+                                    align: 'center',
+                                    widthPx: 84,
+                                  },
+                                ]
+                              : col.subColumns,
+                        });
+                      }}
+                      options={[
+                        { value: 'leaf', label: 'Kolom Data', sublabel: 'Menampilkan isi nilai/data sel' },
+                        ...(depth < 5
+                          ? [
+                              {
+                                value: 'group',
+                                label: 'Header Grup',
+                                sublabel: 'Membawahi sub-kolom / sub-grup',
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Mode Pengisian Kolom
+                    </label>
+                    <SeamlessSelect
+                      size="compact"
+                      value={autoExpand}
                       onChange={(val) =>
                         handleUpdateNode(col.id, {
-                          sourceType: val as ReportCardDataSource,
+                          autoExpand: val as ReportCardAutoExpandKind,
                         })
                       }
-                      options={REPORT_CARD_DATA_SOURCE_OPTIONS.map((opt) => ({
+                      options={REPORT_CARD_AUTO_EXPAND_OPTIONS.map((opt) => ({
                         value: opt.value,
                         label: opt.label,
-                        sublabel: opt.group,
+                        sublabel: opt.hint,
                       }))}
                     />
                   </div>
-
-                  {col.sourceType === 'chapter_avg' && autoExpand !== 'manual_series' && (
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Nomor Bab (1, 2, ...)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={col.chapterIndex || 1}
-                        onChange={(e) =>
-                          handleUpdateNode(col.id, {
-                            chapterIndex: Math.max(1, Number(e.target.value) || 1),
-                          })
-                        }
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono focus:border-teal-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  {col.sourceType === 'manual_text' && (
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Isi Teks Manual Tetap
-                      </label>
-                      <input
-                        type="text"
-                        value={col.manualValue || ''}
-                        onChange={(e) => handleUpdateNode(col.id, { manualValue: e.target.value })}
-                        placeholder="Mis. —, Lulus, atau catatan"
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      Akhiran / Simbol Kosong
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
-                        value={col.suffix || ''}
-                        onChange={(e) => handleUpdateNode(col.id, { suffix: e.target.value })}
-                        placeholder="Akhiran (%)"
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-                        title="Tambahan teks setelah angka, mis. %"
-                      />
-                      <input
-                        type="text"
-                        value={col.emptyDisplay || ''}
-                        onChange={(e) => handleUpdateNode(col.id, { emptyDisplay: e.target.value })}
-                        placeholder="Kosong (—)"
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-                        title="Simbol khusus jika nilai kosong pada kolom ini"
-                      />
-                    </div>
-                  </div>
                 </div>
 
-                {renderFormulaControls(
-                  col.id,
-                  col.sourceType,
-                  col.formulaTargets,
-                  col.formulaWeights,
-                  col.formulaExpression,
-                  (patch) => handleUpdateNode(col.id, patch),
+                {/* Row 2: Auto-Expand Template & Manual Series */}
+                {autoExpand !== 'none' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 sm:p-3">
+                    <div className={`${autoExpand === 'manual_series' ? '' : 'sm:col-span-3'} min-w-0`}>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 break-words">
+                        Pola Nama Kolom Otomatis (opsional — <code className="font-mono">{'{n}'}</code>,{' '}
+                        <code className="font-mono">{'{title}'}</code>,{' '}
+                        <code className="font-mono">{'{bab}'}</code>)
+                      </label>
+                      <input
+                        type="text"
+                        value={col.labelTemplate || ''}
+                        onChange={(e) => handleUpdateNode(col.id, { labelTemplate: e.target.value })}
+                        placeholder="Kosong = default (mis. Sumatif {n} atau LM {n})"
+                        className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                      />
+                    </div>
+                    {autoExpand === 'manual_series' && (
+                      <>
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Awalan Label Seri
+                          </label>
+                          <input
+                            type="text"
+                            value={col.manualPrefix || 'Sumatif'}
+                            onChange={(e) => handleUpdateNode(col.id, { manualPrefix: e.target.value })}
+                            placeholder="Mis. Sumatif"
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Jumlah Kolom (1–20)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={col.manualCount || 5}
+                            onChange={(e) =>
+                              handleUpdateNode(col.id, {
+                                manualCount: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
+                              })
+                            }
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-mono focus:border-teal-500 focus:outline-none"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {/* Row 4: Stacked 1-to-1 Sub-Header Row Beneath This Column (Manual or Database) */}
-            {canHaveStackedSubHeader && (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Baris Sub-Judul di Bawah Kolom (1-ke-1, Opsional)
+                {/* Row 3: Data Source (for leaf or manual_series) */}
+                {(!isGroup || autoExpand === 'manual_series') && !hasAutoDbExpand && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="sm:col-span-2 min-w-0">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          Sumber Data Sel
+                        </label>
+                        <SeamlessSelect
+                          size="compact"
+                          value={col.sourceType}
+                          onChange={(val) =>
+                            handleUpdateNode(col.id, {
+                              sourceType: val as ReportCardDataSource,
+                            })
+                          }
+                          options={REPORT_CARD_DATA_SOURCE_OPTIONS.map((opt) => ({
+                            value: opt.value,
+                            label: opt.label,
+                            sublabel: opt.group,
+                          }))}
+                        />
+                      </div>
+
+                      {col.sourceType === 'chapter_avg' && autoExpand !== 'manual_series' && (
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Nomor Bab (1, 2, ...)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={col.chapterIndex || 1}
+                            onChange={(e) =>
+                              handleUpdateNode(col.id, {
+                                chapterIndex: Math.max(1, Number(e.target.value) || 1),
+                              })
+                            }
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono focus:border-teal-500 focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      {col.sourceType === 'manual_text' && (
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                            Isi Teks Manual Tetap
+                          </label>
+                          <input
+                            type="text"
+                            value={col.manualValue || ''}
+                            onChange={(e) => handleUpdateNode(col.id, { manualValue: e.target.value })}
+                            placeholder="Mis. —, Lulus, atau catatan"
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <div className="min-w-0">
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          Akhiran / Simbol Kosong
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={col.suffix || ''}
+                            onChange={(e) => handleUpdateNode(col.id, { suffix: e.target.value })}
+                            placeholder="Akhiran (%)"
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                            title="Tambahan teks setelah angka, mis. %"
+                          />
+                          <input
+                            type="text"
+                            value={col.emptyDisplay || ''}
+                            onChange={(e) => handleUpdateNode(col.id, { emptyDisplay: e.target.value })}
+                            placeholder="Kosong (—)"
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                            title="Simbol khusus jika nilai kosong pada kolom ini"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {renderFormulaControls(
+                      col.id,
+                      col.sourceType,
+                      col.formulaTargets,
+                      col.formulaWeights,
+                      col.formulaExpression,
+                      (patch) => handleUpdateNode(col.id, patch),
+                    )}
+                  </div>
+                )}
+
+                {/* Row 4: Stacked 1-to-1 Sub-Header Row Beneath This Column (Manual or Database) */}
+                {canHaveStackedSubHeader && (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2.5 sm:p-3 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                      <div className="min-w-0">
+                        <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                          Baris Sub-Judul di Bawah Kolom (1-ke-1, Opsional)
+                        </label>
+                        <SeamlessSelect
+                          size="compact"
+                          value={subHeaderMode}
+                          onChange={(val) =>
+                            handleUpdateNode(col.id, {
+                              subHeaderMode: val as ReportCardSubHeaderMode,
+                            })
+                          }
+                          options={REPORT_CARD_SUB_HEADER_OPTIONS}
+                        />
+                      </div>
+
+                      {(subHeaderMode === 'manual' || subHeaderMode === 'custom_template') && (
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1 break-words">
+                            {subHeaderMode === 'manual'
+                              ? 'Teks Sub-Judul Manual'
+                              : 'Template Sub-Judul ({n}, {title}, {bab}, {date})'}
+                          </label>
+                          <input
+                            type="text"
+                            value={col.subHeaderText || ''}
+                            onChange={(e) => handleUpdateNode(col.id, { subHeaderText: e.target.value })}
+                            placeholder={
+                              subHeaderMode === 'manual'
+                                ? autoExpand === 'manual_series'
+                                  ? 'Pisahkan tiap kolom dengan | (mis. Materi 1 | Materi 2)'
+                                  : 'Mis. Proses Bisnis Otomotif'
+                                : 'Mis. {title} atau {bab}: {title}'
+                            }
+                            className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Menambahkan 1 baris sub-judul tepat di bawah kolom ini tanpa memecah jumlah kolom (1-ke-1), seperti nama Bab/materi di bawah Sumatif 1, Sumatif 2, dst.
+                    </p>
+                  </div>
+                )}
+
+                {/* Row 5: Formatting & Layout (Strictly SIAKAD Default Theme — No Custom Color Picker) */}
+                <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 items-end">
+                  <div className="col-span-2 sm:col-span-1 min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Sorotan Kolom
                     </label>
                     <SeamlessSelect
                       size="compact"
-                      value={subHeaderMode}
+                      value={col.highlight || 'none'}
                       onChange={(val) =>
                         handleUpdateNode(col.id, {
-                          subHeaderMode: val as ReportCardSubHeaderMode,
+                          highlight: val as 'none' | 'primary' | 'subtle',
                         })
                       }
-                      options={REPORT_CARD_SUB_HEADER_OPTIONS}
+                      options={[
+                        { value: 'none', label: 'Normal', sublabel: 'Standar tema SIAKAD' },
+                        { value: 'subtle', label: 'Ringkasan', sublabel: 'Latar lembut (NA / Rata)' },
+                        { value: 'primary', label: 'Utama (Rapor)', sublabel: 'Aksen teal SIAKAD' },
+                      ]}
                     />
                   </div>
 
-                  {(subHeaderMode === 'manual' || subHeaderMode === 'custom_template') && (
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        {subHeaderMode === 'manual'
-                          ? 'Teks Sub-Judul Manual'
-                          : 'Template Sub-Judul ({n}, {title}, {bab}, {date})'}
-                      </label>
-                      <input
-                        type="text"
-                        value={col.subHeaderText || ''}
-                        onChange={(e) => handleUpdateNode(col.id, { subHeaderText: e.target.value })}
-                        placeholder={
-                          subHeaderMode === 'manual'
-                            ? autoExpand === 'manual_series'
-                              ? 'Pisahkan tiap kolom dengan | (mis. Materi 1 | Materi 2)'
-                              : 'Mis. Proses Bisnis Otomotif'
-                            : 'Mis. {title} atau {bab}: {title}'
-                        }
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-                      />
+                  <div className="col-span-2 sm:col-span-1 min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Desimal Angka
+                    </label>
+                    <SeamlessSelect
+                      size="compact"
+                      value={
+                        col.decimalPlaces === null || col.decimalPlaces === undefined
+                          ? ''
+                          : String(col.decimalPlaces)
+                      }
+                      onChange={(val) =>
+                        handleUpdateNode(col.id, {
+                          decimalPlaces: val === '' ? null : Number(val),
+                        })
+                      }
+                      options={[
+                        { value: '', label: 'Ikuti Format' },
+                        { value: '0', label: '0 Desimal' },
+                        { value: '1', label: '1 Desimal' },
+                        { value: '2', label: '2 Desimal' },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Lebar (px)
+                    </label>
+                    <input
+                      type="number"
+                      min={44}
+                      max={380}
+                      step={4}
+                      value={col.widthPx || 90}
+                      onChange={(e) =>
+                        handleUpdateNode(col.id, {
+                          widthPx: Math.max(44, Math.min(380, Number(e.target.value) || 90)),
+                        })
+                      }
+                      className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Perataan Teks
+                    </label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { val: 'left', Icon: AlignLeft },
+                          { val: 'center', Icon: AlignCenter },
+                          { val: 'right', Icon: AlignRight },
+                        ] as const
+                      ).map(({ val, Icon }) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => handleUpdateNode(col.id, { align: val })}
+                          className={`flex items-center justify-center py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                            (col.align || 'center') === val
+                              ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </button>
+                      ))}
                     </div>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Menambahkan 1 baris sub-judul tepat di bawah kolom ini tanpa memecah jumlah kolom (1-ke-1), seperti nama Bab/materi di bawah Sumatif 1, Sumatif 2, dst.
-                </p>
-              </div>
-            )}
+                  </div>
 
-            {/* Row 5: Formatting & Layout (Strictly SIAKAD Default Theme — No Custom Color Picker) */}
-            <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 items-end">
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Sorotan Kolom
-                </label>
-                <SeamlessSelect
-                  size="compact"
-                  value={col.highlight || 'none'}
-                  onChange={(val) =>
-                    handleUpdateNode(col.id, {
-                      highlight: val as 'none' | 'primary' | 'subtle',
-                    })
-                  }
-                  options={[
-                    { value: 'none', label: 'Normal', sublabel: 'Standar tema SIAKAD' },
-                    { value: 'subtle', label: 'Ringkasan', sublabel: 'Latar lembut (NA / Rata)' },
-                    { value: 'primary', label: 'Utama (Rapor)', sublabel: 'Aksen teal SIAKAD' },
-                  ]}
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Desimal Angka
-                </label>
-                <SeamlessSelect
-                  size="compact"
-                  value={
-                    col.decimalPlaces === null || col.decimalPlaces === undefined
-                      ? ''
-                      : String(col.decimalPlaces)
-                  }
-                  onChange={(val) =>
-                    handleUpdateNode(col.id, {
-                      decimalPlaces: val === '' ? null : Number(val),
-                    })
-                  }
-                  options={[
-                    { value: '', label: 'Ikuti Format' },
-                    { value: '0', label: '0 Desimal' },
-                    { value: '1', label: '1 Desimal' },
-                    { value: '2', label: '2 Desimal' },
-                  ]}
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Lebar (px)
-                </label>
-                <input
-                  type="number"
-                  min={44}
-                  max={380}
-                  step={4}
-                  value={col.widthPx || 90}
-                  onChange={(e) =>
-                    handleUpdateNode(col.id, {
-                      widthPx: Math.max(44, Math.min(380, Number(e.target.value) || 90)),
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  Perataan Teks
-                </label>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { val: 'left', Icon: AlignLeft },
-                      { val: 'center', Icon: AlignCenter },
-                      { val: 'right', Icon: AlignRight },
-                    ] as const
-                  ).map(({ val, Icon }) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => handleUpdateNode(col.id, { align: val })}
-                      className={`flex items-center justify-center py-1.5 rounded-lg border transition-colors ${
-                        (col.align || 'center') === val
-                          ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                    </button>
-                  ))}
+                  <div className="col-span-2 sm:col-span-1 flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5 sm:pb-1.5 min-w-0">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(col.fontBold)}
+                        onChange={(e) => handleUpdateNode(col.id, { fontBold: e.target.checked })}
+                        className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      />
+                      Tebal
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(col.textWrap)}
+                        onChange={(e) => handleUpdateNode(col.id, { textWrap: e.target.checked })}
+                        className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      />
+                      Wrap
+                    </label>
+                  </div>
                 </div>
               </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-              <div className="flex items-center gap-3 pb-1">
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(col.fontBold)}
-                    onChange={(e) => handleUpdateNode(col.id, { fontBold: e.target.checked })}
-                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  Tebal
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(col.textWrap)}
-                    onChange={(e) => handleUpdateNode(col.id, { textWrap: e.target.checked })}
-                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  Wrap
-                </label>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Nested Children Tree (Clean Slate Tree Guide — Supports Arbitrary Depth) */}
+        {/* Nested Children Tree (Clean Slate Tree Guide — Compact Indentation on Mobile Portrait) */}
         {isGroup && autoExpand === 'none' && (
-          <div className="px-3 pb-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-950/30 rounded-b-xl">
+          <div className="px-2 pb-2 pt-2 sm:px-3 sm:pb-3 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-950/30 rounded-b-xl">
             {(col.subColumns || []).length === 0 ? (
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 px-2 py-1.5 flex items-center justify-between">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <span>Grup ini belum memiliki sub-kolom.</span>
                 <button
                   type="button"
                   onClick={() => addChildToGroup(col.id, 'leaf')}
-                  className="text-teal-700 dark:text-teal-300 font-semibold hover:underline"
+                  className="text-teal-700 dark:text-teal-300 font-semibold hover:underline cursor-pointer"
                 >
                   + Tambah Sub-Kolom Pertama
                 </button>
               </div>
             ) : (
-              <div className="ml-2 sm:ml-3 pl-3 sm:pl-3.5 border-l border-slate-200 dark:border-slate-700/80 space-y-2">
+              <div className="ml-1 sm:ml-3 pl-2 sm:pl-3.5 border-l border-slate-200 dark:border-slate-700/80 space-y-2 min-w-0">
                 {(col.subColumns || []).map((child, cIdx, arr) =>
                   renderColumnTreeNode(child, cIdx, arr.length, depth + 1),
                 )}
@@ -3154,38 +3185,38 @@ export const ReportCardModule: React.FC<Props> = ({
         </div>
 
         {/* Section 2: Free Multi-Level Recursive Column & Sub-Column Tree Builder */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3 sm:p-5 space-y-3.5 sm:space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Layers className="w-4 h-4 text-teal-600" />
-                2. Penyusun Bebas Kolom & Sub-Kolom Bertingkat
+                <Layers className="w-4 h-4 shrink-0 text-teal-600" />
+                <span>2. Penyusun Bebas Kolom & Sub-Kolom Bertingkat</span>
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Ubah nama langsung pada kotak teks, klik <strong>+ Sub-Kolom</strong> atau <strong>+ Sub-Grup</strong> untuk membuat header 2, 3, 4+ tingkat secara bebas.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={() => addTopLevelColumn('leaf')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-teal-700 hover:bg-teal-800 text-white cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 Tambah Kolom
               </button>
               <button
                 type="button"
                 onClick={() => addTopLevelColumn('group')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <FolderPlus className="w-3.5 h-3.5 text-teal-600" />
+                <FolderPlus className="w-3.5 h-3.5 shrink-0 text-teal-600" />
                 Tambah Grup Header
               </button>
             </div>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 min-w-0">
             {draft.columns.map((col, idx, arr) => renderColumnTreeNode(col, idx, arr.length, 0))}
           </div>
         </div>
