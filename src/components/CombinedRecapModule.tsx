@@ -744,15 +744,6 @@ export const CombinedRecapModule: React.FC<Props> = ({
   const [printPreviewPayload, setPrintPreviewPayload] =
     useState<CombinedRecapExportPayload | null>(null);
 
-  useEffect(() => {
-    if (embedded) return;
-    const prevTitle = document.title;
-    document.title = `Evaluasi Belajar · ${subject.name} — SIAKAD Presisi`;
-    return () => {
-      document.title = prevTitle;
-    };
-  }, [embedded, subject.name]);
-
   const kkm = subject.kkm || 75;
 
   const availableOriginClasses = useMemo(() => {

@@ -312,6 +312,7 @@ function AcademicWorkspace() {
   const [tabDirection, setTabDirection] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const desktopSidebarRef = useRef<HTMLElement | null>(null);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const mobileNavRef = useRef<HTMLElement | null>(null);
   const [desktopNavShadow, setDesktopNavShadow] = useState({ top: false, bottom: false });
@@ -1712,6 +1713,38 @@ function AcademicWorkspace() {
     syncNavScrollShadow,
   ]);
 
+  useEffect(() => {
+    if (!authReady || authStatus !== 'authorized') return;
+    const asideEl = desktopSidebarRef.current;
+    if (!asideEl) return;
+
+    const handleSidebarWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      const navEl = desktopNavRef.current;
+      if (!navEl) {
+        e.preventDefault();
+        return;
+      }
+      const inNav = navEl.contains(e.target as Node);
+      const canScroll = navEl.scrollHeight > navEl.clientHeight + 1;
+      if (!inNav || !canScroll) {
+        e.preventDefault();
+        return;
+      }
+      const atTop = navEl.scrollTop <= 0 && e.deltaY < 0;
+      const atBottom =
+        navEl.scrollTop + navEl.clientHeight >= navEl.scrollHeight - 1 && e.deltaY > 0;
+      if (atTop || atBottom) {
+        e.preventDefault();
+      }
+    };
+
+    asideEl.addEventListener('wheel', handleSidebarWheel, { passive: false });
+    return () => {
+      asideEl.removeEventListener('wheel', handleSidebarWheel);
+    };
+  }, [authReady, authStatus]);
+
   const isInitialAuthLoading = !authReady || authStatus === 'loading';
   useLockScrollAndZoom(isInitialAuthLoading);
 
@@ -1826,7 +1859,8 @@ function AcademicWorkspace() {
     >
       {/* Desktop Left Sidebar (Seamless L-Frame Chrome) */}
       <aside
-        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] lg:max-h-[100dvh] overflow-hidden flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        ref={desktopSidebarRef}
+        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] lg:max-h-[100dvh] overflow-hidden overscroll-none flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
         }`}
       >
@@ -1877,7 +1911,7 @@ function AcademicWorkspace() {
           <nav
             ref={desktopNavRef}
             onScroll={(e) => syncNavScrollShadow(e.currentTarget, setDesktopNavShadow)}
-            className="flex-1 min-h-0 px-3 pt-1 pb-3 space-y-1 overflow-y-auto overscroll-contain academic-scroll"
+            className="flex-1 min-h-0 px-3 pt-1 pb-3 space-y-1 overflow-y-auto overscroll-contain touch-pan-y"
           >
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -2863,7 +2897,7 @@ function AcademicWorkspace() {
                 ref={mobileNavRef}
                 data-popup-scroll="true"
                 onScroll={(e) => syncNavScrollShadow(e.currentTarget, setMobileNavShadow)}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain academic-scroll px-4 py-3 space-y-1"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3 space-y-1"
               >
                 {navItems.map((item) => {
                   const Icon = item.icon;
