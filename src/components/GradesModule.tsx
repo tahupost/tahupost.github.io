@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   AlertTriangle,
+  Award,
   BookOpen,
   CalendarClock,
   Camera,
@@ -34,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { SpecialAssessmentPanel } from './SpecialAssessmentPanel';
@@ -1880,8 +1882,8 @@ export const GradesModule: React.FC<Props> = ({
               onClick={() => setViewMode('table')}
               className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'table'
-                  ? 'shrink-0 px-2 sm:px-3 text-slate-900 dark:text-slate-100'
-                  : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'flex-[1_0_auto] md:flex-none md:shrink-0 px-2.5 sm:px-3 text-slate-900 dark:text-slate-100'
+                  : 'flex-[1_1_auto] md:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <Table2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
@@ -1900,8 +1902,8 @@ export const GradesModule: React.FC<Props> = ({
               onClick={() => setViewMode('missing')}
               className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'missing'
-                  ? 'shrink-0 px-2 sm:px-3 text-rose-700 dark:text-rose-400'
-                  : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'flex-[1_0_auto] md:flex-none md:shrink-0 px-2.5 sm:px-3 text-rose-700 dark:text-rose-400'
+                  : 'flex-[1_1_auto] md:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <ClipboardList className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
@@ -1929,8 +1931,8 @@ export const GradesModule: React.FC<Props> = ({
               onClick={() => setViewMode('special')}
               className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'special'
-                  ? 'shrink-0 px-2 sm:px-3 text-teal-800 dark:text-teal-300'
-                  : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'flex-[1_0_auto] md:flex-none md:shrink-0 px-2.5 sm:px-3 text-teal-800 dark:text-teal-300'
+                  : 'flex-[1_1_auto] md:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
               <CalendarClock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
@@ -2076,52 +2078,19 @@ export const GradesModule: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <LayoutGroup id={`missing-filter-${missingFilterGroupId}`}>
-                <div
-                  role="tablist"
-                  aria-label="Filter jenis kendala nilai"
-                  className="flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full max-w-full md:w-fit overflow-hidden"
-                >
-                  {(
-                    [
-                      { id: 'all', label: 'Semua Kendala', icon: ClipboardList },
-                      { id: 'unsubmitted', label: 'Belum Setor (Kosong / 0)', icon: AlertTriangle },
-                      { id: 'below_kkm', label: `Nilai < KKM (${kkm})`, icon: AlertCircle },
-                    ] as const
-                  ).map((opt) => {
-                    const Icon = opt.icon;
-                    const active = missingStatusFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        title={opt.label}
-                        onClick={() => setMissingStatusFilter(opt.id)}
-                        className={`relative min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'shrink-0 px-2 sm:px-3 text-slate-900 dark:text-slate-100'
-                            : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId={`missing-filter-pill-${missingFilterGroupId}`}
-                            transition={INDICATOR_SPRING}
-                            aria-hidden="true"
-                            className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                          />
-                        )}
-                        <Icon className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span className={`relative z-10 ${active ? 'whitespace-nowrap' : 'truncate'}`}>
-                          {opt.label}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </LayoutGroup>
+              <AdaptiveTabGroup
+                layoutGroupId={`missing-filter-${missingFilterGroupId}`}
+                ariaLabel="Filter jenis kendala nilai"
+                variant="surface"
+                size="sm"
+                value={missingStatusFilter}
+                onChange={(next) => setMissingStatusFilter(next)}
+                items={[
+                  { id: 'all', label: 'Semua Kendala', icon: ClipboardList },
+                  { id: 'unsubmitted', label: 'Belum Setor (Kosong / 0)', icon: AlertTriangle },
+                  { id: 'below_kkm', label: `Nilai < KKM (${kkm})`, icon: AlertCircle },
+                ]}
+              />
 
               <div className="w-full md:w-72">
                 <SeamlessSelect
@@ -3042,51 +3011,24 @@ export const GradesModule: React.FC<Props> = ({
                 <label className="block text-xs font-semibold mb-1.5">
                   Kategori Penilaian
                 </label>
-                <LayoutGroup id={`assessment-cat-${assessmentSwitchGroupId}`}>
-                  <div
-                    role="radiogroup"
-                    aria-label="Kategori Penilaian"
-                    className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70"
-                  >
-                    {(
-                      [
-                        { value: 'formatif', label: 'Formatif', desc: 'Proses & umpan balik belajar' },
-                        { value: 'sumatif', label: 'Sumatif', desc: 'Capaian akhir lingkup materi' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = actAssessmentCategory === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => setActAssessmentCategory(opt.value)}
-                          className={`relative min-h-[42px] px-3 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'text-slate-900 dark:text-slate-100'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId={`assessment-cat-pill-${assessmentSwitchGroupId}`}
-                              transition={INDICATOR_SPRING}
-                              aria-hidden="true"
-                              className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs border border-slate-200/80 dark:border-slate-700"
-                            />
-                          )}
-                          <span className="relative z-10 block text-xs font-bold leading-tight">
-                            {opt.label}
-                          </span>
-                          <span className="relative z-10 block text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5 truncate">
-                            {opt.desc}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </LayoutGroup>
+                <AdaptiveTabGroup
+                  layoutGroupId={`assessment-cat-${assessmentSwitchGroupId}`}
+                  ariaLabel="Kategori Penilaian"
+                  variant="surface"
+                  fullWidth
+                  bordered
+                  value={actAssessmentCategory}
+                  onChange={(next) => setActAssessmentCategory(next)}
+                  items={[
+                    { id: 'formatif', label: 'Formatif', icon: ClipboardList },
+                    { id: 'sumatif', label: 'Sumatif', icon: Award },
+                  ]}
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {actAssessmentCategory === 'formatif'
+                    ? 'Formatif: asesmen proses & umpan balik belajar harian.'
+                    : 'Sumatif: asesmen capaian akhir lingkup materi.'}
+                </p>
               </div>
 
               {/* Tujuan Pembelajaran (TP) Terkait */}

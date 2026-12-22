@@ -21,8 +21,9 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
+import { AnimatePresence, motion } from 'motion/react';
+import { ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { CombinedRecapModule } from './CombinedRecapModule';
@@ -682,47 +683,15 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
 
         {/* Navigation Tabs */}
         {availableTabs.length > 0 && (
-          <LayoutGroup id="shared-student-tabs">
-            <div
-              className={`items-stretch gap-1.5 p-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl ${
-                availableTabs.length >= 4
-                  ? 'grid grid-cols-2 sm:inline-flex sm:flex-nowrap w-full sm:w-fit'
-                  : availableTabs.length === 3
-                    ? 'grid grid-cols-3 sm:inline-flex sm:flex-nowrap w-full sm:w-fit'
-                    : availableTabs.length === 2
-                      ? 'grid grid-cols-2 sm:inline-flex sm:flex-nowrap w-full sm:w-fit'
-                      : 'inline-flex w-fit'
-              }`}
-            >
-              {availableTabs.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`relative min-w-0 min-h-[38px] inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-2.5 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
-                      isActive
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="shared-student-tab-pill"
-                        transition={INDICATOR_SPRING}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-xl bg-teal-700 shadow-xs"
-                      />
-                    )}
-                    <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                    <span className="relative z-10">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </LayoutGroup>
+          <AdaptiveTabGroup
+            layoutGroupId="shared-student-tabs"
+            ariaLabel="Navigasi laporan siswa"
+            variant="accent-card"
+            singleRowForFourAt="sm"
+            value={activeTab}
+            onChange={(next) => setActiveTab(next)}
+            items={availableTabs}
+          />
         )}
 
         {/* No sections visible fallback */}

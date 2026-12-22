@@ -286,7 +286,7 @@ function ModeSegmentedSwitch<T extends string>({
     ? 'relative z-10 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap'
     : variant === 'drawer'
       ? 'relative z-10 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap'
-      : 'relative z-10 min-h-[28px] inline-flex items-center justify-center px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap';
+      : 'relative z-10 min-h-[28px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap';
 
   return (
     <div ref={trackRef} role="group" aria-label={ariaLabel} className={trackClass}>
@@ -2045,8 +2045,18 @@ function AcademicWorkspace() {
                   value={adminViewMode}
                   onChange={handleSwitchAdminViewMode}
                   options={[
-                    { value: 'admin', label: 'Admin', activeBgClass: 'bg-teal-700' },
-                    { value: 'guru', label: 'Guru', activeBgClass: 'bg-amber-600' },
+                    {
+                      value: 'admin',
+                      label: 'Admin',
+                      icon: <ShieldCheck className="w-3 h-3 shrink-0" />,
+                      activeBgClass: 'bg-teal-700',
+                    },
+                    {
+                      value: 'guru',
+                      label: 'Guru',
+                      icon: <UserCheck className="w-3 h-3 shrink-0" />,
+                      activeBgClass: 'bg-amber-600',
+                    },
                   ]}
                 />
               )}
@@ -2057,8 +2067,18 @@ function AcademicWorkspace() {
                   value={operatorViewMode}
                   onChange={handleSwitchOperatorViewMode}
                   options={[
-                    { value: 'operator', label: 'Operator', activeBgClass: 'bg-indigo-700' },
-                    { value: 'guru', label: 'Guru', activeBgClass: 'bg-amber-600' },
+                    {
+                      value: 'operator',
+                      label: 'Operator',
+                      icon: <Database className="w-3 h-3 shrink-0" />,
+                      activeBgClass: 'bg-indigo-700',
+                    },
+                    {
+                      value: 'guru',
+                      label: 'Guru',
+                      icon: <UserCheck className="w-3 h-3 shrink-0" />,
+                      activeBgClass: 'bg-amber-600',
+                    },
                   ]}
                 />
               )}

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import {
+  ArrowDown,
+  ArrowRight,
   BookmarkCheck,
   Building2,
   Check,
@@ -9,10 +11,12 @@ import {
   Download,
   FileSpreadsheet,
   Grid,
+  Layers,
   Lock,
   Plus,
   Send,
   Sparkles,
+  Square,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -29,6 +33,7 @@ import {
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import {
   WorkbookFormulaSnapshot,
   evaluateWorkbookFormulas,
@@ -1766,22 +1771,29 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 <>
                   <div>
                     <label className="block text-xs font-semibold mb-1.5">Mode Penentuan Sel</label>
-                    <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
-                      {MODE_LABELS.map((item) => (
-                        <button
-                          key={item.value}
-                          type="button"
-                          onClick={() => setBuilderKind(item.value)}
-                          className={`min-h-[36px] px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                            builderKind === item.value
-                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </div>
+                    <AdaptiveTabGroup
+                      layoutGroupId="excel-mapper-mode-tabs"
+                      ariaLabel="Mode Penentuan Sel"
+                      variant="surface"
+                      size="sm"
+                      fullWidth
+                      singleRowForFourAt="never"
+                      value={builderKind}
+                      onChange={(next) => setBuilderKind(next)}
+                      items={[
+                        { value: 'single_subject' as const, icon: Square },
+                        { value: 'col_series' as const, icon: ArrowDown },
+                        { value: 'row_series' as const, icon: ArrowRight },
+                        { value: 'combined_bab' as const, icon: Layers },
+                      ].map((meta) => {
+                        const found = MODE_LABELS.find((m) => m.value === meta.value);
+                        return {
+                          id: meta.value,
+                          label: found ? found.label : meta.value,
+                          icon: meta.icon,
+                        };
+                      })}
+                    />
                   </div>
 
                   {/* Mode-Specific Builder Form */}

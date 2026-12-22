@@ -56,8 +56,9 @@ import {
   useStickyTableScroll,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { INDICATOR_SPRING, MOTION_EASE_IN, MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
+import { AnimatePresence, motion } from 'motion/react';
+import { MOTION_EASE_IN, MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { SeamlessSelect } from './SeamlessSelect';
 import { getEffectiveViewportWidth, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
 import {
@@ -3178,38 +3179,22 @@ export const ReportCardModule: React.FC<Props> = ({
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     Aturan Rentang & Label Predikat
                   </span>
-                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateDraftOptions({
-                          predicateRules: { ...draftOptions.predicateRules, mode: 'auto_kkm' },
-                        })
-                      }
-                      className={`px-2.5 py-1 rounded-md font-medium ${
-                        draftOptions.predicateRules.mode === 'auto_kkm'
-                          ? 'bg-teal-700 text-white'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      Otomatis dari KKM
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateDraftOptions({
-                          predicateRules: { ...draftOptions.predicateRules, mode: 'custom' },
-                        })
-                      }
-                      className={`px-2.5 py-1 rounded-md font-medium ${
-                        draftOptions.predicateRules.mode === 'custom'
-                          ? 'bg-teal-700 text-white'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      Rentang Kustom Bebas
-                    </button>
-                  </div>
+                  <AdaptiveTabGroup
+                    layoutGroupId="report-card-predicate-mode"
+                    ariaLabel="Mode aturan rentang predikat"
+                    variant="accent"
+                    size="sm"
+                    value={draftOptions.predicateRules.mode}
+                    onChange={(nextMode) =>
+                      updateDraftOptions({
+                        predicateRules: { ...draftOptions.predicateRules, mode: nextMode },
+                      })
+                    }
+                    items={[
+                      { id: 'auto_kkm', label: 'Otomatis dari KKM', icon: Sparkles },
+                      { id: 'custom', label: 'Rentang Kustom Bebas', icon: Sliders },
+                    ]}
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -3816,50 +3801,21 @@ export const ReportCardModule: React.FC<Props> = ({
                   </div>
                 )}
 
-                <LayoutGroup id={`report-card-status-tabs-${filterTabsId}`}>
-                  <div
-                    role="tablist"
-                    aria-label="Filter status ketuntasan siswa"
-                    className="grid grid-cols-2 sm:inline-flex sm:flex-nowrap items-stretch gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-full sm:w-fit"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: 'Semua', icon: Layers },
-                        { id: 'passed', label: 'Tuntas', icon: CheckCircle2 },
-                        { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle },
-                        { id: 'ungraded', label: 'Kosong', icon: EyeOff },
-                      ] as const
-                    ).map((tab) => {
-                      const Icon = tab.icon;
-                      const isActive = statusFilter === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          onClick={() => setStatusFilter(tab.id)}
-                          className={`relative min-w-0 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
-                            isActive
-                              ? 'text-slate-900 dark:text-slate-100'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {isActive && (
-                            <motion.span
-                              layoutId={`report-card-status-pill-${filterTabsId}`}
-                              transition={INDICATOR_SPRING}
-                              aria-hidden="true"
-                              className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                            />
-                          )}
-                          <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                          <span className="relative z-10">{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </LayoutGroup>
+                <AdaptiveTabGroup
+                  layoutGroupId={`report-card-status-tabs-${filterTabsId}`}
+                  ariaLabel="Filter status ketuntasan siswa"
+                  variant="surface"
+                  size="sm"
+                  singleRowForFourAt="sm"
+                  value={statusFilter}
+                  onChange={(next) => setStatusFilter(next)}
+                  items={[
+                    { id: 'all', label: 'Semua', icon: Layers },
+                    { id: 'passed', label: 'Tuntas', icon: CheckCircle2 },
+                    { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle },
+                    { id: 'ungraded', label: 'Kosong', icon: EyeOff },
+                  ]}
+                />
 
                 {originClassOptions.length > 1 && (
                   <div className="inline-flex items-center gap-1.5 min-w-[168px]">

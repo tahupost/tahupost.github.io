@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -20,7 +20,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
+import { ModalOverlay } from './MotionPrimitives';
+import { AdaptiveTabGroup, AdaptiveTabItem } from './AdaptiveTabGroup';
 import {
   bulkImportMasterStudents,
   deleteMasterClass,
@@ -1092,112 +1093,53 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
       {/* Main Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <LayoutGroup id="master-data-tabs">
-            <div
-              className={`items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl ${
-                permittedTabs.length >= 4
-                  ? 'grid grid-cols-2 lg:inline-flex lg:flex-nowrap w-full lg:w-fit'
-                  : permittedTabs.length === 3
-                    ? 'grid grid-cols-3 md:inline-flex md:flex-nowrap w-full md:w-fit'
-                    : permittedTabs.length === 2
-                      ? 'grid grid-cols-2 sm:inline-flex sm:flex-nowrap w-full sm:w-fit'
-                      : 'inline-flex w-fit'
-              }`}
-            >
-              {permittedTabs.includes('classes') && (
-                <button
-                  type="button"
-                  onClick={() => setMasterTab('classes')}
-                  className={`relative min-w-0 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight lg:whitespace-nowrap ${
-                    masterTab === 'classes'
-                      ? 'text-slate-900 dark:text-slate-100'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {masterTab === 'classes' && (
-                    <motion.span
-                      layoutId="master-data-tab-pill"
-                      transition={INDICATOR_SPRING}
-                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 shrink-0" />
-                    <span>Kelas ({masterClasses.length})</span>
-                  </span>
-                </button>
-              )}
-              {permittedTabs.includes('subjects') && (
-                <button
-                  type="button"
-                  onClick={() => setMasterTab('subjects')}
-                  className={`relative min-w-0 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight lg:whitespace-nowrap ${
-                    masterTab === 'subjects'
-                      ? 'text-slate-900 dark:text-slate-100'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {masterTab === 'subjects' && (
-                    <motion.span
-                      layoutId="master-data-tab-pill"
-                      transition={INDICATOR_SPRING}
-                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span>Mata Pelajaran ({masterSubjects.length})</span>
-                  </span>
-                </button>
-              )}
-              {permittedTabs.includes('students') && (
-                <button
-                  type="button"
-                  onClick={() => setMasterTab('students')}
-                  className={`relative min-w-0 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight lg:whitespace-nowrap ${
-                    masterTab === 'students'
-                      ? 'text-slate-900 dark:text-slate-100'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {masterTab === 'students' && (
-                    <motion.span
-                      layoutId="master-data-tab-pill"
-                      transition={INDICATOR_SPRING}
-                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 shrink-0" />
-                    <span>Daftar Siswa ({activeMasterStudents.length})</span>
-                  </span>
-                </button>
-              )}
-              {permittedTabs.includes('merge') && (
-                <button
-                  type="button"
-                  onClick={() => setMasterTab('merge')}
-                  className={`relative min-w-0 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight lg:whitespace-nowrap ${
-                    masterTab === 'merge'
-                      ? 'text-teal-800 dark:text-teal-300'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {masterTab === 'merge' && (
-                    <motion.span
-                      layoutId="master-data-tab-pill"
-                      transition={INDICATOR_SPRING}
-                      className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
-                    <GitMerge className="w-3.5 h-3.5 shrink-0" />
-                    <span>Gabung Siswa ({masterMergeRules.length})</span>
-                  </span>
-                </button>
-              )}
-            </div>
-          </LayoutGroup>
+          <AdaptiveTabGroup
+            layoutGroupId="master-data-tabs"
+            ariaLabel="Navigasi data induk sekolah"
+            variant="surface"
+            singleRowForFourAt="lg"
+            value={masterTab}
+            onChange={(next) => setMasterTab(next)}
+            items={[
+              ...(permittedTabs.includes('classes')
+                ? [
+                    {
+                      id: 'classes' as const,
+                      label: `Kelas (${masterClasses.length})`,
+                      icon: Layers,
+                    },
+                  ]
+                : []),
+              ...(permittedTabs.includes('subjects')
+                ? [
+                    {
+                      id: 'subjects' as const,
+                      label: `Mata Pelajaran (${masterSubjects.length})`,
+                      icon: BookOpen,
+                    },
+                  ]
+                : []),
+              ...(permittedTabs.includes('students')
+                ? [
+                    {
+                      id: 'students' as const,
+                      label: `Daftar Siswa (${activeMasterStudents.length})`,
+                      icon: Users,
+                    },
+                  ]
+                : []),
+              ...(permittedTabs.includes('merge')
+                ? [
+                    {
+                      id: 'merge' as const,
+                      label: `Gabung Siswa (${masterMergeRules.length})`,
+                      icon: GitMerge,
+                      activeTextClass: 'text-teal-800 dark:text-teal-300',
+                    },
+                  ]
+                : []),
+            ] satisfies AdaptiveTabItem<MasterTabId>[]}
+          />
 
           {masterTab === 'classes' && (
             <button
@@ -2736,29 +2678,22 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                     />
                   </div>
-                  <div className="grid grid-cols-2 sm:inline-flex sm:flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit shrink-0">
-                    {(
-                      [
-                        { id: 'all', label: `Semua (${totalCount})` },
-                        { id: 'TKR', label: `TKR (${draftTkrCount})` },
-                        { id: 'TAB', label: `TAB (${draftTabCount})` },
-                        { id: 'unset', label: `Belum (${draftUnsetCount})` },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setOtoTrackFilter(f.id)}
-                        className={`min-w-0 inline-flex items-center justify-center px-2.5 py-1.5 sm:py-1 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
-                          otoTrackFilter === f.id
-                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
+                  <AdaptiveTabGroup
+                    layoutGroupId="oto-track-filter-tabs"
+                    ariaLabel="Filter pilihan jurusan X OTO"
+                    variant="surface"
+                    size="sm"
+                    singleRowForFourAt="sm"
+                    value={otoTrackFilter}
+                    onChange={(next) => setOtoTrackFilter(next)}
+                    className="shrink-0"
+                    items={[
+                      { id: 'all', label: `Semua (${totalCount})`, icon: Layers },
+                      { id: 'TKR', label: `TKR (${draftTkrCount})`, icon: Compass },
+                      { id: 'TAB', label: `TAB (${draftTabCount})`, icon: ArrowLeftRight },
+                      { id: 'unset', label: `Belum (${draftUnsetCount})`, icon: AlertTriangle },
+                    ]}
+                  />
                 </div>
 
                 {filteredList.length === 0 ? (

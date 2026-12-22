@@ -13,8 +13,9 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { INDICATOR_SPRING, ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
+import { AnimatePresence, motion } from 'motion/react';
+import { ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { SeamlessSelect, SeamlessSelectOption } from './SeamlessSelect';
 import {
   listChangeLogs,
@@ -299,52 +300,25 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <LayoutGroup id="history-subtabs">
-            <div className="grid grid-cols-2 sm:inline-flex sm:flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl w-full sm:w-fit">
-              <button
-                type="button"
-                onClick={() => setActiveSubTab('changes')}
-                className={`relative min-w-0 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
-                  activeSubTab === 'changes'
-                    ? 'text-slate-900 dark:text-slate-100'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                {activeSubTab === 'changes' && (
-                  <motion.span
-                    layoutId="history-subtab-pill"
-                    transition={INDICATOR_SPRING}
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                  />
-                )}
-                <ArrowRightLeft className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                <span className="relative z-10">Perubahan Data ({changeLogs.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSubTab('logins')}
-                className={`relative min-w-0 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
-                  activeSubTab === 'logins'
-                    ? 'text-slate-900 dark:text-slate-100'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                }`}
-              >
-                {activeSubTab === 'logins' && (
-                  <motion.span
-                    layoutId="history-subtab-pill"
-                    transition={INDICATOR_SPRING}
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-                  />
-                )}
-                <LogIn className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                <span className="relative z-10">
-                  Riwayat Login{loginLogsLoaded ? ` (${loginLogs.length})` : ''}
-                </span>
-              </button>
-            </div>
-          </LayoutGroup>
+          <AdaptiveTabGroup
+            layoutGroupId="history-subtabs"
+            ariaLabel="Jenis riwayat aktivitas"
+            variant="surface"
+            value={activeSubTab}
+            onChange={(next) => setActiveSubTab(next)}
+            items={[
+              {
+                id: 'changes',
+                label: `Perubahan Data (${changeLogs.length})`,
+                icon: ArrowRightLeft,
+              },
+              {
+                id: 'logins',
+                label: `Riwayat Login${loginLogsLoaded ? ` (${loginLogs.length})` : ''}`,
+                icon: LogIn,
+              },
+            ]}
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             {activeSubTab === 'changes' && (
