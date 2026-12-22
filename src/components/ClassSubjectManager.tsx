@@ -711,51 +711,56 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            Kelas, Mata Pelajaran & Siswa
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {isAdmin
-              ? 'Kelola kelas kerja dan mata pelajaran aktif. Penambahan kelas induk, mapel induk, siswa, dan aturan gabung siswa tersedia di dasbor Data Induk.'
-              : 'Pilih kelas dari Admin, lalu tentukan Tahun Ajaran, Semester, dan Mata Pelajaran yang Anda ampu. Satu kelas dasar dapat dibuat untuk beberapa tahun ajaran atau mapel.'}
-          </p>
-        </div>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
+              Kelas, Mata Pelajaran &amp; Siswa
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              {isAdmin
+                ? 'Kelola kelas kerja dan mata pelajaran aktif. Penambahan kelas induk, mapel induk, siswa, dan aturan gabung siswa tersedia di dasbor Data Induk.'
+                : 'Pilih kelas dari Admin, lalu tentukan Tahun Ajaran, Semester, dan Mata Pelajaran yang Anda ampu. Satu kelas dasar dapat dibuat untuk beberapa tahun ajaran atau mapel.'}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {(gradeXClasses.length >= 2 ||
+            ((canManageMasterData ?? isAdmin) && onOpenMasterDashboard) ||
+            canCreateClass) && (
+            <div className="w-full xl:w-auto flex flex-wrap items-center gap-2 shrink-0">
+              {gradeXClasses.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={openGradeXMergeModal}
+                  className="flex-auto xl:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 border border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <GitMerge className="w-4 h-4 shrink-0" />
+                  Merger Jurusan Kelas X
+                </button>
+              )}
 
-          {gradeXClasses.length >= 2 && (
-            <button
-              type="button"
-              onClick={openGradeXMergeModal}
-              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-teal-300 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100/80 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <GitMerge className="w-4 h-4" />
-              Merger Jurusan Kelas X
-            </button>
-          )}
+              {(canManageMasterData ?? isAdmin) && onOpenMasterDashboard && (
+                <button
+                  type="button"
+                  onClick={() => onOpenMasterDashboard('classes')}
+                  className="flex-auto xl:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Database className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                  Buka Dasbor Data Induk
+                </button>
+              )}
 
-          {(canManageMasterData ?? isAdmin) && onOpenMasterDashboard && (
-            <button
-              type="button"
-              onClick={() => onOpenMasterDashboard('classes')}
-              className="min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Database className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              Buka Dasbor Data Induk
-            </button>
-          )}
-
-          {canCreateClass && (
-            <button
-              type="button"
-              onClick={openNewClass}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <FolderPlus className="w-4 h-4" />
-              {isAdmin ? 'Tambah Kelas' : 'Pilih Kelas'}
-            </button>
+              {canCreateClass && (
+                <button
+                  type="button"
+                  onClick={openNewClass}
+                  className="flex-auto xl:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <FolderPlus className="w-4 h-4 shrink-0" />
+                  {isAdmin ? 'Tambah Kelas' : 'Pilih Kelas'}
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>

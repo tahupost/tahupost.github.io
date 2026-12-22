@@ -421,35 +421,37 @@ export const AttendanceModule: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            Rekap & Input Daftar Hadir {currentSubject ? `· ${currentSubject.name}` : ''}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Bobot skor: Hadir (1), Sakit (0.8), Izin (0.7), Alpa (0), Bolos (0)
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onOpenShareModal && currentSubject && (
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
+              Rekap &amp; Input Daftar Hadir {currentSubject ? `· ${currentSubject.name}` : ''}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Bobot skor: Hadir (1), Sakit (0.8), Izin (0.7), Alpa (0), Bolos (0)
+            </p>
+          </div>
+          <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenShareModal && currentSubject && (
+              <button
+                type="button"
+                onClick={onOpenShareModal}
+                className="flex-auto lg:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                title="Bagikan Shortlink Laporan Siswa"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                Bagikan
+              </button>
+            )}
             <button
               type="button"
-              onClick={onOpenShareModal}
-              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              title="Bagikan Shortlink Laporan Siswa"
+              onClick={openNewAttendanceForm}
+              className="flex-auto lg:flex-none min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Share2 className="w-4 h-4" />
-              Bagikan
+              <CalendarPlus className="w-4 h-4 shrink-0" />
+              Input Kehadiran Baru
             </button>
-          )}
-          <button
-            type="button"
-            onClick={openNewAttendanceForm}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <CalendarPlus className="w-4 h-4" />
-            Input Kehadiran Baru
-          </button>
+          </div>
         </div>
       </div>
 

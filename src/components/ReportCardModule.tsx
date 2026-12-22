@@ -3466,25 +3466,25 @@ export const ReportCardModule: React.FC<Props> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
               {effectiveIsAdmin && (
                 <>
                   {activeFormat && (
                     <button
                       type="button"
                       onClick={() => openBuilderForEdit(activeFormat)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-teal-600 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors cursor-pointer"
+                      className="flex-auto lg:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-teal-600 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <Settings2 className="w-3.5 h-3.5" />
+                      <Settings2 className="w-3.5 h-3.5 shrink-0" />
                       Edit Format
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => openBuilderForNew('kurmer')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition-colors cursor-pointer"
+                    className="flex-auto lg:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     Buat Format Resmi
                   </button>
                 </>
@@ -3497,25 +3497,25 @@ export const ReportCardModule: React.FC<Props> = ({
                     disabled={exportingExcel}
                     onClick={() => void handleExportExcel()}
                     title="Unduh file Excel asli sesuai template yang diatur di Ekspor Excel"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                    className="flex-auto lg:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     {exportingExcel ? 'Menyiapkan...' : 'Excel'}
                   </button>
                   <button
                     type="button"
                     onClick={handleExportPdf}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    className="flex-auto lg:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
-                    <FileText className="w-3.5 h-3.5 text-rose-600" />
+                    <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                     PDF
                   </button>
                   <button
                     type="button"
                     onClick={() => setPrintPreviewOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    className="flex-auto lg:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                   >
-                    <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                    <Printer className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
                     Cetak
                   </button>
                 </>

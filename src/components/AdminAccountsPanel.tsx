@@ -211,23 +211,25 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            Manajemen Akun Admin, Operator &amp; Guru Pengampu
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Hanya akun Google yang didaftarkan di sini yang dapat masuk ke sistem penilaian dan daftar hadir.
-          </p>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
+              Manajemen Akun Admin, Operator &amp; Guru Pengampu
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              Hanya akun Google yang didaftarkan di sini yang dapat masuk ke sistem penilaian dan daftar hadir.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4 shrink-0" />
+            Tambah Akun Baru
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          Tambah Akun Baru
-        </button>
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">

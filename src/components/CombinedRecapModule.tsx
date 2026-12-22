@@ -990,73 +990,75 @@ export const CombinedRecapModule: React.FC<Props> = ({
     <div className={`${styles.evaluationRoot} space-y-5`}>
       {/* Page Content Header (Local to Evaluasi Belajar — hidden in shared student link view) */}
       {!embedded && (
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3.5">
-          <div className="min-w-0">
-            <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100 tracking-tight text-balance">
-              Evaluasi Belajar
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="font-medium text-slate-700 dark:text-slate-200">
-                {subject.name}
-              </span>
-              {schoolClass?.name && (
-                <>
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                    ·
-                  </span>
-                  <span>{schoolClass.name}</span>
-                </>
-              )}
-              {periodLabel && (
-                <>
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                    ·
-                  </span>
-                  <span>{periodLabel}</span>
-                </>
-              )}
-              {teacherName && (
-                <>
-                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                    ·
-                  </span>
-                  <span>Guru: {teacherName}</span>
-                </>
-              )}
-            </p>
-          </div>
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-xl font-bold font-display text-slate-900 dark:text-slate-100 tracking-tight text-balance">
+                Evaluasi Belajar
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  {subject.name}
+                </span>
+                {schoolClass?.name && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                      ·
+                    </span>
+                    <span>{schoolClass.name}</span>
+                  </>
+                )}
+                {periodLabel && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                      ·
+                    </span>
+                    <span>{periodLabel}</span>
+                  </>
+                )}
+                {teacherName && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                      ·
+                    </span>
+                    <span>Guru: {teacherName}</span>
+                  </>
+                )}
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onOpenShareModal && (
+            <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
+              {onOpenShareModal && (
+                <button
+                  type="button"
+                  onClick={onOpenShareModal}
+                  className="flex-auto lg:flex-none min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+                  Bagikan
+                </button>
+              )}
               <button
                 type="button"
-                onClick={onOpenShareModal}
-                className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                onClick={handlePrintEvaluation}
+                disabled={!activeEval}
+                title="Cetak evaluasi belajar siswa ini"
+                className="flex-auto lg:flex-none min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                <Share2 className="w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
-                Bagikan
+                <Printer className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                Cetak
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handlePrintEvaluation}
-              disabled={!activeEval}
-              title="Cetak evaluasi belajar siswa ini"
-              className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Printer className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
-              Cetak
-            </button>
-            <button
-              type="button"
-              onClick={handleExportPdf}
-              disabled={!activeEval || exportingPdf}
-              title="Unduh file PDF evaluasi belajar siswa ini"
-              className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              {exportingPdf ? 'Mengekspor...' : 'Ekspor PDF'}
-            </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={!activeEval || exportingPdf}
+                title="Unduh file PDF evaluasi belajar siswa ini"
+                className="flex-auto lg:flex-none min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                {exportingPdf ? 'Mengekspor...' : 'Ekspor PDF'}
+              </button>
+            </div>
           </div>
         </div>
       )}

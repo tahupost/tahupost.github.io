@@ -1,5 +1,12 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
-import { LayoutGroup, motion } from 'motion/react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { motion } from 'motion/react';
 import { INDICATOR_SPRING } from './MotionPrimitives';
 
 export interface AdaptiveTabItem<T extends string = string> {
@@ -33,6 +40,14 @@ interface AdaptiveTabGroupProps<T extends string = string> {
   bordered?: boolean;
   className?: string;
   layoutGroupId?: string;
+}
+
+interface PillRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  animate: boolean;
 }
 
 const BREAKPOINT_PX: Record<'sm' | 'md' | 'lg', number> = {
@@ -128,22 +143,109 @@ export function AdaptiveTabGroup<T extends string = string>({
   size = 'md',
   bordered = false,
   className = '',
-  layoutGroupId,
 }: AdaptiveTabGroupProps<T>) {
-  const reactId = useId();
-  const groupId = layoutGroupId || `adaptive-tabs-${reactId}`;
-  const pillId = `${groupId}-pill`;
   const isWideForFour = useMinWidth(singleRowForFourAt);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const prevValueRef = useRef<T>(value);
+  const lastRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(
+    null,
+  );
+  const [pillRect, setPillRect] = useState<PillRect | null>(null);
 
   const rows = useMemo(
     () => partitionAdaptiveTabRows(items, isWideForFour),
     [items, isWideForFour],
   );
 
+  const itemsSignature = useMemo(
+    () => items.map((item) => `${item.id}:${item.label}`).join('|'),
+    [items],
+  );
+
+  const measurePill = useCallback(
+    (shouldAnimate: boolean) => {
+      const trackEl = trackRef.current;
+      const btnEl = buttonRefs.current[value];
+      if (!trackEl || !btnEl) return;
+
+      const trackRect = trackEl.getBoundingClientRect();
+      const btnRect = btnEl.getBoundingClientRect();
+      if (btnRect.width <= 0 || btnRect.height <= 0) return;
+
+      const nextX = btnRect.left - trackRect.left - trackEl.clientLeft;
+      const nextY = btnRect.top - trackRect.top - trackEl.clientTop;
+      const nextWidth = btnRect.width;
+      const nextHeight = btnRect.height;
+
+      const prev = lastRectRef.current;
+      if (
+        prev &&
+        Math.abs(prev.x - nextX) < 0.25 &&
+        Math.abs(prev.y - nextY) < 0.25 &&
+        Math.abs(prev.width - nextWidth) < 0.25 &&
+        Math.abs(prev.height - nextHeight) < 0.25
+      ) {
+        return;
+      }
+
+      lastRectRef.current = {
+        x: nextX,
+        y: nextY,
+        width: nextWidth,
+        height: nextHeight,
+      };
+      setPillRect({
+        x: nextX,
+        y: nextY,
+        width: nextWidth,
+        height: nextHeight,
+        animate: shouldAnimate && prev !== null,
+      });
+    },
+    [value],
+  );
+
+  useLayoutEffect(() => {
+    const valueChanged = prevValueRef.current !== value;
+    prevValueRef.current = value;
+    measurePill(valueChanged);
+  }, [value, rows.length, itemsSignature, isWideForFour, fullWidth, size, measurePill]);
+
+  useEffect(() => {
+    const trackEl = trackRef.current;
+    if (!trackEl) return;
+
+    const handleLayoutShift = () => measurePill(false);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(handleLayoutShift);
+      ro.observe(trackEl);
+      const activeBtn = buttonRefs.current[value];
+      if (activeBtn) ro.observe(activeBtn);
+    }
+
+    window.addEventListener('resize', handleLayoutShift);
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) measurePill(false);
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      window.removeEventListener('resize', handleLayoutShift);
+    };
+  }, [measurePill, value, rows.length, itemsSignature]);
+
   if (items.length === 0) return null;
 
   const isMultiRow = rows.length > 1;
   const isAccent = variant === 'accent' || variant === 'accent-card';
+  const activeItem = items.find((item) => item.id === value);
 
   const trackBgClass =
     variant === 'accent-card'
@@ -182,93 +284,108 @@ export function AdaptiveTabGroup<T extends string = string>({
       : 'w-full max-w-full sm:w-fit';
 
   return (
-    <LayoutGroup id={groupId}>
-      <div
-        role="tablist"
-        aria-label={ariaLabel}
-        className={`${
-          isMultiRow ? 'flex flex-col gap-1' : 'flex flex-nowrap items-stretch gap-1'
-        } ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
-      >
-        {rows.map((row, rowIdx) => {
-          const rowContent = row.map((item) => {
-            const Icon = item.icon;
-            const isActive = item.id === value;
+    <div
+      ref={trackRef}
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`relative ${
+        isMultiRow ? 'flex flex-col gap-1' : 'flex flex-nowrap items-stretch gap-1'
+      } ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
+    >
+      {/* Single track-level active pill: glides cleanly horizontally, vertically, and diagonally without FLIP squashing or row-clipping */}
+      {pillRect && (
+        <motion.span
+          aria-hidden="true"
+          initial={false}
+          animate={{
+            x: pillRect.x,
+            y: pillRect.y,
+            width: pillRect.width,
+            height: pillRect.height,
+          }}
+          transition={pillRect.animate ? INDICATOR_SPRING : { duration: 0 }}
+          className={`pointer-events-none absolute top-0 left-0 z-0 ${pillRadiusClass} ${
+            activeItem?.activePillClass || defaultActivePillClass
+          } transition-colors duration-200`}
+        />
+      )}
 
-            // Adaptive Expanding:
-            // - Active tab NEVER shrinks below its full icon + label width (shrink-0).
-            // - Inactive tabs use auto basis + shrink-1 + min-w-0 + overflow-hidden so:
-            //   1) On wide containers (w-fit), every tab expands to its full natural label without collapsing.
-            //   2) On narrow desktop or mobile viewports (max-w-full), ONLY inactive tabs shrink
-            //      proportionally and truncate with '...' while the active tab stays 100% complete.
-            //   3) On multi-row groups (e.g. 3+2 or 2+2), grow-1 fills each row flush with zero empty gaps.
-            const sizingClass = isMultiRow
+      {rows.map((row, rowIdx) => {
+        const rowContent = row.map((item) => {
+          const Icon = item.icon;
+          const isActive = item.id === value;
+
+          // Adaptive Expanding:
+          // - Active tab NEVER shrinks below its full icon + label width (shrink-0).
+          // - Inactive tabs use auto basis + shrink-1 + min-w-0 + overflow-hidden so:
+          //   1) On wide containers (w-fit), every tab expands to its full natural label without collapsing.
+          //   2) On narrow desktop or mobile viewports (max-w-full), ONLY inactive tabs shrink
+          //      proportionally and truncate with '...' while the active tab stays 100% complete.
+          //   3) On multi-row groups (e.g. 3+2 or 2+2), grow-1 fills each row flush with zero empty gaps.
+          const sizingClass = isMultiRow
+            ? isActive
+              ? 'flex-[1_0_auto] px-2.5 sm:px-3'
+              : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
+            : fullWidth
               ? isActive
                 ? 'flex-[1_0_auto] px-2.5 sm:px-3'
                 : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
-              : fullWidth
-                ? isActive
-                  ? 'flex-[1_0_auto] px-2.5 sm:px-3'
-                  : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
-                : isActive
-                  ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 px-2.5 sm:px-3'
-                  : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3';
+              : isActive
+                ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 px-2.5 sm:px-3'
+                : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3';
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                title={item.title || item.label}
-                onClick={() => onChange(item.id)}
-                className={`relative ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} transition-colors cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? item.activeTextClass || defaultActiveTextClass
-                    : inactiveTextClass
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId={pillId}
-                    transition={INDICATOR_SPRING}
-                    aria-hidden="true"
-                    className={`absolute inset-0 ${pillRadiusClass} ${
-                      item.activePillClass || defaultActivePillClass
-                    }`}
-                  />
-                )}
-                <Icon className={`relative z-10 ${iconSizeClass} shrink-0`} />
-                <span className={`relative z-10 ${isActive ? 'whitespace-nowrap' : 'truncate'}`}>
-                  {item.label}
-                </span>
-                {item.badge !== undefined && item.badge !== null && (
-                  <span
-                    className={`relative z-10 shrink-0 ${
-                      isActive ? 'inline-flex' : 'hidden md:inline-flex'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          });
-
-          if (!isMultiRow) {
-            return <React.Fragment key={rowIdx}>{rowContent}</React.Fragment>;
-          }
+          const fallbackBgClass =
+            isActive && !pillRect
+              ? item.activePillClass || defaultActivePillClass
+              : '';
 
           return (
-            <div
-              key={rowIdx}
-              className="flex flex-nowrap items-stretch gap-1 w-full overflow-hidden"
+            <button
+              key={item.id}
+              ref={(el) => {
+                buttonRefs.current[item.id] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              title={item.title || item.label}
+              onClick={() => onChange(item.id)}
+              className={`relative z-10 ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} ${fallbackBgClass} transition-colors cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? item.activeTextClass || defaultActiveTextClass
+                  : inactiveTextClass
+              }`}
             >
-              {rowContent}
-            </div>
+              <Icon className={`${iconSizeClass} shrink-0`} />
+              <span className={isActive ? 'whitespace-nowrap' : 'truncate'}>
+                {item.label}
+              </span>
+              {item.badge !== undefined && item.badge !== null && (
+                <span
+                  className={`shrink-0 ${
+                    isActive ? 'inline-flex' : 'hidden md:inline-flex'
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </button>
           );
-        })}
-      </div>
-    </LayoutGroup>
+        });
+
+        if (!isMultiRow) {
+          return <React.Fragment key={rowIdx}>{rowContent}</React.Fragment>;
+        }
+
+        return (
+          <div
+            key={rowIdx}
+            className="relative z-10 flex flex-nowrap items-stretch gap-1 w-full"
+          >
+            {rowContent}
+          </div>
+        );
+      })}
+    </div>
   );
 }

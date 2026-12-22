@@ -1588,16 +1588,18 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-slate-100">
-            Input Nilai ke File Excel Patokan (.xlsx)
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {isAdmin
-              ? 'Unggah file Excel patokan (otomatis tersimpan), periksa tata letak sel, dan tentukan pemetaan sel tunggal, deret kolom, deret baris, atau gabungan.'
-              : 'Gunakan file Excel patokan resmi yang telah diatur oleh Admin untuk mengisi nilai dan daftar hadir ke sel yang ditentukan.'}
-          </p>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
+              Input Nilai ke File Excel Patokan (.xlsx)
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              {isAdmin
+                ? 'Unggah file Excel patokan (otomatis tersimpan), periksa tata letak sel, dan tentukan pemetaan sel tunggal, deret kolom, deret baris, atau gabungan.'
+                : 'Gunakan file Excel patokan resmi yang telah diatur oleh Admin untuk mengisi nilai dan daftar hadir ke sel yang ditentukan.'}
+            </p>
+          </div>
         </div>
       </div>
 
