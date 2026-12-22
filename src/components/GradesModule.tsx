@@ -26,6 +26,7 @@ import {
   Share2,
   SlidersHorizontal,
   Sparkles,
+  Table2,
   Target,
   Trash2,
   X,
@@ -83,6 +84,7 @@ import {
   ActivityDocumentation,
   ActivityType,
   AssessmentCategory,
+  AttendanceSession,
   CHAPTER_ACTIVITY_TYPES,
   Chapter,
   ExamRemedialSettings,
@@ -90,6 +92,7 @@ import {
   LearningActivity,
   StorageProviderKind,
   Student,
+  StudentGradeSpecialEntry,
   Subject,
   computeAverage,
   computeSemesterAverage,
@@ -115,6 +118,7 @@ interface Props {
   chapters: Chapter[];
   activities: LearningActivity[];
   grades: Record<string, Record<string, number | null>>;
+  sessions?: AttendanceSession[];
   onReload: () => Promise<void>;
   onOpenShareModal?: () => void;
   canManageExamSchedule?: boolean;
@@ -127,6 +131,7 @@ export const GradesModule: React.FC<Props> = ({
   chapters,
   activities,
   grades,
+  sessions = [],
   onReload,
   onOpenShareModal,
   canManageExamSchedule = false,
@@ -135,10 +140,10 @@ export const GradesModule: React.FC<Props> = ({
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
-  const [viewMode, setViewMode] = useState<'table' | 'quick' | 'missing' | 'special'>(() => {
+  const [viewMode, setViewMode] = useState<'table' | 'missing' | 'special'>(() => {
     try {
       const saved = window.sessionStorage.getItem('siakad_grades_viewmode');
-      if (saved === 'table' || saved === 'quick' || saved === 'missing' || saved === 'special') {
+      if (saved === 'table' || saved === 'missing' || saved === 'special') {
         return saved;
       }
     } catch {
@@ -160,9 +165,6 @@ export const GradesModule: React.FC<Props> = ({
   const [missingStatusFilter, setMissingStatusFilter] = useState<'all' | 'unsubmitted' | 'below_kkm'>('all');
   const [missingActivityFilter, setMissingActivityFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [draftGrades, setDraftGrades] = useState<Record<string, Record<string, number | null>>>({});
-  const [dirtyStudents, setDirtyStudents] = useState<Set<string>>(new Set());
-  const [savingGrades, setSavingGrades] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   // Exam schedule & remedial package settings (shared across school, managed by Admin/Operator)
@@ -195,9 +197,6 @@ export const GradesModule: React.FC<Props> = ({
     [classId, subject.id, grades],
   );
 
-  // Quick mode active column
-  const [quickActivityId, setQuickActivityId] = useState<string>('');
-
   // Chapter modal
   const [chapterModalOpen, setChapterModalOpen] = useState(false);
   const [editingChapter, setEditingChapter] = useState<Chapter | null>(null);
@@ -225,10 +224,9 @@ export const GradesModule: React.FC<Props> = ({
   // Seamless sliding indicator for viewMode switch (strictly bounded, supports multi-line wrap)
   const viewSwitchTrackRef = useRef<HTMLDivElement | null>(null);
   const viewSwitchBtnRefs = useRef<
-    Record<'table' | 'quick' | 'missing' | 'special', HTMLButtonElement | null>
+    Record<'table' | 'missing' | 'special', HTMLButtonElement | null>
   >({
     table: null,
-    quick: null,
     missing: null,
     special: null,
   });
@@ -239,6 +237,9 @@ export const GradesModule: React.FC<Props> = ({
     height: number;
   } | null>(null);
   const assessmentSwitchGroupId = useId();
+  const missingFilterGroupId = useId();
+
+  const hasMountedViewSwitchRef = useRef(false);
 
   useLayoutEffect(() => {
     const track = viewSwitchTrackRef.current;
@@ -253,11 +254,23 @@ export const GradesModule: React.FC<Props> = ({
       });
     };
     updateRect();
+    const rafId = window.requestAnimationFrame(updateRect);
+    if (hasMountedViewSwitchRef.current) {
+      btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    } else {
+      hasMountedViewSwitchRef.current = true;
+    }
     const ro = new ResizeObserver(updateRect);
     ro.observe(track);
-    ro.observe(btn);
-    return () => ro.disconnect();
-  }, [viewMode]);
+    (['table', 'missing', 'special'] as const).forEach((key) => {
+      const el = viewSwitchBtnRefs.current[key];
+      if (el) ro.observe(el);
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [viewMode, scheduleEval.anyWindowActive, grades]);
 
   const selectedModalChapter = useMemo(
     () => chapters.find((ch) => ch.id === actChapterId) || null,
@@ -382,17 +395,6 @@ export const GradesModule: React.FC<Props> = ({
     setCellActionPopupOpen(false);
     setActiveCell(null);
   };
-
-  useEffect(() => {
-    setDraftGrades(grades);
-    setDirtyStudents(new Set());
-  }, [grades, subject.id]);
-
-  useEffect(() => {
-    if (activities.length > 0 && !activities.some((a) => a.id === quickActivityId)) {
-      setQuickActivityId(activities[0].id);
-    }
-  }, [activities, quickActivityId]);
 
   const kkm = subject.kkm || 75;
 
@@ -564,48 +566,6 @@ export const GradesModule: React.FC<Props> = ({
     missingActivityFilter,
     missingStatusFilter,
   ]);
-
-  const handleScoreChange = (studentId: string, activityId: string, rawVal: string) => {
-    let parsed: number | null = null;
-    if (rawVal.trim() !== '') {
-      const n = Number(rawVal);
-      if (Number.isNaN(n)) return;
-      parsed = Math.min(100, Math.max(0, n));
-    }
-
-    setDraftGrades((prev) => ({
-      ...prev,
-      [studentId]: {
-        ...(prev[studentId] || {}),
-        [activityId]: parsed,
-      },
-    }));
-
-    setDirtyStudents((prev) => {
-      const next = new Set(prev);
-      next.add(studentId);
-      return next;
-    });
-    setSaveMessage(null);
-  };
-
-  const handleSaveAllGrades = async () => {
-    if (dirtyStudents.size === 0) return;
-    setSavingGrades(true);
-    try {
-      const updates = Array.from(dirtyStudents).map((studentId) => ({
-        studentId,
-        scores: draftGrades[studentId] || {},
-        exists: Boolean(grades[studentId]),
-      }));
-      await saveStudentGradesBatch(classId, subject.id, updates);
-      setDirtyStudents(new Set());
-      setSaveMessage('Semua perubahan nilai berhasil disimpan.');
-      await onReload();
-    } finally {
-      setSavingGrades(false);
-    }
-  };
 
   // Dedicated Activity Score Editor Modal handlers
   const openActivityScoreEditor = (act: LearningActivity) => {
@@ -1499,6 +1459,54 @@ export const GradesModule: React.FC<Props> = ({
     }
   };
 
+  const renderSpecialGradeBadge = (
+    meta: StudentGradeSpecialEntry | null | undefined,
+    variant: 'table' | 'full' = 'table',
+  ) => {
+    if (!meta) return null;
+    const origText =
+      meta.originalScore === null || meta.originalScore === undefined
+        ? 'Kosong'
+        : String(meta.originalScore);
+    const dateIso = meta.updatedAtIso ? meta.updatedAtIso.slice(0, 10) : '';
+    const dateSuffix = dateIso ? ` · ${formatShortDateId(dateIso)}` : '';
+
+    if (meta.kind === 'susulan') {
+      return (
+        <span
+          title={`Nilai diperbarui melalui Asesmen Susulan (Nilai awal: ${origText}${dateSuffix})`}
+          className={`inline-flex items-center justify-center rounded font-semibold leading-none whitespace-nowrap border bg-sky-50 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border-sky-200/90 dark:border-sky-800/80 ${
+            variant === 'table' ? 'px-1.5 py-[2px] text-[9px]' : 'px-2 py-0.5 text-[10.5px]'
+          }`}
+        >
+          {variant === 'table' ? 'Susulan' : 'Asesmen Susulan'}
+        </span>
+      );
+    }
+    if (meta.kind === 'remedial_mid') {
+      return (
+        <span
+          title={`Nilai diperbarui melalui Remedial UTS — nilai tetap 75 (Nilai awal: ${origText}${dateSuffix})`}
+          className={`inline-flex items-center justify-center rounded font-semibold leading-none whitespace-nowrap border bg-violet-50 dark:bg-violet-950/70 text-violet-800 dark:text-violet-300 border-violet-200/90 dark:border-violet-800/80 ${
+            variant === 'table' ? 'px-1.5 py-[2px] text-[9px]' : 'px-2 py-0.5 text-[10.5px]'
+          }`}
+        >
+          {variant === 'table' ? 'Rem. UTS' : 'Remedial UTS'}
+        </span>
+      );
+    }
+    return (
+      <span
+        title={`Nilai diperbarui melalui Remedial UAS — nilai tetap 75 (Nilai awal: ${origText}${dateSuffix})`}
+        className={`inline-flex items-center justify-center rounded font-semibold leading-none whitespace-nowrap border bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-200/90 dark:border-amber-800/80 ${
+          variant === 'table' ? 'px-1.5 py-[2px] text-[9px]' : 'px-2 py-0.5 text-[10.5px]'
+        }`}
+      >
+        {variant === 'table' ? 'Rem. UAS' : 'Remedial UAS'}
+      </span>
+    );
+  };
+
   const renderKetuntasan = (avg: number | null) => {
     const status = getCompletionStatus(avg, kkm);
     if (status === 'Belum Dinilai') {
@@ -1702,7 +1710,7 @@ export const GradesModule: React.FC<Props> = ({
             ref={viewSwitchTrackRef}
             role="tablist"
             aria-label="Mode tampilan penilaian"
-            className="relative flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-hidden"
+            className="relative flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full md:w-fit overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {viewPillRect && (
               <motion.span
@@ -1725,30 +1733,18 @@ export const GradesModule: React.FC<Props> = ({
               type="button"
               role="tab"
               aria-selected={viewMode === 'table'}
+              title="Tabel Rekap Lengkap"
               onClick={() => setViewMode('table')}
-              className={`relative z-10 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'table'
-                  ? 'text-slate-900 dark:text-slate-100'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'shrink-0 px-2.5 sm:px-3 text-slate-900 dark:text-slate-100'
+                  : 'flex-1 min-w-[104px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              Tabel Rekap Lengkap
-            </button>
-            <button
-              ref={(el) => {
-                viewSwitchBtnRefs.current.quick = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'quick'}
-              onClick={() => setViewMode('quick')}
-              className={`relative z-10 min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                viewMode === 'quick'
-                  ? 'text-slate-900 dark:text-slate-100'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Input & Edit Nilai
+              <Table2 className="w-3.5 h-3.5 shrink-0" />
+              <span className={viewMode === 'table' ? 'whitespace-nowrap' : 'truncate'}>
+                Tabel Rekap Lengkap
+              </span>
             </button>
             <button
               ref={(el) => {
@@ -1757,17 +1753,24 @@ export const GradesModule: React.FC<Props> = ({
               type="button"
               role="tab"
               aria-selected={viewMode === 'missing'}
+              title="Belum Setor & < KKM"
               onClick={() => setViewMode('missing')}
-              className={`relative z-10 min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'missing'
-                  ? 'text-rose-700 dark:text-rose-400'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'shrink-0 px-2.5 sm:px-3 text-rose-700 dark:text-rose-400'
+                  : 'flex-1 min-w-[104px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <ClipboardList className="w-3.5 h-3.5" />
-              Belum Setor &amp; &lt; KKM
+              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <span className={viewMode === 'missing' ? 'whitespace-nowrap' : 'truncate'}>
+                Belum Setor &amp; &lt; KKM
+              </span>
               {missingTrackerData.studentsWithAnyIssueCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums">
+                <span
+                  className={`${
+                    viewMode === 'missing' ? 'inline-flex' : 'hidden md:inline-flex'
+                  } shrink-0 items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums`}
+                >
                   {missingTrackerData.studentsWithAnyIssueCount}
                 </span>
               )}
@@ -1779,17 +1782,24 @@ export const GradesModule: React.FC<Props> = ({
               type="button"
               role="tab"
               aria-selected={viewMode === 'special'}
+              title="Susulan & Remedial"
               onClick={() => setViewMode('special')}
-              className={`relative z-10 min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'special'
-                  ? 'text-teal-800 dark:text-teal-300'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'shrink-0 px-2.5 sm:px-3 text-teal-800 dark:text-teal-300'
+                  : 'flex-1 min-w-[106px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <CalendarClock className="w-3.5 h-3.5" />
-              Susulan &amp; Remedial
+              <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+              <span className={viewMode === 'special' ? 'whitespace-nowrap' : 'truncate'}>
+                Susulan &amp; Remedial
+              </span>
               {scheduleEval.anyWindowActive && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                <span
+                  className={`${
+                    viewMode === 'special' ? 'inline-flex' : 'hidden md:inline-flex'
+                  } shrink-0 items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300`}
+                >
                   Aktif
                 </span>
               )}
@@ -1797,53 +1807,25 @@ export const GradesModule: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {saveMessage && (
-            <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-              {saveMessage}
-            </span>
-          )}
-          {viewMode === 'quick' || dirtyStudents.size > 0 ? (
-            <button
-              type="button"
-              disabled={dirtyStudents.size === 0 || savingGrades}
-              onClick={() => void handleSaveAllGrades()}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                dirtyStudents.size > 0
-                  ? 'bg-teal-700 hover:bg-teal-800 text-white shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
-              }`}
-            >
-              <Save className="w-4 h-4" />
-              {savingGrades
-                ? 'Menyimpan...'
-                : dirtyStudents.size > 0
-                  ? `Simpan Nilai (${dirtyStudents.size} siswa)`
-                  : 'Tersimpan'}
-            </button>
-          ) : viewMode === 'special' ? (
-            canManageExamSchedule ? (
+        {(saveMessage || (viewMode === 'special' && canManageExamSchedule)) && (
+          <div className="flex items-center gap-3">
+            {saveMessage && (
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {saveMessage}
+              </span>
+            )}
+            {viewMode === 'special' && canManageExamSchedule && (
               <button
                 type="button"
                 onClick={() => setExamScheduleModalOpen(true)}
-                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Settings2 className="w-4 h-4" />
                 Atur Jadwal Paket
               </button>
-            ) : null
-          ) : (
-            <button
-              type="button"
-              disabled={activities.length === 0 || students.length === 0}
-              onClick={() => setViewMode('quick')}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              Ruang Edit Nilai
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Main Content */}
@@ -1857,6 +1839,7 @@ export const GradesModule: React.FC<Props> = ({
           chapters={chapters}
           activities={activities}
           grades={grades}
+          sessions={sessions}
           gradeMeta={gradeMeta}
           searchQuery={searchQuery}
           settings={examSettings}
@@ -1897,79 +1880,6 @@ export const GradesModule: React.FC<Props> = ({
             Buat Bab Pertama
           </button>
         </div>
-      ) : viewMode === 'quick' ? (
-        /* Mobile-Friendly Quick Grading Mode */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Pilih Kolom Penilaian
-              </label>
-              <SeamlessSelect
-                ariaLabel="Pilih Kolom Penilaian"
-                variant="subtle"
-                value={quickActivityId}
-                onChange={setQuickActivityId}
-                placeholder="Pilih kolom penilaian"
-                options={activities.map((act) => ({
-                  value: act.id,
-                  label: `${act.title} · ${act.activityType} (${formatShortDateId(act.date)})`,
-                }))}
-              />
-            </div>
-            {(() => {
-              const activeAct = activities.find((a) => a.id === quickActivityId);
-              if (!activeAct) return null;
-              return (
-                <button
-                  type="button"
-                  onClick={() => void openDocViewer(activeAct)}
-                  className="min-h-[44px] self-end inline-flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                  Cek Dokumentasi
-                </button>
-              );
-            })()}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {filteredStudents.map((stu, idx) => {
-              const score = draftGrades[stu.id]?.[quickActivityId] ?? '';
-              const numScore = typeof score === 'number' ? score : null;
-              return (
-                <div
-                  key={stu.id}
-                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {idx + 1}. {stu.name}
-                    </p>
-                    <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
-                      <span className="font-mono">{stu.nis || 'Tanpa NIS'}</span>
-                      <span>·</span>
-                      {renderKetuntasan(numScore)}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.5"
-                      value={score === null ? '' : score}
-                      onChange={(e) => handleScoreChange(stu.id, quickActivityId, e.target.value)}
-                      placeholder="0-100"
-                      className="w-20 min-h-[44px] px-2.5 py-2 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       ) : viewMode === 'missing' ? (
         /* Missing Submissions & Below-KKM Student Task Tracker */
         <div className="space-y-4">
@@ -2008,26 +1918,59 @@ export const GradesModule: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: 'all' as const, label: 'Semua Kendala' },
-                  { id: 'unsubmitted' as const, label: 'Belum Setor (Kosong / 0)' },
-                  { id: 'below_kkm' as const, label: `Nilai < KKM (${kkm})` },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setMissingStatusFilter(opt.id)}
-                    className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      missingStatusFilter === opt.id
-                        ? 'bg-slate-900 dark:bg-teal-700 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <LayoutGroup id={`missing-filter-${missingFilterGroupId}`}>
+                <div
+                  role="tablist"
+                  aria-label="Filter jenis kendala nilai"
+                  className="flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full md:w-fit overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'Semua Kendala', icon: ClipboardList },
+                      { id: 'unsubmitted', label: 'Belum Setor (Kosong / 0)', icon: AlertTriangle },
+                      { id: 'below_kkm', label: `Nilai < KKM (${kkm})`, icon: AlertCircle },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = missingStatusFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        title={opt.label}
+                        onClick={(e) => {
+                          setMissingStatusFilter(opt.id);
+                          e.currentTarget.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'nearest',
+                            inline: 'nearest',
+                          });
+                        }}
+                        className={`relative min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'shrink-0 px-2.5 sm:px-3 text-slate-900 dark:text-slate-100'
+                            : 'flex-1 min-w-[104px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId={`missing-filter-pill-${missingFilterGroupId}`}
+                            transition={INDICATOR_SPRING}
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
+                          />
+                        )}
+                        <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                        <span className={`relative z-10 ${active ? 'whitespace-nowrap' : 'truncate'}`}>
+                          {opt.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
 
               <div className="w-full md:w-72">
                 <SeamlessSelect
@@ -2522,7 +2465,8 @@ export const GradesModule: React.FC<Props> = ({
 
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredStudents.map((stu, idx) => {
-                  const stuScores = draftGrades[stu.id] || {};
+                  const stuScores = grades[stu.id] || {};
+                  const stuMeta = gradeMeta[stu.id] || {};
                   const dailyAvg = computeAverage(dailyActivities.map((a) => stuScores[a.id]));
                   const midAvg = computeAverage(midActivities.map((a) => stuScores[a.id]));
                   const semAvg = computeAverage(semesterActivities.map((a) => stuScores[a.id]));
@@ -2566,6 +2510,7 @@ export const GradesModule: React.FC<Props> = ({
                           <React.Fragment key={ch.id}>
                             {chActs.map((act, aIdx) => {
                               const val = stuScores[act.id];
+                              const specialMeta = stuMeta[act.id];
                               const colIdx = chStart + aIdx;
                               return (
                                 <td
@@ -2573,17 +2518,20 @@ export const GradesModule: React.FC<Props> = ({
                                   onClick={() => handleSelectTableCell(idx, colIdx)}
                                   className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
-                                  <span
-                                    className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                      typeof val === 'number'
-                                        ? val >= kkm
-                                          ? 'text-slate-900 dark:text-slate-100'
-                                          : 'text-rose-700 dark:text-rose-400'
-                                        : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {val === null || val === undefined ? '-' : val}
-                                  </span>
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span
+                                      className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
+                                        typeof val === 'number'
+                                          ? val >= kkm
+                                            ? 'text-slate-900 dark:text-slate-100'
+                                            : 'text-rose-700 dark:text-rose-400'
+                                          : 'text-slate-400'
+                                      }`}
+                                    >
+                                      {val === null || val === undefined ? '-' : val}
+                                    </span>
+                                    {renderSpecialGradeBadge(specialMeta, 'table')}
+                                  </div>
                                 </td>
                               );
                             })}
@@ -2618,6 +2566,7 @@ export const GradesModule: React.FC<Props> = ({
 
                       {midActivities.map((act, mIdx) => {
                         const val = stuScores[act.id];
+                        const specialMeta = stuMeta[act.id];
                         const colIdx = colRanges.midStart + mIdx;
                         return (
                           <td
@@ -2625,23 +2574,27 @@ export const GradesModule: React.FC<Props> = ({
                             onClick={() => handleSelectTableCell(idx, colIdx)}
                             className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-sky-50/20 dark:bg-sky-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
-                            <span
-                              className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                typeof val === 'number'
-                                  ? val >= kkm
-                                    ? 'text-slate-900 dark:text-slate-100'
-                                    : 'text-rose-700 dark:text-rose-400'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              {val === null || val === undefined ? '-' : val}
-                            </span>
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span
+                                className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
+                                  typeof val === 'number'
+                                    ? val >= kkm
+                                      ? 'text-slate-900 dark:text-slate-100'
+                                      : 'text-rose-700 dark:text-rose-400'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {val === null || val === undefined ? '-' : val}
+                              </span>
+                              {renderSpecialGradeBadge(specialMeta, 'table')}
+                            </div>
                           </td>
                         );
                       })}
 
                       {semesterActivities.map((act, sIdx) => {
                         const val = stuScores[act.id];
+                        const specialMeta = stuMeta[act.id];
                         const colIdx = colRanges.semStart + sIdx;
                         return (
                           <td
@@ -2649,17 +2602,20 @@ export const GradesModule: React.FC<Props> = ({
                             onClick={() => handleSelectTableCell(idx, colIdx)}
                             className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-indigo-50/20 dark:bg-indigo-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                           >
-                            <span
-                              className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                typeof val === 'number'
-                                  ? val >= kkm
-                                    ? 'text-slate-900 dark:text-slate-100'
-                                    : 'text-rose-700 dark:text-rose-400'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              {val === null || val === undefined ? '-' : val}
-                            </span>
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              <span
+                                className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
+                                  typeof val === 'number'
+                                    ? val >= kkm
+                                      ? 'text-slate-900 dark:text-slate-100'
+                                      : 'text-rose-700 dark:text-rose-400'
+                                    : 'text-slate-400'
+                                }`}
+                              >
+                                {val === null || val === undefined ? '-' : val}
+                              </span>
+                              {renderSpecialGradeBadge(specialMeta, 'table')}
+                            </div>
                           </td>
                         );
                       })}
@@ -4039,15 +3995,19 @@ export const GradesModule: React.FC<Props> = ({
                       rawVal.trim() !== '' && !Number.isNaN(Number(rawVal))
                         ? Number(rawVal)
                         : null;
+                    const specialMeta = gradeMeta[stu.id]?.[scoreModalActivity.id];
                     return (
                       <div
                         key={stu.id}
                         className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {idx + 1}. {stu.name}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {idx + 1}. {stu.name}
+                            </p>
+                            {renderSpecialGradeBadge(specialMeta, 'full')}
+                          </div>
                           <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
                             {stu.nis?.trim() && (
                               <>
@@ -4147,9 +4107,15 @@ export const GradesModule: React.FC<Props> = ({
                             className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
                           >
                             <div className="min-w-0">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                {act.title}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {act.title}
+                                </p>
+                                {renderSpecialGradeBadge(
+                                  gradeMeta[scoreModalStudent.id]?.[act.id],
+                                  'full',
+                                )}
+                              </div>
                               <p className="text-xs text-slate-500">
                                 {act.activityType} · {formatShortDateId(act.date)}
                               </p>
@@ -4188,9 +4154,15 @@ export const GradesModule: React.FC<Props> = ({
                           className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {act.title}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {act.title}
+                              </p>
+                              {renderSpecialGradeBadge(
+                                gradeMeta[scoreModalStudent.id]?.[act.id],
+                                'full',
+                              )}
+                            </div>
                             <p className="text-xs text-slate-500">{formatShortDateId(act.date)}</p>
                           </div>
                           <input
@@ -4226,9 +4198,15 @@ export const GradesModule: React.FC<Props> = ({
                           className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {act.title}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {act.title}
+                              </p>
+                              {renderSpecialGradeBadge(
+                                gradeMeta[scoreModalStudent.id]?.[act.id],
+                                'full',
+                              )}
+                            </div>
                             <p className="text-xs text-slate-500">{formatShortDateId(act.date)}</p>
                           </div>
                           <input
@@ -4349,10 +4327,36 @@ export const GradesModule: React.FC<Props> = ({
                     </div>
                     <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
                       <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
-                      <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
-                        {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {renderSpecialGradeBadge(
+                          gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id],
+                          'full',
+                        )}
+                        <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
+                          {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
+                        </span>
+                      </div>
                     </div>
+                    {(() => {
+                      const cellSpecial =
+                        gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id];
+                      if (!cellSpecial) return null;
+                      const origVal =
+                        cellSpecial.originalScore === null || cellSpecial.originalScore === undefined
+                          ? 'Kosong'
+                          : String(cellSpecial.originalScore);
+                      return (
+                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">Keterangan Perubahan</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-200 text-right">
+                            Nilai awal: <span className="font-mono font-semibold">{origVal}</span>
+                            {cellSpecial.updatedAtIso
+                              ? ` · ${formatShortDateId(cellSpecial.updatedAtIso.slice(0, 10))}`
+                              : ''}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </>
                 ) : (
                   <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">

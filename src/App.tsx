@@ -2643,6 +2643,7 @@ function AcademicWorkspace() {
                     chapters={chapters}
                     activities={activities}
                     grades={grades}
+                    sessions={sessions}
                     onReload={reloadSubjectDataAndSyncShare}
                     canManageExamSchedule={isAdmin || isOperator}
                     onOpenShareModal={() =>

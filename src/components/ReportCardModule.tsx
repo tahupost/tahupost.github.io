@@ -3820,16 +3820,17 @@ export const ReportCardModule: React.FC<Props> = ({
                   <div
                     role="tablist"
                     aria-label="Filter status ketuntasan siswa"
-                    className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 max-w-full overflow-x-auto"
+                    className="grid grid-cols-2 sm:inline-flex sm:flex-nowrap items-stretch gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-full sm:w-fit"
                   >
                     {(
                       [
-                        { id: 'all', label: 'Semua' },
-                        { id: 'passed', label: 'Tuntas' },
-                        { id: 'failed', label: 'Belum Tuntas' },
-                        { id: 'ungraded', label: 'Kosong' },
+                        { id: 'all', label: 'Semua', icon: Layers },
+                        { id: 'passed', label: 'Tuntas', icon: CheckCircle2 },
+                        { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle },
+                        { id: 'ungraded', label: 'Kosong', icon: EyeOff },
                       ] as const
                     ).map((tab) => {
+                      const Icon = tab.icon;
                       const isActive = statusFilter === tab.id;
                       return (
                         <button
@@ -3838,7 +3839,7 @@ export const ReportCardModule: React.FC<Props> = ({
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => setStatusFilter(tab.id)}
-                          className={`relative min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          className={`relative min-w-0 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
                             isActive
                               ? 'text-slate-900 dark:text-slate-100'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -3852,6 +3853,7 @@ export const ReportCardModule: React.FC<Props> = ({
                               className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
                             />
                           )}
+                          <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
                           <span className="relative z-10">{tab.label}</span>
                         </button>
                       );

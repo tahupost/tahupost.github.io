@@ -714,22 +714,23 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
               <div
                 role="group"
                 aria-label="Filter tampilan dasbor"
-                className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                className="grid grid-cols-3 sm:inline-flex sm:flex-nowrap items-stretch gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 w-full sm:w-fit"
               >
                 {(
                   [
-                    { id: 'all', label: 'Semua' },
-                    { id: 'database', label: 'Database' },
-                    { id: 'storage', label: 'Kompresi Storage' },
+                    { id: 'all', label: 'Semua', icon: Layers },
+                    { id: 'database', label: 'Database', icon: Database },
+                    { id: 'storage', label: 'Kompresi Storage', icon: HardDrive },
                   ] as const
                 ).map((tab) => {
+                  const Icon = tab.icon;
                   const isActive = sectionView === tab.id;
                   return (
                     <button
                       key={tab.id}
                       type="button"
                       onClick={() => setSectionView(tab.id)}
-                      className={`relative min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`relative min-w-0 min-h-[34px] inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
                         isActive
                           ? 'text-white'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -743,6 +744,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                           className="absolute inset-0 rounded-lg bg-teal-700 shadow-xs"
                         />
                       )}
+                      <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
                       <span className="relative z-10">{tab.label}</span>
                     </button>
                   );

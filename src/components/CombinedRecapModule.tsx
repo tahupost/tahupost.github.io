@@ -1836,14 +1836,14 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     <div
                       role="tablist"
                       aria-label="Mode tampilan grafik nilai per bab"
-                      className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-fit shrink-0"
+                      className="inline-grid grid-cols-2 items-stretch gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-fit shrink-0"
                     >
                       <button
                         type="button"
                         role="tab"
                         aria-selected={chartMode === 'bar'}
                         onClick={() => setChartMode('bar')}
-                        className={`relative min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`relative min-w-0 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           chartMode === 'bar'
                             ? 'text-slate-900 dark:text-slate-100'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1857,7 +1857,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                             className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
                           />
                         )}
-                        <BarChart3 className="relative z-10 w-3.5 h-3.5" />
+                        <BarChart3 className="relative z-10 w-3.5 h-3.5 shrink-0" />
                         <span className="relative z-10">Batang</span>
                       </button>
                       <button
@@ -1865,7 +1865,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                         role="tab"
                         aria-selected={chartMode === 'line'}
                         onClick={() => setChartMode('line')}
-                        className={`relative min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`relative min-w-0 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           chartMode === 'line'
                             ? 'text-slate-900 dark:text-slate-100'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1879,7 +1879,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                             className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
                           />
                         )}
-                        <TrendingUp className="relative z-10 w-3.5 h-3.5" />
+                        <TrendingUp className="relative z-10 w-3.5 h-3.5 shrink-0" />
                         <span className="relative z-10">Garis</span>
                       </button>
                     </div>

@@ -906,11 +906,11 @@ export const ClassSubjectManager: React.FC<Props> = ({
 
                   {/* Segmented Control */}
                   <LayoutGroup id="class-subject-subtabs">
-                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl self-start">
+                    <div className="grid grid-cols-2 sm:inline-flex sm:flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit self-stretch sm:self-start">
                       <button
                         type="button"
                         onClick={() => setActiveTab('subjects')}
-                        className={`relative min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`relative min-w-0 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
                           activeTab === 'subjects'
                             ? 'text-slate-900 dark:text-slate-100'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -924,12 +924,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
                             className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
                           />
                         )}
+                        <BookOpen className="relative z-10 w-3.5 h-3.5 shrink-0" />
                         <span className="relative z-10">Mata Pelajaran ({subjects.length})</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setActiveTab('students')}
-                        className={`relative min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`relative min-w-0 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
                           activeTab === 'students'
                             ? 'text-slate-900 dark:text-slate-100'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -943,6 +944,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                             className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
                           />
                         )}
+                        <Users className="relative z-10 w-3.5 h-3.5 shrink-0" />
                         <span className="relative z-10">Daftar Siswa ({students.length})</span>
                       </button>
                     </div>

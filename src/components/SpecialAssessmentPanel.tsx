@@ -6,6 +6,8 @@ import {
   Calendar,
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Lock,
@@ -13,6 +15,7 @@ import {
   Save,
   Settings2,
   ShieldCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { ModalOverlay } from './MotionPrimitives';
@@ -24,6 +27,8 @@ import {
 } from '../services/academicService';
 import {
   ActivityCategory,
+  AttendanceSession,
+  AttendanceStatus,
   Chapter,
   ExamRemedialSettings,
   LearningActivity,
@@ -58,6 +63,7 @@ interface Props {
   students: Student[];
   chapters: Chapter[];
   activities: LearningActivity[];
+  sessions?: AttendanceSession[];
   grades: Record<string, Record<string, number | null>>;
   gradeMeta: StudentGradeMetaMap;
   searchQuery: string;
@@ -136,6 +142,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
   students,
   chapters,
   activities,
+  sessions = [],
   grades,
   gradeMeta,
   searchQuery,
@@ -159,11 +166,14 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
   const [susulanActivityFilter, setSusulanActivityFilter] = useState<string>('all');
   const [susulanDrafts, setSusulanDrafts] = useState<Record<string, string>>({});
   const [savingSusulan, setSavingSusulan] = useState(false);
+  const [selectedSusulanStudentId, setSelectedSusulanStudentId] = useState<string>('');
 
   const [selectedMidActivityId, setSelectedMidActivityId] = useState<string>('');
   const [selectedSemActivityId, setSelectedSemActivityId] = useState<string>('');
   const [remedialDraftChecked, setRemedialDraftChecked] = useState<Record<string, boolean>>({});
   const [savingRemedial, setSavingRemedial] = useState(false);
+  const [selectedRemedialMidStudentId, setSelectedRemedialMidStudentId] = useState<string>('');
+  const [selectedRemedialSemStudentId, setSelectedRemedialSemStudentId] = useState<string>('');
 
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
@@ -237,7 +247,29 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     );
   }, [students, searchQuery]);
 
-  // ==================== ASESMEN SUSULAN ROWS ====================
+  // ==================== ATTENDANCE LOOKUP BY DATE & STUDENT ====================
+  const attendanceByDateAndStudent = useMemo(() => {
+    const byDate = new Map<string, Map<string, AttendanceStatus>>();
+    const sorted = [...sessions].sort((a, b) => a.meetingNumber - b.meetingNumber);
+    for (const sess of sorted) {
+      const dateKey = (sess.date || '').trim();
+      if (!dateKey) continue;
+      let studentMap = byDate.get(dateKey);
+      if (!studentMap) {
+        studentMap = new Map<string, AttendanceStatus>();
+        byDate.set(dateKey, studentMap);
+      }
+      const records = sess.records || {};
+      Object.entries(records).forEach(([studentId, status]) => {
+        if (status) {
+          studentMap!.set(studentId, status);
+        }
+      });
+    }
+    return byDate;
+  }, [sessions]);
+
+  // ==================== ASESMEN SUSULAN ROWS (STRICT SAKIT / IZIN ONLY) ====================
   interface SusulanItemRow {
     cellKey: string;
     student: Student;
@@ -247,10 +279,19 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     existingMeta: StudentGradeSpecialEntry | null;
     originalScore: number | null;
     issueKind: 'empty' | 'zero' | 'below_kkm' | 'done_susulan';
+    attendanceStatus: 'S' | 'I';
+  }
+
+  interface SusulanStudentGroup {
+    student: Student;
+    items: SusulanItemRow[];
+    savedCount: number;
+    pendingCount: number;
+    dirtyCount: number;
   }
 
   const susulanRows = useMemo<SusulanItemRow[]>(() => {
-    const rows: SusulanItemRow[] = [];
+    const eligible: SusulanItemRow[] = [];
     const targetActs =
       susulanActivityFilter === 'all'
         ? dailyActivities
@@ -263,9 +304,17 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
         const raw = stuScores[act.id] ?? null;
         const meta = stuMeta[act.id] || null;
         const isExistingSusulan = meta?.kind === 'susulan';
-        const isEligible =
+        const needsSusulanScore =
           raw === null || raw === undefined || raw === 0 || raw < kkm || isExistingSusulan;
-        if (!isEligible) continue;
+        if (!needsSusulanScore) continue;
+
+        const actDate = (act.date || '').trim();
+        const attendanceStatus: AttendanceStatus | null = actDate
+          ? (attendanceByDateAndStudent.get(actDate)?.get(stu.id) ?? null)
+          : null;
+
+        // Strictly ONLY students recorded as Sakit (S) or Izin (I) on the assessment date
+        if (attendanceStatus !== 'S' && attendanceStatus !== 'I') continue;
 
         const issueKind: SusulanItemRow['issueKind'] = isExistingSusulan
           ? 'done_susulan'
@@ -275,7 +324,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               ? 'zero'
               : 'below_kkm';
 
-        rows.push({
+        eligible.push({
           cellKey: `${stu.id}::${act.id}`,
           student: stu,
           activity: act,
@@ -284,11 +333,21 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
           existingMeta: isExistingSusulan ? meta : null,
           originalScore: isExistingSusulan ? meta.originalScore : raw,
           issueKind,
+          attendanceStatus,
         });
       }
     }
-    return rows;
-  }, [filteredStudents, dailyActivities, susulanActivityFilter, grades, gradeMeta, kkm, chapterMap]);
+    return eligible;
+  }, [
+    filteredStudents,
+    dailyActivities,
+    susulanActivityFilter,
+    grades,
+    gradeMeta,
+    kkm,
+    chapterMap,
+    attendanceByDateAndStudent,
+  ]);
 
   const susulanValidationErrors = useMemo(() => {
     const errs: Record<string, string> = {};
@@ -309,11 +368,45 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     return Object.keys(susulanDrafts).filter((cellKey) => {
       const row = susulanRows.find((r) => r.cellKey === cellKey);
       if (!row) return false;
+      if (row.attendanceStatus !== 'S' && row.attendanceStatus !== 'I') return false;
       const trimmed = (susulanDrafts[cellKey] ?? '').trim();
       const currentDisplay = row.existingMeta ? String(row.currentScore ?? '') : '';
       return trimmed !== currentDisplay;
     });
   }, [susulanDrafts, susulanRows]);
+
+  const susulanDirtyKeySet = useMemo(() => new Set(susulanDirtyKeys), [susulanDirtyKeys]);
+
+  const susulanStudentGroups = useMemo<SusulanStudentGroup[]>(() => {
+    const map = new Map<string, SusulanStudentGroup>();
+    for (const row of susulanRows) {
+      let grp = map.get(row.student.id);
+      if (!grp) {
+        grp = {
+          student: row.student,
+          items: [],
+          savedCount: 0,
+          pendingCount: 0,
+          dirtyCount: 0,
+        };
+        map.set(row.student.id, grp);
+      }
+      grp.items.push(row);
+      if (row.existingMeta) grp.savedCount += 1;
+      else grp.pendingCount += 1;
+      if (susulanDirtyKeySet.has(row.cellKey)) grp.dirtyCount += 1;
+    }
+    return Array.from(map.values());
+  }, [susulanRows, susulanDirtyKeySet]);
+
+  const activeSusulanStudentIndex = useMemo(() => {
+    if (susulanStudentGroups.length === 0) return -1;
+    const idx = susulanStudentGroups.findIndex((g) => g.student.id === selectedSusulanStudentId);
+    return idx >= 0 ? idx : 0;
+  }, [susulanStudentGroups, selectedSusulanStudentId]);
+
+  const activeSusulanGroup =
+    activeSusulanStudentIndex >= 0 ? susulanStudentGroups[activeSusulanStudentIndex] : null;
 
   const handleSaveSusulan = async () => {
     if (!scheduleEval.susulan.isActive) return;
@@ -337,6 +430,8 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
       for (const cellKey of susulanDirtyKeys) {
         const row = susulanRows.find((r) => r.cellKey === cellKey);
         if (!row) continue;
+        // Hard guard: only Sakit (S) or Izin (I) on assessment date are eligible for Asesmen Susulan
+        if (row.attendanceStatus !== 'S' && row.attendanceStatus !== 'I') continue;
         const stuId = row.student.id;
         const actId = row.activity.id;
         affectedStudentIds.add(stuId);
@@ -372,6 +467,14 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
         }
       }
 
+      if (affectedStudentIds.size === 0) {
+        setFeedbackMsg({
+          type: 'error',
+          text: 'Tidak ada data susulan valid untuk disimpan. Asesmen susulan hanya berlaku bagi siswa berstatus Sakit (S) atau Izin (I).',
+        });
+        return;
+      }
+
       const updates = Array.from(affectedStudentIds).map((studentId) => ({
         studentId,
         scores: nextScoresByStudent[studentId],
@@ -396,7 +499,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     }
   };
 
-  // ==================== REMEDIAL UTS & UAS ROWS ====================
+  // ==================== REMEDIAL UTS & UAS ROWS (STRICT < KKM ONLY) ====================
   const activeRemedialExamKind: 'remedial_mid' | 'remedial_sem' | null =
     subTab === 'remedial_mid'
       ? 'remedial_mid'
@@ -421,23 +524,22 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     effectiveChecked: boolean;
   }
 
-  const remedialRows = useMemo<RemedialStudentRow[]>(() => {
-    if (!activeExamActivity || !activeRemedialExamKind) return [];
+  const buildRemedialRowsForExam = (
+    examActivity: LearningActivity | null,
+    examKind: 'remedial_mid' | 'remedial_sem',
+  ): RemedialStudentRow[] => {
+    if (!examActivity) return [];
     const rows: RemedialStudentRow[] = [];
-    const actId = activeExamActivity.id;
+    const actId = examActivity.id;
 
     for (const stu of filteredStudents) {
       const raw = grades[stu.id]?.[actId] ?? null;
       const meta = gradeMeta[stu.id]?.[actId] || null;
       const isSavedChecked =
-        meta?.kind === activeRemedialExamKind && raw === REMEDIAL_FIXED_SCORE;
-      const isEligible =
-        raw === null ||
-        raw === undefined ||
-        raw === 0 ||
-        raw < REMEDIAL_FIXED_SCORE ||
-        isSavedChecked;
-      if (!isEligible) continue;
+        meta?.kind === examKind && raw === REMEDIAL_FIXED_SCORE;
+      // Strictly ONLY students whose UTS/UAS score is below KKM (or already saved remedial)
+      const isBelowKkm = typeof raw === 'number' && raw < kkm;
+      if (!isBelowKkm && !isSavedChecked) continue;
 
       const draftKey = `${stu.id}::${actId}`;
       const effectiveChecked =
@@ -452,14 +554,45 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
       });
     }
     return rows;
-  }, [
-    activeExamActivity,
-    activeRemedialExamKind,
-    filteredStudents,
-    grades,
-    gradeMeta,
-    remedialDraftChecked,
-  ]);
+  };
+
+  const midRemedialRows = useMemo(
+    () =>
+      buildRemedialRowsForExam(
+        midActivities.find((a) => a.id === selectedMidActivityId) || midActivities[0] || null,
+        'remedial_mid',
+      ),
+    [midActivities, selectedMidActivityId, filteredStudents, grades, gradeMeta, kkm, remedialDraftChecked],
+  );
+
+  const semRemedialRows = useMemo(
+    () =>
+      buildRemedialRowsForExam(
+        semActivities.find((a) => a.id === selectedSemActivityId) || semActivities[0] || null,
+        'remedial_sem',
+      ),
+    [semActivities, selectedSemActivityId, filteredStudents, grades, gradeMeta, kkm, remedialDraftChecked],
+  );
+
+  const remedialRows = useMemo<RemedialStudentRow[]>(() => {
+    if (subTab === 'remedial_mid') return midRemedialRows;
+    if (subTab === 'remedial_sem') return semRemedialRows;
+    return [];
+  }, [subTab, midRemedialRows, semRemedialRows]);
+
+  const selectedRemedialStudentId =
+    subTab === 'remedial_mid' ? selectedRemedialMidStudentId : selectedRemedialSemStudentId;
+  const setSelectedRemedialStudentId =
+    subTab === 'remedial_mid' ? setSelectedRemedialMidStudentId : setSelectedRemedialSemStudentId;
+
+  const activeRemedialStudentIndex = useMemo(() => {
+    if (remedialRows.length === 0) return -1;
+    const idx = remedialRows.findIndex((r) => r.student.id === selectedRemedialStudentId);
+    return idx >= 0 ? idx : 0;
+  }, [remedialRows, selectedRemedialStudentId]);
+
+  const activeRemedialRow =
+    activeRemedialStudentIndex >= 0 ? remedialRows[activeRemedialStudentIndex] : null;
 
   const remedialDirtyRows = useMemo(
     () => remedialRows.filter((r) => r.effectiveChecked !== r.isSavedChecked),
@@ -660,16 +793,21 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
-              Nilai harian/bab &lt; KKM ({kkm}), 0, atau kosong. Rentang input{' '}
+              Khusus siswa <strong className="text-slate-800 dark:text-slate-200">Sakit (S) / Izin (I)</strong> pada tanggal asesmen dengan nilai &lt; KKM ({kkm}), 0, atau kosong. Input{' '}
               <strong className="text-slate-800 dark:text-slate-200">
                 {SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE}
               </strong>
               .
             </p>
-            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-              {scheduleEval.susulan.startDate && scheduleEval.susulan.endDate
-                ? `${formatCompactDateId(scheduleEval.susulan.startDate)} – ${formatCompactDateId(scheduleEval.susulan.endDate)}`
-                : 'Menunggu tanggal mulai UAS'}
+            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+              <span>
+                {scheduleEval.susulan.startDate && scheduleEval.susulan.endDate
+                  ? `${formatCompactDateId(scheduleEval.susulan.startDate)} – ${formatCompactDateId(scheduleEval.susulan.endDate)}`
+                  : 'Menunggu tanggal mulai UAS'}
+              </span>
+              <span className="font-sans font-semibold text-teal-700 dark:text-teal-400 tabular-nums shrink-0">
+                {susulanStudentGroups.length} siswa
+              </span>
             </div>
           </button>
 
@@ -697,13 +835,18 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
-              3 hari aktif sekolah (Sen–Jum) setelah UTS selesai. Centang siswa → nilai{' '}
+              Khusus nilai UTS <strong className="text-slate-800 dark:text-slate-200">&lt; KKM ({kkm})</strong>. 3 hari aktif setelah UTS selesai, centang → nilai{' '}
               <strong className="text-slate-800 dark:text-slate-200">{REMEDIAL_FIXED_SCORE}</strong>.
             </p>
-            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-              {scheduleEval.remedialMid.activeDays.length === 3
-                ? `${formatCompactDateId(scheduleEval.remedialMid.activeDays[0])} – ${formatCompactDateId(scheduleEval.remedialMid.activeDays[2])}`
-                : 'Menunggu tanggal selesai UTS'}
+            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+              <span>
+                {scheduleEval.remedialMid.activeDays.length === 3
+                  ? `${formatCompactDateId(scheduleEval.remedialMid.activeDays[0])} – ${formatCompactDateId(scheduleEval.remedialMid.activeDays[2])}`
+                  : 'Menunggu tanggal selesai UTS'}
+              </span>
+              <span className="font-sans font-semibold text-teal-700 dark:text-teal-400 tabular-nums shrink-0">
+                {midRemedialRows.length} siswa
+              </span>
             </div>
           </button>
 
@@ -731,13 +874,18 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
-              3 hari aktif sekolah (Sen–Jum) setelah UAS selesai. Centang siswa → nilai{' '}
+              Khusus nilai UAS <strong className="text-slate-800 dark:text-slate-200">&lt; KKM ({kkm})</strong>. 3 hari aktif setelah UAS selesai, centang → nilai{' '}
               <strong className="text-slate-800 dark:text-slate-200">{REMEDIAL_FIXED_SCORE}</strong>.
             </p>
-            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-              {scheduleEval.remedialSem.activeDays.length === 3
-                ? `${formatCompactDateId(scheduleEval.remedialSem.activeDays[0])} – ${formatCompactDateId(scheduleEval.remedialSem.activeDays[2])}`
-                : 'Menunggu tanggal selesai UAS'}
+            <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+              <span>
+                {scheduleEval.remedialSem.activeDays.length === 3
+                  ? `${formatCompactDateId(scheduleEval.remedialSem.activeDays[0])} – ${formatCompactDateId(scheduleEval.remedialSem.activeDays[2])}`
+                  : 'Menunggu tanggal selesai UAS'}
+              </span>
+              <span className="font-sans font-semibold text-teal-700 dark:text-teal-400 tabular-nums shrink-0">
+                {semRemedialRows.length} siswa
+              </span>
             </div>
           </button>
         </div>
@@ -779,9 +927,9 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                 Daftar Asesmen Susulan (Nilai Harian / Bab)
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Hanya mencakup asesmen harian siswa dengan nilai &lt; KKM ({kkm}), 0, atau kosong. Nilai susulan wajib antara{' '}
+                Hanya berlaku untuk siswa yang tercatat <strong className="text-slate-700 dark:text-slate-200">Sakit (S)</strong> atau <strong className="text-slate-700 dark:text-slate-200">Izin (I)</strong> pada Daftar Hadir tanggal asesmen (nilai &lt; KKM ({kkm}), 0, atau kosong). Siswa Alpa, Bolos, atau Hadir tidak dapat memperbaiki nilai melalui susulan. Rentang input{' '}
                 <strong className="text-slate-700 dark:text-slate-200">
-                  {SUSULAN_MIN_SCORE} hingga {SUSULAN_MAX_SCORE}
+                  {SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE}
                 </strong>
                 .
               </p>
@@ -846,123 +994,291 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Table / List */}
+          {/* Per-Student Susulan Workspace */}
           <div className="p-4 sm:p-5">
             {dailyActivities.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 Belum ada kolom asesmen harian/bab pada mata pelajaran ini.
               </div>
-            ) : susulanRows.length === 0 ? (
+            ) : susulanStudentGroups.length === 0 ? (
               <div className="py-8 text-center space-y-1.5">
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  Tidak ada siswa yang memerlukan asesmen susulan
+                  Tidak ada siswa yang memenuhi syarat asesmen susulan
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Seluruh asesmen harian siswa yang tampil sudah memenuhi KKM ({kkm}).
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                  Hanya siswa yang tercatat Sakit (S) atau Izin (I) pada tanggal asesmen dengan nilai &lt; KKM ({kkm}), 0, atau kosong yang ditampilkan di sini.
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      <th className="py-2.5 px-3">Siswa</th>
-                      <th className="py-2.5 px-3">Asesmen &amp; Bab</th>
-                      <th className="py-2.5 px-3 text-center">Nilai Awal</th>
-                      <th className="py-2.5 px-3 w-44">Nilai Susulan ({SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE})</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                    {susulanRows.map((row) => {
-                      const draftVal =
-                        row.cellKey in susulanDrafts
-                          ? susulanDrafts[row.cellKey]
-                          : row.existingMeta
-                            ? String(row.currentScore ?? '')
-                            : '';
-                      const errMsg = susulanValidationErrors[row.cellKey];
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Mobile & Tablet Student Picker + Stepper */}
+                <div className="lg:hidden space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Pilih Siswa Susulan ({susulanStudentGroups.length})
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                      {activeSusulanStudentIndex + 1} / {susulanStudentGroups.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={activeSusulanStudentIndex <= 0}
+                      onClick={() => {
+                        const prev = susulanStudentGroups[activeSusulanStudentIndex - 1];
+                        if (prev) setSelectedSusulanStudentId(prev.student.id);
+                      }}
+                      aria-label="Siswa sebelumnya"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <SeamlessSelect
+                        ariaLabel="Pilih siswa asesmen susulan"
+                        value={activeSusulanGroup?.student.id || ''}
+                        onChange={setSelectedSusulanStudentId}
+                        options={susulanStudentGroups.map((g) => ({
+                          value: g.student.id,
+                          label: `${g.student.name} (${g.items.length} asesmen${g.dirtyCount > 0 ? ' · diubah' : ''})`,
+                        }))}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={activeSusulanStudentIndex >= susulanStudentGroups.length - 1}
+                      onClick={() => {
+                        const next = susulanStudentGroups[activeSusulanStudentIndex + 1];
+                        if (next) setSelectedSusulanStudentId(next.student.id);
+                      }}
+                      aria-label="Siswa berikutnya"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
 
+                {/* Desktop Student List Sidebar */}
+                <div className="hidden lg:block lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/40 dark:bg-slate-950/30">
+                  <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Daftar Siswa Susulan
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                      {susulanStudentGroups.length} siswa
+                    </span>
+                  </div>
+                  <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {susulanStudentGroups.map((grp) => {
+                      const isSelected = activeSusulanGroup?.student.id === grp.student.id;
                       return (
-                        <tr
-                          key={row.cellKey}
-                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                        <button
+                          key={grp.student.id}
+                          type="button"
+                          onClick={() => setSelectedSusulanStudentId(grp.student.id)}
+                          className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            isSelected
+                              ? 'bg-teal-50/90 dark:bg-teal-950/40 text-teal-950 dark:text-teal-100'
+                              : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-800 dark:text-slate-200'
+                          }`}
                         >
-                          <td className="py-2.5 px-3 align-middle">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
-                              {row.student.name}
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-semibold truncate ${
+                                isSelected ? 'text-teal-900 dark:text-teal-200' : ''
+                              }`}
+                            >
+                              {grp.student.name}
                             </p>
-                            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                              {row.student.nis || '-'}
-                            </p>
-                          </td>
-                          <td className="py-2.5 px-3 align-middle">
-                            <p className="font-semibold text-slate-800 dark:text-slate-200">
-                              {row.activity.title}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {row.chapterLabel} · {formatShortDateId(row.activity.date)}
-                            </p>
-                          </td>
-                          <td className="py-2.5 px-3 text-center align-middle">
-                            {row.originalScore === null ? (
-                              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                                Kosong
-                              </span>
-                            ) : (
-                              <span className="font-mono font-bold text-rose-700 dark:text-rose-400">
-                                {row.originalScore}
-                              </span>
-                            )}
-                            {row.existingMeta && (
-                              <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
-                                Susulan tersimpan
-                              </p>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 align-middle">
-                            <div className="space-y-1">
-                              <input
-                                type="number"
-                                min={SUSULAN_MIN_SCORE}
-                                max={SUSULAN_MAX_SCORE}
-                                step="1"
-                                disabled={!scheduleEval.susulan.isActive}
-                                value={draftVal}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSusulanDrafts((prev) => ({
-                                    ...prev,
-                                    [row.cellKey]: val,
-                                  }));
-                                  setFeedbackMsg(null);
-                                }}
-                                placeholder={`${SUSULAN_MIN_SCORE}–${SUSULAN_MAX_SCORE}`}
-                                className={`w-28 min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-sm font-semibold tabular-nums bg-white dark:bg-slate-950 disabled:opacity-50 disabled:cursor-not-allowed ${
-                                  errMsg
-                                    ? 'border-rose-500 text-rose-700 dark:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500/30'
-                                    : 'border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600'
-                                }`}
-                              />
-                              {errMsg && (
-                                <p className="text-[10.5px] font-medium text-rose-600 dark:text-rose-400">
-                                  {errMsg}
-                                </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              <span className="font-mono">{grp.student.nis || '-'}</span>
+                              <span> · </span>
+                              <span>{grp.items.length} asesmen</span>
+                              {grp.savedCount > 0 && (
+                                <>
+                                  <span> · </span>
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                    {grp.savedCount} tersimpan
+                                  </span>
+                                </>
                               )}
-                            </div>
-                          </td>
-                        </tr>
+                            </p>
+                          </div>
+                          {grp.dirtyCount > 0 ? (
+                            <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                              Diubah
+                            </span>
+                          ) : (
+                            <ChevronRight
+                              className={`w-4 h-4 shrink-0 ${
+                                isSelected
+                                  ? 'text-teal-700 dark:text-teal-400'
+                                  : 'text-slate-300 dark:text-slate-600'
+                              }`}
+                            />
+                          )}
+                        </button>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
+
+                {/* Focused Selected Student Detail */}
+                {activeSusulanGroup && (
+                  <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {activeSusulanGroup.student.name}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span className="font-mono">NIS: {activeSusulanGroup.student.nis || '-'}</span>
+                          <span> · </span>
+                          <span>{activeSusulanGroup.items.length} asesmen susulan (Sakit/Izin)</span>
+                        </p>
+                      </div>
+                      <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-mono text-slate-500 tabular-nums mr-1">
+                          {activeSusulanStudentIndex + 1} / {susulanStudentGroups.length}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={activeSusulanStudentIndex <= 0}
+                          onClick={() => {
+                            const prev = susulanStudentGroups[activeSusulanStudentIndex - 1];
+                            if (prev) setSelectedSusulanStudentId(prev.student.id);
+                          }}
+                          aria-label="Siswa sebelumnya"
+                          className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={activeSusulanStudentIndex >= susulanStudentGroups.length - 1}
+                          onClick={() => {
+                            const next = susulanStudentGroups[activeSusulanStudentIndex + 1];
+                            if (next) setSelectedSusulanStudentId(next.student.id);
+                          }}
+                          aria-label="Siswa berikutnya"
+                          className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50/60 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                            <th className="py-2.5 px-3.5">Asesmen &amp; Bab</th>
+                            <th className="py-2.5 px-3 text-center">Kehadiran</th>
+                            <th className="py-2.5 px-3 text-center">Nilai Awal</th>
+                            <th className="py-2.5 px-3.5 w-44">Nilai Susulan ({SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE})</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                          {activeSusulanGroup.items.map((row) => {
+                            const draftVal =
+                              row.cellKey in susulanDrafts
+                                ? susulanDrafts[row.cellKey]
+                                : row.existingMeta
+                                  ? String(row.currentScore ?? '')
+                                  : '';
+                            const errMsg = susulanValidationErrors[row.cellKey];
+
+                            return (
+                              <tr
+                                key={row.cellKey}
+                                className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                              >
+                                <td className="py-3 px-3.5 align-middle">
+                                  <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                    {row.activity.title}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    {row.chapterLabel} · {formatShortDateId(row.activity.date)}
+                                  </p>
+                                </td>
+                                <td className="py-3 px-3 text-center align-middle">
+                                  <span
+                                    className={`text-[11px] font-semibold whitespace-nowrap ${
+                                      row.attendanceStatus === 'S'
+                                        ? 'text-amber-700 dark:text-amber-400'
+                                        : 'text-sky-700 dark:text-sky-400'
+                                    }`}
+                                  >
+                                    {row.attendanceStatus === 'S' ? 'Sakit (S)' : 'Izin (I)'}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-3 text-center align-middle">
+                                  {row.originalScore === null ? (
+                                    <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                      Kosong
+                                    </span>
+                                  ) : (
+                                    <span className="font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                                      {row.originalScore}
+                                    </span>
+                                  )}
+                                  {row.existingMeta && (
+                                    <p className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                      Susulan tersimpan
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3.5 align-middle">
+                                  <div className="space-y-1">
+                                    <input
+                                      type="number"
+                                      min={SUSULAN_MIN_SCORE}
+                                      max={SUSULAN_MAX_SCORE}
+                                      step="1"
+                                      disabled={!scheduleEval.susulan.isActive}
+                                      value={draftVal}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setSusulanDrafts((prev) => ({
+                                          ...prev,
+                                          [row.cellKey]: val,
+                                        }));
+                                        setFeedbackMsg(null);
+                                      }}
+                                      placeholder={`${SUSULAN_MIN_SCORE}–${SUSULAN_MAX_SCORE}`}
+                                      className={`w-28 min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-sm font-semibold tabular-nums bg-white dark:bg-slate-950 disabled:opacity-50 disabled:cursor-not-allowed ${
+                                        errMsg
+                                          ? 'border-rose-500 text-rose-700 dark:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500/30'
+                                          : 'border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600'
+                                      }`}
+                                    />
+                                    {errMsg && (
+                                      <p className="text-[10.5px] font-medium text-rose-600 dark:text-rose-400">
+                                        {errMsg}
+                                      </p>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* ==================== SUB-TAB 2 & 3: REMEDIAL UTS / UAS (CHECKBOX ONLY) ==================== */}
+      {/* ==================== SUB-TAB 2 & 3: REMEDIAL UTS / UAS (CHECKBOX ONLY, PER STUDENT, < KKM ONLY) ==================== */}
       {(subTab === 'remedial_mid' || subTab === 'remedial_sem') && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -973,7 +1289,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                   : 'Remedial Akhir Semester (UAS)'}
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tanpa input angka: cukup centang siswa yang telah mengikuti remedial untuk langsung menetapkan nilai{' '}
+                Khusus siswa dengan nilai {subTab === 'remedial_mid' ? 'UTS' : 'UAS'} di bawah KKM (&lt; {kkm}). Tanpa input angka: centang siswa yang telah mengikuti remedial untuk langsung menetapkan nilai{' '}
                 <strong className="text-slate-700 dark:text-slate-200">
                   {REMEDIAL_FIXED_SCORE}
                 </strong>
@@ -1073,7 +1389,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Content */}
+          {/* Per-Student Remedial Content */}
           <div className="p-4 sm:p-5">
             {!activeExamActivity ? (
               <div className="py-8 text-center space-y-3">
@@ -1103,107 +1419,257 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               <div className="py-8 text-center space-y-1.5">
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                  Seluruh siswa sudah tuntas {subTab === 'remedial_mid' ? 'UTS' : 'UAS'}
+                  Tidak ada siswa yang perlu remedial {subTab === 'remedial_mid' ? 'UTS' : 'UAS'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Tidak ditemukan siswa dengan nilai di bawah {REMEDIAL_FIXED_SCORE} atau kosong pada kolom {activeExamActivity.title}.
+                  Tidak ditemukan siswa dengan nilai di bawah KKM ({kkm}) pada kolom {activeExamActivity.title}.
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      <th className="py-2.5 px-3">Siswa</th>
-                      <th className="py-2.5 px-3 text-center">Nilai Awal</th>
-                      <th className="py-2.5 px-3 text-center">Nilai Berlaku</th>
-                      <th className="py-2.5 px-3 text-right">Status Remedial</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                    {remedialRows.map((row) => {
-                      const effectiveScore = row.effectiveChecked
-                        ? REMEDIAL_FIXED_SCORE
-                        : row.originalScore;
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Mobile & Tablet Student Picker + Stepper */}
+                <div className="lg:hidden space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Pilih Siswa Remedial ({remedialRows.length})
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                      {activeRemedialStudentIndex + 1} / {remedialRows.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={activeRemedialStudentIndex <= 0}
+                      onClick={() => {
+                        const prev = remedialRows[activeRemedialStudentIndex - 1];
+                        if (prev) setSelectedRemedialStudentId(prev.student.id);
+                      }}
+                      aria-label="Siswa sebelumnya"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <SeamlessSelect
+                        ariaLabel="Pilih siswa remedial"
+                        value={activeRemedialRow?.student.id || ''}
+                        onChange={setSelectedRemedialStudentId}
+                        options={remedialRows.map((r) => ({
+                          value: r.student.id,
+                          label: `${r.student.name} (Awal: ${r.originalScore ?? '-'}${r.effectiveChecked ? ` → ${REMEDIAL_FIXED_SCORE}` : ''})`,
+                        }))}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={activeRemedialStudentIndex >= remedialRows.length - 1}
+                      onClick={() => {
+                        const next = remedialRows[activeRemedialStudentIndex + 1];
+                        if (next) setSelectedRemedialStudentId(next.student.id);
+                      }}
+                      aria-label="Siswa berikutnya"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
 
+                {/* Desktop Student List Sidebar */}
+                <div className="hidden lg:block lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/40 dark:bg-slate-950/30">
+                  <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Siswa Remedial (&lt; KKM {kkm})
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                      {remedialRows.length} siswa
+                    </span>
+                  </div>
+                  <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {remedialRows.map((row) => {
+                      const isSelected = activeRemedialRow?.student.id === row.student.id;
+                      const isDirty = row.effectiveChecked !== row.isSavedChecked;
                       return (
-                        <tr
+                        <button
                           key={row.student.id}
-                          className={`transition-colors ${
-                            row.effectiveChecked
-                              ? 'bg-emerald-50/40 dark:bg-emerald-950/15'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                          type="button"
+                          onClick={() => setSelectedRemedialStudentId(row.student.id)}
+                          className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            isSelected
+                              ? 'bg-teal-50/90 dark:bg-teal-950/40 text-teal-950 dark:text-teal-100'
+                              : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-800 dark:text-slate-200'
                           }`}
                         >
-                          <td className="py-2.5 px-3 align-middle">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-semibold truncate ${
+                                isSelected ? 'text-teal-900 dark:text-teal-200' : ''
+                              }`}
+                            >
                               {row.student.name}
                             </p>
-                            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                              {row.student.nis || '-'}
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              <span className="font-mono">{row.student.nis || '-'}</span>
+                              <span> · </span>
+                              <span className="font-mono font-semibold text-rose-700 dark:text-rose-400">
+                                Awal {row.originalScore ?? '-'}
+                              </span>
+                              {row.effectiveChecked && (
+                                <>
+                                  <span> → </span>
+                                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                                    {REMEDIAL_FIXED_SCORE}
+                                  </span>
+                                </>
+                              )}
                             </p>
-                          </td>
-                          <td className="py-2.5 px-3 text-center align-middle">
-                            {row.originalScore === null ? (
-                              <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                                Kosong
-                              </span>
-                            ) : (
-                              <span className="font-mono font-bold text-rose-700 dark:text-rose-400">
-                                {row.originalScore}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-center align-middle">
-                            {effectiveScore === null ? (
-                              <span className="text-slate-400">—</span>
-                            ) : (
-                              <span
-                                className={`font-mono font-bold ${
-                                  row.effectiveChecked
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-rose-700 dark:text-rose-400'
-                                }`}
-                              >
-                                {effectiveScore}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 align-middle">
-                            <div className="flex justify-end">
-                              <label
-                                className={`inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg border select-none transition-colors ${
-                                  activeRemedialWindow.isActive
-                                    ? 'cursor-pointer'
-                                    : 'opacity-60 cursor-not-allowed'
-                                } ${
-                                  row.effectiveChecked
-                                    ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
-                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300'
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  disabled={!activeRemedialWindow.isActive}
-                                  checked={row.effectiveChecked}
-                                  onChange={(e) =>
-                                    handleToggleRemedialCheckbox(row.student.id, e.target.checked)
-                                  }
-                                  className="w-4 h-4 rounded accent-teal-700 cursor-pointer disabled:cursor-not-allowed"
-                                />
-                                <span className="text-xs font-semibold whitespace-nowrap">
-                                  {row.effectiveChecked
-                                    ? `Sudah Remedial (${REMEDIAL_FIXED_SCORE})`
-                                    : 'Tandai Sudah Remedial'}
-                                </span>
-                              </label>
-                            </div>
-                          </td>
-                        </tr>
+                          </div>
+                          {isDirty ? (
+                            <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                              Diubah
+                            </span>
+                          ) : row.isSavedChecked ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          ) : (
+                            <ChevronRight
+                              className={`w-4 h-4 shrink-0 ${
+                                isSelected
+                                  ? 'text-teal-700 dark:text-teal-400'
+                                  : 'text-slate-300 dark:text-slate-600'
+                              }`}
+                            />
+                          )}
+                        </button>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
+
+                {/* Focused Selected Student Detail */}
+                {activeRemedialRow && (() => {
+                  const effectiveScore = activeRemedialRow.effectiveChecked
+                    ? REMEDIAL_FIXED_SCORE
+                    : activeRemedialRow.originalScore;
+
+                  return (
+                    <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+                      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {activeRemedialRow.student.name}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            <span className="font-mono">NIS: {activeRemedialRow.student.nis || '-'}</span>
+                            <span> · </span>
+                            <span>
+                              {activeExamActivity.title} ({formatShortDateId(activeExamActivity.date)})
+                            </span>
+                          </p>
+                        </div>
+                        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-mono text-slate-500 tabular-nums mr-1">
+                            {activeRemedialStudentIndex + 1} / {remedialRows.length}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={activeRemedialStudentIndex <= 0}
+                            onClick={() => {
+                              const prev = remedialRows[activeRemedialStudentIndex - 1];
+                              if (prev) setSelectedRemedialStudentId(prev.student.id);
+                            }}
+                            aria-label="Siswa sebelumnya"
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={activeRemedialStudentIndex >= remedialRows.length - 1}
+                            onClick={() => {
+                              const next = remedialRows[activeRemedialStudentIndex + 1];
+                              if (next) setSelectedRemedialStudentId(next.student.id);
+                            }}
+                            aria-label="Siswa berikutnya"
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="p-4 sm:p-5 space-y-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">Nilai Awal</p>
+                            <p className="text-lg font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400 mt-0.5">
+                              {activeRemedialRow.originalScore ?? '—'}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">KKM Mapel</p>
+                            <p className="text-lg font-bold font-mono tabular-nums text-slate-800 dark:text-slate-200 mt-0.5">
+                              {kkm}
+                            </p>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">Nilai Berlaku</p>
+                            <p
+                              className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
+                                activeRemedialRow.effectiveChecked
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-rose-700 dark:text-rose-400'
+                              }`}
+                            >
+                              {effectiveScore ?? '—'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="text-xs text-slate-600 dark:text-slate-400">
+                            Centang untuk menetapkan nilai remedial tetap sebesar{' '}
+                            <strong className="font-mono text-slate-900 dark:text-slate-100">
+                              {REMEDIAL_FIXED_SCORE}
+                            </strong>
+                            .
+                          </div>
+                          <label
+                            className={`min-h-[42px] inline-flex items-center justify-center gap-2.5 px-4 py-2 rounded-xl border select-none transition-colors shrink-0 ${
+                              activeRemedialWindow.isActive
+                                ? 'cursor-pointer'
+                                : 'opacity-60 cursor-not-allowed'
+                            } ${
+                              activeRemedialRow.effectiveChecked
+                                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={!activeRemedialWindow.isActive}
+                              checked={activeRemedialRow.effectiveChecked}
+                              onChange={(e) =>
+                                handleToggleRemedialCheckbox(
+                                  activeRemedialRow.student.id,
+                                  e.target.checked,
+                                )
+                              }
+                              className="w-4 h-4 rounded accent-teal-700 cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <span className="text-xs font-semibold whitespace-nowrap">
+                              {activeRemedialRow.effectiveChecked
+                                ? `Sudah Remedial (${REMEDIAL_FIXED_SCORE})`
+                                : 'Tandai Sudah Remedial'}
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>
