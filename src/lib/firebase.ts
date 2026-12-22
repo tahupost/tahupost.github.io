@@ -3,6 +3,7 @@ import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   Firestore,
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -33,12 +34,15 @@ let initError: string | null = null;
 function createFirestoreInstance(app: FirebaseApp, databaseId?: string): Firestore {
   const targetDbId = databaseId || undefined;
   try {
-    // Use memoryLocalCache to avoid IndexedDB primary-lease contention
-    // ('Collect garbage' / 'Backfill Indexes' lease errors in multi-tab / iframe environments).
+    // Use experimentalForceLongPolling + shorter 20s hanging-GET timeout so proxies,
+    // mobile networks, and iframe environments do not fail on the initial WebChannel stream
+    // handshake ('Could not reach Cloud Firestore backend [code=unavailable]').
+    // Keep memoryLocalCache to avoid IndexedDB primary-lease contention in multi-tab/iframe.
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
         localCache: memoryLocalCache(),
       },
       targetDbId,
@@ -171,6 +175,17 @@ export async function testConnection(): Promise<void> {
       );
     }
   }
+}
+
+if (typeof window !== 'undefined' && dbInstance) {
+  window.addEventListener('online', () => {
+    if (!dbInstance) return;
+    void enableNetwork(dbInstance)
+      .then(() => testConnection())
+      .catch(() => {
+        // Ignore transient reconnect error; next operation will retry
+      });
+  });
 }
 
 void testConnection();

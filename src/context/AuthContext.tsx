@@ -88,34 +88,39 @@ function getOperatorViewModeStorageKey(email?: string | null): string {
 
 async function fetchStaffDocResilient(emailLower: string) {
   const staffRef = doc(db, 'staffAccounts', emailLower);
-  try {
-    trackFirestoreRead('Auth & Profil', 'fetchStaffProfile', 1, `staffAccounts/${emailLower}`);
-    return await getDoc(staffRef);
-  } catch (firstErr) {
-    if (!isFirestoreOfflineError(firstErr)) {
-      throw firstErr;
-    }
+  const retryDelaysMs = [700, 1600];
+  let lastErr: unknown;
 
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
     try {
-      await enableNetwork(db);
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      trackFirestoreRead('Auth & Profil', 'fetchStaffProfileRetry', 1, `staffAccounts/${emailLower}`);
+      if (attempt > 0) {
+        await enableNetwork(db);
+        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt - 1]));
+      }
+      trackFirestoreRead(
+        'Auth & Profil',
+        attempt === 0 ? 'fetchStaffProfile' : 'fetchStaffProfileRetry',
+        1,
+        `staffAccounts/${emailLower}`,
+      );
       return await getDoc(staffRef);
-    } catch (retryErr) {
-      if (!isFirestoreOfflineError(retryErr)) {
-        throw retryErr;
+    } catch (err) {
+      lastErr = err;
+      if (!isFirestoreOfflineError(err)) {
+        throw err;
       }
-      try {
-        const cachedSnap = await getDocFromCache(staffRef);
-        if (cachedSnap.exists()) {
-          return cachedSnap;
-        }
-      } catch {
-        // Cache miss while offline
-      }
-      throw retryErr;
     }
   }
+
+  try {
+    const cachedSnap = await getDocFromCache(staffRef);
+    if (cachedSnap.exists()) {
+      return cachedSnap;
+    }
+  } catch {
+    // Cache miss while offline
+  }
+  throw lastErr;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {

@@ -1,11 +1,13 @@
 import {
   AttendanceLabel,
+  AttendanceSession,
   AttendanceStatus,
   AttendanceSummary,
   Chapter,
   LearningActivity,
   computeAverage,
   formatBabText,
+  formatShortDateId,
   isDailyActivity,
   isFormatifActivity,
   isSumatifActivity,
@@ -1029,5 +1031,234 @@ export function buildStudentEvaluationConclusion(params: {
     tpChapterLinks,
     overallHeadline,
     overallSummary,
+  };
+}
+
+export type AssessmentDisciplineLabel =
+  | 'Sangat Disiplin'
+  | 'Disiplin'
+  | 'Cukup'
+  | 'Perlu Pembinaan'
+  | 'Belum Ada Data';
+
+export interface PresentWithoutAssessmentItem {
+  activityId: string;
+  title: string;
+  date: string;
+  dateFormatted: string;
+  dayName: string;
+  activityTypeLabel: string;
+  meetingNumber: number | null;
+  reason: 'empty' | 'zero';
+}
+
+export interface ActivityTypeRateItem {
+  typeKey: string;
+  label: string;
+  totalCount: number;
+  completedCount: number;
+  missingCount: number;
+  completionRate: number;
+  averageScore: number | null;
+  presentMissedCount: number;
+}
+
+export interface AssessmentDisciplineSummary {
+  totalAssessments: number;
+  completedAssessments: number;
+  missingAssessments: number;
+  belowKkmAssessments: number;
+  participationRate: number | null;
+  disciplineLabel: AssessmentDisciplineLabel;
+  syncedAssessmentCount: number;
+  presentFollowedCount: number;
+  presentWithoutAssessmentCount: number;
+  presentComplianceRate: number | null;
+  presentWithoutAssessmentItems: PresentWithoutAssessmentItem[];
+  activityTypeRates: ActivityTypeRateItem[];
+}
+
+export const ASSESSMENT_DISCIPLINE_TEXT_CLASS: Record<AssessmentDisciplineLabel, string> = {
+  'Sangat Disiplin': 'text-emerald-700 dark:text-emerald-400',
+  Disiplin: 'text-teal-700 dark:text-teal-400',
+  Cukup: 'text-amber-700 dark:text-amber-400',
+  'Perlu Pembinaan': 'text-rose-700 dark:text-rose-400',
+  'Belum Ada Data': 'text-slate-400 dark:text-slate-500',
+};
+
+const ACTIVITY_TYPE_ORDER: Record<string, number> = {
+  'Tugas Individu': 1,
+  'Tugas Praktik': 2,
+  'Tanya Jawab': 3,
+  'Tugas Kelompok': 4,
+  'Lain-lain': 5,
+  'Mid Semester': 90,
+  Semester: 91,
+};
+
+function resolveActivityTypeDisplayLabel(act: LearningActivity): string {
+  if (act.activityType === 'Lain-lain' && act.customTypeLabel?.trim()) {
+    return act.customTypeLabel.trim();
+  }
+  return act.activityType;
+}
+
+/**
+ * Synchronizes attendance sessions ('H' / Hadir) with learning activities on the exact same date
+ * (YYYY-MM-DD) to measure assessment discipline, detect students who were present in class yet
+ * did not participate in an assessment on that date, and calculate completion rates per activity type.
+ */
+export function buildAssessmentDisciplineSummary(params: {
+  studentId: string;
+  sessions: AttendanceSession[];
+  activities: LearningActivity[];
+  studentGrades: Record<string, number | null> | undefined;
+  kkm: number;
+}): AssessmentDisciplineSummary {
+  const { studentId, sessions, activities, studentGrades, kkm } = params;
+  const scoresMap = studentGrades || {};
+
+  // Build map of dates where the student was marked Hadir ('H')
+  const presentMeetingByDate = new Map<string, number | null>();
+  for (const sess of sessions) {
+    if (!sess.date) continue;
+    const status = sess.records?.[studentId];
+    if (status === 'H') {
+      if (!presentMeetingByDate.has(sess.date)) {
+        presentMeetingByDate.set(sess.date, sess.meetingNumber ?? null);
+      }
+    }
+  }
+
+  const sortedActivities = [...activities].sort((a, b) => {
+    const dateCmp = (a.date || '').localeCompare(b.date || '');
+    if (dateCmp !== 0) return dateCmp;
+    return (a.orderIndex ?? 0) - (b.orderIndex ?? 0);
+  });
+
+  let completedAssessments = 0;
+  let belowKkmAssessments = 0;
+  let syncedAssessmentCount = 0;
+  const presentWithoutAssessmentItems: PresentWithoutAssessmentItem[] = [];
+
+  const typeBuckets = new Map<
+    string,
+    {
+      label: string;
+      totalCount: number;
+      completedCount: number;
+      scores: (number | null | undefined)[];
+      presentMissedCount: number;
+    }
+  >();
+
+  for (const act of sortedActivities) {
+    const rawScore = scoresMap[act.id];
+    const isCompleted =
+      typeof rawScore === 'number' && !Number.isNaN(rawScore) && rawScore > 0;
+    const isBelowKkm = isCompleted && rawScore < kkm;
+
+    if (isCompleted) {
+      completedAssessments += 1;
+      if (isBelowKkm) belowKkmAssessments += 1;
+    }
+
+    const typeLabel = resolveActivityTypeDisplayLabel(act);
+    const bucket = typeBuckets.get(typeLabel) || {
+      label: typeLabel,
+      totalCount: 0,
+      completedCount: 0,
+      scores: [],
+      presentMissedCount: 0,
+    };
+    bucket.totalCount += 1;
+    if (isCompleted) {
+      bucket.completedCount += 1;
+      bucket.scores.push(rawScore);
+    }
+
+    const wasPresentSameDate = Boolean(act.date && presentMeetingByDate.has(act.date));
+    if (wasPresentSameDate) {
+      syncedAssessmentCount += 1;
+      if (!isCompleted) {
+        bucket.presentMissedCount += 1;
+        presentWithoutAssessmentItems.push({
+          activityId: act.id,
+          title: act.title,
+          date: act.date,
+          dateFormatted: formatShortDateId(act.date),
+          dayName: act.dayName || '',
+          activityTypeLabel: typeLabel,
+          meetingNumber: presentMeetingByDate.get(act.date) ?? null,
+          reason: rawScore === 0 ? 'zero' : 'empty',
+        });
+      }
+    }
+
+    typeBuckets.set(typeLabel, bucket);
+  }
+
+  const totalAssessments = sortedActivities.length;
+  const missingAssessments = Math.max(0, totalAssessments - completedAssessments);
+  const participationRate =
+    totalAssessments > 0
+      ? Math.round((completedAssessments / totalAssessments) * 1000) / 10
+      : null;
+
+  const presentWithoutAssessmentCount = presentWithoutAssessmentItems.length;
+  const presentFollowedCount = Math.max(
+    0,
+    syncedAssessmentCount - presentWithoutAssessmentCount,
+  );
+  const presentComplianceRate =
+    syncedAssessmentCount > 0
+      ? Math.round((presentFollowedCount / syncedAssessmentCount) * 1000) / 10
+      : null;
+
+  let disciplineLabel: AssessmentDisciplineLabel = 'Belum Ada Data';
+  if (participationRate !== null) {
+    if (participationRate >= 90 && presentWithoutAssessmentCount === 0) {
+      disciplineLabel = 'Sangat Disiplin';
+    } else if (participationRate >= 80 && presentWithoutAssessmentCount <= 1) {
+      disciplineLabel = 'Disiplin';
+    } else if (participationRate >= 65) {
+      disciplineLabel = 'Cukup';
+    } else {
+      disciplineLabel = 'Perlu Pembinaan';
+    }
+  }
+
+  const activityTypeRates: ActivityTypeRateItem[] = Array.from(typeBuckets.entries())
+    .map(([typeKey, b]) => ({
+      typeKey,
+      label: b.label,
+      totalCount: b.totalCount,
+      completedCount: b.completedCount,
+      missingCount: Math.max(0, b.totalCount - b.completedCount),
+      completionRate:
+        b.totalCount > 0 ? Math.round((b.completedCount / b.totalCount) * 1000) / 10 : 0,
+      averageScore: computeAverage(b.scores),
+      presentMissedCount: b.presentMissedCount,
+    }))
+    .sort((a, b) => {
+      const orderA = ACTIVITY_TYPE_ORDER[a.label] ?? 50;
+      const orderB = ACTIVITY_TYPE_ORDER[b.label] ?? 50;
+      if (orderA !== orderB) return orderA - orderB;
+      return a.label.localeCompare(b.label, 'id');
+    });
+
+  return {
+    totalAssessments,
+    completedAssessments,
+    missingAssessments,
+    belowKkmAssessments,
+    participationRate,
+    disciplineLabel,
+    syncedAssessmentCount,
+    presentFollowedCount,
+    presentWithoutAssessmentCount,
+    presentComplianceRate,
+    presentWithoutAssessmentItems,
+    activityTypeRates,
   };
 }

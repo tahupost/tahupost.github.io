@@ -341,11 +341,37 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isOptionalIsoDate(val) {
+      return val is string && (
+        val.size() == 0 ||
+        (val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+      );
+    }
+
+    function isValidExamRemedialSetting(data) {
+      return data.keys().hasAll([
+        'enabled', 'midExamStartDate', 'midExamEndDate',
+        'semExamStartDate', 'semExamEndDate', 'updatedBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'enabled', 'midExamStartDate', 'midExamEndDate',
+        'semExamStartDate', 'semExamEndDate', 'updatedBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.enabled is bool &&
+      isOptionalIsoDate(data.midExamStartDate) &&
+      isOptionalIsoDate(data.midExamEndDate) &&
+      isOptionalIsoDate(data.semExamStartDate) &&
+      isOptionalIsoDate(data.semExamEndDate) &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidStudentGradeRecord(data, studentId) {
       return data.keys().hasAll(['studentId', 'scores', 'updatedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['studentId', 'scores', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'scores', 'remedialMeta', 'updatedBy', 'createdAt', 'updatedAt']) &&
         data.studentId == studentId &&
         data.scores is map && data.scores.size() <= 250 &&
+        (!('remedialMeta' in data) || (data.remedialMeta is map && data.remedialMeta.size() <= 250)) &&
         data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -951,7 +977,7 @@ service cloud.firestore {
             incoming().updatedBy == request.auth.uid &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'scores', 'updatedBy', 'updatedAt'
+              'scores', 'remedialMeta', 'updatedBy', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(studentId) && canAccessSubject(classId, subjectId);
         }
@@ -1322,6 +1348,32 @@ service cloud.firestore {
       allow delete: if isValidShortShareId(shareId) && (
         isAdmin() || (isActiveStaff() && existing().ownerUid == request.auth.uid)
       );
+    }
+
+    match /academicSettings/{settingId} {
+      allow get: if isValidId(settingId) && isActiveStaff();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(settingId) &&
+        settingId == 'exam_remedial_schedule' &&
+        isValidExamRemedialSetting(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || isOperator());
+      allow update: if isSignedIn() &&
+        isValidId(settingId) &&
+        settingId == 'exam_remedial_schedule' &&
+        isValidExamRemedialSetting(incoming()) &&
+        (isAdmin() || isOperator()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'midExamStartDate', 'midExamEndDate',
+          'semExamStartDate', 'semExamEndDate', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
     }
   }
 }

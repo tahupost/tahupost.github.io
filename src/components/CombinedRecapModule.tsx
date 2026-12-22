@@ -1,10 +1,13 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Copy,
   Download,
   Printer,
@@ -35,10 +38,12 @@ import {
   formatAcademicYearWithSemester,
 } from '../types/academic';
 import {
+  ASSESSMENT_DISCIPLINE_TEXT_CLASS,
   ATTENDANCE_LABEL_TEXT_CLASS,
   ATTENDANCE_STATUS_VISUALS,
   ChapterEvaluationPoint,
   ChapterTrendDirection,
+  buildAssessmentDisciplineSummary,
   buildChapterEvaluationSeries,
   buildStudentEvaluationConclusion,
   formatScoreNumber,
@@ -771,10 +776,17 @@ export const CombinedRecapModule: React.FC<Props> = ({
 
   const effectiveSearchQuery = searchQuery.trim() || externalSearchQuery.trim();
 
-  // Compute attendance & chapter evaluation summary once per loaded student (zero extra Firestore reads)
+  // Compute attendance, assessment discipline & chapter evaluation summary once per loaded student (zero extra Firestore reads)
   const studentEvaluations = useMemo(() => {
     return students.map((stu) => {
       const att = computeAttendanceSummary(stu.id, sessions);
+      const assessmentDiscipline = buildAssessmentDisciplineSummary({
+        studentId: stu.id,
+        sessions,
+        activities,
+        studentGrades: grades[stu.id],
+        kkm,
+      });
       const { points, stats } = buildChapterEvaluationSeries(
         chapters,
         activities,
@@ -784,6 +796,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       return {
         student: stu,
         att,
+        assessmentDiscipline,
         chapterPoints: points,
         chapterStats: stats,
       };
@@ -907,6 +920,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       kkm,
       chartMode,
       attendance: activeEval.att,
+      assessmentDiscipline: activeEval.assessmentDiscipline,
       chapterPoints: activeEval.chapterPoints,
       chapterStats: activeEval.chapterStats,
       conclusion: activeConclusion,
@@ -1540,6 +1554,261 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 })}
               </div>
             </section>
+
+            {/* 2B. Kedisiplinan Mengikuti Asesmen (Sinkron Daftar Hadir & Rate Jenis Aktivitas) */}
+            {(() => {
+              const disc = activeEval.assessmentDiscipline;
+              const discRateWidth =
+                disc.participationRate !== null
+                  ? Math.min(100, Math.max(0, disc.participationRate))
+                  : 0;
+              const discBarClass =
+                disc.participationRate === null
+                  ? 'bg-slate-300 dark:bg-slate-700'
+                  : disc.participationRate >= 85
+                    ? 'bg-teal-600 dark:bg-teal-500'
+                    : disc.participationRate >= 65
+                      ? 'bg-amber-500'
+                      : 'bg-rose-600';
+
+              return (
+                <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <ClipboardCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                        Kedisiplinan Mengikuti Asesmen
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Sinkronisasi daftar hadir &amp; asesmen pada tanggal yang sama ·{' '}
+                        <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                          {disc.completedAssessments}/{disc.totalAssessments}
+                        </span>{' '}
+                        asesmen diikuti
+                      </p>
+                    </div>
+                    <div className="flex items-baseline gap-2 sm:text-right">
+                      <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {disc.participationRate !== null
+                          ? `${disc.participationRate.toFixed(1)}%`
+                          : '—'}
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${ASSESSMENT_DISCIPLINE_TEXT_CLASS[disc.disciplineLabel]}`}
+                      >
+                        {disc.disciplineLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Overall Assessment Participation Bar */}
+                  <div
+                    className={`${styles.progressTrack} bg-slate-100 dark:bg-slate-800`}
+                    role="progressbar"
+                    aria-valuenow={Math.round(discRateWidth)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label="Persentase keikutsertaan asesmen siswa"
+                  >
+                    <div
+                      className={`${styles.progressFill} ${discBarClass}`}
+                      style={{ width: `${discRateWidth}%` }}
+                    />
+                  </div>
+
+                  {/* 3 Synchronized Discipline Summary Tiles */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3.5 py-3 flex flex-col justify-between gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Asesmen Diikuti
+                      </span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 leading-none">
+                          {disc.completedAssessments}
+                          <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                            /{disc.totalAssessments}
+                          </span>
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {disc.missingAssessments > 0
+                            ? `${disc.missingAssessments} belum diikuti`
+                            : 'Lengkap'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`rounded-xl border px-3.5 py-3 flex flex-col justify-between gap-1.5 ${
+                        disc.presentWithoutAssessmentCount > 0
+                          ? 'border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30'
+                          : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/25'
+                      }`}
+                    >
+                      <span
+                        className={`text-[11px] font-semibold flex items-center gap-1 ${
+                          disc.presentWithoutAssessmentCount > 0
+                            ? 'text-rose-700 dark:text-rose-300'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {disc.presentWithoutAssessmentCount > 0 ? (
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        Hadir Tidak Ikut Asesmen
+                      </span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span
+                          className={`text-xl font-bold font-mono tabular-nums leading-none ${
+                            disc.presentWithoutAssessmentCount > 0
+                              ? 'text-rose-700 dark:text-rose-300'
+                              : 'text-emerald-800 dark:text-emerald-300'
+                          }`}
+                        >
+                          {disc.presentWithoutAssessmentCount}
+                        </span>
+                        <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                          {disc.syncedAssessmentCount > 0
+                            ? `dari ${disc.syncedAssessmentCount} tanggal hadir`
+                            : 'Belum ada tanggal sinkron'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 px-3.5 py-3 flex flex-col justify-between gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Kepatuhan Saat Hadir
+                      </span>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 leading-none">
+                          {disc.presentComplianceRate !== null
+                            ? `${disc.presentComplianceRate.toFixed(1)}%`
+                            : '—'}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {disc.syncedAssessmentCount > 0
+                            ? `${disc.presentFollowedCount}/${disc.syncedAssessmentCount} diikuti`
+                            : 'Sinkron tanggal otomatis'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Detailed list of Present-but-Did-Not-Take-Assessment (exact same date) */}
+                  {disc.presentWithoutAssessmentItems.length > 0 && (
+                    <div className="rounded-xl border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/50 dark:bg-rose-950/20 p-3 space-y-2">
+                      <p className="text-xs font-bold text-rose-800 dark:text-rose-300">
+                        Catatan Hadir di Kelas Namun Tidak Mengikuti Asesmen ({disc.presentWithoutAssessmentItems.length})
+                      </p>
+                      <div className="divide-y divide-rose-200/60 dark:divide-rose-900/50">
+                        {disc.presentWithoutAssessmentItems.map((item) => (
+                          <div
+                            key={`${item.activityId}-${item.date}`}
+                            className="py-1.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {item.title}
+                              </span>
+                              <span className="text-slate-500 dark:text-slate-400">
+                                {' '}
+                                · {item.activityTypeLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] shrink-0">
+                              <span className="font-mono text-slate-600 dark:text-slate-300">
+                                {item.dayName ? `${item.dayName}, ` : ''}
+                                {item.dateFormatted}
+                                {item.meetingNumber ? ` (P${item.meetingNumber})` : ''}
+                              </span>
+                              <span className="font-semibold text-rose-700 dark:text-rose-400">
+                                {item.reason === 'zero' ? 'Nilai 0' : 'Nilai kosong'}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Per-Activity Type Completion Rates (Tugas Individu, Praktik, Tanya Jawab, Kelompok, dll.) */}
+                  {disc.activityTypeRates.length > 0 ? (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                          Rate Keikutsertaan per Jenis Asesmen
+                        </p>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {disc.activityTypeRates.length} jenis aktivitas
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {disc.activityTypeRates.map((tr) => {
+                          const rateColor =
+                            tr.completionRate >= 85
+                              ? 'text-teal-700 dark:text-teal-400'
+                              : tr.completionRate >= 65
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-rose-700 dark:text-rose-400';
+                          const fillColor =
+                            tr.completionRate >= 85
+                              ? 'bg-teal-600 dark:bg-teal-500'
+                              : tr.completionRate >= 65
+                                ? 'bg-amber-500'
+                                : 'bg-rose-600';
+
+                          return (
+                            <div
+                              key={tr.typeKey}
+                              className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 px-3 py-2.5 space-y-2"
+                            >
+                              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  {tr.label}
+                                </span>
+                                <span
+                                  className={`text-xs font-bold font-mono tabular-nums shrink-0 ${rateColor}`}
+                                >
+                                  {tr.completionRate.toFixed(0)}%
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all ${fillColor}`}
+                                  style={{
+                                    width: `${Math.min(100, Math.max(0, tr.completionRate))}%`,
+                                  }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="font-mono tabular-nums">
+                                  {tr.completedCount}/{tr.totalCount} diikuti
+                                </span>
+                                <span className="truncate">
+                                  {tr.averageScore !== null
+                                    ? `Rata ${formatScoreNumber(tr.averageScore)}`
+                                    : 'Belum dinilai'}
+                                </span>
+                              </div>
+                              {tr.presentMissedCount > 0 && (
+                                <p className="text-[10.5px] font-medium text-rose-700 dark:text-rose-400">
+                                  {tr.presentMissedCount}x hadir tidak mengikuti
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Belum ada kolom asesmen yang tercatat pada mata pelajaran ini.
+                    </p>
+                  )}
+                </section>
+              );
+            })()}
 
             {/* 3. Evaluasi Perkembangan Nilai per Bab */}
             <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
@@ -2311,6 +2580,52 @@ export const CombinedRecapModule: React.FC<Props> = ({
                         </p>
                       </div>
                     ))}
+                  </div>
+                </div>
+
+                {/* Kedisiplinan Mengikuti Asesmen in Print Preview */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
+                      Kedisiplinan Mengikuti Asesmen ({printPreviewPayload.assessmentDiscipline.completedAssessments}/{printPreviewPayload.assessmentDiscipline.totalAssessments})
+                    </span>
+                    <span className="font-mono font-bold text-teal-700 dark:text-teal-400">
+                      {printPreviewPayload.assessmentDiscipline.participationRate !== null
+                        ? `${printPreviewPayload.assessmentDiscipline.participationRate.toFixed(1)}% · ${printPreviewPayload.assessmentDiscipline.disciplineLabel}`
+                        : 'Belum Ada Data'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2">
+                      <p className="text-[11px] text-slate-500">Hadir Tidak Ikut Asesmen</p>
+                      <p
+                        className={`text-base font-bold font-mono tabular-nums mt-0.5 ${
+                          printPreviewPayload.assessmentDiscipline.presentWithoutAssessmentCount > 0
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {printPreviewPayload.assessmentDiscipline.presentWithoutAssessmentCount} kali
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2">
+                      <p className="text-[11px] text-slate-500">Kepatuhan Saat Hadir</p>
+                      <p className="text-base font-bold font-mono tabular-nums mt-0.5 text-slate-900 dark:text-slate-100">
+                        {printPreviewPayload.assessmentDiscipline.presentComplianceRate !== null
+                          ? `${printPreviewPayload.assessmentDiscipline.presentComplianceRate.toFixed(1)}%`
+                          : '—'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 px-2.5 py-2">
+                      <p className="text-[11px] text-slate-500">Jenis Aktivitas</p>
+                      <p className="text-[11px] font-medium text-slate-700 dark:text-slate-200 mt-1 line-clamp-2">
+                        {printPreviewPayload.assessmentDiscipline.activityTypeRates.length > 0
+                          ? printPreviewPayload.assessmentDiscipline.activityTypeRates
+                              .map((tr) => `${tr.label} ${tr.completionRate.toFixed(0)}%`)
+                              .join(' · ')
+                          : 'Belum ada asesmen'}
+                      </p>
+                    </div>
                   </div>
                 </div>
 

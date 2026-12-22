@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { AttendanceSummary } from '../types/academic';
 import {
   ATTENDANCE_STATUS_VISUALS,
+  AssessmentDisciplineSummary,
   ChapterEvaluationPoint,
   ChapterEvaluationStats,
   StudentEvaluationConclusion,
@@ -24,6 +25,7 @@ export interface CombinedRecapExportPayload {
   kkm: number;
   chartMode: EvaluationChartMode;
   attendance: AttendanceSummary;
+  assessmentDiscipline: AssessmentDisciplineSummary;
   chapterPoints: ChapterEvaluationPoint[];
   chapterStats: ChapterEvaluationStats;
   conclusion: StudentEvaluationConclusion;
@@ -216,14 +218,167 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     doc.text(String(countVal), cx + 3, y + 12.2);
   });
 
-  y += cardH + 8;
+  y += cardH + 7;
+
+  // 2B. Kedisiplinan Mengikuti Asesmen (Sinkron Daftar Hadir & Rate per Jenis Aktivitas)
+  const disc = payload.assessmentDiscipline;
+  ensureSpace(34);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('2. Kedisiplinan Mengikuti Asesmen', marginX, y);
+
+  const discRight =
+    disc.participationRate !== null
+      ? `${disc.participationRate.toFixed(1)}% (${disc.disciplineLabel})  •  ${disc.completedAssessments}/${disc.totalAssessments} Asesmen`
+      : 'Belum ada asesmen tercatat';
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.3);
+  doc.setTextColor(15, 118, 110);
+  doc.text(discRight, pageWidth - marginX, y, { align: 'right' });
+  y += 4;
+
+  const discCols = 3;
+  const discGap = 2.6;
+  const discBoxW = (contentWidth - discGap * (discCols - 1)) / discCols;
+  const discBoxH = 14;
+  const discSummaryBoxes = [
+    {
+      label: 'Asesmen Diikuti',
+      value: `${disc.completedAssessments} / ${disc.totalAssessments}`,
+      sub: disc.missingAssessments > 0 ? `${disc.missingAssessments} belum diikuti` : 'Lengkap',
+      tone: 'neutral' as const,
+    },
+    {
+      label: 'Hadir Tidak Ikut Asesmen',
+      value: `${disc.presentWithoutAssessmentCount} kali`,
+      sub:
+        disc.syncedAssessmentCount > 0
+          ? `Sinkron ${disc.syncedAssessmentCount} tanggal hadir`
+          : 'Belum ada tanggal sinkron',
+      tone: disc.presentWithoutAssessmentCount > 0 ? ('alert' as const) : ('good' as const),
+    },
+    {
+      label: 'Kepatuhan Saat Hadir',
+      value: disc.presentComplianceRate !== null ? `${disc.presentComplianceRate.toFixed(1)}%` : '-',
+      sub:
+        disc.syncedAssessmentCount > 0
+          ? `${disc.presentFollowedCount}/${disc.syncedAssessmentCount} asesmen diikuti`
+          : 'Menunggu sinkron tanggal',
+      tone: 'neutral' as const,
+    },
+  ];
+
+  discSummaryBoxes.forEach((box, idx) => {
+    const bx = marginX + idx * (discBoxW + discGap);
+    if (box.tone === 'alert') {
+      doc.setFillColor(255, 241, 242);
+      doc.setDrawColor(254, 205, 211);
+    } else if (box.tone === 'good') {
+      doc.setFillColor(236, 253, 245);
+      doc.setDrawColor(167, 243, 208);
+    } else {
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+    }
+    doc.setLineWidth(0.25);
+    doc.roundedRect(bx, y, discBoxW, discBoxH, 1.8, 1.8, 'FD');
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(box.label, bx + 2.6, y + 4.3);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    if (box.tone === 'alert') doc.setTextColor(190, 18, 60);
+    else if (box.tone === 'good') doc.setTextColor(6, 95, 70);
+    else doc.setTextColor(15, 23, 42);
+    doc.text(box.value, bx + 2.6, y + 9.2);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(100, 116, 139);
+    doc.text(box.sub, bx + 2.6, y + 12.6);
+  });
+  y += discBoxH + 3.5;
+
+  if (disc.presentWithoutAssessmentItems.length > 0) {
+    const missedText =
+      'Hadir tetapi tidak mengikuti asesmen (tanggal sama): ' +
+      disc.presentWithoutAssessmentItems
+        .slice(0, 6)
+        .map((m) => `${m.dateFormatted} — ${m.title} (${m.activityTypeLabel})`)
+        .join('; ') +
+      (disc.presentWithoutAssessmentItems.length > 6
+        ? ` (+${disc.presentWithoutAssessmentItems.length - 6} lainnya)`
+        : '');
+    const missedLines = doc.splitTextToSize(missedText, contentWidth - 6);
+    const missedBoxH = Math.max(8, missedLines.length * 3.6 + 3.6);
+    ensureSpace(missedBoxH + 2);
+    doc.setFillColor(255, 241, 242);
+    doc.setDrawColor(254, 205, 211);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX, y, contentWidth, missedBoxH, 1.6, 1.6, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(159, 18, 57);
+    doc.text(missedLines, marginX + 3, y + 4.3);
+    y += missedBoxH + 3;
+  }
+
+  if (disc.activityTypeRates.length > 0) {
+    const typeCols = Math.min(3, disc.activityTypeRates.length);
+    const typeGap = 2.6;
+    const typeW = (contentWidth - typeGap * (typeCols - 1)) / typeCols;
+    const typeH = 12;
+    for (let i = 0; i < disc.activityTypeRates.length; i += typeCols) {
+      ensureSpace(typeH + 2.5);
+      const rowSlice = disc.activityTypeRates.slice(i, i + typeCols);
+      rowSlice.forEach((tr, cIdx) => {
+        const tx = marginX + cIdx * (typeW + typeGap);
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(226, 232, 240);
+        doc.setLineWidth(0.22);
+        doc.roundedRect(tx, y, typeW, typeH, 1.6, 1.6, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.3);
+        doc.setTextColor(30, 41, 59);
+        const trimmedType = tr.label.length > 20 ? `${tr.label.slice(0, 19)}…` : tr.label;
+        doc.text(trimmedType, tx + 2.5, y + 4.4);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(tr.completionRate >= 80 ? 15 : tr.completionRate >= 60 ? 180 : 190, tr.completionRate >= 80 ? 118 : tr.completionRate >= 60 ? 83 : 18, tr.completionRate >= 80 ? 110 : tr.completionRate >= 60 ? 9 : 60);
+        doc.text(`${tr.completionRate.toFixed(0)}%`, tx + typeW - 2.5, y + 4.4, { align: 'right' });
+
+        // mini progress bar
+        const barInnerW = typeW - 5;
+        doc.setFillColor(226, 232, 240);
+        doc.roundedRect(tx + 2.5, y + 6, barInnerW, 1.6, 0.8, 0.8, 'F');
+        if (tr.completionRate > 0) {
+          doc.setFillColor(tr.completionRate >= 80 ? 15 : tr.completionRate >= 60 ? 217 : 225, tr.completionRate >= 80 ? 118 : tr.completionRate >= 60 ? 119 : 29, tr.completionRate >= 80 ? 110 : tr.completionRate >= 60 ? 6 : 72);
+          doc.roundedRect(tx + 2.5, y + 6, (barInnerW * Math.min(100, tr.completionRate)) / 100, 1.6, 0.8, 0.8, 'F');
+        }
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        const avgLabel = tr.averageScore !== null ? `Rata ${formatScoreNumber(tr.averageScore)}` : 'Belum dinilai';
+        doc.text(`${tr.completedCount}/${tr.totalCount} selesai  •  ${avgLabel}`, tx + 2.5, y + 10.6);
+      });
+      y += typeH + 2.5;
+    }
+  }
+  y += 4;
 
   // 3. Evaluasi Perkembangan Nilai per Bab
   ensureSpace(45);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('2. Evaluasi Perkembangan Nilai per Bab', marginX, y);
+  doc.text('3. Evaluasi Perkembangan Nilai per Bab', marginX, y);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -561,7 +716,7 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('3. Kesimpulan Evaluasi Perkembangan Belajar', marginX, y);
+  doc.text('4. Kesimpulan Evaluasi Perkembangan Belajar', marginX, y);
   y += 5;
 
   const drawNarrativeSection = (title: string, headline: string, summary: string, bullets: string[]) => {
@@ -968,7 +1123,71 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
 
       <section class="ev-section">
         <div class="ev-sec-head">
-          <h2>2. Evaluasi Perkembangan Nilai per Bab</h2>
+          <h2>2. Kedisiplinan Mengikuti Asesmen</h2>
+          <div class="ev-mono ev-teal">${
+            payload.assessmentDiscipline.participationRate !== null
+              ? `${payload.assessmentDiscipline.participationRate.toFixed(1)}% · ${escapeHtml(payload.assessmentDiscipline.disciplineLabel)} · ${payload.assessmentDiscipline.completedAssessments}/${payload.assessmentDiscipline.totalAssessments} Asesmen`
+              : 'Belum Ada Data'
+          }</div>
+        </div>
+        <div class="ev-disc-summary-grid">
+          <div class="ev-stat-box">
+            <div class="ev-stat-label">Asesmen Diikuti</div>
+            <div class="ev-stat-val">${payload.assessmentDiscipline.completedAssessments} / ${payload.assessmentDiscipline.totalAssessments}</div>
+            <div class="ev-muted-sm">${payload.assessmentDiscipline.missingAssessments > 0 ? `${payload.assessmentDiscipline.missingAssessments} belum diikuti` : 'Seluruh asesmen diikuti'}</div>
+          </div>
+          <div class="ev-stat-box ${payload.assessmentDiscipline.presentWithoutAssessmentCount > 0 ? 'ev-disc-alert' : 'ev-disc-good'}">
+            <div class="ev-stat-label">Hadir Tidak Ikut Asesmen</div>
+            <div class="ev-stat-val">${payload.assessmentDiscipline.presentWithoutAssessmentCount} kali</div>
+            <div class="ev-muted-sm">${payload.assessmentDiscipline.syncedAssessmentCount > 0 ? `Sinkron ${payload.assessmentDiscipline.syncedAssessmentCount} tanggal hadir` : 'Belum ada tanggal sinkron'}</div>
+          </div>
+          <div class="ev-stat-box">
+            <div class="ev-stat-label">Kepatuhan Saat Hadir</div>
+            <div class="ev-stat-val">${payload.assessmentDiscipline.presentComplianceRate !== null ? `${payload.assessmentDiscipline.presentComplianceRate.toFixed(1)}%` : '-'}</div>
+            <div class="ev-muted-sm">${payload.assessmentDiscipline.syncedAssessmentCount > 0 ? `${payload.assessmentDiscipline.presentFollowedCount}/${payload.assessmentDiscipline.syncedAssessmentCount} asesmen pada tanggal hadir` : 'Menunggu data sinkron'}</div>
+          </div>
+        </div>
+        ${
+          payload.assessmentDiscipline.presentWithoutAssessmentItems.length > 0
+            ? `<div class="ev-disc-missed-box">
+                 <strong>Hadir pada tanggal yang sama tetapi tidak mengikuti asesmen:</strong>
+                 ${payload.assessmentDiscipline.presentWithoutAssessmentItems
+                   .slice(0, 8)
+                   .map(
+                     (item) =>
+                       `${escapeHtml(item.dateFormatted)} — ${escapeHtml(item.title)} (${escapeHtml(item.activityTypeLabel)})`,
+                   )
+                   .join('; ')}
+               </div>`
+            : ''
+        }
+        ${
+          payload.assessmentDiscipline.activityTypeRates.length > 0
+            ? `<div class="ev-disc-types-grid">
+                 ${payload.assessmentDiscipline.activityTypeRates
+                   .map(
+                     (tr) => `
+                       <div class="ev-disc-type-card">
+                         <div class="ev-disc-type-head">
+                           <span>${escapeHtml(tr.label)}</span>
+                           <span class="ev-mono">${tr.completionRate.toFixed(0)}%</span>
+                         </div>
+                         <div class="ev-ch-bar-track" style="margin:4px 0;">
+                           <div class="ev-ch-bar-fill" style="width:${Math.min(100, tr.completionRate)}%;background:${tr.completionRate >= 80 ? '#0f766e' : tr.completionRate >= 60 ? '#d97706' : '#e11d48'};"></div>
+                         </div>
+                         <div class="ev-muted-sm">${tr.completedCount}/${tr.totalCount} selesai · Rata ${tr.averageScore !== null ? escapeHtml(formatScoreNumber(tr.averageScore)) : '-'}</div>
+                       </div>
+                     `,
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+      </section>
+
+      <section class="ev-section">
+        <div class="ev-sec-head">
+          <h2>3. Evaluasi Perkembangan Nilai per Bab</h2>
           <div class="ev-muted-sm">Statistik evaluasi pembelajaran · KKM ${payload.kkm} (bukan nilai akhir rapor)</div>
         </div>
         ${statsHtml}
@@ -978,7 +1197,7 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
 
       <section class="ev-section">
         <div class="ev-sec-head">
-          <h2>3. Kesimpulan Evaluasi Perkembangan Belajar</h2>
+          <h2>4. Kesimpulan Evaluasi Perkembangan Belajar</h2>
         </div>
         <div class="ev-concl-grid">
           <div class="ev-concl-box">
@@ -1083,6 +1302,15 @@ function ensurePrintStylesInjected(): void {
       #${PRINT_ROOT_ID} .ev-concl-text { font-size: 10.5px; color: #334155; line-height: 1.5; margin: 0; }
       #${PRINT_ROOT_ID} .ev-bullets { margin: 6px 0 0 14px; padding: 0; font-size: 10px; color: #475569; line-height: 1.45; }
       #${PRINT_ROOT_ID} .ev-bullets li { margin-bottom: 3px; }
+      #${PRINT_ROOT_ID} .ev-disc-summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+      #${PRINT_ROOT_ID} .ev-disc-alert { background: #fff1f2 !important; border-color: #fecdd3 !important; }
+      #${PRINT_ROOT_ID} .ev-disc-alert .ev-stat-val { color: #be123c !important; }
+      #${PRINT_ROOT_ID} .ev-disc-good { background: #ecfdf5 !important; border-color: #a7f3d0 !important; }
+      #${PRINT_ROOT_ID} .ev-disc-good .ev-stat-val { color: #065f46 !important; }
+      #${PRINT_ROOT_ID} .ev-disc-missed-box { background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 7px 10px; font-size: 9.5px; color: #9f1239; line-height: 1.45; margin-bottom: 8px; }
+      #${PRINT_ROOT_ID} .ev-disc-types-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      #${PRINT_ROOT_ID} .ev-disc-type-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; }
+      #${PRINT_ROOT_ID} .ev-disc-type-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 10px; font-weight: 700; color: #0f172a; }
     }
   `;
   document.head.appendChild(style);

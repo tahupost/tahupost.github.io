@@ -593,6 +593,10 @@
         "scores": {
           "type": "object"
         },
+        "remedialMeta": {
+          "type": "object",
+          "description": "Metadata opsional per activityId untuk mencatat nilai hasil Asesmen Susulan atau Remedial UTS/UAS beserta nilai awal sebelum perbaikan."
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128
@@ -1507,6 +1511,55 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ExamRemedialSetting": {
+      "title": "ExamRemedialSetting",
+      "description": "Pengaturan terpusat jadwal ujian UTS/UAS dan aktivasi satu paket fitur Asesmen Susulan & Remedial yang ditetapkan oleh Admin atau Operator.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "midExamStartDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "midExamEndDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "semExamStartDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "semExamEndDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "enabled",
+        "midExamStartDate",
+        "midExamEndDate",
+        "semExamStartDate",
+        "semExamEndDate",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1605,6 +1658,10 @@
     "/sharedAcademicLinks/{shareId}": {
       "schema": { "$ref": "#/entities/SharedAcademicLink" },
       "description": "Snapshot publik read-only untuk shortlink laporan siswa berdasarkan ID 12 karakter."
+    },
+    "/academicSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/ExamRemedialSetting" },
+      "description": "Pengaturan jadwal ujian dan aktivasi satu paket Asesmen Susulan & Remedial UTS/UAS yang dikelola Admin atau Operator."
     }
   }
 }

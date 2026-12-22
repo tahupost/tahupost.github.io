@@ -58,6 +58,7 @@ import {
   DataChangeBatchItem,
   DataChangeEntityType,
   DataChangeLog,
+  ExamRemedialSettings,
   ExcelMappingPreset,
   ExcelTemplateConfig,
   FIELD_LIMITS,
@@ -87,6 +88,7 @@ import {
   StorageProviderKind,
   Student,
   StudentGradeRecord,
+  StudentGradeSpecialEntry,
   Subject,
   UserLastContext,
   UserLoginLog,
@@ -2637,6 +2639,47 @@ export async function deleteActivity(
 
 // ==================== STUDENT GRADES ====================
 
+export type StudentGradeMetaMap = Record<string, Record<string, StudentGradeSpecialEntry>>;
+
+function sanitizeSpecialMetaMap(
+  raw?: Record<string, StudentGradeSpecialEntry> | null,
+): Record<string, StudentGradeSpecialEntry> {
+  const clean: Record<string, StudentGradeSpecialEntry> = {};
+  if (!raw || typeof raw !== 'object') return clean;
+  Object.entries(raw).forEach(([actId, entry]) => {
+    if (!entry || typeof entry !== 'object') return;
+    if (
+      entry.kind !== 'susulan' &&
+      entry.kind !== 'remedial_mid' &&
+      entry.kind !== 'remedial_sem'
+    ) {
+      return;
+    }
+    if (typeof entry.appliedScore !== 'number' || Number.isNaN(entry.appliedScore)) return;
+    clean[actId] = {
+      kind: entry.kind,
+      originalScore:
+        typeof entry.originalScore === 'number' && !Number.isNaN(entry.originalScore)
+          ? Math.min(100, Math.max(0, entry.originalScore))
+          : null,
+      appliedScore: Math.min(100, Math.max(0, entry.appliedScore)),
+      updatedAtIso:
+        typeof entry.updatedAtIso === 'string' ? entry.updatedAtIso.slice(0, 20) : '',
+    };
+  });
+  return clean;
+}
+
+export function getCachedStudentGradeMeta(
+  classId: string,
+  subjectId: string,
+): StudentGradeMetaMap {
+  const cached = getCachedValue<StudentGradeMetaMap>(
+    `studentGradesMeta:${classId}:${subjectId}`,
+  );
+  return cached.hit && cached.value ? cached.value : {};
+}
+
 export async function listStudentGrades(
   classId: string,
   subjectId: string,
@@ -2658,10 +2701,20 @@ export async function listStudentGrades(
         const snap = await getDocs(q);
         trackFirestoreRead('Penilaian', 'listStudentGrades', snap.size, path);
         const result: Record<string, Record<string, number | null>> = {};
+        const metaResult: StudentGradeMetaMap = {};
         snap.docs.forEach((d) => {
           const data = d.data() as StudentGradeRecord;
           result[d.id] = data.scores || {};
+          if (data.remedialMeta && typeof data.remedialMeta === 'object') {
+            metaResult[d.id] = sanitizeSpecialMetaMap(data.remedialMeta);
+          }
         });
+        setCachedValue<StudentGradeMetaMap>(
+          `studentGradesMeta:${classId}:${subjectId}`,
+          metaResult,
+          CACHE_TTL.GRADES_ATTENDANCE,
+          snap.size,
+        );
         return result;
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, path);
@@ -2673,20 +2726,29 @@ export async function listStudentGrades(
 export async function saveStudentGradesBatch(
   classId: string,
   subjectId: string,
-  updates: { studentId: string; scores: Record<string, number | null>; exists: boolean }[],
+  updates: {
+    studentId: string;
+    scores: Record<string, number | null>;
+    exists: boolean;
+    remedialMeta?: Record<string, StudentGradeSpecialEntry>;
+  }[],
   skipAudit = false,
 ): Promise<void> {
   if (updates.length === 0) return;
   const uid = requireUid();
   const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
   const cacheKey = `studentGrades:${classId}:${subjectId}`;
+  const metaCacheKey = `studentGradesMeta:${classId}:${subjectId}`;
   const cachedMapRes = getCachedValue<Record<string, Record<string, number | null>>>(cacheKey);
   const cachedMap = cachedMapRes.hit ? cachedMapRes.value : null;
+  const cachedMetaRes = getCachedValue<StudentGradeMetaMap>(metaCacheKey);
+  const cachedMeta = cachedMetaRes.hit ? cachedMetaRes.value : null;
 
-  // Incremental diffing: sanitize & skip any student whose scores did not actually change
+  // Incremental diffing: sanitize & skip any student whose scores & remedialMeta did not actually change
   const effectiveUpdates: {
     studentId: string;
     cleanScores: Record<string, number | null>;
+    cleanMeta?: Record<string, StudentGradeSpecialEntry>;
     exists: boolean;
     beforeScores: Record<string, number | null> | null;
   }[] = [];
@@ -2699,9 +2761,19 @@ export async function saveStudentGradesBatch(
       }
     });
 
+    const hasExplicitMeta = item.remedialMeta !== undefined;
+    const cleanMeta = hasExplicitMeta ? sanitizeSpecialMetaMap(item.remedialMeta) : undefined;
+
     const cachedPrev = cachedMap?.[item.studentId];
+    const cachedPrevMeta = cachedMeta?.[item.studentId] || {};
     const actuallyExists = item.exists || cachedPrev !== undefined;
-    if (actuallyExists && cachedPrev !== undefined && areNumberMapsEqual(cachedPrev, cleanScores)) {
+    const scoresEqual =
+      actuallyExists && cachedPrev !== undefined && areNumberMapsEqual(cachedPrev, cleanScores);
+    const metaEqual =
+      !hasExplicitMeta ||
+      JSON.stringify(cachedPrevMeta) === JSON.stringify(cleanMeta || {});
+
+    if (scoresEqual && metaEqual) {
       trackFirestoreSkippedNoOpWrite('Penilaian', 'saveStudentGradesBatch', 1, `${path}/${item.studentId}`);
       continue;
     }
@@ -2709,6 +2781,7 @@ export async function saveStudentGradesBatch(
     effectiveUpdates.push({
       studentId: item.studentId,
       cleanScores,
+      cleanMeta,
       exists: actuallyExists,
       beforeScores: cachedPrev !== undefined ? { ...cachedPrev } : null,
     });
@@ -2754,19 +2827,27 @@ export async function saveStudentGradesBatch(
         );
 
         if (item.exists) {
-          batch.update(ref, {
+          const updatePayload: Record<string, unknown> = {
             scores: item.cleanScores,
             updatedBy: uid,
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (item.cleanMeta !== undefined) {
+            updatePayload.remedialMeta = item.cleanMeta;
+          }
+          batch.update(ref, updatePayload);
         } else {
-          batch.set(ref, {
+          const createPayload: Record<string, unknown> = {
             studentId: item.studentId,
             scores: item.cleanScores,
             updatedBy: uid,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (item.cleanMeta !== undefined) {
+            createPayload.remedialMeta = item.cleanMeta;
+          }
+          batch.set(ref, createPayload);
         }
 
         if (!skipAudit) {
@@ -2777,6 +2858,7 @@ export async function saveStudentGradesBatch(
             afterData: {
               studentId: item.studentId,
               scores: item.cleanScores,
+              ...(item.cleanMeta !== undefined ? { remedialMeta: item.cleanMeta } : {}),
               updatedBy: uid,
             },
           });
@@ -2791,6 +2873,15 @@ export async function saveStudentGradesBatch(
       const next = { ...prev };
       effectiveUpdates.forEach((item) => {
         next[item.studentId] = { ...item.cleanScores };
+      });
+      return next;
+    });
+    patchCachedValue<StudentGradeMetaMap>(metaCacheKey, (prev) => {
+      const next = { ...prev };
+      effectiveUpdates.forEach((item) => {
+        if (item.cleanMeta !== undefined) {
+          next[item.studentId] = { ...item.cleanMeta };
+        }
       });
       return next;
     });
@@ -6741,4 +6832,115 @@ export async function ensureSubjectTeacherDisplayName(
   }
 
   return updated;
+}
+
+// ==================== EXAM & REMEDIAL SCHEDULE SETTINGS ====================
+
+const EXAM_REMEDIAL_SETTING_DOC_ID = 'exam_remedial_schedule';
+const EXAM_REMEDIAL_CACHE_KEY = 'academicSettings:exam_remedial_schedule';
+
+export const DEFAULT_EXAM_REMEDIAL_SETTINGS: ExamRemedialSettings = {
+  id: EXAM_REMEDIAL_SETTING_DOC_ID,
+  enabled: false,
+  midExamStartDate: '',
+  midExamEndDate: '',
+  semExamStartDate: '',
+  semExamEndDate: '',
+  updatedBy: '',
+};
+
+function sanitizeOptionalIsoDateStr(val?: string | null): string {
+  const s = (val || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+
+export async function getExamRemedialSettings(
+  forceRefresh = false,
+): Promise<ExamRemedialSettings> {
+  const path = `academicSettings/${EXAM_REMEDIAL_SETTING_DOC_ID}`;
+  return getOrFetchCached({
+    key: EXAM_REMEDIAL_CACHE_KEY,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Penilaian',
+    operation: 'getExamRemedialSettings',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const ref = doc(db, 'academicSettings', EXAM_REMEDIAL_SETTING_DOC_ID);
+        const snap = await getDoc(ref);
+        trackFirestoreRead('Penilaian', 'getExamRemedialSettings', 1, path);
+        if (!snap.exists()) {
+          return { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
+        }
+        const raw = snap.data() as Partial<ExamRemedialSettings>;
+        return {
+          id: EXAM_REMEDIAL_SETTING_DOC_ID,
+          enabled: Boolean(raw.enabled),
+          midExamStartDate: sanitizeOptionalIsoDateStr(raw.midExamStartDate),
+          midExamEndDate: sanitizeOptionalIsoDateStr(raw.midExamEndDate),
+          semExamStartDate: sanitizeOptionalIsoDateStr(raw.semExamStartDate),
+          semExamEndDate: sanitizeOptionalIsoDateStr(raw.semExamEndDate),
+          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
+          createdAt: raw.createdAt,
+          updatedAt: raw.updatedAt,
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+  });
+}
+
+export async function saveExamRemedialSettings(payload: {
+  enabled: boolean;
+  midExamStartDate: string;
+  midExamEndDate: string;
+  semExamStartDate: string;
+  semExamEndDate: string;
+}): Promise<ExamRemedialSettings> {
+  const uid = requireUid();
+  const path = `academicSettings/${EXAM_REMEDIAL_SETTING_DOC_ID}`;
+  const ref = doc(db, 'academicSettings', EXAM_REMEDIAL_SETTING_DOC_ID);
+
+  const cleanData = {
+    enabled: Boolean(payload.enabled),
+    midExamStartDate: sanitizeOptionalIsoDateStr(payload.midExamStartDate),
+    midExamEndDate: sanitizeOptionalIsoDateStr(payload.midExamEndDate),
+    semExamStartDate: sanitizeOptionalIsoDateStr(payload.semExamStartDate),
+    semExamEndDate: sanitizeOptionalIsoDateStr(payload.semExamEndDate),
+    updatedBy: uid,
+  };
+
+  try {
+    const existingSnap = await getDoc(ref);
+    trackFirestoreRead('Penilaian', 'checkExamRemedialSettings', 1, path);
+
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        ...cleanData,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...cleanData,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    trackFirestoreWrite('Penilaian', 'saveExamRemedialSettings', 1, path);
+
+    const saved: ExamRemedialSettings = {
+      id: EXAM_REMEDIAL_SETTING_DOC_ID,
+      ...cleanData,
+    };
+    setCachedValue<ExamRemedialSettings>(
+      EXAM_REMEDIAL_CACHE_KEY,
+      saved,
+      CACHE_TTL.MASTER_CATALOG,
+      1,
+    );
+    return saved;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }

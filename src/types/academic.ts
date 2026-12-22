@@ -360,10 +360,32 @@ export interface ActivityDocumentation {
   updatedBy: string;
 }
 
+export type SpecialAssessmentKind = 'susulan' | 'remedial_mid' | 'remedial_sem';
+
+export interface StudentGradeSpecialEntry {
+  kind: SpecialAssessmentKind;
+  originalScore: number | null;
+  appliedScore: number;
+  updatedAtIso: string;
+}
+
 export interface StudentGradeRecord {
   studentId: string;
   scores: Record<string, number | null>;
+  remedialMeta?: Record<string, StudentGradeSpecialEntry>;
   updatedBy: string;
+}
+
+export interface ExamRemedialSettings {
+  id: string; // 'exam_remedial_schedule'
+  enabled: boolean;
+  midExamStartDate: string; // '' or YYYY-MM-DD
+  midExamEndDate: string; // '' or YYYY-MM-DD
+  semExamStartDate: string; // '' or YYYY-MM-DD
+  semExamEndDate: string; // '' or YYYY-MM-DD
+  updatedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export type AttendanceStatus = 'H' | 'I' | 'S' | 'A' | 'B';

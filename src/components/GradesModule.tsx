@@ -4,6 +4,7 @@ import {
   AlertCircle,
   AlertTriangle,
   BookOpen,
+  CalendarClock,
   Camera,
   CheckCircle2,
   ClipboardList,
@@ -21,6 +22,7 @@ import {
   Plus,
   Save,
   Search,
+  Settings2,
   Share2,
   SlidersHorizontal,
   Sparkles,
@@ -31,6 +33,7 @@ import {
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { SpecialAssessmentPanel } from './SpecialAssessmentPanel';
 import {
   ActivityLinkPreview,
   buildFallbackLinkPreview,
@@ -39,10 +42,13 @@ import {
   normalizeHttpUrl,
 } from '../lib/linkPreviewClient';
 import {
+  DEFAULT_EXAM_REMEDIAL_SETTINGS,
   deleteActivity,
   deleteChapter,
   downloadActivityDocumentBlob,
   getActivityDocumentation,
+  getCachedStudentGradeMeta,
+  getExamRemedialSettings,
   loadActivityPhotoDisplayUrl,
   removeActivityAttachment,
   saveActivity,
@@ -79,6 +85,7 @@ import {
   AssessmentCategory,
   CHAPTER_ACTIVITY_TYPES,
   Chapter,
+  ExamRemedialSettings,
   FIELD_LIMITS,
   LearningActivity,
   StorageProviderKind,
@@ -99,6 +106,7 @@ import {
   parseLearningObjectives,
   resolveActivityObjective,
 } from '../types/academic';
+import { evaluateSpecialAssessmentPackage } from '../utils/remedialSchedule';
 
 interface Props {
   classId: string;
@@ -109,6 +117,7 @@ interface Props {
   grades: Record<string, Record<string, number | null>>;
   onReload: () => Promise<void>;
   onOpenShareModal?: () => void;
+  canManageExamSchedule?: boolean;
 }
 
 export const GradesModule: React.FC<Props> = ({
@@ -120,15 +129,18 @@ export const GradesModule: React.FC<Props> = ({
   grades,
   onReload,
   onOpenShareModal,
+  canManageExamSchedule = false,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
-  const [viewMode, setViewMode] = useState<'table' | 'quick' | 'missing'>(() => {
+  const [viewMode, setViewMode] = useState<'table' | 'quick' | 'missing' | 'special'>(() => {
     try {
       const saved = window.sessionStorage.getItem('siakad_grades_viewmode');
-      if (saved === 'table' || saved === 'quick' || saved === 'missing') return saved;
+      if (saved === 'table' || saved === 'quick' || saved === 'missing' || saved === 'special') {
+        return saved;
+      }
     } catch {
       // ignore
     }
@@ -152,6 +164,36 @@ export const GradesModule: React.FC<Props> = ({
   const [dirtyStudents, setDirtyStudents] = useState<Set<string>>(new Set());
   const [savingGrades, setSavingGrades] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  // Exam schedule & remedial package settings (shared across school, managed by Admin/Operator)
+  const [examSettings, setExamSettings] = useState<ExamRemedialSettings>(
+    DEFAULT_EXAM_REMEDIAL_SETTINGS,
+  );
+  const [examScheduleModalOpen, setExamScheduleModalOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getExamRemedialSettings()
+      .then((loaded) => {
+        if (!cancelled) setExamSettings(loaded);
+      })
+      .catch(() => {
+        // Keep defaults if unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const scheduleEval = useMemo(
+    () => evaluateSpecialAssessmentPackage(examSettings),
+    [examSettings],
+  );
+
+  const gradeMeta = useMemo(
+    () => getCachedStudentGradeMeta(classId, subject.id),
+    [classId, subject.id, grades],
+  );
 
   // Quick mode active column
   const [quickActivityId, setQuickActivityId] = useState<string>('');
@@ -182,10 +224,13 @@ export const GradesModule: React.FC<Props> = ({
 
   // Seamless sliding indicator for viewMode switch (strictly bounded, supports multi-line wrap)
   const viewSwitchTrackRef = useRef<HTMLDivElement | null>(null);
-  const viewSwitchBtnRefs = useRef<Record<'table' | 'quick' | 'missing', HTMLButtonElement | null>>({
+  const viewSwitchBtnRefs = useRef<
+    Record<'table' | 'quick' | 'missing' | 'special', HTMLButtonElement | null>
+  >({
     table: null,
     quick: null,
     missing: null,
+    special: null,
   });
   const [viewPillRect, setViewPillRect] = useState<{
     left: number;
@@ -1524,6 +1569,21 @@ export const GradesModule: React.FC<Props> = ({
             + Semester
           </button>
 
+          {canManageExamSchedule && (
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('special');
+                setExamScheduleModalOpen(true);
+              }}
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              title="Atur Jadwal Paket Asesmen Susulan & Remedial UTS/UAS"
+            >
+              <Settings2 className="w-4 h-4" />
+              Jadwal Ujian &amp; Remedial
+            </button>
+          )}
+
           {onOpenShareModal && (
             <button
               type="button"
@@ -1712,6 +1772,28 @@ export const GradesModule: React.FC<Props> = ({
                 </span>
               )}
             </button>
+            <button
+              ref={(el) => {
+                viewSwitchBtnRefs.current.special = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'special'}
+              onClick={() => setViewMode('special')}
+              className={`relative z-10 min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'special'
+                  ? 'text-teal-800 dark:text-teal-300'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              Susulan &amp; Remedial
+              {scheduleEval.anyWindowActive && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                  Aktif
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
@@ -1739,6 +1821,17 @@ export const GradesModule: React.FC<Props> = ({
                   ? `Simpan Nilai (${dirtyStudents.size} siswa)`
                   : 'Tersimpan'}
             </button>
+          ) : viewMode === 'special' ? (
+            canManageExamSchedule ? (
+              <button
+                type="button"
+                onClick={() => setExamScheduleModalOpen(true)}
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Settings2 className="w-4 h-4" />
+                Atur Jadwal Paket
+              </button>
+            ) : null
           ) : (
             <button
               type="button"
@@ -1754,7 +1847,29 @@ export const GradesModule: React.FC<Props> = ({
       </div>
 
       {/* Main Content */}
-      {students.length === 0 ? (
+      {viewMode === 'special' ? (
+        <SpecialAssessmentPanel
+          classId={classId}
+          subjectId={subject.id}
+          subjectName={subject.name}
+          kkm={kkm}
+          students={students}
+          chapters={chapters}
+          activities={activities}
+          grades={grades}
+          gradeMeta={gradeMeta}
+          searchQuery={searchQuery}
+          settings={examSettings}
+          scheduleEval={scheduleEval}
+          canManageExamSchedule={canManageExamSchedule}
+          settingsModalOpen={examScheduleModalOpen}
+          onOpenSettingsModal={() => setExamScheduleModalOpen(true)}
+          onCloseSettingsModal={() => setExamScheduleModalOpen(false)}
+          onSettingsSaved={(next) => setExamSettings(next)}
+          onReloadGrades={onReload}
+          onQuickAddExamActivity={(category) => openAddActivity(category)}
+        />
+      ) : students.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
           <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
