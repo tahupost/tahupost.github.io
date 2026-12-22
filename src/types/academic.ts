@@ -388,6 +388,20 @@ export interface ExamRemedialSettings {
   updatedAt?: unknown;
 }
 
+export interface GradingPolicySettings {
+  id: string; // 'grading_policy'
+  lockEnabled: boolean; // true = enforce 1-3 day late max score caps & >3 day edit lock for teachers
+  lateDay1MaxScore: number; // default 90 (0..100)
+  lateDay2MaxScore: number; // default 85 (0..100)
+  lateDay3MaxScore: number; // default 80 (0..100)
+  susulanMinScore: number; // default 75 (0..100)
+  susulanMaxScore: number; // default 80 (0..100)
+  remedialMaxScore: number; // default 75 (0..100)
+  updatedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type AttendanceStatus = 'H' | 'I' | 'S' | 'A' | 'B';
 
 export interface AttendanceSession {

@@ -2645,6 +2645,7 @@ function AcademicWorkspace() {
                     grades={grades}
                     sessions={sessions}
                     onReload={reloadSubjectDataAndSyncShare}
+                    isAdmin={isAdmin}
                     canManageExamSchedule={isAdmin || isOperator}
                     onOpenShareModal={() =>
                       setShareModalTarget({

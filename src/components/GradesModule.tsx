@@ -24,17 +24,20 @@ import {
   Search,
   Settings2,
   Share2,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Table2,
   Target,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { SpecialAssessmentPanel } from './SpecialAssessmentPanel';
+import { AdminGradingPolicyPanel } from './AdminGradingPolicyPanel';
 import {
   ActivityLinkPreview,
   buildFallbackLinkPreview,
@@ -44,12 +47,15 @@ import {
 } from '../lib/linkPreviewClient';
 import {
   DEFAULT_EXAM_REMEDIAL_SETTINGS,
+  DEFAULT_GRADING_POLICY_SETTINGS,
   deleteActivity,
   deleteChapter,
   downloadActivityDocumentBlob,
   getActivityDocumentation,
+  getCachedGradingPolicySettings,
   getCachedStudentGradeMeta,
   getExamRemedialSettings,
+  getGradingPolicySettings,
   loadActivityPhotoDisplayUrl,
   removeActivityAttachment,
   saveActivity,
@@ -89,6 +95,7 @@ import {
   Chapter,
   ExamRemedialSettings,
   FIELD_LIMITS,
+  GradingPolicySettings,
   LearningActivity,
   StorageProviderKind,
   Student,
@@ -109,7 +116,14 @@ import {
   parseLearningObjectives,
   resolveActivityObjective,
 } from '../types/academic';
-import { evaluateSpecialAssessmentPackage } from '../utils/remedialSchedule';
+import {
+  evaluateSpecialAssessmentPackage,
+  formatLongDateWithDayId,
+} from '../utils/remedialSchedule';
+import {
+  ActivityGradingPolicyStatus,
+  evaluateActivityGradingPolicy,
+} from '../utils/gradingPolicy';
 
 interface Props {
   classId: string;
@@ -121,6 +135,7 @@ interface Props {
   sessions?: AttendanceSession[];
   onReload: () => Promise<void>;
   onOpenShareModal?: () => void;
+  isAdmin?: boolean;
   canManageExamSchedule?: boolean;
 }
 
@@ -134,13 +149,14 @@ export const GradesModule: React.FC<Props> = ({
   sessions = [],
   onReload,
   onOpenShareModal,
+  isAdmin = false,
   canManageExamSchedule = false,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
-  const [viewMode, setViewMode] = useState<'table' | 'missing' | 'special'>(() => {
+  const [viewMode, setViewMode] = useState<'table' | 'missing' | 'special' | 'policy'>(() => {
     try {
       const saved = window.sessionStorage.getItem('siakad_grades_viewmode');
       if (saved === 'table' || saved === 'missing' || saved === 'special') {
@@ -152,6 +168,12 @@ export const GradesModule: React.FC<Props> = ({
     return 'table';
   });
   useEffect(() => {
+    if (!isAdmin && viewMode === 'policy') {
+      setViewMode('table');
+    }
+  }, [isAdmin, viewMode]);
+  useEffect(() => {
+    if (viewMode === 'policy') return;
     try {
       window.sessionStorage.setItem('siakad_grades_viewmode', viewMode);
     } catch {
@@ -173,11 +195,32 @@ export const GradesModule: React.FC<Props> = ({
   );
   const [examScheduleModalOpen, setExamScheduleModalOpen] = useState(false);
 
+  // Admin-only grading policy settings (late caps, >3 day assessment lock, susulan & remedial bounds)
+  const [gradingPolicy, setGradingPolicy] = useState<GradingPolicySettings>(
+    () => getCachedGradingPolicySettings() || DEFAULT_GRADING_POLICY_SETTINGS,
+  );
+  const gradingPolicyVersionRef = useRef(0);
+  const [lockedNoticeTarget, setLockedNoticeTarget] = useState<{
+    activity: LearningActivity;
+    policyStatus: ActivityGradingPolicyStatus;
+  } | null>(null);
+  const [scoreModalError, setScoreModalError] = useState<string | null>(null);
+
   useEffect(() => {
     let cancelled = false;
+    const policyVersionAtStart = gradingPolicyVersionRef.current;
     void getExamRemedialSettings()
       .then((loaded) => {
         if (!cancelled) setExamSettings(loaded);
+      })
+      .catch(() => {
+        // Keep defaults if unavailable
+      });
+    void getGradingPolicySettings()
+      .then((loaded) => {
+        if (!cancelled && gradingPolicyVersionRef.current === policyVersionAtStart) {
+          setGradingPolicy(loaded);
+        }
       })
       .catch(() => {
         // Keep defaults if unavailable
@@ -192,6 +235,27 @@ export const GradesModule: React.FC<Props> = ({
     [examSettings],
   );
 
+  const activityPolicyMap = useMemo(() => {
+    const map: Record<string, ActivityGradingPolicyStatus> = {};
+    activities.forEach((act) => {
+      map[act.id] = evaluateActivityGradingPolicy(act, gradingPolicy);
+    });
+    return map;
+  }, [activities, gradingPolicy]);
+
+  const getActivityPolicy = (act: LearningActivity): ActivityGradingPolicyStatus =>
+    activityPolicyMap[act.id] || evaluateActivityGradingPolicy(act, gradingPolicy);
+
+  const allActivitiesLocked = useMemo(
+    () =>
+      activities.length > 0 &&
+      activities.every((act) => {
+        const st = activityPolicyMap[act.id];
+        return st ? st.isLockedForTeacher : false;
+      }),
+    [activities, activityPolicyMap],
+  );
+
   const gradeMeta = useMemo(
     () => getCachedStudentGradeMeta(classId, subject.id),
     [classId, subject.id, grades],
@@ -204,8 +268,9 @@ export const GradesModule: React.FC<Props> = ({
   const [chapterObjective, setChapterObjective] = useState('');
   const [savingChapter, setSavingChapter] = useState(false);
 
-  // Chapter Objective Viewer Modal
+  // Chapter Objective Viewer & All Chapters Summary Modal
   const [objectiveViewerChapter, setObjectiveViewerChapter] = useState<Chapter | null>(null);
+  const [allChaptersModalOpen, setAllChaptersModalOpen] = useState(false);
 
   // Activity modal
   const [activityModalOpen, setActivityModalOpen] = useState(false);
@@ -239,10 +304,12 @@ export const GradesModule: React.FC<Props> = ({
   const assessmentSwitchGroupId = useId();
   const missingFilterGroupId = useId();
 
-  const hasMountedViewSwitchRef = useRef(false);
-
   useLayoutEffect(() => {
     const track = viewSwitchTrackRef.current;
+    if (viewMode === 'policy') {
+      setViewPillRect(null);
+      return;
+    }
     const btn = viewSwitchBtnRefs.current[viewMode];
     if (!track || !btn) return;
     const updateRect = () => {
@@ -255,11 +322,6 @@ export const GradesModule: React.FC<Props> = ({
     };
     updateRect();
     const rafId = window.requestAnimationFrame(updateRect);
-    if (hasMountedViewSwitchRef.current) {
-      btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-    } else {
-      hasMountedViewSwitchRef.current = true;
-    }
     const ro = new ResizeObserver(updateRect);
     ro.observe(track);
     (['table', 'missing', 'special'] as const).forEach((key) => {
@@ -569,6 +631,13 @@ export const GradesModule: React.FC<Props> = ({
 
   // Dedicated Activity Score Editor Modal handlers
   const openActivityScoreEditor = (act: LearningActivity) => {
+    const policyStatus = getActivityPolicy(act);
+    if (policyStatus.isLockedForTeacher) {
+      setScoreModalActivity(null);
+      setScoreModalStudent(null);
+      setLockedNoticeTarget({ activity: act, policyStatus });
+      return;
+    }
     const initial: Record<string, string> = {};
     students.forEach((stu) => {
       const v = grades[stu.id]?.[act.id];
@@ -576,6 +645,7 @@ export const GradesModule: React.FC<Props> = ({
     });
     setModalScoresDraft(initial);
     setModalSearch('');
+    setScoreModalError(null);
     setScoreModalStudent(null);
     setScoreModalActivity(act);
   };
@@ -583,36 +653,63 @@ export const GradesModule: React.FC<Props> = ({
   const handleSaveActivityModalScores = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!scoreModalActivity) return;
+
+    const policyStatus = getActivityPolicy(scoreModalActivity);
+    if (policyStatus.isLockedForTeacher) {
+      setScoreModalActivity(null);
+      setLockedNoticeTarget({ activity: scoreModalActivity, policyStatus });
+      return;
+    }
+
+    const effectiveCap =
+      policyStatus.maxAllowedScore !== null
+        ? policyStatus.maxAllowedScore
+        : 100;
+
+    setScoreModalError(null);
+    const violations: string[] = [];
+    const updates: { studentId: string; scores: Record<string, number | null>; exists: boolean }[] = [];
+
+    students.forEach((stu) => {
+      const raw = (modalScoresDraft[stu.id] ?? '').trim();
+      let parsed: number | null = null;
+      if (raw !== '') {
+        const n = Number(raw);
+        if (!Number.isNaN(n)) {
+          parsed = Math.min(100, Math.max(0, n));
+        }
+      }
+      const prevVal = grades[stu.id]?.[scoreModalActivity.id] ?? null;
+      if (prevVal !== parsed) {
+        if (parsed !== null && parsed > effectiveCap) {
+          violations.push(`${stu.name} (${parsed} > maks. ${effectiveCap})`);
+          return;
+        }
+        const nextScores: Record<string, number | null> = {
+          ...(grades[stu.id] || {}),
+        };
+        if (parsed === null) {
+          delete nextScores[scoreModalActivity.id];
+        } else {
+          nextScores[scoreModalActivity.id] = parsed;
+        }
+        updates.push({
+          studentId: stu.id,
+          scores: nextScores,
+          exists: Boolean(grades[stu.id]),
+        });
+      }
+    });
+
+    if (violations.length > 0) {
+      setScoreModalError(
+        `Nilai melebihi batas keterlambatan H+${policyStatus.daysLate} (maksimal ${effectiveCap}): ${violations.slice(0, 3).join(', ')}${violations.length > 3 ? ` dan ${violations.length - 3} siswa lainnya` : ''}.`,
+      );
+      return;
+    }
+
     setSavingModalScores(true);
     try {
-      const updates: { studentId: string; scores: Record<string, number | null>; exists: boolean }[] = [];
-      students.forEach((stu) => {
-        const raw = (modalScoresDraft[stu.id] ?? '').trim();
-        let parsed: number | null = null;
-        if (raw !== '') {
-          const n = Number(raw);
-          if (!Number.isNaN(n)) {
-            parsed = Math.min(100, Math.max(0, n));
-          }
-        }
-        const prevVal = grades[stu.id]?.[scoreModalActivity.id] ?? null;
-        if (prevVal !== parsed) {
-          const nextScores: Record<string, number | null> = {
-            ...(grades[stu.id] || {}),
-          };
-          if (parsed === null) {
-            delete nextScores[scoreModalActivity.id];
-          } else {
-            nextScores[scoreModalActivity.id] = parsed;
-          }
-          updates.push({
-            studentId: stu.id,
-            scores: nextScores,
-            exists: Boolean(grades[stu.id]),
-          });
-        }
-      });
-
       if (updates.length > 0) {
         await saveStudentGradesBatch(classId, subject.id, updates);
         setSaveMessage(`Nilai kolom "${scoreModalActivity.title}" berhasil diperbarui (${updates.length} siswa).`);
@@ -632,6 +729,7 @@ export const GradesModule: React.FC<Props> = ({
       initial[act.id] = typeof v === 'number' ? String(v) : '';
     });
     setModalScoresDraft(initial);
+    setScoreModalError(null);
     setScoreModalActivity(null);
     setScoreModalStudent(stu);
   };
@@ -639,23 +737,58 @@ export const GradesModule: React.FC<Props> = ({
   const handleSaveStudentModalScores = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!scoreModalStudent) return;
+
+    setScoreModalError(null);
+    const currentScores = grades[scoreModalStudent.id] || {};
+    const nextScores: Record<string, number | null> = {
+      ...currentScores,
+    };
+    const violations: string[] = [];
+
+    activities.forEach((act) => {
+      const actPolicy = getActivityPolicy(act);
+      if (actPolicy.isLockedForTeacher) {
+        // Hard guard: never mutate locked assessments while policy lock is active
+        return;
+      }
+
+      const raw = (modalScoresDraft[act.id] ?? '').trim();
+      let parsed: number | null = null;
+      if (raw !== '') {
+        const n = Number(raw);
+        if (!Number.isNaN(n)) {
+          parsed = Math.min(100, Math.max(0, n));
+        }
+      }
+      const prevVal = currentScores[act.id] ?? null;
+      if (prevVal === parsed) return;
+
+      const effectiveCap =
+        actPolicy.maxAllowedScore !== null
+          ? actPolicy.maxAllowedScore
+          : 100;
+
+      if (parsed !== null && parsed > effectiveCap) {
+        violations.push(`"${act.title}" (maks. ${effectiveCap}, H+${actPolicy.daysLate})`);
+        return;
+      }
+
+      if (parsed === null) {
+        delete nextScores[act.id];
+      } else {
+        nextScores[act.id] = parsed;
+      }
+    });
+
+    if (violations.length > 0) {
+      setScoreModalError(
+        `Beberapa nilai melebihi batas keterlambatan: ${violations.slice(0, 3).join(', ')}${violations.length > 3 ? ` (+${violations.length - 3} lainnya)` : ''}.`,
+      );
+      return;
+    }
+
     setSavingModalScores(true);
     try {
-      const nextScores: Record<string, number | null> = {
-        ...(grades[scoreModalStudent.id] || {}),
-      };
-      activities.forEach((act) => {
-        const raw = (modalScoresDraft[act.id] ?? '').trim();
-        if (raw === '') {
-          delete nextScores[act.id];
-        } else {
-          const n = Number(raw);
-          if (!Number.isNaN(n)) {
-            nextScores[act.id] = Math.min(100, Math.max(0, n));
-          }
-        }
-      });
-      const currentScores = grades[scoreModalStudent.id] || {};
       if (areNumberMapsEqual(currentScores, nextScores)) {
         setSaveMessage(`Tidak ada perubahan nilai untuk ${scoreModalStudent.name}.`);
         setScoreModalStudent(null);
@@ -1592,6 +1725,45 @@ export const GradesModule: React.FC<Props> = ({
             </button>
           )}
 
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode((prev) => (prev === 'policy' ? 'table' : 'policy'))
+              }
+              className={`min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'policy'
+                  ? 'bg-teal-700 border-teal-700 text-white hover:bg-teal-800'
+                  : 'bg-white dark:bg-slate-900 border-indigo-300 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300'
+              }`}
+              title="Dasbor Kebijakan Penilaian Khusus Admin (Batas Keterlambatan, Kunci Asesmen, Susulan & Remedial)"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>Dasbor Kebijakan Nilai</span>
+              <span
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                  viewMode === 'policy'
+                    ? 'bg-white/20 text-white'
+                    : gradingPolicy.lockEnabled
+                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {gradingPolicy.lockEnabled ? (
+                  <>
+                    <Lock className="w-2.5 h-2.5" />
+                    Kunci Aktif
+                  </>
+                ) : (
+                  <>
+                    <Unlock className="w-2.5 h-2.5" />
+                    Kunci Nonaktif
+                  </>
+                )}
+              </span>
+            </button>
+          )}
+
           {onOpenShareModal && (
             <button
               type="button"
@@ -1606,95 +1778,66 @@ export const GradesModule: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Chapters & Tujuan Pembelajaran Strip */}
-      {chapters.length > 0 && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-              <Target className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-              Struktur Bab & Tujuan Pembelajaran ({chapters.length} Bab)
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {chapters.map((ch) => {
-              const count = chapterActivitiesMap[ch.id]?.length || 0;
-              return (
-                <div
-                  key={ch.id}
-                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 flex flex-col justify-between gap-2"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                        {formatBabText(ch.title)}
-                      </p>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditChapter(ch)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
-                          title="Edit Bab"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteChapter(ch)}
-                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          title="Hapus Bab"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    {(() => {
-                      const tpList = parseLearningObjectives(ch.learningObjective);
-                      if (tpList.length === 0) {
-                        return (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            Tujuan pembelajaran belum diisi.
-                          </p>
-                        );
-                      }
-                      return (
-                        <ol className="mt-1 space-y-0.5 text-xs text-slate-600 dark:text-slate-400">
-                          {tpList.slice(0, 2).map((tp, idx) => (
-                            <li key={idx} className="flex items-start gap-1.5 min-w-0">
-                              <span className="font-mono font-semibold text-teal-700 dark:text-teal-400 shrink-0">
-                                {idx + 1}.
-                              </span>
-                              <span className="truncate">{tp}</span>
-                            </li>
-                          ))}
-                          {tpList.length > 2 && (
-                            <li className="text-[11px] text-slate-400 dark:text-slate-500 pl-4">
-                              +{tpList.length - 2} poin TP lainnya
-                            </li>
-                          )}
-                        </ol>
-                      );
-                    })()}
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800 text-xs">
-                    <span className="text-slate-500 font-mono">{count} aktivitas</span>
-                    <button
-                      type="button"
-                      onClick={() => openAddActivity('chapter_activity', ch.id)}
-                      className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
-                    >
-                      + Tambah Kolom
-                    </button>
-                  </div>
+      {/* Compact Summary Card: Struktur Bab & Tujuan Pembelajaran */}
+      {chapters.length > 0 && (() => {
+        const totalTpCount = chapters.reduce(
+          (sum, ch) => sum + parseLearningObjectives(ch.learningObjective).length,
+          0,
+        );
+        const chaptersWithTp = chapters.filter(
+          (ch) => parseLearningObjectives(ch.learningObjective).length > 0,
+        ).length;
+        const previewChapters = chapters.slice(0, 3);
+        const remainingCount = Math.max(0, chapters.length - previewChapters.length);
+
+        return (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <Target className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                  Struktur Bab &amp; Tujuan Pembelajaran
+                </span>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                  <span className="font-semibold text-teal-700 dark:text-teal-400">
+                    {chapters.length} Bab
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span>
+                    {totalTpCount} TP ({chaptersWithTp}/{chapters.length} terisi)
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-600">·</span>
+                  <span>{dailyActivities.length} Aktivitas</span>
                 </div>
-              );
-            })}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                {previewChapters
+                  .map(
+                    (ch) =>
+                      `${formatBabText(ch.title)} (${chapterActivitiesMap[ch.id]?.length || 0})`,
+                  )
+                  .join(' · ')}
+                {remainingCount > 0 ? ` · +${remainingCount} bab lainnya` : ''}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAllChaptersModalOpen(true)}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                Lihat Semua Bab ({chapters.length})
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Search, View Switch & Save Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -1710,7 +1853,7 @@ export const GradesModule: React.FC<Props> = ({
             ref={viewSwitchTrackRef}
             role="tablist"
             aria-label="Mode tampilan penilaian"
-            className="relative flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full md:w-fit overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="relative flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full max-w-full md:w-fit overflow-hidden"
           >
             {viewPillRect && (
               <motion.span
@@ -1735,13 +1878,13 @@ export const GradesModule: React.FC<Props> = ({
               aria-selected={viewMode === 'table'}
               title="Tabel Rekap Lengkap"
               onClick={() => setViewMode('table')}
-              className={`relative z-10 min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'table'
-                  ? 'shrink-0 px-2.5 sm:px-3 text-slate-900 dark:text-slate-100'
-                  : 'flex-1 min-w-[104px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'shrink-0 px-2 sm:px-3 text-slate-900 dark:text-slate-100'
+                  : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <Table2 className="w-3.5 h-3.5 shrink-0" />
+              <Table2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span className={viewMode === 'table' ? 'whitespace-nowrap' : 'truncate'}>
                 Tabel Rekap Lengkap
               </span>
@@ -1755,13 +1898,13 @@ export const GradesModule: React.FC<Props> = ({
               aria-selected={viewMode === 'missing'}
               title="Belum Setor & < KKM"
               onClick={() => setViewMode('missing')}
-              className={`relative z-10 min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'missing'
-                  ? 'shrink-0 px-2.5 sm:px-3 text-rose-700 dark:text-rose-400'
-                  : 'flex-1 min-w-[104px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'shrink-0 px-2 sm:px-3 text-rose-700 dark:text-rose-400'
+                  : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <ClipboardList className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span className={viewMode === 'missing' ? 'whitespace-nowrap' : 'truncate'}>
                 Belum Setor &amp; &lt; KKM
               </span>
@@ -1784,13 +1927,13 @@ export const GradesModule: React.FC<Props> = ({
               aria-selected={viewMode === 'special'}
               title="Susulan & Remedial"
               onClick={() => setViewMode('special')}
-              className={`relative z-10 min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                 viewMode === 'special'
-                  ? 'shrink-0 px-2.5 sm:px-3 text-teal-800 dark:text-teal-300'
-                  : 'flex-1 min-w-[106px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'shrink-0 px-2 sm:px-3 text-teal-800 dark:text-teal-300'
+                  : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+              <CalendarClock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span className={viewMode === 'special' ? 'whitespace-nowrap' : 'truncate'}>
                 Susulan &amp; Remedial
               </span>
@@ -1829,7 +1972,21 @@ export const GradesModule: React.FC<Props> = ({
       </div>
 
       {/* Main Content */}
-      {viewMode === 'special' ? (
+      {viewMode === 'policy' && isAdmin ? (
+        <AdminGradingPolicyPanel
+          policy={gradingPolicy}
+          onPolicySaved={(next) => {
+            gradingPolicyVersionRef.current += 1;
+            setGradingPolicy(next);
+            setSaveMessage(
+              next.lockEnabled
+                ? 'Kebijakan penilaian & kunci asesmen diperbarui.'
+                : 'Kunci asesmen dinonaktifkan — guru dapat kembali mengedit seluruh asesmen.',
+            );
+          }}
+          onBackToTable={() => setViewMode('table')}
+        />
+      ) : viewMode === 'special' ? (
         <SpecialAssessmentPanel
           classId={classId}
           subjectId={subject.id}
@@ -1843,6 +2000,7 @@ export const GradesModule: React.FC<Props> = ({
           gradeMeta={gradeMeta}
           searchQuery={searchQuery}
           settings={examSettings}
+          gradingPolicy={gradingPolicy}
           scheduleEval={scheduleEval}
           canManageExamSchedule={canManageExamSchedule}
           settingsModalOpen={examScheduleModalOpen}
@@ -1922,7 +2080,7 @@ export const GradesModule: React.FC<Props> = ({
                 <div
                   role="tablist"
                   aria-label="Filter jenis kendala nilai"
-                  className="flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full md:w-fit overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full max-w-full md:w-fit overflow-hidden"
                 >
                   {(
                     [
@@ -1940,18 +2098,11 @@ export const GradesModule: React.FC<Props> = ({
                         role="tab"
                         aria-selected={active}
                         title={opt.label}
-                        onClick={(e) => {
-                          setMissingStatusFilter(opt.id);
-                          e.currentTarget.scrollIntoView({
-                            behavior: 'smooth',
-                            block: 'nearest',
-                            inline: 'nearest',
-                          });
-                        }}
-                        className={`relative min-h-[36px] md:min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        onClick={() => setMissingStatusFilter(opt.id)}
+                        className={`relative min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'shrink-0 px-2.5 sm:px-3 text-slate-900 dark:text-slate-100'
-                            : 'flex-1 min-w-[104px] md:flex-none md:min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                            ? 'shrink-0 px-2 sm:px-3 text-slate-900 dark:text-slate-100'
+                            : 'flex-1 min-w-0 md:flex-none overflow-hidden px-1.5 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         {active && (
@@ -1962,7 +2113,7 @@ export const GradesModule: React.FC<Props> = ({
                             className="absolute inset-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
                           />
                         )}
-                        <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                        <Icon className="relative z-10 w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                         <span className={`relative z-10 ${active ? 'whitespace-nowrap' : 'truncate'}`}>
                           {opt.label}
                         </span>
@@ -2043,11 +2194,24 @@ export const GradesModule: React.FC<Props> = ({
 
                       <button
                         type="button"
-                        onClick={() => openStudentScoreEditor(student)}
-                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 self-start sm:self-center"
+                        disabled={allActivitiesLocked}
+                        onClick={() => {
+                          if (allActivitiesLocked) return;
+                          openStudentScoreEditor(student);
+                        }}
+                        title={
+                          allActivitiesLocked
+                            ? 'Seluruh asesmen pada mapel ini sedang terkunci oleh kebijakan penilaian'
+                            : 'Lengkapi nilai siswa'
+                        }
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 self-start sm:self-center"
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Lengkapi Nilai Siswa
+                        {allActivitiesLocked ? (
+                          <Lock className="w-3.5 h-3.5" />
+                        ) : (
+                          <Edit3 className="w-3.5 h-3.5" />
+                        )}
+                        {allActivitiesLocked ? 'Nilai Terkunci' : 'Lengkapi Nilai Siswa'}
                       </button>
                     </div>
 
@@ -2161,15 +2325,33 @@ export const GradesModule: React.FC<Props> = ({
                                 <Info className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
                                 {hasAnyDoc ? 'Lihat Dokumentasi' : 'Detail Asesmen'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => openActivityScoreEditor(activity)}
-                                className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
-                                title="Edit nilai pada kolom asesmen ini"
-                              >
-                                <Edit3 className="w-3 h-3 shrink-0" />
-                                Edit Nilai
-                              </button>
+                              {(() => {
+                                const actPolicy = getActivityPolicy(activity);
+                                const isLocked = actPolicy.isLockedForTeacher;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => openActivityScoreEditor(activity)}
+                                    className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                                      isLocked
+                                        ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                                        : 'bg-teal-700 hover:bg-teal-800 text-white'
+                                    }`}
+                                    title={
+                                      isLocked
+                                        ? 'Asesmen terkunci (> 3 hari) — klik untuk melihat pemberitahuan'
+                                        : 'Edit nilai pada kolom asesmen ini'
+                                    }
+                                  >
+                                    {isLocked ? (
+                                      <Lock className="w-3 h-3 shrink-0" />
+                                    ) : (
+                                      <Edit3 className="w-3 h-3 shrink-0" />
+                                    )}
+                                    {isLocked ? 'Terkunci' : 'Edit Nilai'}
+                                  </button>
+                                );
+                              })()}
                             </div>
                           </div>
                         );
@@ -2317,26 +2499,56 @@ export const GradesModule: React.FC<Props> = ({
                                 <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
                                   {formatShortDateId(act.date)}
                                 </span>
-                                <div className="flex items-center gap-1 mt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => void openDetailModal(act)}
-                                    title="Lihat detail lengkap & pengaturan kolom"
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                                  >
-                                    <Info className="w-2.5 h-2.5 text-teal-700 dark:text-teal-400" />
-                                    Detail
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openActivityScoreEditor(act)}
-                                    title="Edit nilai khusus kolom ini"
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 rounded text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
-                                  >
-                                    <SlidersHorizontal className="w-2.5 h-2.5" />
-                                    Nilai
-                                  </button>
-                                </div>
+                                {(() => {
+                                  const actPolicy = getActivityPolicy(act);
+                                  const isLocked = actPolicy.isLockedForTeacher;
+                                  const isLateCap =
+                                    actPolicy.maxAllowedScore !== null &&
+                                    actPolicy.maxAllowedScore < 100;
+                                  return (
+                                    <>
+                                      {isLateCap && (
+                                        <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight">
+                                          H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                                        </span>
+                                      )}
+                                      <div className="flex items-center gap-1 mt-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => void openDetailModal(act)}
+                                          title="Lihat detail lengkap & pengaturan kolom"
+                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                                        >
+                                          <Info className="w-2.5 h-2.5 text-teal-700 dark:text-teal-400" />
+                                          Detail
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => openActivityScoreEditor(act)}
+                                          title={
+                                            isLocked
+                                              ? 'Pengeditan terkunci (> 3 hari) — klik untuk melihat pemberitahuan'
+                                              : isLateCap
+                                                ? `Edit nilai (Terlambat ${actPolicy.daysLate} hari · Maks ${actPolicy.maxAllowedScore})`
+                                                : 'Edit nilai khusus kolom ini'
+                                          }
+                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold border rounded cursor-pointer ${
+                                            isLocked
+                                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                                              : 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60'
+                                          }`}
+                                        >
+                                          {isLocked ? (
+                                            <Lock className="w-2.5 h-2.5" />
+                                          ) : (
+                                            <SlidersHorizontal className="w-2.5 h-2.5" />
+                                          )}
+                                          Nilai
+                                        </button>
+                                      </div>
+                                    </>
+                                  );
+                                })()}
                               </div>
                             </th>
                           );
@@ -2366,89 +2578,141 @@ export const GradesModule: React.FC<Props> = ({
                     Status
                   </th>
 
-                  {midActivities.map((act, mIdx) => (
-                    <th
-                      key={act.id}
-                      className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
-                    >
-                      <div className="flex flex-col gap-0.5">
-                        <span
-                          title={act.title}
-                          className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
-                        >
-                          {act.title}
-                        </span>
-                        <span className="text-[10px] font-medium text-sky-700 dark:text-sky-400 truncate block leading-tight">
-                          UTS
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
-                          {formatShortDateId(act.date)}
-                        </span>
-                        <div className="flex items-center gap-1 mt-1">
-                          <button
-                            type="button"
-                            onClick={() => void openDetailModal(act)}
-                            title="Lihat detail lengkap & pengaturan kolom"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  {midActivities.map((act, mIdx) => {
+                    const actPolicy = getActivityPolicy(act);
+                    const isLocked = actPolicy.isLockedForTeacher;
+                    const isLateCap =
+                      actPolicy.maxAllowedScore !== null &&
+                      actPolicy.maxAllowedScore < 100;
+                    return (
+                      <th
+                        key={act.id}
+                        className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <span
+                            title={act.title}
+                            className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
                           >
-                            <Info className="w-2.5 h-2.5 text-sky-700 dark:text-sky-400" />
-                            Detail
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openActivityScoreEditor(act)}
-                            title="Edit nilai khusus kolom ini"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 rounded text-sky-800 dark:text-sky-300 hover:bg-sky-100 cursor-pointer"
-                          >
-                            <SlidersHorizontal className="w-2.5 h-2.5" />
-                            Nilai
-                          </button>
+                            {act.title}
+                          </span>
+                          <span className="text-[10px] font-medium text-sky-700 dark:text-sky-400 truncate block leading-tight">
+                            UTS
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
+                            {formatShortDateId(act.date)}
+                          </span>
+                          {isLateCap && (
+                            <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight">
+                              H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                            </span>
+                          )}
+                          <div className="flex items-center gap-1 mt-1">
+                            <button
+                              type="button"
+                              onClick={() => void openDetailModal(act)}
+                              title="Lihat detail lengkap & pengaturan kolom"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              <Info className="w-2.5 h-2.5 text-sky-700 dark:text-sky-400" />
+                              Detail
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openActivityScoreEditor(act)}
+                              title={
+                                isLocked
+                                  ? 'Pengeditan terkunci (> 3 hari) — klik untuk melihat pemberitahuan'
+                                  : isLateCap
+                                    ? `Edit nilai (Terlambat ${actPolicy.daysLate} hari · Maks ${actPolicy.maxAllowedScore})`
+                                    : 'Edit nilai khusus kolom ini'
+                              }
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold border rounded cursor-pointer ${
+                                isLocked
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                                  : 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 hover:bg-sky-100'
+                              }`}
+                            >
+                              {isLocked ? (
+                                <Lock className="w-2.5 h-2.5" />
+                              ) : (
+                                <SlidersHorizontal className="w-2.5 h-2.5" />
+                              )}
+                              Nilai
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </th>
-                  ))}
+                      </th>
+                    );
+                  })}
 
-                  {semesterActivities.map((act, sIdx) => (
-                    <th
-                      key={act.id}
-                      className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
-                    >
-                      <div className="flex flex-col gap-0.5">
-                        <span
-                          title={act.title}
-                          className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
-                        >
-                          {act.title}
-                        </span>
-                        <span className="text-[10px] font-medium text-indigo-700 dark:text-indigo-400 truncate block leading-tight">
-                          UAS
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
-                          {formatShortDateId(act.date)}
-                        </span>
-                        <div className="flex items-center gap-1 mt-1">
-                          <button
-                            type="button"
-                            onClick={() => void openDetailModal(act)}
-                            title="Lihat detail lengkap & pengaturan kolom"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  {semesterActivities.map((act, sIdx) => {
+                    const actPolicy = getActivityPolicy(act);
+                    const isLocked = actPolicy.isLockedForTeacher;
+                    const isLateCap =
+                      actPolicy.maxAllowedScore !== null &&
+                      actPolicy.maxAllowedScore < 100;
+                    return (
+                      <th
+                        key={act.id}
+                        className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <span
+                            title={act.title}
+                            className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
                           >
-                            <Info className="w-2.5 h-2.5 text-indigo-700 dark:text-indigo-400" />
-                            Detail
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openActivityScoreEditor(act)}
-                            title="Edit nilai khusus kolom ini"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer"
-                          >
-                            <SlidersHorizontal className="w-2.5 h-2.5" />
-                            Nilai
-                          </button>
+                            {act.title}
+                          </span>
+                          <span className="text-[10px] font-medium text-indigo-700 dark:text-indigo-400 truncate block leading-tight">
+                            UAS
+                          </span>
+                          <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
+                            {formatShortDateId(act.date)}
+                          </span>
+                          {isLateCap && (
+                            <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight">
+                              H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                            </span>
+                          )}
+                          <div className="flex items-center gap-1 mt-1">
+                            <button
+                              type="button"
+                              onClick={() => void openDetailModal(act)}
+                              title="Lihat detail lengkap & pengaturan kolom"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              <Info className="w-2.5 h-2.5 text-indigo-700 dark:text-indigo-400" />
+                              Detail
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openActivityScoreEditor(act)}
+                              title={
+                                isLocked
+                                  ? 'Pengeditan terkunci (> 3 hari) — klik untuk melihat pemberitahuan'
+                                  : isLateCap
+                                    ? `Edit nilai (Terlambat ${actPolicy.daysLate} hari · Maks ${actPolicy.maxAllowedScore})`
+                                    : 'Edit nilai khusus kolom ini'
+                              }
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold border rounded cursor-pointer ${
+                                isLocked
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                                  : 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100'
+                              }`}
+                            >
+                              {isLocked ? (
+                                <Lock className="w-2.5 h-2.5" />
+                              ) : (
+                                <SlidersHorizontal className="w-2.5 h-2.5" />
+                              )}
+                              Nilai
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </th>
-                  ))}
+                      </th>
+                    );
+                  })}
 
                   <th
                     className={`py-2 px-2.5 min-w-[96px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-indigo-50/50 dark:bg-indigo-950/40 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart))}`}
@@ -3890,6 +4154,21 @@ export const GradesModule: React.FC<Props> = ({
                         {detailDoc?.docText || detailModalActivity.docText || 'Tidak ada catatan dokumentasi.'}
                       </p>
                     </div>
+                    {(() => {
+                      const detailPolicy = getActivityPolicy(detailModalActivity);
+                      if (!detailPolicy.isLockedForTeacher) return null;
+                      return (
+                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/35 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                          <p className="font-bold flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                            Perubahan nilai asesmen tidak dapat dilakukan
+                          </p>
+                          <p className="leading-relaxed text-amber-800/95 dark:text-amber-300/90">
+                            {detailPolicy.lockReasonSummary} {detailPolicy.lockContactHint}
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -3921,18 +4200,34 @@ export const GradesModule: React.FC<Props> = ({
                     Hapus
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = detailModalActivity;
-                    setDetailModalActivity(null);
-                    openActivityScoreEditor(target);
-                  }}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  Edit Nilai Kolom Ini
-                </button>
+                {(() => {
+                  const detailLocked = getActivityPolicy(detailModalActivity).isLockedForTeacher;
+                  return (
+                    <button
+                      type="button"
+                      disabled={detailLocked}
+                      onClick={() => {
+                        if (detailLocked) return;
+                        const target = detailModalActivity;
+                        setDetailModalActivity(null);
+                        openActivityScoreEditor(target);
+                      }}
+                      title={
+                        detailLocked
+                          ? 'Pengeditan nilai dinonaktifkan karena asesmen telah melewati batas 3 hari'
+                          : 'Edit nilai khusus kolom ini'
+                      }
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl cursor-pointer"
+                    >
+                      {detailLocked ? (
+                        <Lock className="w-3.5 h-3.5" />
+                      ) : (
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                      )}
+                      {detailLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
+                    </button>
+                  );
+                })()}
               </div>
             </ModalOverlay>
           );
@@ -3941,345 +4236,627 @@ export const GradesModule: React.FC<Props> = ({
 
       {/* Modal Khusus Edit Nilai per Kolom / Aktivitas */}
       <AnimatePresence>
-        {scoreModalActivity && (
-          <ModalOverlay
-            key="grade-score-activity-modal"
-            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
-          >
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                  Ruang Edit Nilai Khusus · {scoreModalActivity.activityType} · {formatShortDateId(scoreModalActivity.date)}
-                </p>
-                <h3 className="text-lg font-bold font-display mt-0.5 break-words">
-                  {scoreModalActivity.title}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setScoreModalActivity(null)}
-                aria-label="Tutup"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        {scoreModalActivity && (() => {
+          const modalPolicy = getActivityPolicy(scoreModalActivity);
+          if (modalPolicy.isLockedForTeacher) return null;
+          const effectiveCap =
+            modalPolicy.maxAllowedScore !== null
+              ? modalPolicy.maxAllowedScore
+              : 100;
+          const isLateCapActive = effectiveCap < 100;
 
-            <form onSubmit={handleSaveActivityModalScores} className="flex flex-col min-h-0 flex-1">
-              <div className="px-5 pt-4 pb-2 shrink-0">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={modalSearch}
-                    onChange={(e) => setModalSearch(e.target.value)}
-                    placeholder="Cari nama atau NIS siswa..."
-                    className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                  />
+          return (
+            <ModalOverlay
+              key="grade-score-activity-modal"
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                    Ruang Edit Nilai Khusus · {modalPolicy.assessmentKindLabel} · {formatShortDateId(scoreModalActivity.date)}
+                  </p>
+                  <h3 className="text-lg font-bold font-display mt-0.5 break-words">
+                    {scoreModalActivity.title}
+                  </h3>
                 </div>
-              </div>
-
-              <div
-                data-popup-scroll="true"
-                className="p-5 pt-2 overflow-y-auto overscroll-contain space-y-2.5 flex-1 min-h-0"
-              >
-                {students
-                  .filter((stu) => {
-                    const q = modalSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return stu.name.toLowerCase().includes(q) || stu.nis.toLowerCase().includes(q);
-                  })
-                  .map((stu, idx) => {
-                    const rawVal = modalScoresDraft[stu.id] ?? '';
-                    const parsedNum =
-                      rawVal.trim() !== '' && !Number.isNaN(Number(rawVal))
-                        ? Number(rawVal)
-                        : null;
-                    const specialMeta = gradeMeta[stu.id]?.[scoreModalActivity.id];
-                    return (
-                      <div
-                        key={stu.id}
-                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {idx + 1}. {stu.name}
-                            </p>
-                            {renderSpecialGradeBadge(specialMeta, 'full')}
-                          </div>
-                          <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
-                            {stu.nis?.trim() && (
-                              <>
-                                <span className="font-mono">{stu.nis}</span>
-                                <span>·</span>
-                              </>
-                            )}
-                            {renderKetuntasan(parsedNum)}
-                          </div>
-                        </div>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="0.5"
-                          value={rawVal}
-                          onChange={(e) =>
-                            setModalScoresDraft((prev) => ({
-                              ...prev,
-                              [stu.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="0-100"
-                          className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
-                        />
-                      </div>
-                    );
-                  })}
-              </div>
-
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
                 <button
                   type="button"
                   onClick={() => setScoreModalActivity(null)}
-                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  aria-label="Tutup"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingModalScores}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  {savingModalScores ? 'Menyimpan...' : 'Simpan Perubahan Nilai'}
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </form>
-          </ModalOverlay>
-        )}
+
+              <form onSubmit={handleSaveActivityModalScores} className="flex flex-col min-h-0 flex-1">
+                <div className="px-5 pt-4 pb-2 shrink-0 space-y-2.5">
+                  {isLateCapActive && (
+                    <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <p className="font-bold">
+                          Batas Keterlambatan H+{modalPolicy.daysLate} · Nilai Maksimal {effectiveCap}
+                        </p>
+                        <p className="text-amber-800/90 dark:text-amber-300/90">
+                          Penginputan atau perubahan nilai hari ini dibatasi maksimal{' '}
+                          <strong className="font-mono">{effectiveCap}</strong> (berlaku untuk asesmen Formatif &amp; Sumatif). Nilai lama yang tidak diubah tetap dipertahankan.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {!gradingPolicy.lockEnabled && modalPolicy.daysLate >= 1 && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-2 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                      <Unlock className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                      <span>
+                        Kunci asesmen sedang dinonaktifkan oleh Admin — pengeditan nilai dibuka hingga maksimal 100.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={modalSearch}
+                      onChange={(e) => setModalSearch(e.target.value)}
+                      placeholder="Cari nama atau NIS siswa..."
+                      className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  data-popup-scroll="true"
+                  className="p-5 pt-2 overflow-y-auto overscroll-contain space-y-2.5 flex-1 min-h-0"
+                >
+                  {students
+                    .filter((stu) => {
+                      const q = modalSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return stu.name.toLowerCase().includes(q) || stu.nis.toLowerCase().includes(q);
+                    })
+                    .map((stu, idx) => {
+                      const rawVal = modalScoresDraft[stu.id] ?? '';
+                      const parsedNum =
+                        rawVal.trim() !== '' && !Number.isNaN(Number(rawVal))
+                          ? Number(rawVal)
+                          : null;
+                      const prevVal = grades[stu.id]?.[scoreModalActivity.id] ?? null;
+                      const isChanged = parsedNum !== prevVal;
+                      const exceedsCap =
+                        isChanged && parsedNum !== null && parsedNum > effectiveCap;
+                      const specialMeta = gradeMeta[stu.id]?.[scoreModalActivity.id];
+                      return (
+                        <div
+                          key={stu.id}
+                          className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                            exceedsCap
+                              ? 'border-rose-300 dark:border-rose-800 bg-rose-50/40 dark:bg-rose-950/20'
+                              : 'border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                {idx + 1}. {stu.name}
+                              </p>
+                              {renderSpecialGradeBadge(specialMeta, 'full')}
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                              {stu.nis?.trim() && (
+                                <>
+                                  <span className="font-mono">{stu.nis}</span>
+                                  <span>·</span>
+                                </>
+                              )}
+                              {renderKetuntasan(parsedNum)}
+                            </div>
+                            {exceedsCap && (
+                              <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-400 mt-0.5">
+                                Maksimal {effectiveCap} (terlambat {modalPolicy.daysLate} hari)
+                              </p>
+                            )}
+                          </div>
+                          <input
+                            type="number"
+                            min={0}
+                            max={isChanged || prevVal === null ? effectiveCap : 100}
+                            step="0.5"
+                            value={rawVal}
+                            onChange={(e) => {
+                              setScoreModalError(null);
+                              setModalScoresDraft((prev) => ({
+                                ...prev,
+                                [stu.id]: e.target.value,
+                              }));
+                            }}
+                            placeholder={`0-${effectiveCap}`}
+                            className={`w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border bg-slate-50 dark:bg-slate-950 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 shrink-0 ${
+                              exceedsCap
+                                ? 'border-rose-500 text-rose-700 dark:text-rose-300 focus:ring-rose-500'
+                                : 'border-slate-200 dark:border-slate-700 focus:ring-teal-600'
+                            }`}
+                          />
+                        </div>
+                      );
+                    })}
+                </div>
+
+                {scoreModalError && (
+                  <div className="mx-5 mb-2 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2 shrink-0">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{scoreModalError}</span>
+                  </div>
+                )}
+
+                <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => setScoreModalActivity(null)}
+                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingModalScores}
+                    className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    {savingModalScores ? 'Menyimpan...' : 'Simpan Perubahan Nilai'}
+                  </button>
+                </div>
+              </form>
+            </ModalOverlay>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Modal Khusus Edit Semua Nilai Satu Siswa */}
       <AnimatePresence>
-        {scoreModalStudent && (
-          <ModalOverlay
-            key="grade-score-student-modal"
-            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
-          >
-            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                  Ruang Edit Nilai Siswa
-                  {scoreModalStudent.nis?.trim() ? ` · NIS ${scoreModalStudent.nis}` : ''}
-                </p>
-                <h3 className="text-lg font-bold font-display mt-0.5 break-words">
-                  {scoreModalStudent.name}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setScoreModalStudent(null)}
-                aria-label="Tutup"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+        {scoreModalStudent && (() => {
+          const renderStudentActivityRow = (act: LearningActivity, showType: boolean) => {
+            const actPolicy = getActivityPolicy(act);
+            const isLocked = actPolicy.isLockedForTeacher;
+            const effectiveCap =
+              actPolicy.maxAllowedScore !== null
+                ? actPolicy.maxAllowedScore
+                : 100;
+            const rawVal = modalScoresDraft[act.id] ?? '';
+            const parsedNum =
+              rawVal.trim() !== '' && !Number.isNaN(Number(rawVal))
+                ? Number(rawVal)
+                : null;
+            const prevVal = grades[scoreModalStudent.id]?.[act.id] ?? null;
+            const isChanged = parsedNum !== prevVal;
+            const exceedsCap = !isLocked && isChanged && parsedNum !== null && parsedNum > effectiveCap;
 
-            <form onSubmit={handleSaveStudentModalScores} className="flex flex-col min-h-0 flex-1">
+            return (
               <div
-                data-popup-scroll="true"
-                className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0"
+                key={act.id}
+                className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                  exceedsCap
+                    ? 'border-rose-300 dark:border-rose-800 bg-rose-50/40 dark:bg-rose-950/20'
+                    : isLocked
+                      ? 'border-amber-200/80 dark:border-amber-900/50 bg-amber-50/30 dark:bg-amber-950/15'
+                      : 'border-slate-200 dark:border-slate-800'
+                }`}
               >
-                {chapters.map((ch) => {
-                  const chActs = chapterActivitiesMap[ch.id] || [];
-                  if (chActs.length === 0) return null;
-                  return (
-                    <div key={ch.id} className="space-y-2">
-                      <p className="text-xs font-bold text-teal-800 dark:text-teal-300 tracking-wide">
-                        {formatBabText(ch.title)}
-                      </p>
-                      <div className="space-y-2">
-                        {chActs.map((act) => (
-                          <div
-                            key={act.id}
-                            className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                  {act.title}
-                                </p>
-                                {renderSpecialGradeBadge(
-                                  gradeMeta[scoreModalStudent.id]?.[act.id],
-                                  'full',
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-500">
-                                {act.activityType} · {formatShortDateId(act.date)}
-                              </p>
-                            </div>
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              value={modalScoresDraft[act.id] ?? ''}
-                              onChange={(e) =>
-                                setModalScoresDraft((prev) => ({
-                                  ...prev,
-                                  [act.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="0-100"
-                              className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {midActivities.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-sky-800 dark:text-sky-300 uppercase tracking-wide">
-                      Mid Semester (UTS)
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {act.title}
                     </p>
-                    <div className="space-y-2">
-                      {midActivities.map((act) => (
-                        <div
-                          key={act.id}
-                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                {act.title}
-                              </p>
-                              {renderSpecialGradeBadge(
-                                gradeMeta[scoreModalStudent.id]?.[act.id],
-                                'full',
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-500">{formatShortDateId(act.date)}</p>
-                          </div>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="0.5"
-                            value={modalScoresDraft[act.id] ?? ''}
-                            onChange={(e) =>
-                              setModalScoresDraft((prev) => ({
-                                ...prev,
-                                [act.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="0-100"
-                            className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                    {renderSpecialGradeBadge(
+                      gradeMeta[scoreModalStudent.id]?.[act.id],
+                      'full',
+                    )}
                   </div>
-                )}
-
-                {semesterActivities.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wide">
-                      Semester (UAS)
+                  <p className="text-xs text-slate-500">
+                    {showType ? `${act.activityType} · ` : ''}
+                    {formatShortDateId(act.date)}
+                  </p>
+                  {isLocked ? (
+                    <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 mt-0.5">
+                      Terkunci (H+{actPolicy.daysLate}) · Klik nilai untuk melihat keterangan
                     </p>
-                    <div className="space-y-2">
-                      {semesterActivities.map((act) => (
-                        <div
-                          key={act.id}
-                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                {act.title}
-                              </p>
-                              {renderSpecialGradeBadge(
-                                gradeMeta[scoreModalStudent.id]?.[act.id],
-                                'full',
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-500">{formatShortDateId(act.date)}</p>
-                          </div>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="0.5"
-                            value={modalScoresDraft[act.id] ?? ''}
-                            onChange={(e) =>
-                              setModalScoresDraft((prev) => ({
-                                ...prev,
-                                [act.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="0-100"
-                            className="w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-teal-600 shrink-0"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  ) : effectiveCap < 100 ? (
+                    <p
+                      className={`text-[11px] font-semibold mt-0.5 ${
+                        exceedsCap
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      Terlambat {actPolicy.daysLate} hari · Maks. {effectiveCap}
+                    </p>
+                  ) : null}
+                </div>
+
+                {isLocked ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLockedNoticeTarget({ activity: act, policyStatus: actPolicy })
+                    }
+                    title="Pengeditan terkunci — klik untuk melihat penjelasan"
+                    className="w-24 min-h-[42px] px-2.5 py-1.5 inline-flex items-center justify-center gap-1.5 font-mono text-sm font-bold rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+                    <span>{prevVal === null ? '-' : prevVal}</span>
+                  </button>
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    max={isChanged || prevVal === null ? effectiveCap : 100}
+                    step="0.5"
+                    value={rawVal}
+                    onChange={(e) => {
+                      setScoreModalError(null);
+                      setModalScoresDraft((prev) => ({
+                        ...prev,
+                        [act.id]: e.target.value,
+                      }));
+                    }}
+                    placeholder={`0-${effectiveCap}`}
+                    className={`w-24 min-h-[42px] px-2.5 py-1.5 text-center font-mono text-sm font-bold rounded-xl border bg-slate-50 dark:bg-slate-950 focus:outline-none focus:ring-2 shrink-0 ${
+                      exceedsCap
+                        ? 'border-rose-500 text-rose-700 dark:text-rose-300 focus:ring-rose-500'
+                        : 'border-slate-200 dark:border-slate-700 focus:ring-teal-600'
+                    }`}
+                  />
                 )}
               </div>
+            );
+          };
 
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
+          return (
+            <ModalOverlay
+              key="grade-score-student-modal"
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                    Ruang Edit Nilai Siswa
+                    {scoreModalStudent.nis?.trim() ? ` · NIS ${scoreModalStudent.nis}` : ''}
+                  </p>
+                  <h3 className="text-lg font-bold font-display mt-0.5 break-words">
+                    {scoreModalStudent.name}
+                  </h3>
+                </div>
                 <button
                   type="button"
                   onClick={() => setScoreModalStudent(null)}
-                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  aria-label="Tutup"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingModalScores}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  {savingModalScores ? 'Menyimpan...' : 'Simpan Nilai Siswa'}
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </form>
-          </ModalOverlay>
-        )}
+
+              <form onSubmit={handleSaveStudentModalScores} className="flex flex-col min-h-0 flex-1">
+                <div
+                  data-popup-scroll="true"
+                  className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0"
+                >
+                  {chapters.map((ch) => {
+                    const chActs = chapterActivitiesMap[ch.id] || [];
+                    if (chActs.length === 0) return null;
+                    return (
+                      <div key={ch.id} className="space-y-2">
+                        <p className="text-xs font-bold text-teal-800 dark:text-teal-300 tracking-wide">
+                          {formatBabText(ch.title)}
+                        </p>
+                        <div className="space-y-2">
+                          {chActs.map((act) => renderStudentActivityRow(act, true))}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {midActivities.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-bold text-sky-800 dark:text-sky-300 uppercase tracking-wide">
+                        Mid Semester (UTS)
+                      </p>
+                      <div className="space-y-2">
+                        {midActivities.map((act) => renderStudentActivityRow(act, false))}
+                      </div>
+                    </div>
+                  )}
+
+                  {semesterActivities.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wide">
+                        Semester (UAS)
+                      </p>
+                      <div className="space-y-2">
+                        {semesterActivities.map((act) => renderStudentActivityRow(act, false))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {scoreModalError && (
+                  <div className="mx-5 mb-2 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2 shrink-0">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{scoreModalError}</span>
+                  </div>
+                )}
+
+                <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => setScoreModalStudent(null)}
+                    className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingModalScores}
+                    className="min-h-[42px] inline-flex items-center gap-2 px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    {savingModalScores ? 'Menyimpan...' : 'Simpan Nilai Siswa'}
+                  </button>
+                </div>
+              </form>
+            </ModalOverlay>
+          );
+        })()}
       </AnimatePresence>
 
       {/* Modal Info & Aksi Sel Nilai Terpilih */}
       <AnimatePresence>
-        {cellActionPopupOpen && selectedTableContext && (
+        {cellActionPopupOpen && selectedTableContext && (() => {
+          const cellActPolicy = selectedTableContext.activity
+            ? getActivityPolicy(selectedTableContext.activity)
+            : null;
+          const cellActLocked = Boolean(
+            cellActPolicy && cellActPolicy.isLockedForTeacher,
+          );
+
+          return (
+            <ModalOverlay
+              key="grade-cell-action-modal"
+              onBackdropClick={closeCellActionPopup}
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                      cellActLocked
+                        ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+                        : 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+                    }`}
+                  >
+                    {cellActLocked ? (
+                      <Lock className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                    ) : (
+                      <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                      Informasi Sel Penilaian
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {subject.name}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeCellActionPopup}
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  aria-label="Tutup informasi sel"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-3"
+              >
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
+                    <div className="text-right min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {selectedTableContext.student.name}
+                      </p>
+                      {selectedTableContext.student.nis?.trim() && (
+                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          NIS: {selectedTableContext.student.nis}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedTableContext.activity ? (
+                    <>
+                      <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
+                        <div className="text-right min-w-0">
+                          <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
+                            {selectedTableContext.activity.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {selectedTableContext.activity.category === 'mid_semester'
+                              ? 'Mid Semester (UTS)'
+                              : selectedTableContext.activity.category === 'semester'
+                                ? 'Semester (UAS)'
+                                : selectedTableContext.activity.activityType === 'Lain-lain' &&
+                                    selectedTableContext.activity.customTypeLabel
+                                  ? selectedTableContext.activity.customTypeLabel
+                                  : selectedTableContext.activity.activityType}{' '}
+                            · {formatShortDateId(selectedTableContext.activity.date)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
+                        <div className="flex items-center gap-2">
+                          {renderSpecialGradeBadge(
+                            gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id],
+                            'full',
+                          )}
+                          <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
+                            {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
+                          </span>
+                        </div>
+                      </div>
+                      {cellActPolicy && (
+                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">Status Edit</span>
+                          <span
+                            className={`font-semibold text-right ${
+                              cellActLocked
+                                ? 'text-rose-700 dark:text-rose-400'
+                                : cellActPolicy.maxAllowedScore !== null &&
+                                    cellActPolicy.maxAllowedScore < 100
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            {cellActPolicy.shortBadge}
+                          </span>
+                        </div>
+                      )}
+                      {(() => {
+                        const cellSpecial =
+                          gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id];
+                        if (!cellSpecial) return null;
+                        const origVal =
+                          cellSpecial.originalScore === null || cellSpecial.originalScore === undefined
+                            ? 'Kosong'
+                            : String(cellSpecial.originalScore);
+                        return (
+                          <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
+                            <span className="text-slate-500 dark:text-slate-400">Keterangan Perubahan</span>
+                            <span className="font-medium text-slate-700 dark:text-slate-200 text-right">
+                              Nilai awal: <span className="font-mono font-semibold">{origVal}</span>
+                              {cellSpecial.updatedAtIso
+                                ? ` · ${formatShortDateId(cellSpecial.updatedAtIso.slice(0, 10))}`
+                                : ''}
+                            </span>
+                          </div>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
+                      Sel ringkasan atau identitas siswa dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
+                    </div>
+                  )}
+                </div>
+
+                {cellActLocked && cellActPolicy && (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/85 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                      Perubahan nilai asesmen tidak dapat dilakukan
+                    </p>
+                    <p className="leading-relaxed text-amber-800/95 dark:text-amber-300/90">
+                      {cellActPolicy.lockReasonSummary}
+                    </p>
+                    <p className="leading-relaxed text-amber-800/90 dark:text-amber-300/85">
+                      {cellActPolicy.lockContactHint}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:justify-end gap-2">
+                {selectedTableContext.activity && (
+                  <button
+                    type="button"
+                    disabled={cellActLocked}
+                    onClick={() => {
+                      if (cellActLocked) return;
+                      const targetAct = selectedTableContext.activity!;
+                      closeCellActionPopup();
+                      openActivityScoreEditor(targetAct);
+                    }}
+                    title={
+                      cellActLocked
+                        ? 'Pengeditan nilai dinonaktifkan karena melewati batas 3 hari (kunci kebijakan penilaian aktif)'
+                        : 'Edit nilai khusus kolom ini'
+                    }
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    {cellActLocked ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      <Edit3 className="w-4 h-4" />
+                    )}
+                    {cellActLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={allActivitiesLocked}
+                  onClick={() => {
+                    if (allActivitiesLocked) return;
+                    const targetStudent = selectedTableContext.student;
+                    closeCellActionPopup();
+                    openStudentScoreEditor(targetStudent);
+                  }}
+                  title={
+                    allActivitiesLocked
+                      ? 'Seluruh asesmen pada mapel ini sedang terkunci oleh kebijakan penilaian'
+                      : 'Buka editor nilai siswa (asesmen terkunci tetap tidak dapat diedit)'
+                  }
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  {allActivitiesLocked ? (
+                    <Lock className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  )}
+                  Edit Semua Nilai Siswa
+                </button>
+              </div>
+            </ModalOverlay>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* Modal Pemberitahuan Kunci Pengeditan Asesmen (> 3 Hari) */}
+      <AnimatePresence>
+        {lockedNoticeTarget && (
           <ModalOverlay
-            key="grade-cell-action-modal"
-            onBackdropClick={closeCellActionPopup}
-            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            key="grade-locked-notice-modal"
+            onBackdropClick={() => setLockedNoticeTarget(null)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center shrink-0">
-                  <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5 text-amber-700 dark:text-amber-400" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
-                    Informasi Sel Penilaian
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100">
+                    {lockedNoticeTarget.policyStatus.lockReasonTitle}
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {subject.name}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {lockedNoticeTarget.policyStatus.assessmentKindLabel} ·{' '}
+                    {lockedNoticeTarget.activity.title}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={closeCellActionPopup}
+                onClick={() => setLockedNoticeTarget(null)}
+                aria-label="Tutup pemberitahuan"
                 className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-                aria-label="Tutup informasi sel"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4287,112 +4864,211 @@ export const GradesModule: React.FC<Props> = ({
 
             <div
               data-popup-scroll="true"
-              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4 text-xs"
             >
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
-                  <div className="text-right min-w-0">
-                    <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {selectedTableContext.student.name}
-                    </p>
-                    {selectedTableContext.student.nis?.trim() && (
-                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                        NIS: {selectedTableContext.student.nis}
-                      </p>
-                    )}
-                  </div>
+                  <span className="text-slate-500 dark:text-slate-400">Nama Asesmen</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                    {lockedNoticeTarget.activity.title}
+                  </span>
                 </div>
-
-                {selectedTableContext.activity ? (
-                  <>
-                    <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
-                      <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
-                      <div className="text-right min-w-0">
-                        <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
-                          {selectedTableContext.activity.title}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {selectedTableContext.activity.category === 'mid_semester'
-                            ? 'Mid Semester (UTS)'
-                            : selectedTableContext.activity.category === 'semester'
-                              ? 'Semester (UAS)'
-                              : selectedTableContext.activity.activityType === 'Lain-lain' &&
-                                  selectedTableContext.activity.customTypeLabel
-                                ? selectedTableContext.activity.customTypeLabel
-                                : selectedTableContext.activity.activityType}{' '}
-                          · {formatShortDateId(selectedTableContext.activity.date)}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
-                      <div className="flex items-center gap-2">
-                        {renderSpecialGradeBadge(
-                          gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id],
-                          'full',
-                        )}
-                        <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
-                          {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
-                        </span>
-                      </div>
-                    </div>
-                    {(() => {
-                      const cellSpecial =
-                        gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id];
-                      if (!cellSpecial) return null;
-                      const origVal =
-                        cellSpecial.originalScore === null || cellSpecial.originalScore === undefined
-                          ? 'Kosong'
-                          : String(cellSpecial.originalScore);
-                      return (
-                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">Keterangan Perubahan</span>
-                          <span className="font-medium text-slate-700 dark:text-slate-200 text-right">
-                            Nilai awal: <span className="font-mono font-semibold">{origVal}</span>
-                            {cellSpecial.updatedAtIso
-                              ? ` · ${formatShortDateId(cellSpecial.updatedAtIso.slice(0, 10))}`
-                              : ''}
-                          </span>
-                        </div>
-                      );
-                    })()}
-                  </>
-                ) : (
-                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
-                    Sel ringkasan atau identitas siswa dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
-                  </div>
-                )}
+                <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                  <span className="text-slate-500 dark:text-slate-400">Jenis Penilaian</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {lockedNoticeTarget.policyStatus.assessmentKindLabel}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                  <span className="text-slate-500 dark:text-slate-400">Tanggal Asesmen</span>
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    {formatLongDateWithDayId(lockedNoticeTarget.activity.date)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                  <span className="text-slate-500 dark:text-slate-400">Batas Akhir Edit (H+3)</span>
+                  <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
+                    {lockedNoticeTarget.policyStatus.deadlineDateIso
+                      ? formatLongDateWithDayId(lockedNoticeTarget.policyStatus.deadlineDateIso)
+                      : '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                  <span className="text-slate-500 dark:text-slate-400">Keterlambatan Saat Ini</span>
+                  <span className="font-mono font-bold text-rose-700 dark:text-rose-400">
+                    H+{lockedNoticeTarget.policyStatus.daysLate} (Lewat batas 3 hari)
+                  </span>
+                </div>
               </div>
+
+              <div className="space-y-2 text-slate-700 dark:text-slate-300 leading-relaxed">
+                <p className="font-semibold text-slate-900 dark:text-slate-100">
+                  {lockedNoticeTarget.policyStatus.lockReasonSummary}
+                </p>
+                <p>{lockedNoticeTarget.policyStatus.lockReasonDetail}</p>
+              </div>
+
+              <div className="rounded-xl border border-teal-200 dark:border-teal-900/70 bg-teal-50/70 dark:bg-teal-950/35 p-3.5 text-teal-900 dark:text-teal-200 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                  Cara Membuka Kembali Pengeditan
+                </p>
+                <p className="leading-relaxed">
+                  {lockedNoticeTarget.policyStatus.lockContactHint}
+                </p>
+              </div>
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Catatan: Untuk siswa yang berhalangan <strong>Sakit (S) / Izin (I)</strong> pada asesmen harian atau siswa dengan nilai UTS/UAS di bawah KKM, perbaikan nilai dapat dilakukan melalui tab <strong>Susulan &amp; Remedial</strong> pada jadwal yang telah ditentukan.
+              </p>
             </div>
 
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:justify-end gap-2">
-              {selectedTableContext.activity && (
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => {
-                    const targetAct = selectedTableContext.activity!;
-                    closeCellActionPopup();
-                    openActivityScoreEditor(targetAct);
+                    setLockedNoticeTarget(null);
+                    setViewMode('policy');
                   }}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 text-xs font-semibold cursor-pointer"
                 >
-                  <Edit3 className="w-4 h-4" />
-                  Edit Nilai Kolom Ini
+                  <ShieldCheck className="w-4 h-4" />
+                  Buka Dasbor Kebijakan
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => {
-                  const targetStudent = selectedTableContext.student;
-                  closeCellActionPopup();
-                  openStudentScoreEditor(targetStudent);
-                }}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                onClick={() => setLockedNoticeTarget(null)}
+                className="min-h-[40px] px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
               >
-                <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                Edit Semua Nilai Siswa
+                Mengerti
               </button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Daftar Semua Bab & Tujuan Pembelajaran */}
+      <AnimatePresence>
+        {allChaptersModalOpen && (
+          <ModalOverlay
+            key="grade-all-chapters-modal"
+            onBackdropClick={() => setAllChaptersModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Target className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                  Struktur Bab &amp; Tujuan Pembelajaran ({chapters.length} Bab)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {subject.name} · Kelola daftar bab, tujuan pembelajaran, dan kolom aktivitas
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllChaptersModalOpen(false);
+                    openAddChapter();
+                  }}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  Tambah Bab
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllChaptersModalOpen(false)}
+                  aria-label="Tutup daftar bab"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {chapters.map((ch) => {
+                  const count = chapterActivitiesMap[ch.id]?.length || 0;
+                  const tpList = parseLearningObjectives(ch.learningObjective);
+                  return (
+                    <div
+                      key={ch.id}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                            {formatBabText(ch.title)}
+                          </p>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAllChaptersModalOpen(false);
+                                openEditChapter(ch);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                              title="Edit Bab"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAllChaptersModalOpen(false);
+                                handleDeleteChapter(ch);
+                              }}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                              title="Hapus Bab"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {tpList.length === 0 ? (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                            Tujuan pembelajaran belum diisi.
+                          </p>
+                        ) : (
+                          <ol className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                            {tpList.map((tp, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5 leading-relaxed">
+                                <span className="font-mono font-semibold text-teal-700 dark:text-teal-400 shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span>{tp}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/70 dark:border-slate-800 text-xs">
+                        <span className="text-slate-500 font-mono">{count} aktivitas</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAllChaptersModalOpen(false);
+                            openAddActivity('chapter_activity', ch.id);
+                          }}
+                          className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          + Tambah Kolom
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </ModalOverlay>
         )}

@@ -1560,6 +1560,59 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GradingPolicySetting": {
+      "title": "GradingPolicySetting",
+      "description": "Kebijakan penilaian khusus Admin: kunci batas waktu pengeditan asesmen (>3 hari), nilai maksimal keterlambatan H+1/H+2/H+3, rentang nilai asesmen susulan, dan nilai maksimal remedial UTS/UAS.",
+      "type": "object",
+      "properties": {
+        "lockEnabled": {
+          "type": "boolean"
+        },
+        "lateDay1MaxScore": {
+          "type": "number"
+        },
+        "lateDay2MaxScore": {
+          "type": "number"
+        },
+        "lateDay3MaxScore": {
+          "type": "number"
+        },
+        "susulanMinScore": {
+          "type": "number"
+        },
+        "susulanMaxScore": {
+          "type": "number"
+        },
+        "remedialMaxScore": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "lockEnabled",
+        "lateDay1MaxScore",
+        "lateDay2MaxScore",
+        "lateDay3MaxScore",
+        "susulanMinScore",
+        "susulanMaxScore",
+        "remedialMaxScore",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1661,7 +1714,11 @@
     },
     "/academicSettings/{settingId}": {
       "schema": { "$ref": "#/entities/ExamRemedialSetting" },
-      "description": "Pengaturan jadwal ujian dan aktivasi satu paket Asesmen Susulan & Remedial UTS/UAS yang dikelola Admin atau Operator."
+      "description": "Pengaturan jadwal ujian dan aktivasi satu paket Asesmen Susulan & Remedial UTS/UAS (exam_remedial_schedule, Admin/Operator) serta kebijakan penilaian batas keterlambatan & rentang susulan/remedial (grading_policy, khusus Admin)."
+    },
+    "/academicSettings/grading_policy": {
+      "schema": { "$ref": "#/entities/GradingPolicySetting" },
+      "description": "Pengaturan kebijakan penilaian khusus Admin: toggle kunci asesmen, batas nilai keterlambatan hari 1-3, rentang asesmen susulan, dan nilai maksimal remedial."
     }
   }
 }

@@ -63,6 +63,7 @@ import {
   ExcelTemplateConfig,
   FIELD_LIMITS,
   GradeLevel,
+  GradingPolicySettings,
   LearningActivity,
   MasterClass,
   MasterMajor,
@@ -6935,6 +6936,198 @@ export async function saveExamRemedialSettings(payload: {
     };
     setCachedValue<ExamRemedialSettings>(
       EXAM_REMEDIAL_CACHE_KEY,
+      saved,
+      CACHE_TTL.MASTER_CATALOG,
+      1,
+    );
+    return saved;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ==================== ADMIN GRADING POLICY SETTINGS ====================
+
+const GRADING_POLICY_SETTING_DOC_ID = 'grading_policy';
+const GRADING_POLICY_CACHE_KEY = 'academicSettings:grading_policy';
+let gradingPolicySaveVersion = 0;
+
+export const DEFAULT_GRADING_POLICY_SETTINGS: GradingPolicySettings = {
+  id: GRADING_POLICY_SETTING_DOC_ID,
+  lockEnabled: true,
+  lateDay1MaxScore: 90,
+  lateDay2MaxScore: 85,
+  lateDay3MaxScore: 80,
+  susulanMinScore: 75,
+  susulanMaxScore: 80,
+  remedialMaxScore: 75,
+  updatedBy: '',
+};
+
+export function getCachedGradingPolicySettings(): GradingPolicySettings | null {
+  const cached = getCachedValue<GradingPolicySettings>(GRADING_POLICY_CACHE_KEY);
+  return cached.hit ? cached.value : null;
+}
+
+function sanitizePolicyScore(val: unknown, fallback: number): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.min(100, Math.max(0, num)) * 10) / 10;
+}
+
+export async function getGradingPolicySettings(
+  forceRefresh = false,
+): Promise<GradingPolicySettings> {
+  const path = `academicSettings/${GRADING_POLICY_SETTING_DOC_ID}`;
+  const versionAtStart = gradingPolicySaveVersion;
+  return getOrFetchCached({
+    key: GRADING_POLICY_CACHE_KEY,
+    ttlMs: CACHE_TTL.MASTER_CATALOG,
+    feature: 'Penilaian',
+    operation: 'getGradingPolicySettings',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const ref = doc(db, 'academicSettings', GRADING_POLICY_SETTING_DOC_ID);
+        const snap = await getDoc(ref);
+        trackFirestoreRead('Penilaian', 'getGradingPolicySettings', 1, path);
+
+        // If a newer save completed while this read was in flight, never overwrite with stale data
+        if (gradingPolicySaveVersion !== versionAtStart) {
+          const fresher = getCachedValue<GradingPolicySettings>(GRADING_POLICY_CACHE_KEY);
+          if (fresher.hit) {
+            return fresher.value;
+          }
+        }
+
+        if (!snap.exists()) {
+          return { ...DEFAULT_GRADING_POLICY_SETTINGS };
+        }
+        const raw = snap.data() as Partial<GradingPolicySettings>;
+        const susulanMinScore = sanitizePolicyScore(
+          raw.susulanMinScore,
+          DEFAULT_GRADING_POLICY_SETTINGS.susulanMinScore,
+        );
+        const susulanMaxScore = Math.max(
+          susulanMinScore,
+          sanitizePolicyScore(
+            raw.susulanMaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.susulanMaxScore,
+          ),
+        );
+        return {
+          id: GRADING_POLICY_SETTING_DOC_ID,
+          lockEnabled:
+            typeof raw.lockEnabled === 'boolean'
+              ? raw.lockEnabled
+              : DEFAULT_GRADING_POLICY_SETTINGS.lockEnabled,
+          lateDay1MaxScore: sanitizePolicyScore(
+            raw.lateDay1MaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
+          ),
+          lateDay2MaxScore: sanitizePolicyScore(
+            raw.lateDay2MaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
+          ),
+          lateDay3MaxScore: sanitizePolicyScore(
+            raw.lateDay3MaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
+          ),
+          susulanMinScore,
+          susulanMaxScore,
+          remedialMaxScore: sanitizePolicyScore(
+            raw.remedialMaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.remedialMaxScore,
+          ),
+          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
+          createdAt: raw.createdAt,
+          updatedAt: raw.updatedAt,
+        };
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    },
+  });
+}
+
+export async function saveGradingPolicySettings(payload: {
+  lockEnabled: boolean;
+  lateDay1MaxScore: number;
+  lateDay2MaxScore: number;
+  lateDay3MaxScore: number;
+  susulanMinScore: number;
+  susulanMaxScore: number;
+  remedialMaxScore: number;
+}): Promise<GradingPolicySettings> {
+  const uid = requireUid();
+  const path = `academicSettings/${GRADING_POLICY_SETTING_DOC_ID}`;
+  const ref = doc(db, 'academicSettings', GRADING_POLICY_SETTING_DOC_ID);
+
+  const susulanMinScore = sanitizePolicyScore(
+    payload.susulanMinScore,
+    DEFAULT_GRADING_POLICY_SETTINGS.susulanMinScore,
+  );
+  const susulanMaxScore = sanitizePolicyScore(
+    payload.susulanMaxScore,
+    DEFAULT_GRADING_POLICY_SETTINGS.susulanMaxScore,
+  );
+  if (susulanMinScore > susulanMaxScore) {
+    throw new Error(
+      'Nilai minimal asesmen susulan tidak boleh lebih besar dari nilai maksimalnya.',
+    );
+  }
+
+  const cleanData = {
+    lockEnabled: Boolean(payload.lockEnabled),
+    lateDay1MaxScore: sanitizePolicyScore(
+      payload.lateDay1MaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
+    ),
+    lateDay2MaxScore: sanitizePolicyScore(
+      payload.lateDay2MaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
+    ),
+    lateDay3MaxScore: sanitizePolicyScore(
+      payload.lateDay3MaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
+    ),
+    susulanMinScore,
+    susulanMaxScore,
+    remedialMaxScore: sanitizePolicyScore(
+      payload.remedialMaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.remedialMaxScore,
+    ),
+    updatedBy: uid,
+  };
+
+  try {
+    const existingSnap = await getDoc(ref);
+    trackFirestoreRead('Penilaian', 'checkGradingPolicySettings', 1, path);
+
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        ...cleanData,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...cleanData,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    trackFirestoreWrite('Penilaian', 'saveGradingPolicySettings', 1, path);
+
+    gradingPolicySaveVersion += 1;
+    const saved: GradingPolicySettings = {
+      id: GRADING_POLICY_SETTING_DOC_ID,
+      ...cleanData,
+      createdAt: existingSnap.exists()
+        ? (existingSnap.data() as Partial<GradingPolicySettings>).createdAt
+        : undefined,
+    };
+    setCachedValue<GradingPolicySettings>(
+      GRADING_POLICY_CACHE_KEY,
       saved,
       CACHE_TTL.MASTER_CATALOG,
       1,

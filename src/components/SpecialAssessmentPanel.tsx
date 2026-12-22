@@ -31,6 +31,7 @@ import {
   AttendanceStatus,
   Chapter,
   ExamRemedialSettings,
+  GradingPolicySettings,
   LearningActivity,
   Student,
   StudentGradeSpecialEntry,
@@ -43,15 +44,13 @@ import {
 } from '../types/academic';
 import {
   EvaluatedSpecialAssessmentPackage,
-  REMEDIAL_FIXED_SCORE,
-  SUSULAN_MAX_SCORE,
-  SUSULAN_MIN_SCORE,
   SpecialWindowStatus,
   computeRemedialWindow,
   computeSusulanWindow,
   formatCompactDateId,
   formatLongDateWithDayId,
 } from '../utils/remedialSchedule';
+import { DEFAULT_GRADING_POLICY } from '../utils/gradingPolicy';
 
 type SpecialSubTab = 'susulan' | 'remedial_mid' | 'remedial_sem';
 
@@ -68,6 +67,7 @@ interface Props {
   gradeMeta: StudentGradeMetaMap;
   searchQuery: string;
   settings: ExamRemedialSettings;
+  gradingPolicy?: GradingPolicySettings;
   scheduleEval: EvaluatedSpecialAssessmentPackage;
   canManageExamSchedule: boolean;
   settingsModalOpen: boolean;
@@ -147,6 +147,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
   gradeMeta,
   searchQuery,
   settings,
+  gradingPolicy = DEFAULT_GRADING_POLICY,
   scheduleEval,
   canManageExamSchedule,
   settingsModalOpen,
@@ -156,6 +157,10 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
   onReloadGrades,
   onQuickAddExamActivity,
 }) => {
+  const susulanMin = gradingPolicy.susulanMinScore;
+  const susulanMax = gradingPolicy.susulanMaxScore;
+  const remedialMaxScore = gradingPolicy.remedialMaxScore;
+
   const [subTab, setSubTab] = useState<SpecialSubTab>(() => {
     if (scheduleEval.susulan.isActive) return 'susulan';
     if (scheduleEval.remedialMid.isActive) return 'remedial_mid';
@@ -357,12 +362,12 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
       const num = Number(trimmed);
       if (Number.isNaN(num)) {
         errs[cellKey] = 'Masukkan angka valid';
-      } else if (num < SUSULAN_MIN_SCORE || num > SUSULAN_MAX_SCORE) {
-        errs[cellKey] = `Rentang nilai susulan ${SUSULAN_MIN_SCORE}–${SUSULAN_MAX_SCORE}`;
+      } else if (num < susulanMin || num > susulanMax) {
+        errs[cellKey] = `Rentang nilai susulan ${susulanMin}–${susulanMax}`;
       }
     });
     return errs;
-  }, [susulanDrafts]);
+  }, [susulanDrafts, susulanMin, susulanMax]);
 
   const susulanDirtyKeys = useMemo(() => {
     return Object.keys(susulanDrafts).filter((cellKey) => {
@@ -414,7 +419,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     if (Object.keys(susulanValidationErrors).length > 0) {
       setFeedbackMsg({
         type: 'error',
-        text: `Periksa kembali nilai susulan: hanya diperbolehkan antara ${SUSULAN_MIN_SCORE} hingga ${SUSULAN_MAX_SCORE}.`,
+        text: `Periksa kembali nilai susulan: hanya diperbolehkan antara ${susulanMin} hingga ${susulanMax}.`,
       });
       return;
     }
@@ -452,9 +457,9 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
           delete nextMetaByStudent[stuId][actId];
         } else {
           const parsed = Math.round(Number(trimmed) * 10) / 10;
-          if (parsed < SUSULAN_MIN_SCORE || parsed > SUSULAN_MAX_SCORE) {
+          if (parsed < susulanMin || parsed > susulanMax) {
             throw new Error(
-              `Nilai asesmen susulan wajib berada di antara ${SUSULAN_MIN_SCORE} dan ${SUSULAN_MAX_SCORE}.`,
+              `Nilai asesmen susulan wajib berada di antara ${susulanMin} dan ${susulanMax}.`,
             );
           }
           nextScoresByStudent[stuId][actId] = parsed;
@@ -536,7 +541,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
       const raw = grades[stu.id]?.[actId] ?? null;
       const meta = gradeMeta[stu.id]?.[actId] || null;
       const isSavedChecked =
-        meta?.kind === examKind && raw === REMEDIAL_FIXED_SCORE;
+        meta?.kind === examKind && typeof raw === 'number';
       // Strictly ONLY students whose UTS/UAS score is below KKM (or already saved remedial)
       const isBelowKkm = typeof raw === 'number' && raw < kkm;
       if (!isBelowKkm && !isSavedChecked) continue;
@@ -626,11 +631,11 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
         };
 
         if (row.effectiveChecked) {
-          nextScores[actId] = REMEDIAL_FIXED_SCORE;
+          nextScores[actId] = remedialMaxScore;
           nextMeta[actId] = {
             kind: activeRemedialExamKind,
             originalScore: row.originalScore,
-            appliedScore: REMEDIAL_FIXED_SCORE,
+            appliedScore: remedialMaxScore,
             updatedAtIso: todayIso,
           };
         } else {
@@ -656,7 +661,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
         type: 'success',
         text: `Status remedial ${
           activeRemedialExamKind === 'remedial_mid' ? 'UTS' : 'UAS'
-        } berhasil disimpan untuk ${updates.length} siswa (nilai tetap ${REMEDIAL_FIXED_SCORE}).`,
+        } berhasil disimpan untuk ${updates.length} siswa (nilai maksimal remedial ${remedialMaxScore}).`,
       });
       await onReloadGrades();
     } catch (err) {
@@ -751,7 +756,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Satu aktivasi paket untuk tiga jadwal otomatis: Asesmen Susulan (nilai {SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE}), Remedial UTS, dan Remedial UAS (checkbox nilai tetap {REMEDIAL_FIXED_SCORE}).
+              Satu aktivasi paket untuk tiga jadwal otomatis: Asesmen Susulan (nilai {susulanMin}–{susulanMax}), Remedial UTS, dan Remedial UAS (checkbox nilai {remedialMaxScore}).
             </p>
           </div>
 
@@ -795,7 +800,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
               Khusus siswa <strong className="text-slate-800 dark:text-slate-200">Sakit (S) / Izin (I)</strong> pada tanggal asesmen dengan nilai &lt; KKM ({kkm}), 0, atau kosong. Input{' '}
               <strong className="text-slate-800 dark:text-slate-200">
-                {SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE}
+                {susulanMin}–{susulanMax}
               </strong>
               .
             </p>
@@ -836,7 +841,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
               Khusus nilai UTS <strong className="text-slate-800 dark:text-slate-200">&lt; KKM ({kkm})</strong>. 3 hari aktif setelah UTS selesai, centang → nilai{' '}
-              <strong className="text-slate-800 dark:text-slate-200">{REMEDIAL_FIXED_SCORE}</strong>.
+              <strong className="text-slate-800 dark:text-slate-200">{remedialMaxScore}</strong>.
             </p>
             <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
               <span>
@@ -875,7 +880,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
               Khusus nilai UAS <strong className="text-slate-800 dark:text-slate-200">&lt; KKM ({kkm})</strong>. 3 hari aktif setelah UAS selesai, centang → nilai{' '}
-              <strong className="text-slate-800 dark:text-slate-200">{REMEDIAL_FIXED_SCORE}</strong>.
+              <strong className="text-slate-800 dark:text-slate-200">{remedialMaxScore}</strong>.
             </p>
             <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-700 dark:text-slate-300">
               <span>
@@ -929,7 +934,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Hanya berlaku untuk siswa yang tercatat <strong className="text-slate-700 dark:text-slate-200">Sakit (S)</strong> atau <strong className="text-slate-700 dark:text-slate-200">Izin (I)</strong> pada Daftar Hadir tanggal asesmen (nilai &lt; KKM ({kkm}), 0, atau kosong). Siswa Alpa, Bolos, atau Hadir tidak dapat memperbaiki nilai melalui susulan. Rentang input{' '}
                 <strong className="text-slate-700 dark:text-slate-200">
-                  {SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE}
+                  {susulanMin}–{susulanMax}
                 </strong>
                 .
               </p>
@@ -1180,7 +1185,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                             <th className="py-2.5 px-3.5">Asesmen &amp; Bab</th>
                             <th className="py-2.5 px-3 text-center">Kehadiran</th>
                             <th className="py-2.5 px-3 text-center">Nilai Awal</th>
-                            <th className="py-2.5 px-3.5 w-44">Nilai Susulan ({SUSULAN_MIN_SCORE}–{SUSULAN_MAX_SCORE})</th>
+                            <th className="py-2.5 px-3.5 w-44">Nilai Susulan ({susulanMin}–{susulanMax})</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -1237,9 +1242,9 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                                   <div className="space-y-1">
                                     <input
                                       type="number"
-                                      min={SUSULAN_MIN_SCORE}
-                                      max={SUSULAN_MAX_SCORE}
-                                      step="1"
+                                      min={susulanMin}
+                                      max={susulanMax}
+                                      step="0.5"
                                       disabled={!scheduleEval.susulan.isActive}
                                       value={draftVal}
                                       onChange={(e) => {
@@ -1250,7 +1255,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                                         }));
                                         setFeedbackMsg(null);
                                       }}
-                                      placeholder={`${SUSULAN_MIN_SCORE}–${SUSULAN_MAX_SCORE}`}
+                                      placeholder={`${susulanMin}–${susulanMax}`}
                                       className={`w-28 min-h-[36px] px-2.5 py-1 rounded-lg border font-mono text-sm font-semibold tabular-nums bg-white dark:bg-slate-950 disabled:opacity-50 disabled:cursor-not-allowed ${
                                         errMsg
                                           ? 'border-rose-500 text-rose-700 dark:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500/30'
@@ -1291,7 +1296,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Khusus siswa dengan nilai {subTab === 'remedial_mid' ? 'UTS' : 'UAS'} di bawah KKM (&lt; {kkm}). Tanpa input angka: centang siswa yang telah mengikuti remedial untuk langsung menetapkan nilai{' '}
                 <strong className="text-slate-700 dark:text-slate-200">
-                  {REMEDIAL_FIXED_SCORE}
+                  {remedialMaxScore}
                 </strong>
                 .
               </p>
@@ -1458,7 +1463,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                         onChange={setSelectedRemedialStudentId}
                         options={remedialRows.map((r) => ({
                           value: r.student.id,
-                          label: `${r.student.name} (Awal: ${r.originalScore ?? '-'}${r.effectiveChecked ? ` → ${REMEDIAL_FIXED_SCORE}` : ''})`,
+                          label: `${r.student.name} (Awal: ${r.originalScore ?? '-'}${r.effectiveChecked ? ` → ${r.isSavedChecked && r.currentScore !== null ? r.currentScore : remedialMaxScore}` : ''})`,
                         }))}
                       />
                     </div>
@@ -1521,7 +1526,9 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                                 <>
                                   <span> → </span>
                                   <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                                    {REMEDIAL_FIXED_SCORE}
+                                    {row.isSavedChecked && row.currentScore !== null
+                                      ? row.currentScore
+                                      : remedialMaxScore}
                                   </span>
                                 </>
                               )}
@@ -1551,7 +1558,9 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                 {/* Focused Selected Student Detail */}
                 {activeRemedialRow && (() => {
                   const effectiveScore = activeRemedialRow.effectiveChecked
-                    ? REMEDIAL_FIXED_SCORE
+                    ? activeRemedialRow.isSavedChecked && activeRemedialRow.currentScore !== null
+                      ? activeRemedialRow.currentScore
+                      : remedialMaxScore
                     : activeRemedialRow.originalScore;
 
                   return (
@@ -1630,9 +1639,9 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
 
                         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="text-xs text-slate-600 dark:text-slate-400">
-                            Centang untuk menetapkan nilai remedial tetap sebesar{' '}
+                            Centang untuk menetapkan nilai maksimal remedial sebesar{' '}
                             <strong className="font-mono text-slate-900 dark:text-slate-100">
-                              {REMEDIAL_FIXED_SCORE}
+                              {remedialMaxScore}
                             </strong>
                             .
                           </div>
@@ -1661,7 +1670,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                             />
                             <span className="text-xs font-semibold whitespace-nowrap">
                               {activeRemedialRow.effectiveChecked
-                                ? `Sudah Remedial (${REMEDIAL_FIXED_SCORE})`
+                                ? `Sudah Remedial (${effectiveScore ?? remedialMaxScore})`
                                 : 'Tandai Sudah Remedial'}
                             </span>
                           </label>

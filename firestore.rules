@@ -366,6 +366,33 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidScoreBound(val) {
+      return val is number && val >= 0 && val <= 100;
+    }
+
+    function isValidGradingPolicySetting(data) {
+      return data.keys().hasAll([
+        'lockEnabled', 'lateDay1MaxScore', 'lateDay2MaxScore', 'lateDay3MaxScore',
+        'susulanMinScore', 'susulanMaxScore', 'remedialMaxScore',
+        'updatedBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'lockEnabled', 'lateDay1MaxScore', 'lateDay2MaxScore', 'lateDay3MaxScore',
+        'susulanMinScore', 'susulanMaxScore', 'remedialMaxScore',
+        'updatedBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.lockEnabled is bool &&
+      isValidScoreBound(data.lateDay1MaxScore) &&
+      isValidScoreBound(data.lateDay2MaxScore) &&
+      isValidScoreBound(data.lateDay3MaxScore) &&
+      isValidScoreBound(data.susulanMinScore) &&
+      isValidScoreBound(data.susulanMaxScore) &&
+      data.susulanMinScore <= data.susulanMaxScore &&
+      isValidScoreBound(data.remedialMaxScore) &&
+      data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidStudentGradeRecord(data, studentId) {
       return data.keys().hasAll(['studentId', 'scores', 'updatedBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['studentId', 'scores', 'remedialMeta', 'updatedBy', 'createdAt', 'updatedAt']) &&
@@ -1353,26 +1380,49 @@ service cloud.firestore {
     match /academicSettings/{settingId} {
       allow get: if isValidId(settingId) && isActiveStaff();
       allow list: if false;
-      allow create: if isSignedIn() &&
-        isValidId(settingId) &&
-        settingId == 'exam_remedial_schedule' &&
-        isValidExamRemedialSetting(incoming()) &&
-        incoming().updatedBy == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (isAdmin() || isOperator());
-      allow update: if isSignedIn() &&
-        isValidId(settingId) &&
-        settingId == 'exam_remedial_schedule' &&
-        isValidExamRemedialSetting(incoming()) &&
-        (isAdmin() || isOperator()) &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedBy == request.auth.uid &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'enabled', 'midExamStartDate', 'midExamEndDate',
-          'semExamStartDate', 'semExamEndDate', 'updatedBy', 'updatedAt'
-        ]);
+      allow create: if isSignedIn() && isValidId(settingId) && (
+        (
+          settingId == 'exam_remedial_schedule' &&
+          isValidExamRemedialSetting(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isOperator())
+        ) || (
+          settingId == 'grading_policy' &&
+          isValidGradingPolicySetting(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAdmin()
+        )
+      );
+      allow update: if isSignedIn() && isValidId(settingId) && (
+        (
+          settingId == 'exam_remedial_schedule' &&
+          isValidExamRemedialSetting(incoming()) &&
+          (isAdmin() || isOperator()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'enabled', 'midExamStartDate', 'midExamEndDate',
+            'semExamStartDate', 'semExamEndDate', 'updatedBy', 'updatedAt'
+          ])
+        ) || (
+          settingId == 'grading_policy' &&
+          isValidGradingPolicySetting(incoming()) &&
+          isAdmin() &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lockEnabled', 'lateDay1MaxScore', 'lateDay2MaxScore', 'lateDay3MaxScore',
+            'susulanMinScore', 'susulanMaxScore', 'remedialMaxScore',
+            'updatedBy', 'updatedAt'
+          ])
+        )
+      );
       allow delete: if false;
     }
   }
