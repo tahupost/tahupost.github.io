@@ -1740,6 +1740,9 @@ export const ReportCardModule: React.FC<Props> = ({
         sessions,
         weights,
         kkm: kkmVal,
+        subjectName: effectiveSubject.name,
+        defaultClassName: schoolClass.name,
+        defaultMajorName: schoolClass.majorName || '',
       });
 
       const allSheetInjections = computeAllWorkbookInjections({
@@ -1758,6 +1761,7 @@ export const ReportCardModule: React.FC<Props> = ({
         nonTestSourceOverride: effectiveNonTestSource,
         metaValues: {
           className: schoolClass.name,
+          majorName: schoolClass.majorName || '',
           subjectName: effectiveSubject.name,
           teacherName: teacherName || effectiveSubject.teacherName || '-',
           homeroomTeacher: schoolClass.homeroomTeacher || '-',

@@ -9,6 +9,7 @@ import {
   isDailyActivity,
   isFormatifActivity,
   isSumatifActivity,
+  parseLearningObjectives,
   resolveActivityObjective,
   stripBabPrefix,
 } from '../types/academic';
@@ -98,6 +99,32 @@ export const ATTENDANCE_LABEL_TEXT_CLASS: Record<AttendanceLabel, string> = {
   'Belum Ada Data': 'text-slate-400 dark:text-slate-500',
 };
 
+export type ObjectiveMasteryLevel =
+  | 'sangat_baik'
+  | 'baik'
+  | 'cukup'
+  | 'perlu_bimbingan'
+  | 'belum_dinilai';
+
+export interface ChapterObjectiveEvaluation {
+  index: number;
+  label: string;
+  text: string;
+  /** Direct average score of activities linked to this TP; null if no linked activity has a grade */
+  score: number | null;
+  /** Direct TP score when available, otherwise falls back to parent chapter aggregate score */
+  effectiveScore: number | null;
+  /** True when score comes directly from activities tagged to this TP; false when inferred from chapter aggregate */
+  isDirectScore: boolean;
+  formatifScore: number | null;
+  sumatifScore: number | null;
+  linkedActivityCount: number;
+  gradedActivityCount: number;
+  belowKkm: boolean;
+  masteryLevel: ObjectiveMasteryLevel;
+  statusLabel: string;
+}
+
 export interface ChapterEvaluationPoint {
   chapterId: string;
   orderNumber: number;
@@ -109,6 +136,10 @@ export interface ChapterEvaluationPoint {
   formatifScore: number | null;
   sumatifScore: number | null;
   linkedObjectives: string[];
+  /** Structured per-TP evaluation synchronized with this chapter (lingkup materi) */
+  objectives: ChapterObjectiveEvaluation[];
+  /** Concise narrative connecting this chapter's TP(s) with its lingkup materi & score */
+  chapterTpDescription: string;
   belowKkm: boolean;
   isHighest: boolean;
   isLowest: boolean;
@@ -133,6 +164,21 @@ export interface ChapterEvaluationStats {
   belowKkmChapters: ChapterEvaluationPoint[];
   spread: number | null;
   trend: ChapterTrendDirection;
+  totalObjectives: number;
+  evaluatedObjectives: number;
+  masteredObjectives: number;
+  belowKkmObjectivesCount: number;
+}
+
+export interface ChapterTpNarrativeLink {
+  chapterId: string;
+  shortLabel: string;
+  title: string;
+  fullLabel: string;
+  chapterScore: number | null;
+  belowKkm: boolean;
+  objectives: ChapterObjectiveEvaluation[];
+  chapterNarrative: string;
 }
 
 export interface StudentEvaluationConclusion {
@@ -143,6 +189,12 @@ export interface StudentEvaluationConclusion {
   learningHeadline: string;
   learningSummary: string;
   learningDetailPoints: string[];
+  /** Synchronized TP (Tujuan Pembelajaran) & Bab (Lingkup Materi) narrative evaluation */
+  hasTpData: boolean;
+  tpNarrativeHeadline: string;
+  tpNarrativeSummary: string;
+  tpDetailPoints: string[];
+  tpChapterLinks: ChapterTpNarrativeLink[];
   overallHeadline: string;
   overallSummary: string;
 }
@@ -152,10 +204,160 @@ export function formatScoreNumber(score: number | null): string {
   return Number.isInteger(score) ? String(score) : score.toFixed(1);
 }
 
+function classifyObjectiveMastery(
+  score: number | null,
+  kkm: number,
+): { level: ObjectiveMasteryLevel; label: string } {
+  if (score === null || Number.isNaN(score)) {
+    return { level: 'belum_dinilai', label: 'Belum dinilai' };
+  }
+  if (score < kkm) {
+    return { level: 'perlu_bimbingan', label: 'Perlu penguatan' };
+  }
+  const span = Math.max(1, 100 - kkm);
+  if (score >= kkm + span * 0.65) {
+    return { level: 'sangat_baik', label: 'Sangat baik' };
+  }
+  if (score >= kkm + span * 0.3) {
+    return { level: 'baik', label: 'Tercapai baik' };
+  }
+  return { level: 'cukup', label: 'Tercapai' };
+}
+
+/**
+ * Normalizes a TP string so it embeds naturally into an Indonesian pedagogical sentence
+ * (strips redundant leading numbering / "Peserta didik mampu" and trailing punctuation).
+ */
+export function formatObjectivePhraseForNarrative(rawText: string): string {
+  let clean = rawText
+    .trim()
+    .replace(/^TP\s*\d+\s*[:.)\-–—]\s*/i, '')
+    .replace(/^(?:[-•*]\s+|\d+[.)]\s+)/, '')
+    .replace(/^(?:peserta\s+didik|siswa|murid)\s+(?:mampu|dapat|diharapkan\s+mampu|diharapkan\s+dapat)\s+/i, '')
+    .replace(/[.;,\s]+$/g, '')
+    .trim();
+  if (!clean) return rawText.trim();
+  // Lowercase first letter unless it looks like an acronym (e.g. SQL, HTML, P5)
+  if (clean.length >= 2 && /[A-Z]/.test(clean[0]) && /[a-z]/.test(clean[1])) {
+    clean = clean[0].toLowerCase() + clean.slice(1);
+  }
+  return clean;
+}
+
+function formatChapterScopePhrase(pt: Pick<ChapterEvaluationPoint, 'shortLabel' | 'title' | 'fullLabel'>): string {
+  if (pt.title && pt.title.toLowerCase() !== pt.shortLabel.toLowerCase()) {
+    return `${pt.shortLabel} (${pt.title})`;
+  }
+  return pt.shortLabel;
+}
+
+function joinIndonesianList(items: string[], maxItems = 3): string {
+  if (items.length === 0) return '';
+  const sliced = items.slice(0, maxItems);
+  const extra = items.length - sliced.length;
+  if (sliced.length === 1) {
+    return extra > 0 ? `${sliced[0]} serta ${extra} TP lainnya` : sliced[0];
+  }
+  if (extra > 0) {
+    return `${sliced.join(', ')}, serta ${extra} TP lainnya`;
+  }
+  const head = sliced.slice(0, -1).join(', ');
+  const tail = sliced[sliced.length - 1];
+  return `${head} dan ${tail}`;
+}
+
+function buildChapterTpDescription(params: {
+  shortLabel: string;
+  title: string;
+  fullLabel: string;
+  chapterScore: number | null;
+  objectives: ChapterObjectiveEvaluation[];
+  kkm: number;
+}): string {
+  const { shortLabel, title, fullLabel, chapterScore, objectives, kkm } = params;
+  const scopeLabel = formatChapterScopePhrase({ shortLabel, title, fullLabel });
+
+  if (objectives.length === 0) {
+    if (chapterScore === null) {
+      return `Lingkup materi ${scopeLabel} belum memiliki catatan Tujuan Pembelajaran (TP) maupun hasil penilaian.`;
+    }
+    return chapterScore >= kkm
+      ? `Pada lingkup materi ${scopeLabel}, capaian nilai bab telah memenuhi KKM (${formatScoreNumber(chapterScore)}); tambahkan daftar TP pada modul Penilaian agar keterkaitan kompetensi tampil lebih spesifik.`
+      : `Pada lingkup materi ${scopeLabel}, nilai bab (${formatScoreNumber(chapterScore)}) masih di bawah KKM (${kkm}) sehingga memerlukan penguatan materi.`;
+  }
+
+  if (chapterScore === null && objectives.every((o) => o.effectiveScore === null)) {
+    const tpPhrases = joinIndonesianList(
+      objectives.map((o) => formatObjectivePhraseForNarrative(o.text)),
+      2,
+    );
+    return `Lingkup materi ${scopeLabel} memuat ${objectives.length} TP (${tpPhrases}) dan menunggu hasil penilaian asesmen.`;
+  }
+
+  const directEvaluated = objectives.filter((o) => o.isDirectScore && o.score !== null);
+  const belowDirect = directEvaluated.filter((o) => o.belowKkm);
+  const passedDirect = directEvaluated.filter((o) => !o.belowKkm);
+  const ungradedDirect = objectives.filter((o) => !o.isDirectScore && o.effectiveScore === null);
+
+  if (directEvaluated.length > 0) {
+    if (belowDirect.length === 0 && ungradedDirect.length === 0) {
+      const topObj = [...passedDirect].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+      const topPhrase = formatObjectivePhraseForNarrative(topObj.text);
+      const levelWord =
+        topObj.masteryLevel === 'sangat_baik'
+          ? 'sangat baik'
+          : topObj.masteryLevel === 'baik'
+            ? 'baik'
+            : 'tuntas';
+      if (passedDirect.length === 1) {
+        return `Pada lingkup materi ${scopeLabel} (nilai bab ${formatScoreNumber(chapterScore)}), siswa menunjukkan penguasaan ${levelWord} dalam ${topPhrase} (${topObj.label}: ${formatScoreNumber(topObj.score)}).`;
+      }
+      return `Seluruh ${passedDirect.length} TP pada lingkup materi ${scopeLabel} (nilai bab ${formatScoreNumber(chapterScore)}) telah tercapai, menonjol dalam ${topPhrase} (${topObj.label}: ${formatScoreNumber(topObj.score)}).`;
+    }
+
+    if (belowDirect.length > 0 && passedDirect.length > 0) {
+      const passedStr = joinIndonesianList(
+        passedDirect.map((o) => `${o.label} (${formatObjectivePhraseForNarrative(o.text)})`),
+        2,
+      );
+      const weakStr = joinIndonesianList(
+        belowDirect.map(
+          (o) => `${o.label}: ${formatObjectivePhraseForNarrative(o.text)} [${formatScoreNumber(o.score)}]`,
+        ),
+        2,
+      );
+      return `Pada lingkup materi ${scopeLabel} (nilai bab ${formatScoreNumber(chapterScore)}), siswa telah menguasai ${passedStr}, namun masih perlu penguatan pada ${weakStr} (di bawah KKM ${kkm}).`;
+    }
+
+    if (belowDirect.length > 0) {
+      const weakStr = joinIndonesianList(
+        belowDirect.map(
+          (o) => `${o.label}: ${formatObjectivePhraseForNarrative(o.text)} [${formatScoreNumber(o.score)}]`,
+        ),
+        2,
+      );
+      return `Pada lingkup materi ${scopeLabel} (nilai bab ${formatScoreNumber(chapterScore)}), siswa memerlukan pendampingan khusus untuk mencapai ${weakStr} agar memenuhi KKM ${kkm}.`;
+    }
+  }
+
+  // Fallback: chapter has a grade and defined TPs, evaluated at chapter scope level
+  const tpPhrases = joinIndonesianList(
+    objectives.map((o) => formatObjectivePhraseForNarrative(o.text)),
+    2,
+  );
+  if (chapterScore !== null && chapterScore >= kkm) {
+    const { level } = classifyObjectiveMastery(chapterScore, kkm);
+    const levelWord = level === 'sangat_baik' ? 'sangat baik' : level === 'baik' ? 'baik' : 'cukup baik';
+    return `Pada lingkup materi ${scopeLabel} (nilai bab ${formatScoreNumber(chapterScore)}), capaian belajar menunjukkan penguasaan ${levelWord} terhadap tujuan pembelajaran ${tpPhrases}.`;
+  }
+  return `Pada lingkup materi ${scopeLabel} (nilai bab ${formatScoreNumber(chapterScore)}), siswa masih membutuhkan penguatan untuk menuntaskan tujuan pembelajaran ${tpPhrases}.`;
+}
+
 /**
  * Computes one aggregate score per chapter using the exact existing system rule:
- * computeAverage(dailyActivitiesOfChapter.map((a) => studentGrades[a.id])).
- * Never replaces ungraded chapters with 0.
+ * computeAverage(dailyActivitiesOfChapter.map((a) => studentGrades[a.id])),
+ * plus per-TP (Tujuan Pembelajaran) breakdown synchronized with each chapter (lingkup materi).
+ * Never replaces ungraded chapters or TPs with 0.
  */
 export function buildChapterEvaluationSeries(
   chapters: Chapter[],
@@ -176,17 +378,99 @@ export function buildChapterEvaluationSeries(
     const aggScore = computeAverage(chActs.map((a) => scoresMap[a.id]));
     const formatifScore = computeAverage(chFmtActs.map((a) => scoresMap[a.id]));
     const sumatifScore = computeAverage(chSumActs.map((a) => scoresMap[a.id]));
+
+    const parsedChapterObjectives = parseLearningObjectives(ch.learningObjective);
+    const objectiveBuckets = new Map<
+      number,
+      { index: number; label: string; text: string; acts: LearningActivity[] }
+    >();
+
+    parsedChapterObjectives.forEach((tpText, tpIdx) => {
+      objectiveBuckets.set(tpIdx, {
+        index: tpIdx,
+        label: `TP ${tpIdx + 1}`,
+        text: tpText,
+        acts: [],
+      });
+    });
+
     const objectiveSet = new Set<string>();
     chActs.forEach((act) => {
       const resolved = resolveActivityObjective(act, ch);
       if (resolved) {
         objectiveSet.add(`TP ${resolved.index + 1}: ${resolved.text}`);
+        const existing = objectiveBuckets.get(resolved.index);
+        if (existing) {
+          existing.acts.push(act);
+        } else {
+          objectiveBuckets.set(resolved.index, {
+            index: resolved.index,
+            label: resolved.label,
+            text: resolved.text,
+            acts: [act],
+          });
+        }
       }
     });
+
+    const objectives: ChapterObjectiveEvaluation[] = Array.from(objectiveBuckets.values())
+      .sort((a, b) => a.index - b.index)
+      .map((bucket) => {
+        const directScore = computeAverage(bucket.acts.map((a) => scoresMap[a.id]));
+        const tpFmtScore = computeAverage(
+          bucket.acts.filter((a) => isFormatifActivity(a)).map((a) => scoresMap[a.id]),
+        );
+        const tpSumScore = computeAverage(
+          bucket.acts.filter((a) => isSumatifActivity(a)).map((a) => scoresMap[a.id]),
+        );
+        const gradedActivityCount = bucket.acts.filter((a) => {
+          const val = scoresMap[a.id];
+          return val !== null && val !== undefined && !Number.isNaN(val);
+        }).length;
+
+        const isDirectScore = directScore !== null;
+        // Fall back to chapter aggregate ONLY when chapter has grades & no activities were individually tagged to this TP
+        const effectiveScore = isDirectScore
+          ? directScore
+          : bucket.acts.length === 0
+            ? aggScore
+            : null;
+        const { level, label } = classifyObjectiveMastery(effectiveScore, kkm);
+
+        return {
+          index: bucket.index,
+          label: bucket.label,
+          text: bucket.text,
+          score: directScore,
+          effectiveScore,
+          isDirectScore,
+          formatifScore: tpFmtScore,
+          sumatifScore: tpSumScore,
+          linkedActivityCount: bucket.acts.length,
+          gradedActivityCount,
+          belowKkm: effectiveScore !== null && effectiveScore < kkm,
+          masteryLevel: level,
+          statusLabel: label,
+        };
+      });
+
+    // Ensure linkedObjectives includes defined TPs if activities didn't tag them
+    if (objectiveSet.size === 0 && objectives.length > 0) {
+      objectives.forEach((o) => objectiveSet.add(`${o.label}: ${o.text}`));
+    }
+
     const cleanTitle = stripBabPrefix(ch.title);
     const shortLabel = `Bab ${idx + 1}`;
     const displayTitle = cleanTitle || formatBabText(ch.title) || shortLabel;
     const fullLabel = cleanTitle ? `${shortLabel} — ${cleanTitle}` : shortLabel;
+    const chapterTpDescription = buildChapterTpDescription({
+      shortLabel,
+      title: displayTitle,
+      fullLabel,
+      chapterScore: aggScore,
+      objectives,
+      kkm,
+    });
 
     return {
       chapterId: ch.id,
@@ -198,6 +482,8 @@ export function buildChapterEvaluationSeries(
       formatifScore,
       sumatifScore,
       linkedObjectives: Array.from(objectiveSet),
+      objectives,
+      chapterTpDescription,
       belowKkm: aggScore !== null && aggScore < kkm,
       isHighest: false,
       isLowest: false,
@@ -274,6 +560,11 @@ export function buildChapterEvaluationSeries(
     dailyActs.filter((a) => isSumatifActivity(a)).map((a) => scoresMap[a.id]),
   );
 
+  const allObjectives = points.flatMap((pt) => pt.objectives);
+  const evaluatedObjectives = allObjectives.filter((o) => o.effectiveScore !== null);
+  const masteredObjectives = evaluatedObjectives.filter((o) => !o.belowKkm);
+  const belowKkmObjectivesCount = evaluatedObjectives.filter((o) => o.belowKkm).length;
+
   return {
     points,
     stats: {
@@ -288,13 +579,18 @@ export function buildChapterEvaluationSeries(
       belowKkmChapters,
       spread,
       trend,
+      totalObjectives: allObjectives.length,
+      evaluatedObjectives: evaluatedObjectives.length,
+      masteredObjectives: masteredObjectives.length,
+      belowKkmObjectivesCount,
     },
   };
 }
 
 /**
  * Generates an objective, data-driven learning progress evaluation from actual
- * attendance summary and per-chapter evaluation statistics.
+ * attendance summary, per-chapter evaluation statistics, and synchronized TP (Tujuan Pembelajaran)
+ * mapping against each Bab (Lingkup Materi).
  */
 export function buildStudentEvaluationConclusion(params: {
   studentName: string;
@@ -302,8 +598,9 @@ export function buildStudentEvaluationConclusion(params: {
   kkm: number;
   attendance: AttendanceSummary;
   chapterStats: ChapterEvaluationStats;
+  chapterPoints?: ChapterEvaluationPoint[];
 }): StudentEvaluationConclusion {
-  const { studentName, subjectName, kkm, attendance, chapterStats } = params;
+  const { studentName, subjectName, kkm, attendance, chapterStats, chapterPoints = [] } = params;
   const hasAttendanceData = attendance.totalMeetings > 0 && attendance.score !== null;
   const hasGradeData = chapterStats.gradedCount > 0 && chapterStats.averageScore !== null;
   const hasSufficientData = hasAttendanceData && hasGradeData;
@@ -472,17 +769,222 @@ export function buildStudentEvaluationConclusion(params: {
     }
   }
 
+  // C. Deskripsi Capaian Tujuan Pembelajaran (TP) & Keterkaitan Bab (Lingkup Materi)
+  const tpChapterLinks: ChapterTpNarrativeLink[] = chapterPoints.map((pt) => ({
+    chapterId: pt.chapterId,
+    shortLabel: pt.shortLabel,
+    title: pt.title,
+    fullLabel: pt.fullLabel,
+    chapterScore: pt.score,
+    belowKkm: pt.belowKkm,
+    objectives: pt.objectives,
+    chapterNarrative: pt.chapterTpDescription,
+  }));
+
+  interface FlatTpItem {
+    chapter: ChapterEvaluationPoint;
+    objective: ChapterObjectiveEvaluation;
+    score: number;
+  }
+
+  const allDefinedTps = chapterPoints.flatMap((ch) =>
+    ch.objectives.map((objective) => ({ chapter: ch, objective })),
+  );
+  const evaluatedTps: FlatTpItem[] = allDefinedTps
+    .filter(
+      (item): item is { chapter: ChapterEvaluationPoint; objective: ChapterObjectiveEvaluation & { effectiveScore: number } } =>
+        item.objective.effectiveScore !== null,
+    )
+    .map((item) => ({
+      chapter: item.chapter,
+      objective: item.objective,
+      score: item.objective.effectiveScore,
+    }));
+  const passedTps = evaluatedTps.filter((item) => !item.objective.belowKkm);
+  const weakTps = evaluatedTps.filter((item) => item.objective.belowKkm);
+  const ungradedTps = allDefinedTps.filter((item) => item.objective.effectiveScore === null);
+  const hasTpData = allDefinedTps.length > 0;
+
+  let tpNarrativeHeadline = 'Belum ada Tujuan Pembelajaran (TP) yang tercatat';
+  let tpNarrativeSummary =
+    chapterPoints.length > 0
+      ? `Belum ada rumusan Tujuan Pembelajaran (TP) pada bab-bab mata pelajaran ${subjectName}. Tambahkan TP pada setiap bab di modul Penilaian agar deskripsi capaian kompetensi tersusun otomatis dan sinkron dengan lingkup materi.`
+      : `Belum ada bab (lingkup materi) maupun Tujuan Pembelajaran (TP) yang tercatat pada mata pelajaran ${subjectName}.`;
+  const tpDetailPoints: string[] = [];
+
+  if (hasTpData && evaluatedTps.length === 0) {
+    tpNarrativeHeadline = 'Tujuan Pembelajaran siap dievaluasi setelah penilaian diinput';
+    const chapterScopeSample = joinIndonesianList(
+      chapterPoints.filter((c) => c.objectives.length > 0).map((c) => formatChapterScopePhrase(c)),
+      3,
+    );
+    tpNarrativeSummary = `Tercatat ${allDefinedTps.length} Tujuan Pembelajaran (TP) yang tersebar pada lingkup materi ${chapterScopeSample}. Deskripsi penguasaan TP untuk ${studentName} akan terisi otomatis begitu nilai asesmen pada bab terkait diinput.`;
+    tpDetailPoints.push(
+      `Total ${allDefinedTps.length} TP pada ${chapterPoints.filter((c) => c.objectives.length > 0).length} bab masih berstatus belum dinilai.`,
+    );
+  } else if (hasTpData && evaluatedTps.length > 0) {
+    const sortedBest = [...evaluatedTps].sort((a, b) => b.score - a.score);
+    const sortedWeak = [...weakTps].sort((a, b) => a.score - b.score);
+    const topItem = sortedBest[0];
+    const secondBest = sortedBest.find(
+      (item) =>
+        !item.objective.belowKkm &&
+        (item.chapter.chapterId !== topItem.chapter.chapterId ||
+          item.objective.index !== topItem.objective.index),
+    );
+
+    const chaptersWithEvalTp = new Set(evaluatedTps.map((item) => item.chapter.chapterId)).size;
+
+    if (weakTps.length === 0) {
+      const topMastery = topItem.objective.masteryLevel;
+      tpNarrativeHeadline =
+        topMastery === 'sangat_baik'
+          ? 'Penguasaan Tujuan Pembelajaran sangat baik dan selaras dengan lingkup materi'
+          : 'Seluruh Tujuan Pembelajaran yang dinilai telah tercapai';
+
+      const topPhrase = formatObjectivePhraseForNarrative(topItem.objective.text);
+      const topScope = formatChapterScopePhrase(topItem.chapter);
+      const masteryAdj =
+        topMastery === 'sangat_baik'
+          ? 'sangat baik'
+          : topMastery === 'baik'
+            ? 'baik'
+            : 'tuntas';
+
+      let secondarySentence = '';
+      if (secondBest) {
+        const secondPhrase = formatObjectivePhraseForNarrative(secondBest.objective.text);
+        const secondScope = formatChapterScopePhrase(secondBest.chapter);
+        if (secondBest.chapter.chapterId === topItem.chapter.chapterId) {
+          secondarySentence = ` Penguasaan tersebut juga terdukung pada ${secondBest.objective.label} dalam ${secondPhrase} (${formatScoreNumber(secondBest.score)}).`;
+        } else {
+          secondarySentence = ` Pencapaian positif ini berlanjut pada lingkup materi ${secondScope}, khususnya dalam ${secondPhrase} (${formatScoreNumber(secondBest.score)}).`;
+        }
+      }
+
+      const pendingNote =
+        ungradedTps.length > 0
+          ? ` Sebanyak ${ungradedTps.length} TP lainnya menunggu penilaian pada pertemuan berikutnya.`
+          : '';
+
+      tpNarrativeSummary = `Pada mata pelajaran ${subjectName}, ${studentName} menunjukkan penguasaan ${masteryAdj} dalam ${topPhrase} pada lingkup materi ${topScope} (nilai ${formatScoreNumber(topItem.score)}).${secondarySentence} Secara keseluruhan, ${passedTps.length} dari ${evaluatedTps.length} TP yang telah dievaluasi pada ${chaptersWithEvalTp} bab sudah memenuhi KKM (${kkm}).${pendingNote}`;
+    } else if (passedTps.length > 0) {
+      tpNarrativeHeadline = 'Sebagian Tujuan Pembelajaran tercapai, sebagian memerlukan penguatan';
+      const bestPassed = [...passedTps].sort((a, b) => b.score - a.score)[0];
+      const weakestItem = sortedWeak[0];
+
+      const bestPhrase = formatObjectivePhraseForNarrative(bestPassed.objective.text);
+      const bestScope = formatChapterScopePhrase(bestPassed.chapter);
+      const weakPhrase = formatObjectivePhraseForNarrative(weakestItem.objective.text);
+      const weakScope = formatChapterScopePhrase(weakestItem.chapter);
+
+      const bestAdj =
+        bestPassed.objective.masteryLevel === 'sangat_baik'
+          ? 'sangat baik'
+          : bestPassed.objective.masteryLevel === 'baik'
+            ? 'baik'
+            : 'cukup baik';
+
+      const extraWeakNote =
+        sortedWeak.length > 1
+          ? ` Selain itu, terdapat ${sortedWeak.length - 1} TP lain yang juga perlu pendampingan lanjutan.`
+          : '';
+
+      tpNarrativeSummary = `Pada mata pelajaran ${subjectName}, ${studentName} menunjukkan penguasaan ${bestAdj} dalam ${bestPhrase} pada lingkup materi ${bestScope} (nilai ${formatScoreNumber(bestPassed.score)}). Namun demikian, siswa masih memerlukan bimbingan terarah dalam ${weakPhrase} pada lingkup materi ${weakScope} (nilai ${formatScoreNumber(weakestItem.score)}, di bawah KKM ${kkm}).${extraWeakNote} Hingga saat ini, ${passedTps.length} dari ${evaluatedTps.length} TP yang dinilai pada ${chaptersWithEvalTp} bab telah tuntas.`;
+    } else {
+      tpNarrativeHeadline = 'Tujuan Pembelajaran pada lingkup materi yang dinilai perlu pendampingan';
+      const weakestItem = sortedWeak[0];
+      const weakPhrase = formatObjectivePhraseForNarrative(weakestItem.objective.text);
+      const weakScope = formatChapterScopePhrase(weakestItem.chapter);
+      tpNarrativeSummary = `Pada mata pelajaran ${subjectName}, ${studentName} masih memerlukan pendampingan dan penguatan konsep, terutama dalam ${weakPhrase} pada lingkup materi ${weakScope} (nilai ${formatScoreNumber(weakestItem.score)}, di bawah KKM ${kkm}). Pengulangan latihan formatif secara bertahap pada ${chaptersWithEvalTp} bab terkait disarankan untuk membantu mencapai seluruh ${evaluatedTps.length} TP yang ditargetkan.`;
+    }
+
+    // Build structured TP-to-Bab detail points
+    tpDetailPoints.push(
+      `Ketercapaian TP: ${passedTps.length} dari ${evaluatedTps.length} TP yang dinilai tuntas (${allDefinedTps.length} TP tercatat pada ${chapterPoints.filter((c) => c.objectives.length > 0).length} bab)${
+        ungradedTps.length > 0 ? `, dengan ${ungradedTps.length} TP belum dinilai.` : '.'
+      }`,
+    );
+
+    if (passedTps.length > 0) {
+      const topPassed = [...passedTps].sort((a, b) => b.score - a.score).slice(0, 2);
+      const strengthLabels = topPassed.map(
+        (item) =>
+          `${item.chapter.shortLabel} (${item.chapter.title}) — ${item.objective.label}: ${formatObjectivePhraseForNarrative(item.objective.text)} (${formatScoreNumber(item.score)})`,
+      );
+      tpDetailPoints.push(`Kompetensi TP yang menonjol: ${strengthLabels.join('; ')}.`);
+    }
+
+    if (weakTps.length > 0) {
+      const weakLabels = sortedWeak.slice(0, 3).map(
+        (item) =>
+          `${item.chapter.shortLabel} (${item.chapter.title}) — ${item.objective.label}: ${formatObjectivePhraseForNarrative(item.objective.text)} (${formatScoreNumber(item.score)})`,
+      );
+      tpDetailPoints.push(
+        `TP yang perlu penguatan (di bawah KKM ${kkm}): ${weakLabels.join('; ')}.`,
+      );
+    }
+
+    // Catch hidden TP gap inside a passing chapter!
+    const hiddenGapChapters = chapterPoints.filter(
+      (ch) =>
+        ch.score !== null &&
+        !ch.belowKkm &&
+        ch.objectives.some((o) => o.isDirectScore && o.belowKkm),
+    );
+    if (hiddenGapChapters.length > 0) {
+      const gapNotes = hiddenGapChapters.map((ch) => {
+        const weakInCh = ch.objectives
+          .filter((o) => o.isDirectScore && o.belowKkm)
+          .map((o) => `${o.label} (${formatScoreNumber(o.score)})`)
+          .join(', ');
+        return `${ch.shortLabel} [nilai bab ${formatScoreNumber(ch.score)}, namun ${weakInCh} di bawah KKM]`;
+      });
+      tpDetailPoints.push(
+        `Catatan sinkronisasi Bab–TP: meskipun rata-rata bab sudah tuntas, pendampingan spesifik tetap dibutuhkan pada ${gapNotes.join('; ')}.`,
+      );
+    }
+
+    if (
+      chapterStats.formatifAverage !== null &&
+      chapterStats.sumatifAverage !== null
+    ) {
+      const diff = Math.round((chapterStats.sumatifAverage - chapterStats.formatifAverage) * 10) / 10;
+      if (diff >= 3) {
+        tpDetailPoints.push(
+          `Sinkronisasi Formatif → Sumatif: peningkatan dari rata-rata Formatif (${formatScoreNumber(chapterStats.formatifAverage)}) ke Sumatif (${formatScoreNumber(chapterStats.sumatifAverage)}) menunjukkan proses penguasaan TP berjalan efektif.`,
+        );
+      } else if (diff <= -5) {
+        tpDetailPoints.push(
+          `Sinkronisasi Formatif → Sumatif: rata-rata Sumatif (${formatScoreNumber(chapterStats.sumatifAverage)}) lebih rendah dibanding Formatif (${formatScoreNumber(chapterStats.formatifAverage)}), sehingga perlu penguatan pemahaman konsep TP saat asesmen sumatif.`,
+        );
+      }
+    }
+  } else if (!hasTpData && hasGradeData && chapterStats.highest) {
+    // Graceful fallback when chapters exist & are graded, but no TP has been written yet
+    tpDetailPoints.push(
+      `Belum ada teks TP yang diinput pada bab; pencapaian saat ini direkam pada tingkat lingkup materi (tertinggi ${chapterStats.highest.fullLabel}: ${formatScoreNumber(chapterStats.highest.score)}).`,
+    );
+  }
+
   // Ringkasan Kesimpulan Terpadu
   let overallHeadline = 'Evaluasi menyeluruh belum dapat disimpulkan';
   let overallSummary =
     'Data kehadiran maupun penilaian bab pada mata pelajaran ini belum mencukupi untuk menyusun kesimpulan perkembangan belajar secara menyeluruh. Evaluasi akan otomatis terbarui seiring pencatatan pertemuan dan penilaian bab.';
+
+  const tpSyncClause =
+    hasTpData && evaluatedTps.length > 0
+      ? weakTps.length === 0
+        ? ` Seluruh ${passedTps.length} TP pada lingkup materi yang dinilai telah tercapai.`
+        : ` Dari ${evaluatedTps.length} TP yang dinilai, ${passedTps.length} TP telah tercapai dan ${weakTps.length} TP perlu penguatan pada bab terkait.`
+      : '';
 
   if (hasAttendanceData && !hasGradeData) {
     overallHeadline = 'Evaluasi baru mencakup aspek kehadiran';
     overallSummary = `Catatan kehadiran ${studentName} pada ${subjectName} sudah tersedia (${attendance.score?.toFixed(1)}% dari ${attendance.totalMeetings} pertemuan), namun penilaian bab belum tercatat sehingga evaluasi perkembangan belajar secara menyeluruh belum dapat disimpulkan.`;
   } else if (!hasAttendanceData && hasGradeData) {
     overallHeadline = 'Evaluasi baru mencakup aspek hasil belajar';
-    overallSummary = `Hasil penilaian ${chapterStats.gradedCount} bab pada ${subjectName} sudah tersedia (rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)}), namun catatan kehadiran belum tersedia sehingga kesimpulan menyeluruh belum dapat disusun.`;
+    overallSummary = `Hasil penilaian ${chapterStats.gradedCount} bab pada ${subjectName} sudah tersedia (rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)}), namun catatan kehadiran belum tersedia sehingga kesimpulan menyeluruh belum dapat disusun.${tpSyncClause}`;
   } else if (hasSufficientData && attendance.score !== null && chapterStats.averageScore !== null) {
     const goodAttendance = attendance.score >= 80 && unexcusedCount === 0;
     const lowAttendanceOrDiscipline = attendance.score < 70 || attendance.bolos > 0 || attendance.alpa >= 3;
@@ -490,23 +992,23 @@ export function buildStudentEvaluationConclusion(params: {
 
     if (goodAttendance && allChaptersPassing) {
       overallHeadline = 'Perkembangan belajar berjalan sangat baik';
-      overallSummary = `${studentName} menunjukkan kedisiplinan kehadiran yang baik (${attendance.score.toFixed(1)}%) sejalan dengan penguasaan materi per bab pada ${subjectName} (rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)} tanpa bab di bawah KKM). Pertahankan konsistensi kehadiran dan belajar untuk bab-bab berikutnya.`;
+      overallSummary = `${studentName} menunjukkan kedisiplinan kehadiran yang baik (${attendance.score.toFixed(1)}%) sejalan dengan penguasaan materi per bab pada ${subjectName} (rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)} tanpa bab di bawah KKM).${tpSyncClause} Pertahankan konsistensi kehadiran dan belajar untuk bab-bab berikutnya.`;
     } else if (goodAttendance && !allChaptersPassing) {
       overallHeadline = 'Kehadiran baik, perlu penguatan pada bab tertentu';
-      overallSummary = `Kedisiplinan kehadiran ${studentName} sudah baik (${attendance.score.toFixed(1)}%), namun pemahaman pada ${chapterStats.belowKkmChapters.map((c) => c.shortLabel).join(', ')} masih perlu diperkuat. Pendampingan materi terarah pada bab tersebut berpotensi cepat meningkatkan capaian belajar.`;
+      overallSummary = `Kedisiplinan kehadiran ${studentName} sudah baik (${attendance.score.toFixed(1)}%), namun pemahaman pada ${chapterStats.belowKkmChapters.map((c) => c.shortLabel).join(', ')} masih perlu diperkuat.${tpSyncClause} Pendampingan materi terarah pada bab dan TP terkait berpotensi cepat meningkatkan capaian belajar.`;
     } else if (lowAttendanceOrDiscipline && !allChaptersPassing) {
       overallHeadline = 'Memerlukan perhatian pada kehadiran dan penguasaan materi';
       overallSummary = `Catatan kehadiran (${attendance.score.toFixed(1)}%${
         unexcusedCount > 0 ? `, dengan ${attendance.alpa} alpa dan ${attendance.bolos} bolos` : ''
-      }) serta adanya bab di bawah KKM (${chapterStats.belowKkmChapters.map((c) => c.shortLabel).join(', ')}) menunjukkan perlunya pembinaan kedisiplinan sekaligus pendampingan belajar secara bersamaan.`;
+      }) serta adanya bab di bawah KKM (${chapterStats.belowKkmChapters.map((c) => c.shortLabel).join(', ')}) menunjukkan perlunya pembinaan kedisiplinan sekaligus pendampingan belajar secara bersamaan.${tpSyncClause}`;
     } else if (lowAttendanceOrDiscipline && allChaptersPassing) {
       overallHeadline = 'Capaian bab baik, namun kedisiplinan kehadiran perlu dibenahi';
       overallSummary = `Secara akademik ${studentName} mampu menuntaskan bab yang dinilai (rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)}), namun aspek kehadiran (${attendance.score.toFixed(1)}%${
         unexcusedCount > 0 ? `, ${attendance.alpa} alpa, ${attendance.bolos} bolos` : ''
-      }) perlu segera diperbaiki agar tidak menghambat kelanjutan belajar.`;
+      }) perlu segera diperbaiki agar tidak menghambat kelanjutan belajar.${tpSyncClause}`;
     } else {
       overallHeadline = 'Perkembangan belajar cukup baik dan masih dapat dioptimalkan';
-      overallSummary = `${studentName} mencatat kehadiran ${attendance.score.toFixed(1)}% dan rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)} dari ${chapterStats.gradedCount} bab pada ${subjectName}. Peningkatan konsistensi kehadiran dan penguatan pada ${
+      overallSummary = `${studentName} mencatat kehadiran ${attendance.score.toFixed(1)}% dan rata-rata evaluasi ${formatScoreNumber(chapterStats.averageScore)} dari ${chapterStats.gradedCount} bab pada ${subjectName}.${tpSyncClause} Peningkatan konsistensi kehadiran dan penguatan pada ${
         chapterStats.lowest ? chapterStats.lowest.shortLabel : 'bab berjalan'
       } akan membantu mencapai hasil belajar yang lebih optimal.`;
     }
@@ -520,6 +1022,11 @@ export function buildStudentEvaluationConclusion(params: {
     learningHeadline,
     learningSummary,
     learningDetailPoints,
+    hasTpData,
+    tpNarrativeHeadline,
+    tpNarrativeSummary,
+    tpDetailPoints,
+    tpChapterLinks,
     overallHeadline,
     overallSummary,
   };

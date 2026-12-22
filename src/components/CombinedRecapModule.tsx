@@ -1,13 +1,16 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   Printer,
   Search,
   Share2,
+  Target,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -740,6 +743,8 @@ export const CombinedRecapModule: React.FC<Props> = ({
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [chartMode, setChartMode] = useState<ChartMode>('bar');
   const [focusedChapterId, setFocusedChapterId] = useState<string | null>(null);
+  const [copiedTpDesc, setCopiedTpDesc] = useState(false);
+  const [showTpChapterMatrix, setShowTpChapterMatrix] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [printPreviewPayload, setPrintPreviewPayload] =
     useState<CombinedRecapExportPayload | null>(null);
@@ -814,6 +819,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
 
   useEffect(() => {
     setFocusedChapterId(null);
+    setCopiedTpDesc(false);
   }, [selectedStudentId, subject.id]);
 
   const activeIndex = useMemo(() => {
@@ -834,8 +840,33 @@ export const CombinedRecapModule: React.FC<Props> = ({
       kkm,
       attendance: activeEval.att,
       chapterStats: activeEval.chapterStats,
+      chapterPoints: activeEval.chapterPoints,
     });
   }, [activeEval, subject.name, kkm]);
+
+  const handleCopyTpDescription = async () => {
+    if (!activeConclusion) return;
+    const text = activeConclusion.tpNarrativeSummary;
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedTpDesc(true);
+      window.setTimeout(() => setCopiedTpDesc(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors silently
+    }
+  };
 
   const focusedChapter = useMemo(() => {
     if (!activeEval || !focusedChapterId) return null;
@@ -1618,76 +1649,115 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     </AnimatePresence>
 
                     {/* Focused Chapter Inspection Bar / Legend */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                      {focusedChapter ? (
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700 dark:text-slate-200">
-                          <span className="font-semibold">{focusedChapter.fullLabel}</span>
-                          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                            ·
-                          </span>
-                          <span className="font-mono tabular-nums font-bold">
-                            {formatScoreNumber(focusedChapter.score)}
-                          </span>
-                          {focusedChapter.formatifScore !== null && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/70 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono tabular-nums">
-                              Formatif {formatScoreNumber(focusedChapter.formatifScore)}
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        {focusedChapter ? (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700 dark:text-slate-200">
+                            <span className="font-semibold">{focusedChapter.fullLabel}</span>
+                            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                              ·
                             </span>
-                          )}
-                          {focusedChapter.sumatifScore !== null && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950/60 border border-violet-200/80 dark:border-violet-800/70 text-[10px] font-semibold text-violet-700 dark:text-violet-300 font-mono tabular-nums">
-                              Sumatif {formatScoreNumber(focusedChapter.sumatifScore)}
+                            <span className="font-mono tabular-nums font-bold">
+                              {formatScoreNumber(focusedChapter.score)}
                             </span>
-                          )}
-                          {focusedChapter.linkedObjectives.length > 0 && (
-                            <span
-                              title={focusedChapter.linkedObjectives.join('\n')}
-                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
-                            >
-                              {focusedChapter.linkedObjectives.length} TP terkait
-                            </span>
-                          )}
-                          {focusedChapter.score !== null && (
-                            <>
-                              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                                ·
+                            {focusedChapter.formatifScore !== null && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/70 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono tabular-nums">
+                                Formatif {formatScoreNumber(focusedChapter.formatifScore)}
                               </span>
-                              <span
-                                className={
-                                  focusedChapter.belowKkm
-                                    ? 'text-rose-700 dark:text-rose-400 font-semibold'
-                                    : 'text-emerald-700 dark:text-emerald-400 font-semibold'
-                                }
-                              >
-                                {focusedChapter.belowKkm
-                                  ? `Di bawah KKM (${kkm}) — perlu ditingkatkan`
-                                  : `Memenuhi KKM (${kkm})`}
+                            )}
+                            {focusedChapter.sumatifScore !== null && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950/60 border border-violet-200/80 dark:border-violet-800/70 text-[10px] font-semibold text-violet-700 dark:text-violet-300 font-mono tabular-nums">
+                                Sumatif {formatScoreNumber(focusedChapter.sumatifScore)}
                               </span>
-                            </>
+                            )}
+                            {focusedChapter.objectives.length > 0 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+                                {focusedChapter.objectives.length} TP terkait
+                              </span>
+                            )}
+                            {focusedChapter.score !== null && (
+                              <>
+                                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                  ·
+                                </span>
+                                <span
+                                  className={
+                                    focusedChapter.belowKkm
+                                      ? 'text-rose-700 dark:text-rose-400 font-semibold'
+                                      : 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                  }
+                                >
+                                  {focusedChapter.belowKkm
+                                    ? `Di bawah KKM (${kkm}) — perlu ditingkatkan`
+                                    : `Memenuhi KKM (${kkm})`}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
+                              Bab Tertinggi
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-xs bg-teal-600 dark:bg-teal-500" />
+                              Tuntas (&ge; {kkm})
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" />
+                              Perlu Ditingkatkan (&lt; {kkm})
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-xs border border-dashed border-slate-400 bg-slate-100 dark:bg-slate-800" />
+                              Belum Dinilai
+                            </span>
+                          </div>
+                        )}
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                          Ketuk atau arahkan ke bab untuk detail judul &amp; TP
+                        </span>
+                      </div>
+
+                      {focusedChapter && (
+                        <div className="rounded-xl border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/40 dark:bg-teal-950/20 px-3 py-2.5 space-y-2">
+                          <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                            {focusedChapter.chapterTpDescription}
+                          </p>
+                          {focusedChapter.objectives.length > 0 && (
+                            <div className="space-y-1 pt-1 border-t border-teal-200/60 dark:border-teal-900/50">
+                              {focusedChapter.objectives.map((obj) => (
+                                <div
+                                  key={`${focusedChapter.chapterId}-tp-${obj.index}`}
+                                  className="flex items-start justify-between gap-2 text-[11px]"
+                                >
+                                  <div className="min-w-0 text-slate-700 dark:text-slate-300 leading-snug">
+                                    <span className="font-bold text-teal-800 dark:text-teal-300 mr-1.5">
+                                      {obj.label}:
+                                    </span>
+                                    <span>{obj.text}</span>
+                                  </div>
+                                  <span
+                                    className={`shrink-0 font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded border text-[10px] ${
+                                      obj.effectiveScore === null
+                                        ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                                        : obj.belowKkm
+                                          ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                          : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {obj.effectiveScore !== null
+                                      ? `${formatScoreNumber(obj.effectiveScore)}${
+                                          obj.isDirectScore ? '' : ' (Bab)'
+                                        }`
+                                      : 'Belum dinilai'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
                           )}
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
-                            Bab Tertinggi
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-teal-600 dark:bg-teal-500" />
-                            Tuntas (&ge; {kkm})
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" />
-                            Perlu Ditingkatkan (&lt; {kkm})
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-xs border border-dashed border-slate-400 bg-slate-100 dark:bg-slate-800" />
-                            Belum Dinilai
-                          </span>
                         </div>
                       )}
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                        Ketuk atau arahkan ke bab untuk detail judul
-                      </span>
                     </div>
                   </div>
 
@@ -1817,6 +1887,23 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-2">
                       {activeEval.chapterPoints.map((pt) => {
                         const isFocused = focusedChapterId === pt.chapterId;
+                        const evaluatedTpCount = pt.objectives.filter(
+                          (o) => o.effectiveScore !== null,
+                        ).length;
+                        const masteredTpCount = pt.objectives.filter(
+                          (o) => o.effectiveScore !== null && !o.belowKkm,
+                        ).length;
+                        const weakTpCount = pt.objectives.filter(
+                          (o) => o.effectiveScore !== null && o.belowKkm,
+                        ).length;
+                        const tpMetaText =
+                          pt.objectives.length === 0
+                            ? ''
+                            : evaluatedTpCount === 0
+                              ? ` · ${pt.objectives.length} TP`
+                              : weakTpCount > 0
+                                ? ` · ${weakTpCount} TP perlu penguatan`
+                                : ` · ${masteredTpCount}/${pt.objectives.length} TP tuntas`;
                         return (
                           <button
                             key={pt.chapterId}
@@ -1837,7 +1924,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                                   ? ` · ${pt.title}`
                                   : ''}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                                 {pt.score === null
                                   ? 'Belum ada nilai bab'
                                   : pt.belowKkm
@@ -1847,6 +1934,19 @@ export const CombinedRecapModule: React.FC<Props> = ({
                                       : pt.isLowest
                                         ? 'Pencapaian terendah'
                                         : 'Memenuhi KKM'}
+                                {tpMetaText && (
+                                  <span
+                                    className={
+                                      weakTpCount > 0
+                                        ? 'text-rose-600 dark:text-rose-400 font-medium'
+                                        : evaluatedTpCount > 0
+                                          ? 'text-teal-700 dark:text-teal-400 font-medium'
+                                          : ''
+                                    }
+                                  >
+                                    {tpMetaText}
+                                  </span>
+                                )}
                               </p>
                             </div>
                             <span
@@ -1878,7 +1978,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   Kesimpulan Evaluasi Perkembangan Belajar
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Disusun otomatis berdasarkan data kehadiran aktual dan capaian nilai antarbab siswa.
+                  Disusun otomatis berdasarkan data kehadiran aktual, capaian nilai antarbab (lingkup materi), dan ketercapaian Tujuan Pembelajaran (TP).
                 </p>
               </div>
 
@@ -1926,6 +2026,171 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     </ul>
                   )}
                 </div>
+              </div>
+
+              {/* Aspect C: Deskripsi Sinkron TP (Tujuan Pembelajaran) & Keterkaitan Bab (Lingkup Materi) */}
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Target className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                    <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                      C. Deskripsi Capaian TP (Tujuan Pembelajaran) &amp; Keterkaitan Bab (Lingkup Materi)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activeEval.chapterStats.totalObjectives > 0 && (
+                      <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-600 dark:text-slate-300">
+                        {activeEval.chapterStats.masteredObjectives}/{activeEval.chapterStats.evaluatedObjectives} TP tuntas
+                        {activeEval.chapterStats.totalObjectives >
+                        activeEval.chapterStats.evaluatedObjectives
+                          ? ` (${activeEval.chapterStats.totalObjectives} total)`
+                          : ''}
+                      </span>
+                    )}
+                    {activeConclusion.hasTpData && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyTpDescription()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-teal-500 hover:text-teal-700 dark:hover:text-teal-400 transition-colors cursor-pointer"
+                        title="Salin paragraf deskripsi capaian TP & lingkup materi"
+                      >
+                        {copiedTpDesc ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            Tersalin
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            Salin Deskripsi
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {activeConclusion.tpNarrativeHeadline}
+                  </h4>
+                  <p className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 rounded-xl px-3.5 py-3">
+                    {activeConclusion.tpNarrativeSummary}
+                  </p>
+                  {activeConclusion.tpDetailPoints.length > 0 && (
+                    <ul className="space-y-1.5 pt-0.5 text-xs text-slate-600 dark:text-slate-400 list-disc pl-4">
+                      {activeConclusion.tpDetailPoints.map((point, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Per-Bab (Lingkup Materi) <-> TP Synchronization Matrix */}
+                {activeConclusion.tpChapterLinks.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowTpChapterMatrix((prev) => !prev)}
+                      className="w-full flex items-center justify-between gap-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-teal-700 dark:hover:text-teal-400 transition-colors cursor-pointer"
+                    >
+                      <span>
+                        Rincian Keterkaitan Bab (Lingkup Materi) &amp; Tujuan Pembelajaran ({activeConclusion.tpChapterLinks.length} bab)
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${
+                          showTpChapterMatrix ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {showTpChapterMatrix && (
+                      <div className="space-y-2">
+                        {activeConclusion.tpChapterLinks.map((chLink) => (
+                          <div
+                            key={chLink.chapterId}
+                            className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                  {chLink.fullLabel}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span
+                                  className={`text-xs font-mono tabular-nums font-bold px-2 py-0.5 rounded-md border ${
+                                    chLink.chapterScore === null
+                                      ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 font-sans italic font-normal'
+                                      : chLink.belowKkm
+                                        ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                                        : 'border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300'
+                                  }`}
+                                >
+                                  {chLink.chapterScore !== null
+                                    ? `Nilai Bab ${formatScoreNumber(chLink.chapterScore)}`
+                                    : 'Belum dinilai'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                              {chLink.chapterNarrative}
+                            </p>
+
+                            {chLink.objectives.length > 0 && (
+                              <div className="space-y-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                                {chLink.objectives.map((obj) => (
+                                  <div
+                                    key={`${chLink.chapterId}-link-${obj.index}`}
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] bg-slate-50/80 dark:bg-slate-950/60 rounded-lg px-2.5 py-1.5"
+                                  >
+                                    <div className="min-w-0 text-slate-700 dark:text-slate-300 leading-snug">
+                                      <span className="font-bold text-teal-700 dark:text-teal-400 mr-1.5">
+                                        {obj.label}
+                                      </span>
+                                      <span>{obj.text}</span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span
+                                        className={`font-semibold text-[10px] ${
+                                          obj.effectiveScore === null
+                                            ? 'text-slate-400 dark:text-slate-500 italic'
+                                            : obj.belowKkm
+                                              ? 'text-rose-700 dark:text-rose-400'
+                                              : 'text-emerald-700 dark:text-emerald-400'
+                                        }`}
+                                      >
+                                        {obj.statusLabel}
+                                      </span>
+                                      <span
+                                        className={`font-mono tabular-nums font-bold px-1.5 py-0.5 rounded border text-[10px] ${
+                                          obj.effectiveScore === null
+                                            ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                                            : obj.belowKkm
+                                              ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                              : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                        }`}
+                                      >
+                                        {obj.effectiveScore !== null
+                                          ? `${formatScoreNumber(obj.effectiveScore)}${
+                                              obj.isDirectScore ? '' : ' (Bab)'
+                                            }`
+                                          : '—'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Integrated Conclusion Banner */}
@@ -2076,25 +2341,53 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     {printPreviewPayload.chapterPoints.map((pt) => (
                       <div
                         key={pt.chapterId}
-                        className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+                        className="px-3.5 py-2 space-y-1 text-xs"
                       >
-                        <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
-                          {pt.fullLabel}
-                        </span>
-                        <span
-                          className={`font-mono font-bold shrink-0 ${
-                            pt.score === null
-                              ? 'text-slate-400 font-sans italic font-normal'
-                              : pt.belowKkm
-                                ? 'text-rose-700 dark:text-rose-400'
-                                : 'text-slate-900 dark:text-slate-100'
-                          }`}
-                        >
-                          {formatScoreNumber(pt.score)}
-                        </span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                            {pt.fullLabel}
+                          </span>
+                          <span
+                            className={`font-mono font-bold shrink-0 ${
+                              pt.score === null
+                                ? 'text-slate-400 font-sans italic font-normal'
+                                : pt.belowKkm
+                                  ? 'text-rose-700 dark:text-rose-400'
+                                  : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            {formatScoreNumber(pt.score)}
+                          </span>
+                        </div>
+                        {pt.objectives.length > 0 && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                            {pt.chapterTpDescription}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-1.5">
+                  <p className="text-[11px] font-bold text-teal-700 dark:text-teal-400">
+                    C. Deskripsi Capaian TP &amp; Keterkaitan Bab (Lingkup Materi)
+                  </p>
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {printPreviewPayload.conclusion.tpNarrativeHeadline}
+                  </p>
+                  <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                    {printPreviewPayload.conclusion.tpNarrativeSummary}
+                  </p>
+                  {printPreviewPayload.conclusion.tpDetailPoints.length > 0 && (
+                    <ul className="space-y-1 pt-0.5 text-[11px] text-slate-600 dark:text-slate-400 list-disc pl-4">
+                      {printPreviewPayload.conclusion.tpDetailPoints.map((pt, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          {pt}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-teal-200 dark:border-teal-900 bg-teal-50/50 dark:bg-teal-950/30 p-3.5 space-y-1">

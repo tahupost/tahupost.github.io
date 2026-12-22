@@ -504,8 +504,12 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     const barColW = contentWidth - labelColW - scoreColW - 6;
 
     for (const pt of payload.chapterPoints) {
-      ensureSpace(9.5);
-      const rowH = 8.2;
+      const tpDescLines =
+        pt.objectives.length > 0
+          ? doc.splitTextToSize(pt.chapterTpDescription, contentWidth - 2)
+          : [];
+      const rowH = 8.2 + (tpDescLines.length > 0 ? tpDescLines.length * 3.5 + 1.4 : 0);
+      ensureSpace(rowH + 1.5);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.3);
@@ -535,6 +539,13 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
         doc.setFontSize(8);
         doc.setTextColor(148, 163, 184);
         doc.text('Belum dinilai', pageWidth - marginX, y + 4.8, { align: 'right' });
+      }
+
+      if (tpDescLines.length > 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.4);
+        doc.setTextColor(71, 85, 105);
+        doc.text(tpDescLines, marginX + 1, y + 8.6);
       }
 
       doc.setDrawColor(241, 245, 249);
@@ -606,6 +617,14 @@ export function exportCombinedRecapPdf(payload: CombinedRecapExportPayload): voi
     payload.conclusion.learningHeadline,
     payload.conclusion.learningSummary,
     payload.conclusion.learningDetailPoints,
+  );
+
+  // C. Deskripsi Capaian TP (Tujuan Pembelajaran) & Keterkaitan Bab (Lingkup Materi)
+  drawNarrativeSection(
+    'C. Deskripsi Capaian TP & Keterkaitan Bab (Lingkup Materi)',
+    payload.conclusion.tpNarrativeHeadline,
+    payload.conclusion.tpNarrativeSummary,
+    payload.conclusion.tpDetailPoints,
   );
 
   // Kesimpulan Terpadu
@@ -870,15 +889,22 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
           .map((pt) => {
             const pct = pt.score !== null ? Math.min(100, Math.max(0, pt.score)) : 0;
             const fillColor = pt.belowKkm ? '#e11d48' : pt.isHighest ? '#059669' : '#0f766e';
+            const tpSubHtml =
+              pt.objectives.length > 0
+                ? `<div class="ev-ch-tp-desc">${escapeHtml(pt.chapterTpDescription)}</div>`
+                : '';
             return `
-              <div class="ev-ch-row">
-                <div class="ev-ch-name">${escapeHtml(pt.fullLabel)}</div>
-                <div class="ev-ch-bar-track">
-                  ${pt.score !== null ? `<div class="ev-ch-bar-fill" style="width:${pct}%;background:${fillColor};"></div>` : ''}
+              <div class="ev-ch-item">
+                <div class="ev-ch-row">
+                  <div class="ev-ch-name">${escapeHtml(pt.fullLabel)}</div>
+                  <div class="ev-ch-bar-track">
+                    ${pt.score !== null ? `<div class="ev-ch-bar-fill" style="width:${pct}%;background:${fillColor};"></div>` : ''}
+                  </div>
+                  <div class="ev-ch-score ${pt.score === null ? 'empty' : pt.belowKkm ? 'low' : ''}">
+                    ${escapeHtml(formatScoreNumber(pt.score))}
+                  </div>
                 </div>
-                <div class="ev-ch-score ${pt.score === null ? 'empty' : pt.belowKkm ? 'low' : ''}">
-                  ${escapeHtml(formatScoreNumber(pt.score))}
-                </div>
+                ${tpSubHtml}
               </div>
             `;
           })
@@ -968,6 +994,12 @@ export function buildCombinedRecapPrintBodyHtml(payload: CombinedRecapExportPayl
             ${renderBullets(payload.conclusion.learningDetailPoints)}
           </div>
         </div>
+        <div class="ev-concl-box ev-tp-box">
+          <div class="ev-concl-kicker">C. Deskripsi Capaian TP (Tujuan Pembelajaran) &amp; Keterkaitan Bab (Lingkup Materi)</div>
+          <div class="ev-concl-head">${escapeHtml(payload.conclusion.tpNarrativeHeadline)}</div>
+          <p class="ev-concl-text">${escapeHtml(payload.conclusion.tpNarrativeSummary)}</p>
+          ${renderBullets(payload.conclusion.tpDetailPoints)}
+        </div>
         <div class="ev-overall-box">
           <div class="ev-concl-kicker">Kesimpulan Terpadu — ${escapeHtml(payload.conclusion.overallHeadline)}</div>
           <p class="ev-concl-text">${escapeHtml(payload.conclusion.overallSummary)}</p>
@@ -1032,8 +1064,10 @@ function ensurePrintStylesInjected(): void {
       #${PRINT_ROOT_ID} .ev-chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
       #${PRINT_ROOT_ID} .ev-chart-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; }
       #${PRINT_ROOT_ID} .ev-ch-list { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
-      #${PRINT_ROOT_ID} .ev-ch-row { display: grid; grid-template-columns: 180px 1fr 78px; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid #f1f5f9; }
-      #${PRINT_ROOT_ID} .ev-ch-row:last-child { border-bottom: none; }
+      #${PRINT_ROOT_ID} .ev-ch-item { padding: 7px 10px; border-bottom: 1px solid #f1f5f9; }
+      #${PRINT_ROOT_ID} .ev-ch-item:last-child { border-bottom: none; }
+      #${PRINT_ROOT_ID} .ev-ch-row { display: grid; grid-template-columns: 180px 1fr 78px; align-items: center; gap: 10px; }
+      #${PRINT_ROOT_ID} .ev-ch-tp-desc { font-size: 9.2px; color: #475569; line-height: 1.4; margin-top: 3px; }
       #${PRINT_ROOT_ID} .ev-ch-name { font-size: 10.5px; font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #${PRINT_ROOT_ID} .ev-ch-bar-track { height: 7px; background: #f1f5f9; border-radius: 99px; overflow: hidden; }
       #${PRINT_ROOT_ID} .ev-ch-bar-fill { height: 100%; border-radius: 99px; }
@@ -1042,6 +1076,7 @@ function ensurePrintStylesInjected(): void {
       #${PRINT_ROOT_ID} .ev-ch-score.empty { font-weight: 500; font-style: italic; color: #94a3b8; font-size: 10px; }
       #${PRINT_ROOT_ID} .ev-concl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
       #${PRINT_ROOT_ID} .ev-concl-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }
+      #${PRINT_ROOT_ID} .ev-tp-box { margin-bottom: 10px; }
       #${PRINT_ROOT_ID} .ev-overall-box { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 8px; padding: 10px 12px; }
       #${PRINT_ROOT_ID} .ev-concl-kicker { font-size: 10px; font-weight: 700; color: #0f766e; margin-bottom: 3px; }
       #${PRINT_ROOT_ID} .ev-concl-head { font-size: 11.5px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }

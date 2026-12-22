@@ -428,6 +428,10 @@ export interface ExcelColumnMapping {
   colStep?: number;
   nonTestSource?: NonTestSourceType;
   matchByColumn?: string;
+  decimalPlaces?: number | null; // null/undefined = otomatis; 0, 1, 2, 3 = jumlah angka di belakang koma
+  chapterIndex?: number; // 0-based chapter index for chapter-specific averages
+  manualValue?: string; // fixed manual text/number value
+  formulaExpression?: string; // custom math expression evaluated per student
 }
 
 export function formatBabText(text: string): string {

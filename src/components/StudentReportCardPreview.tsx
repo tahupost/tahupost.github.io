@@ -21,6 +21,7 @@ import {
   colNumberToLetter,
   computeAllWorkbookInjections,
   computeStudentExcelMetrics,
+  formatExcelInjectedDisplay,
   indexWorkbookBuffer,
   inspectWorkbookSheet,
   pickDefaultSumatifSheet,
@@ -205,8 +206,11 @@ export const StudentReportCardPreview: React.FC<Props> = ({
         sessions: source.sessions,
         weights,
         kkm,
+        subjectName: link.meta.subjectName,
+        defaultClassName: link.meta.className,
+        defaultMajorName: link.meta.majorName || '',
       }),
-    [source, weights, kkm],
+    [source, weights, kkm, link.meta.subjectName, link.meta.className, link.meta.majorName],
   );
 
   const nonTestMapping = useMemo(
@@ -238,9 +242,15 @@ export const StudentReportCardPreview: React.FC<Props> = ({
     }
   }, [effectiveNonTestSource]);
 
-  const allSheetInjections = useMemo(() => {
-    if (!activeFormat) return {};
-    return computeAllWorkbookInjections({
+  const { allSheetInjections, cellDecimalsBySheet } = useMemo(() => {
+    if (!activeFormat) {
+      return {
+        allSheetInjections: {} as Record<string, Record<string, string | number>>,
+        cellDecimalsBySheet: {} as Record<string, Record<string, number>>,
+      };
+    }
+    const decimalsOut: Record<string, Record<string, number>> = {};
+    const injections = computeAllWorkbookInjections({
       mappings: activeFormat.mappings || [],
       sheetNames,
       defaultSheet: activeFormat.sheetName || selectedSheet,
@@ -254,8 +264,10 @@ export const StudentReportCardPreview: React.FC<Props> = ({
       students: source.students,
       studentComputedMap,
       nonTestSourceOverride: link.meta?.nonTestSource,
+      cellDecimalsOut: decimalsOut,
       metaValues: {
         className: link.meta.className,
+        majorName: link.meta.majorName || '',
         subjectName: link.meta.subjectName,
         teacherName: link.meta.teacherName || '-',
         homeroomTeacher: link.meta.homeroomTeacher || '-',
@@ -264,6 +276,10 @@ export const StudentReportCardPreview: React.FC<Props> = ({
         semester: link.meta.semester,
       },
     });
+    return {
+      allSheetInjections: injections,
+      cellDecimalsBySheet: decimalsOut,
+    };
   }, [
     activeFormat,
     sheetNames,
@@ -586,10 +602,13 @@ export const StudentReportCardPreview: React.FC<Props> = ({
                         liveFormulaVal !== undefined &&
                         liveFormulaVal !== '';
 
+                      const explicitDec = cellDecimalsBySheet[selectedSheet]?.[cell.address];
                       const formattedDisplay = hasInjection
-                        ? typeof injected === 'number'
-                          ? formatWithExcelNumFmt(injected, cellNumFmt)
-                          : String(injected)
+                        ? explicitDec !== undefined
+                          ? formatExcelInjectedDisplay(injected, explicitDec)
+                          : typeof injected === 'number'
+                            ? formatWithExcelNumFmt(injected, cellNumFmt)
+                            : String(injected)
                         : hasLiveFormula
                           ? formatWithExcelNumFmt(liveFormulaVal, cellNumFmt)
                           : cell.displayValue;

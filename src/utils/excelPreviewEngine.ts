@@ -3,13 +3,14 @@ import {
   AttendanceSession,
   CombinedWeights,
   ExcelColumnMapping,
+  ExcelMappingKind,
   LearningActivity,
   NonTestSourceType,
   computeAttendanceSummary,
-  computeAverage,
-  computeSemesterAverage,
   formatAcademicYearWithSemester,
+  formatAssessmentCategoryLabel,
   formatBabText,
+  formatShortDateId,
   getCompletionStatus,
   getTodayIsoDate,
   isDailyActivity,
@@ -70,6 +71,9 @@ export interface PreviewStudentInput {
   id: string;
   nis: string;
   name: string;
+  gender?: 'L' | 'P';
+  className?: string;
+  majorName?: string;
 }
 
 export interface PreviewChapterInput {
@@ -82,6 +86,7 @@ export interface PreviewActivityInput {
   id: string;
   chapterId: string;
   title: string;
+  date?: string;
   category: LearningActivity['category'];
   assessmentCategory?: LearningActivity['assessmentCategory'];
   objectiveIndex?: number;
@@ -92,12 +97,284 @@ export interface PreviewActivityInput {
 
 export interface PreviewMetaValues {
   className: string;
+  majorName?: string;
   subjectName: string;
   teacherName: string;
   kkm: number;
   academicYear: string;
   semester: string;
   homeroomTeacher?: string;
+}
+
+export interface ExcelSourceOption {
+  key: string;
+  label: string;
+  group: string;
+  numeric?: boolean;
+  sublabel?: string;
+}
+
+export const EXCEL_DECIMAL_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '', label: 'Otomatis (Default)' },
+  { value: '0', label: '0 Desimal (Bulat · mis. 86)' },
+  { value: '1', label: '1 Desimal (mis. 85.7)' },
+  { value: '2', label: '2 Desimal (mis. 85.67)' },
+  { value: '3', label: '3 Desimal (mis. 85.667)' },
+];
+
+export const EXCEL_SINGLE_SOURCE_OPTIONS: ExcelSourceOption[] = [
+  { key: 'meta:subjectName', label: 'Nama Mata Pelajaran', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:className', label: 'Nama Kelas', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:majorName', label: 'Jurusan / Program Keahlian', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:teacherName', label: 'Nama Guru Pengampu', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:homeroomTeacher', label: 'Wali Kelas', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:kkm', label: 'KKM Mata Pelajaran', group: 'Identitas Mapel & Kelas', numeric: true },
+  { key: 'meta:academicYear', label: 'Tahun Ajaran & Semester', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:semester', label: 'Semester (Ganjil / Genap)', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:todayDate', label: 'Tanggal Hari Ini', group: 'Identitas Mapel & Kelas', numeric: false },
+  { key: 'meta:studentCount', label: 'Jumlah Siswa di Kelas', group: 'Identitas Mapel & Kelas', numeric: true },
+  { key: 'meta:chapterCount', label: 'Jumlah Bab / Lingkup Materi', group: 'Identitas Mapel & Kelas', numeric: true },
+  { key: 'meta:activityCount', label: 'Jumlah Aktivitas / Asesmen', group: 'Identitas Mapel & Kelas', numeric: true },
+
+  { key: 'stat:class_avg', label: 'Rata-rata Nilai Akhir Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:class_max', label: 'Nilai Akhir Tertinggi Kelas (MAX)', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:class_min', label: 'Nilai Akhir Terendah Kelas (MIN)', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:class_sum', label: 'Total Jumlah Nilai Akhir Kelas (SUM)', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:daily_avg', label: 'Rata-rata Asesmen Harian Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:formatif_avg', label: 'Rata-rata Nilai Formatif Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:sumatif_avg', label: 'Rata-rata Nilai Sumatif Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:mid_avg', label: 'Rata-rata STS / Mid Semester Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:sem_avg', label: 'Rata-rata SAS / Akhir Semester Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:attendance_avg', label: 'Rata-rata Skor Kehadiran Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:pass_count', label: 'Jumlah Siswa Tuntas (≥ KKM)', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:fail_count', label: 'Jumlah Siswa Belum Tuntas (< KKM)', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:pass_rate', label: 'Persentase Ketuntasan Kelas (%)', group: 'Statistik Ringkasan Kelas', numeric: true },
+
+  { key: 'manual:text', label: 'Teks / Angka Manual Tetap', group: 'Manual', numeric: true },
+];
+
+export const EXCEL_COL_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
+  { key: 'student:row_number', label: 'Nomor Urut Otomatis (1, 2, 3...)', group: 'Identitas Siswa', numeric: true },
+  { key: 'student:name', label: 'Nama Lengkap Siswa (otomatis ke bawah)', group: 'Identitas Siswa', numeric: false },
+  { key: 'student:nis', label: 'NIS / Nomor Induk Siswa', group: 'Identitas Siswa', numeric: false },
+  { key: 'student:gender', label: 'Jenis Kelamin (L/P)', group: 'Identitas Siswa', numeric: false },
+  { key: 'student:class', label: 'Kelas Asal Siswa', group: 'Identitas Siswa', numeric: false },
+  { key: 'student:major', label: 'Jurusan Siswa', group: 'Identitas Siswa', numeric: false },
+
+  { key: 'att:hadir', label: 'Jumlah Hadir (H)', group: 'Kehadiran', numeric: true },
+  { key: 'att:sakit', label: 'Jumlah Sakit (S)', group: 'Kehadiran', numeric: true },
+  { key: 'att:izin', label: 'Jumlah Izin (I)', group: 'Kehadiran', numeric: true },
+  { key: 'att:alpa', label: 'Jumlah Alpa (A)', group: 'Kehadiran', numeric: true },
+  { key: 'att:bolos', label: 'Jumlah Bolos (B)', group: 'Kehadiran', numeric: true },
+  { key: 'att:total', label: 'Total Pertemuan Kehadiran', group: 'Kehadiran', numeric: true },
+  { key: 'att:score', label: 'Nilai Kehadiran (0–100)', group: 'Kehadiran', numeric: true },
+  { key: 'att:label', label: 'Predikat Kehadiran (Sangat Rajin / Rajin / dst.)', group: 'Kehadiran', numeric: false },
+  { key: 'att:summary_hsia', label: 'Ringkasan H/S/I/A (mis. 12H 1S 0I 0A)', group: 'Kehadiran', numeric: false },
+
+  { key: 'chAvg:idx', label: 'Rata-rata Bab Tertentu (Pilih Bab ke-N)', group: 'Penilaian Database', numeric: true },
+  { key: 'chFmtAvg:idx', label: 'Rata-rata Formatif Bab Tertentu (Pilih Bab ke-N)', group: 'Penilaian Database', numeric: true },
+  { key: 'chSumAvg:idx', label: 'Rata-rata Sumatif Bab Tertentu (Pilih Bab ke-N)', group: 'Penilaian Database', numeric: true },
+  { key: 'dailyAvg', label: 'Rata-rata Asesmen Harian / SLM (tanpa STS & SAS)', group: 'Penilaian Database', numeric: true },
+  { key: 'formatifAvg', label: 'Rata-rata Nilai Formatif', group: 'Penilaian Database', numeric: true },
+  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif', group: 'Penilaian Database', numeric: true },
+  { key: 'practiceAvg', label: 'Rata-rata Nilai Praktik', group: 'Penilaian Database', numeric: true },
+  { key: 'otherAvg', label: 'Rata-rata Asesmen Lainnya', group: 'Penilaian Database', numeric: true },
+  { key: 'series:non_test', label: 'Nilai Non-Tes (Opsi Mapel: Praktik / Lain-lain / Kehadiran)', group: 'Penilaian Database', numeric: true },
+  { key: 'midAvg', label: 'Rata-rata STS / Mid Semester', group: 'Penilaian Database', numeric: true },
+  { key: 'semAvg', label: 'Rata-rata SAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
+  { key: 'midSemAvg', label: 'Rata-rata Gabungan STS & SAS', group: 'Penilaian Database', numeric: true },
+  { key: 'finalScore', label: 'Nilai Gabungan / Akhir (Bobot Mapel)', group: 'Penilaian Database', numeric: true },
+
+  { key: 'formula:custom', label: 'Rumus Ekspresi Matematika Kustom', group: 'Rumus & Kalkulasi', numeric: true },
+
+  { key: 'predicateLetter', label: 'Predikat Otomatis (A/B/C/D berdasarkan KKM)', group: 'Status & Manual', numeric: false },
+  { key: 'completionStatus', label: 'Status Ketuntasan (Tuntas / Belum Tuntas)', group: 'Status & Manual', numeric: false },
+  { key: 'predicateDesc', label: 'Deskripsi Capaian Kompetensi', group: 'Status & Manual', numeric: false },
+  { key: 'manual:text', label: 'Teks / Angka Manual Tetap (diisi ke semua baris siswa)', group: 'Status & Manual', numeric: true },
+
+  { key: 'series:tp', label: 'TP (Tujuan Pembelajaran · Sheet Materi)', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:materi', label: 'Materi (Judul Bab tanpa kata "Bab" · Sheet Materi)', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:bab_titles_full', label: 'Judul Bab Lengkap (dengan kata "Bab")', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:activity_titles', label: 'Judul Semua Aktivitas / Asesmen', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:formatif_titles', label: 'Judul Aktivitas Formatif', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:activity_tp', label: 'TP Terkait Aktivitas Pembelajaran', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:activity_dates', label: 'Tanggal Aktivitas Pembelajaran', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:activity_categories', label: 'Kategori Penilaian Aktivitas (Formatif / Sumatif)', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+];
+
+export const EXCEL_ROW_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
+  { key: 'series:bab_titles', label: 'Judul Bab (tanpa kata "Bab" · kiri → kanan)', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:bab_titles_full', label: 'Judul Bab Lengkap (dengan kata "Bab")', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:tp', label: 'TP (Tujuan Pembelajaran seluruh Bab)', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:activity_titles', label: 'Judul Semua Aktivitas / Asesmen', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:daily_titles', label: 'Judul Aktivitas Harian / SLM', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:formatif_titles', label: 'Judul Aktivitas Formatif', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:mid_titles', label: 'Judul Aktivitas STS / Mid Semester', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:sem_titles', label: 'Judul Aktivitas SAS / Akhir Semester', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:activity_tp', label: 'TP Terkait Aktivitas Pembelajaran', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:activity_categories', label: 'Kategori Penilaian Aktivitas (Formatif / Sumatif)', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:activity_dates', label: 'Tanggal Aktivitas Pembelajaran', group: 'Header Bab, TP & Aktivitas', numeric: false },
+
+  { key: 'student:row_number', label: 'Nomor Urut Siswa (1, 2, 3...)', group: 'Identitas Siswa (Mendatar)', numeric: true },
+  { key: 'student:name', label: 'Nama Lengkap Siswa (kiri → kanan)', group: 'Identitas Siswa (Mendatar)', numeric: false },
+  { key: 'student:nis', label: 'NIS / Nomor Induk Siswa', group: 'Identitas Siswa (Mendatar)', numeric: false },
+  { key: 'student:gender', label: 'Jenis Kelamin Siswa (L/P)', group: 'Identitas Siswa (Mendatar)', numeric: false },
+  { key: 'student:class', label: 'Kelas Asal Siswa', group: 'Identitas Siswa (Mendatar)', numeric: false },
+  { key: 'student:major', label: 'Jurusan Siswa', group: 'Identitas Siswa (Mendatar)', numeric: false },
+
+  { key: 'att:hadir', label: 'Jumlah Hadir (H) per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: true },
+  { key: 'att:sakit', label: 'Jumlah Sakit (S) per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: true },
+  { key: 'att:izin', label: 'Jumlah Izin (I) per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: true },
+  { key: 'att:alpa', label: 'Jumlah Alpa (A) per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: true },
+  { key: 'att:bolos', label: 'Jumlah Bolos (B) per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: true },
+  { key: 'att:score', label: 'Nilai Kehadiran (0–100) per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: true },
+  { key: 'att:label', label: 'Predikat Kehadiran per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: false },
+  { key: 'att:summary_hsia', label: 'Ringkasan H/S/I/A per Siswa', group: 'Kehadiran Siswa (Mendatar)', numeric: false },
+
+  { key: 'chAvg:idx', label: 'Rata-rata Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'chFmtAvg:idx', label: 'Rata-rata Formatif Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'chSumAvg:idx', label: 'Rata-rata Sumatif Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'dailyAvg', label: 'Rata-rata Asesmen Harian per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'formatifAvg', label: 'Rata-rata Nilai Formatif per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'practiceAvg', label: 'Rata-rata Nilai Praktik per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'otherAvg', label: 'Rata-rata Asesmen Lainnya per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'series:non_test', label: 'Nilai Non-Tes per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'midAvg', label: 'Rata-rata STS / Mid Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'semAvg', label: 'Rata-rata SAS / Akhir Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'midSemAvg', label: 'Rata-rata Gabungan STS & SAS per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'finalScore', label: 'Nilai Gabungan / Akhir per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'formula:custom', label: 'Rumus Ekspresi Matematika Kustom per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'predicateLetter', label: 'Predikat Otomatis per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: false },
+  { key: 'completionStatus', label: 'Status Ketuntasan per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: false },
+  { key: 'predicateDesc', label: 'Deskripsi Capaian Kompetensi per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: false },
+
+  { key: 'series:bab_class_avg', label: 'Rata-rata Kelas per Bab', group: 'Statistik Kelas per Kolom', numeric: true },
+  { key: 'series:bab_class_max', label: 'Nilai Tertinggi Kelas per Bab (MAX)', group: 'Statistik Kelas per Kolom', numeric: true },
+  { key: 'series:bab_class_min', label: 'Nilai Terendah Kelas per Bab (MIN)', group: 'Statistik Kelas per Kolom', numeric: true },
+  { key: 'series:bab_pass_rate', label: 'Persentase Ketuntasan Kelas per Bab (%)', group: 'Statistik Kelas per Kolom', numeric: true },
+  { key: 'series:activity_class_avg', label: 'Rata-rata Kelas per Aktivitas', group: 'Statistik Kelas per Kolom', numeric: true },
+];
+
+export const EXCEL_COMBINED_SOURCE_OPTIONS: ExcelSourceOption[] = [
+  {
+    key: 'combined:bab_with_avgs',
+    label: 'Per Bab + Rata-rata Bab',
+    sublabel: 'Judul Bab (tanpa kata "Bab") mendatar + rata-rata nilai tiap Bab ke bawah',
+    group: 'Per Bab & TP (Tujuan Pembelajaran)',
+    numeric: true,
+  },
+  {
+    key: 'combined:bab_formatif_avgs',
+    label: 'Per Bab + Rata-rata Formatif Bab',
+    sublabel: 'Judul Bab mendatar + rata-rata nilai Formatif tiap Bab ke bawah',
+    group: 'Per Bab & TP (Tujuan Pembelajaran)',
+    numeric: true,
+  },
+  {
+    key: 'combined:bab_sumatif_avgs',
+    label: 'Per Bab + Rata-rata Sumatif Bab',
+    sublabel: 'Judul Bab mendatar + rata-rata nilai Sumatif tiap Bab ke bawah',
+    group: 'Per Bab & TP (Tujuan Pembelajaran)',
+    numeric: true,
+  },
+  {
+    key: 'combined:tp_with_avgs',
+    label: 'Per TP (Tujuan Pembelajaran) + Rata-rata TP',
+    sublabel: 'Teks TP tiap Bab mendatar + rata-rata nilai aktivitas terkait tiap TP ke bawah',
+    group: 'Per Bab & TP (Tujuan Pembelajaran)',
+    numeric: true,
+  },
+  {
+    key: 'combined:daily_activities',
+    label: 'Semua Aktivitas Harian + Nilai Siswa',
+    sublabel: 'Judul tiap asesmen harian mendatar + nilai siswa masing-masing aktivitas ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:formatif_activities',
+    label: 'Aktivitas Formatif + Nilai Siswa',
+    sublabel: 'Judul tiap aktivitas Formatif mendatar + nilai siswa ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:sumatif_activities',
+    label: 'Aktivitas Sumatif + Nilai Siswa',
+    sublabel: 'Judul tiap aktivitas Sumatif mendatar + nilai siswa ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:mid_activities',
+    label: 'Aktivitas STS / Mid Semester + Nilai Siswa',
+    sublabel: 'Judul tiap penilaian Mid Semester mendatar + nilai siswa ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:sem_activities',
+    label: 'Aktivitas SAS / Akhir Semester + Nilai Siswa',
+    sublabel: 'Judul tiap penilaian Akhir Semester mendatar + nilai siswa ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:all_activities',
+    label: 'Semua Aktivitas (Harian + STS + SAS) + Nilai Siswa',
+    sublabel: 'Seluruh judul aktivitas mendatar + nilai siswa masing-masing ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+];
+
+export function isNumericExcelDataKey(key: string, kind?: ExcelMappingKind): boolean {
+  if (kind === 'combined_bab' || key.startsWith('combined:')) return true;
+  const list =
+    kind === 'single_subject'
+      ? EXCEL_SINGLE_SOURCE_OPTIONS
+      : kind === 'row_series'
+        ? EXCEL_ROW_SERIES_SOURCE_OPTIONS
+        : EXCEL_COL_SERIES_SOURCE_OPTIONS;
+  const found = list.find((opt) => opt.key === key);
+  if (found) return Boolean(found.numeric);
+  return (
+    key.startsWith('chAvg:') ||
+    key.startsWith('chFmtAvg:') ||
+    key.startsWith('chSumAvg:') ||
+    key.startsWith('tpAvg:') ||
+    key.startsWith('act:') ||
+    key.startsWith('stat:') ||
+    key === 'formula:custom'
+  );
+}
+
+export function roundExcelNumber(value: number, decimals: number): number {
+  const safeDec = Math.max(0, Math.min(4, Math.round(decimals)));
+  const factor = Math.pow(10, safeDec);
+  return Math.round((value + Number.EPSILON) * factor) / factor;
+}
+
+export function formatExcelInjectedDisplay(
+  value: string | number,
+  decimalPlaces?: number | null,
+): string {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (
+      decimalPlaces === 0 ||
+      decimalPlaces === 1 ||
+      decimalPlaces === 2 ||
+      decimalPlaces === 3
+    ) {
+      const rounded = roundExcelNumber(value, decimalPlaces);
+      return decimalPlaces === 0 ? String(Math.round(rounded)) : rounded.toFixed(decimalPlaces);
+    }
+    return String(value);
+  }
+  return String(value);
 }
 
 const OFFICE_THEME_PALETTE: Record<number, string> = {
@@ -557,6 +834,313 @@ export function resolveDefaultNonTestSource(
   return 'attendance_score';
 }
 
+function computeRawAverage(values: Array<number | null | undefined>): number | null {
+  const valid = values.filter(
+    (v): v is number => typeof v === 'number' && Number.isFinite(v),
+  );
+  if (valid.length === 0) return null;
+  const sum = valid.reduce((acc, n) => acc + n, 0);
+  return sum / valid.length;
+}
+
+function computeRawAttendanceScore(
+  studentId: string,
+  sessions: AttendanceSession[],
+): number | null {
+  let hadir = 0;
+  let izin = 0;
+  let sakit = 0;
+  let totalMeetings = 0;
+  for (const s of sessions) {
+    const status = s.records?.[studentId];
+    if (!status) continue;
+    totalMeetings += 1;
+    if (status === 'H') hadir += 1;
+    else if (status === 'I') izin += 1;
+    else if (status === 'S') sakit += 1;
+  }
+  if (totalMeetings === 0) return null;
+  const weighted = hadir + izin * 0.75 + sakit * 0.75;
+  return (weighted / totalMeetings) * 100;
+}
+
+function computePredicateLetterFromKkm(score: number | null, kkm: number): 'A' | 'B' | 'C' | 'D' | '' {
+  if (score === null || !Number.isFinite(score)) return '';
+  const safeKkm = Math.max(1, Math.min(99, kkm || 75));
+  const interval = (100 - safeKkm) / 3;
+  if (score >= 100 - interval) return 'A';
+  if (score >= safeKkm + interval) return 'B';
+  if (score >= safeKkm) return 'C';
+  return 'D';
+}
+
+function buildExcelPredicateDescription(
+  predicate: 'A' | 'B' | 'C' | 'D' | '',
+  subjectName?: string,
+): string {
+  if (!predicate) return '';
+  const mapel = (subjectName || '').trim() || 'mata pelajaran ini';
+  switch (predicate) {
+    case 'A':
+      return `Sangat baik dalam memahami dan menerapkan seluruh capaian pembelajaran ${mapel}.`;
+    case 'B':
+      return `Baik dalam menguasai kompetensi inti dan penerapan materi ${mapel}.`;
+    case 'C':
+      return `Cukup menguasai capaian pembelajaran ${mapel} dan perlu penguatan latihan berkala.`;
+    case 'D':
+      return `Perlu bimbingan dan pendampingan khusus untuk mencapai ketuntasan pada ${mapel}.`;
+  }
+}
+
+type ExprToken =
+  | { type: 'num'; value: number }
+  | { type: 'ident'; value: string }
+  | { type: 'op'; value: string }
+  | { type: 'paren'; value: '(' | ')' }
+  | { type: 'comma' };
+
+function tokenizeExcelExpr(expr: string): ExprToken[] {
+  const tokens: ExprToken[] = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(expr[i + 1] || ''))) {
+      let numStr = '';
+      while (i < expr.length && /[0-9.]/.test(expr[i])) {
+        numStr += expr[i++];
+      }
+      const parsed = Number(numStr);
+      if (Number.isFinite(parsed)) {
+        tokens.push({ type: 'num', value: parsed });
+      }
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let ident = '';
+      while (i < expr.length && /[A-Za-z0-9_:]/.test(expr[i])) {
+        ident += expr[i++];
+      }
+      tokens.push({ type: 'ident', value: ident });
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
+      tokens.push({ type: 'paren', value: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === ',' || ch === ';') {
+      tokens.push({ type: 'comma' });
+      i += 1;
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (two === '>=' || two === '<=' || two === '==' || two === '!=') {
+      tokens.push({ type: 'op', value: two });
+      i += 2;
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '>' || ch === '<') {
+      tokens.push({ type: 'op', value: ch });
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return tokens;
+}
+
+function evaluateExcelCustomFormula(
+  expression: string,
+  lookupSeries: (identifier: string) => number[],
+): number | null {
+  const trimmed = (expression || '').trim();
+  if (!trimmed) return null;
+  const tokens = tokenizeExcelExpr(trimmed);
+  if (tokens.length === 0) return null;
+
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const parseComparison = (): number | null => {
+    let left = parseAddSub();
+    while (
+      peek()?.type === 'op' &&
+      ['>', '<', '>=', '<=', '==', '!='].includes((peek() as { value: string }).value)
+    ) {
+      const op = (consume() as { value: string }).value;
+      const right = parseAddSub();
+      if (left === null || right === null) return null;
+      if (op === '>') left = left > right ? 1 : 0;
+      else if (op === '<') left = left < right ? 1 : 0;
+      else if (op === '>=') left = left >= right ? 1 : 0;
+      else if (op === '<=') left = left <= right ? 1 : 0;
+      else if (op === '==') left = Math.abs(left - right) < 1e-9 ? 1 : 0;
+      else if (op === '!=') left = Math.abs(left - right) >= 1e-9 ? 1 : 0;
+    }
+    return left;
+  };
+
+  const parseAddSub = (): number | null => {
+    let left = parseMulDiv();
+    while (
+      peek()?.type === 'op' &&
+      ((peek() as { value: string }).value === '+' || (peek() as { value: string }).value === '-')
+    ) {
+      const op = (consume() as { value: string }).value;
+      const right = parseMulDiv();
+      if (left === null && right === null) return null;
+      const l = left ?? 0;
+      const r = right ?? 0;
+      left = op === '+' ? l + r : l - r;
+    }
+    return left;
+  };
+
+  const parseMulDiv = (): number | null => {
+    let left = parseUnary();
+    while (
+      peek()?.type === 'op' &&
+      ((peek() as { value: string }).value === '*' || (peek() as { value: string }).value === '/')
+    ) {
+      const op = (consume() as { value: string }).value;
+      const right = parseUnary();
+      if (left === null || right === null) return null;
+      if (op === '*') {
+        left = left * right;
+      } else {
+        if (Math.abs(right) < 1e-12) return null;
+        left = left / right;
+      }
+    }
+    return left;
+  };
+
+  const parseUnary = (): number | null => {
+    if (peek()?.type === 'op' && (peek() as { value: string }).value === '-') {
+      consume();
+      const val = parseUnary();
+      return val === null ? null : -val;
+    }
+    if (peek()?.type === 'op' && (peek() as { value: string }).value === '+') {
+      consume();
+      return parseUnary();
+    }
+    return parsePrimary();
+  };
+
+  const parseFunctionCall = (fnName: string): number | null => {
+    consume(); // '('
+    const upper = fnName.toUpperCase();
+    const collectedSeries: number[] = [];
+    const argScalars: Array<number | null> = [];
+
+    if (!(peek()?.type === 'paren' && (peek() as { value: string }).value === ')')) {
+      while (pos < tokens.length) {
+        const curr = peek();
+        const next = tokens[pos + 1];
+        if (
+          curr?.type === 'ident' &&
+          (!next || next.type === 'comma' || (next.type === 'paren' && next.value === ')')) &&
+          ['AVG', 'MEAN', 'AVERAGE', 'SUM', 'MIN', 'MAX', 'COUNT'].includes(upper)
+        ) {
+          consume();
+          const vals = lookupSeries(curr.value);
+          vals.forEach((v) => collectedSeries.push(v));
+          argScalars.push(
+            vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null,
+          );
+        } else {
+          const val = parseComparison();
+          argScalars.push(val);
+          if (val !== null && Number.isFinite(val)) {
+            collectedSeries.push(val);
+          }
+        }
+        if (peek()?.type === 'comma') {
+          consume();
+        } else {
+          break;
+        }
+      }
+    }
+    if (peek()?.type === 'paren' && (peek() as { value: string }).value === ')') {
+      consume();
+    }
+
+    if (upper === 'AVG' || upper === 'MEAN' || upper === 'AVERAGE') {
+      if (collectedSeries.length === 0) return null;
+      return collectedSeries.reduce((a, b) => a + b, 0) / collectedSeries.length;
+    }
+    if (upper === 'SUM') {
+      if (collectedSeries.length === 0) return null;
+      return collectedSeries.reduce((a, b) => a + b, 0);
+    }
+    if (upper === 'MIN') {
+      if (collectedSeries.length === 0) return null;
+      return Math.min(...collectedSeries);
+    }
+    if (upper === 'MAX') {
+      if (collectedSeries.length === 0) return null;
+      return Math.max(...collectedSeries);
+    }
+    if (upper === 'COUNT') {
+      return collectedSeries.length;
+    }
+    if (upper === 'ROUND') {
+      const target = argScalars[0];
+      if (target === null || target === undefined) return null;
+      const dec = Math.max(0, Math.min(4, Math.round(argScalars[1] ?? 0)));
+      return roundExcelNumber(target, dec);
+    }
+    if (upper === 'IF') {
+      const cond = argScalars[0];
+      if (cond === null || cond === undefined) return argScalars[2] ?? null;
+      return cond !== 0 ? (argScalars[1] ?? null) : (argScalars[2] ?? null);
+    }
+    return null;
+  };
+
+  const parsePrimary = (): number | null => {
+    const tok = peek();
+    if (!tok) return null;
+    if (tok.type === 'num') {
+      consume();
+      return tok.value;
+    }
+    if (tok.type === 'ident') {
+      consume();
+      if (peek()?.type === 'paren' && (peek() as { value: string }).value === '(') {
+        return parseFunctionCall(tok.value);
+      }
+      const vals = lookupSeries(tok.value);
+      if (vals.length === 0) return null;
+      return vals.reduce((a, b) => a + b, 0) / vals.length;
+    }
+    if (tok.type === 'paren' && tok.value === '(') {
+      consume();
+      const val = parseComparison();
+      if (peek()?.type === 'paren' && (peek() as { value: string }).value === ')') {
+        consume();
+      }
+      return val;
+    }
+    return null;
+  };
+
+  try {
+    const res = parseComparison();
+    if (res === null || !Number.isFinite(res)) return null;
+    return res;
+  } catch {
+    return null;
+  }
+}
+
 export function computeStudentExcelMetrics(params: {
   students: PreviewStudentInput[];
   chapters: PreviewChapterInput[];
@@ -565,8 +1149,22 @@ export function computeStudentExcelMetrics(params: {
   sessions: AttendanceSession[];
   weights: CombinedWeights;
   kkm: number;
+  subjectName?: string;
+  defaultClassName?: string;
+  defaultMajorName?: string;
 }): Record<string, Record<string, string | number>> {
-  const { students, chapters, activities, grades, sessions, weights, kkm } = params;
+  const {
+    students,
+    chapters,
+    activities,
+    grades,
+    sessions,
+    weights,
+    kkm,
+    subjectName,
+    defaultClassName,
+    defaultMajorName,
+  } = params;
 
   const dailyActs = activities.filter((a) => isDailyActivity(a));
   const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
@@ -582,40 +1180,67 @@ export function computeStudentExcelMetrics(params: {
 
   const map: Record<string, Record<string, string | number>> = {};
 
-  students.forEach((stu) => {
+  students.forEach((stu, stuIdx) => {
     const att = computeAttendanceSummary(stu.id, sessions);
+    const rawAttScore = computeRawAttendanceScore(stu.id, sessions);
     const stuScores = grades[stu.id] || {};
-    const practiceAvg = computeAverage(practiceActs.map((a) => stuScores[a.id]));
-    const otherAvg = computeAverage(otherActs.map((a) => stuScores[a.id]));
-    const nonTestBothAvg = computeAverage([practiceAvg, att.score]);
+    const practiceAvg = computeRawAverage(practiceActs.map((a) => stuScores[a.id]));
+    const otherAvg = computeRawAverage(otherActs.map((a) => stuScores[a.id]));
+    const nonTestBothAvg = computeRawAverage([practiceAvg, rawAttScore]);
 
     const record: Record<string, string | number> = {
+      'student:row_number': stuIdx + 1,
       'student:nis': stu.nis || '',
       'student:name': stu.name,
+      'student:gender': stu.gender || '',
+      'student:class': stu.className || defaultClassName || '',
+      'student:major': stu.majorName || defaultMajorName || '',
       'att:hadir': att.hadir,
       'att:izin': att.izin,
       'att:sakit': att.sakit,
       'att:alpa': att.alpa,
       'att:bolos': att.bolos,
       'att:total': att.totalMeetings,
-      'att:score': att.score ?? '',
+      'att:score': rawAttScore ?? '',
       'att:label': att.label,
+      'att:summary_hsia':
+        att.totalMeetings > 0
+          ? `${att.hadir}H ${att.sakit}S ${att.izin}I ${att.alpa}A`
+          : '',
       practiceAvg: practiceAvg ?? '',
       otherAvg: otherAvg ?? '',
       nonTestBothAvg: nonTestBothAvg ?? '',
     };
 
-    chapters.forEach((ch) => {
+    chapters.forEach((ch, chIdx) => {
       const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
       const chFmtActs = chActs.filter((a) => isFormatifActivity(a));
       const chSumActs = chActs.filter((a) => isSumatifActivity(a));
-      const avg = computeAverage(chActs.map((a) => stuScores[a.id]));
-      const fmtAvg = computeAverage(chFmtActs.map((a) => stuScores[a.id]));
-      const sumAvg = computeAverage(chSumActs.map((a) => stuScores[a.id]));
+      const avg = computeRawAverage(chActs.map((a) => stuScores[a.id]));
+      const fmtAvg = computeRawAverage(chFmtActs.map((a) => stuScores[a.id]));
+      const sumAvg = computeRawAverage(chSumActs.map((a) => stuScores[a.id]));
       record[`chAvg:${ch.id}`] = avg ?? '';
       record[`chFmtAvg:${ch.id}`] = fmtAvg ?? '';
       record[`chSumAvg:${ch.id}`] = sumAvg ?? '';
-      record[`chStatus:${ch.id}`] = getCompletionStatus(avg, kkm);
+      record[`chAvgIdx:${chIdx}`] = avg ?? '';
+      record[`chFmtAvgIdx:${chIdx}`] = fmtAvg ?? '';
+      record[`chSumAvgIdx:${chIdx}`] = sumAvg ?? '';
+      record[`chStatus:${ch.id}`] = getCompletionStatus(
+        avg !== null ? roundExcelNumber(avg, 1) : null,
+        kkm,
+      );
+
+      // Per-TP averages within this chapter (matches reportCardEngine chapter_objectives)
+      const tpList = parseLearningObjectives(ch.learningObjective);
+      tpList.forEach((_, tpIdx) => {
+        const tpActs = chActs.filter((act) => {
+          const resolved = resolveActivityObjective(act, ch);
+          if (resolved) return resolved.index === tpIdx;
+          return tpList.length === 1;
+        });
+        const tpAvg = computeRawAverage(tpActs.map((a) => stuScores[a.id]));
+        record[`tpAvg:${ch.id}:${tpIdx}`] = tpAvg ?? '';
+      });
     });
 
     activities.forEach((act) => {
@@ -623,17 +1248,17 @@ export function computeStudentExcelMetrics(params: {
       record[`act:${act.id}`] = val !== null && val !== undefined ? val : '';
     });
 
-    const dailyAvg = computeAverage(dailyActs.map((a) => stuScores[a.id]));
-    const formatifAvg = computeAverage(formatifActs.map((a) => stuScores[a.id]));
-    const sumatifAvg = computeAverage(sumatifActs.map((a) => stuScores[a.id]));
-    const midAvg = computeAverage(midActs.map((a) => stuScores[a.id]));
-    const semAvg = computeAverage(semActs.map((a) => stuScores[a.id]));
-    const midSemAvg = computeSemesterAverage(midAvg, semAvg);
+    const dailyAvg = computeRawAverage(dailyActs.map((a) => stuScores[a.id]));
+    const formatifAvg = computeRawAverage(formatifActs.map((a) => stuScores[a.id]));
+    const sumatifAvg = computeRawAverage(sumatifActs.map((a) => stuScores[a.id]));
+    const midAvg = computeRawAverage(midActs.map((a) => stuScores[a.id]));
+    const semAvg = computeRawAverage(semActs.map((a) => stuScores[a.id]));
+    const midSemAvg = computeRawAverage([midAvg, semAvg]);
 
     let weightedSum = 0;
     let activeWeight = 0;
-    if (att.score !== null && weights.attendance > 0) {
-      weightedSum += att.score * weights.attendance;
+    if (rawAttScore !== null && weights.attendance > 0) {
+      weightedSum += rawAttScore * weights.attendance;
       activeWeight += weights.attendance;
     }
     if (dailyAvg !== null && weights.daily > 0) {
@@ -649,8 +1274,10 @@ export function computeStudentExcelMetrics(params: {
       activeWeight += weights.semester;
     }
 
-    const finalScore =
-      activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 10) / 10 : null;
+    const finalScore = activeWeight > 0 ? weightedSum / activeWeight : null;
+    const roundedFinalForStatus =
+      finalScore !== null ? roundExcelNumber(finalScore, 1) : null;
+    const predLetter = computePredicateLetterFromKkm(roundedFinalForStatus, kkm);
 
     record.dailyAvg = dailyAvg ?? '';
     record.formatifAvg = formatifAvg ?? '';
@@ -659,7 +1286,9 @@ export function computeStudentExcelMetrics(params: {
     record.semAvg = semAvg ?? '';
     record.midSemAvg = midSemAvg ?? '';
     record.finalScore = finalScore ?? '';
-    record.completionStatus = getCompletionStatus(finalScore, kkm);
+    record.completionStatus = getCompletionStatus(roundedFinalForStatus, kkm);
+    record.predicateLetter = predLetter;
+    record.predicateDesc = buildExcelPredicateDescription(predLetter, subjectName);
 
     map[stu.id] = record;
   });
@@ -667,7 +1296,23 @@ export function computeStudentExcelMetrics(params: {
   return map;
 }
 
-export function computeAllWorkbookInjections(params: {
+const DEFAULT_INTEGER_DATA_KEYS = new Set<string>([
+  'student:row_number',
+  'att:hadir',
+  'att:izin',
+  'att:sakit',
+  'att:alpa',
+  'att:bolos',
+  'att:total',
+  'meta:kkm',
+  'meta:studentCount',
+  'meta:chapterCount',
+  'meta:activityCount',
+  'stat:pass_count',
+  'stat:fail_count',
+]);
+
+export interface ComputeWorkbookInjectionsParams {
   mappings: ExcelColumnMapping[];
   sheetNames: string[];
   defaultSheet: string;
@@ -682,7 +1327,13 @@ export function computeAllWorkbookInjections(params: {
   studentComputedMap: Record<string, Record<string, string | number>>;
   metaValues: PreviewMetaValues;
   nonTestSourceOverride?: NonTestSourceType;
-}): Record<string, Record<string, string | number>> {
+  singleSheetOverrideForTeacher?: boolean;
+  cellDecimalsOut?: Record<string, Record<string, number>>;
+}
+
+export function computeAllWorkbookInjections(
+  params: ComputeWorkbookInjectionsParams,
+): Record<string, Record<string, string | number>> {
   const {
     mappings,
     sheetNames,
@@ -698,20 +1349,87 @@ export function computeAllWorkbookInjections(params: {
     studentComputedMap,
     metaValues,
     nonTestSourceOverride,
+    singleSheetOverrideForTeacher = false,
+    cellDecimalsOut,
   } = params;
 
   const bySheet: Record<string, Record<string, string | number>> = {};
   if (sheetNames.length === 0 && !selectedSheet) return bySheet;
 
-  const put = (sheet: string, addr: string, val: string | number | undefined) => {
-    if (val === undefined || val === '') return;
-    const resolvedAddr = sheetMergeLookup[sheet]?.[addr] || addr;
-    if (!bySheet[sheet]) bySheet[sheet] = {};
-    bySheet[sheet][resolvedAddr] = val;
+  const dailyActs = activities.filter((a) => isDailyActivity(a));
+  const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
+  const sumatifActs = dailyActs.filter((a) => isSumatifActivity(a));
+  const midActs = activities.filter((a) => isMidSemesterActivity(a));
+  const semActs = activities.filter((a) => isSemesterExamActivity(a));
+  const chapterMap = new Map(chapters.map((ch) => [ch.id, ch]));
+
+  const formatNumericForMapping = (
+    val: string | number | undefined,
+    m: ExcelColumnMapping,
+    keyHint?: string,
+  ): { value: string | number | undefined; explicitDecimals?: number } => {
+    if (val === undefined || val === '') return { value: undefined };
+    if (typeof val !== 'number' || !Number.isFinite(val)) {
+      return { value: val };
+    }
+    const explicit =
+      m.decimalPlaces === 0 ||
+      m.decimalPlaces === 1 ||
+      m.decimalPlaces === 2 ||
+      m.decimalPlaces === 3
+        ? m.decimalPlaces
+        : null;
+    if (explicit !== null) {
+      return {
+        value: roundExcelNumber(val, explicit),
+        explicitDecimals: explicit,
+      };
+    }
+    const effectiveKey = keyHint || m.dataKey;
+    if (DEFAULT_INTEGER_DATA_KEYS.has(effectiveKey) || effectiveKey.startsWith('act:')) {
+      return { value: val };
+    }
+    // Backward-compatible default: 1 decimal place for computed averages/scores
+    return { value: roundExcelNumber(val, 1) };
   };
 
-  const getMetadataValue = (key: string): string | number => {
+  const put = (
+    sheet: string,
+    addr: string,
+    val: string | number | undefined,
+    m?: ExcelColumnMapping,
+    keyHint?: string,
+  ) => {
+    if (val === undefined || val === '') return;
+    const formatted = m ? formatNumericForMapping(val, m, keyHint) : { value: val };
+    if (formatted.value === undefined || formatted.value === '') return;
+    const resolvedAddr = sheetMergeLookup[sheet]?.[addr] || addr;
+    if (!bySheet[sheet]) bySheet[sheet] = {};
+    bySheet[sheet][resolvedAddr] = formatted.value;
+    if (cellDecimalsOut) {
+      if (!cellDecimalsOut[sheet]) cellDecimalsOut[sheet] = {};
+      if (formatted.explicitDecimals !== undefined) {
+        cellDecimalsOut[sheet][resolvedAddr] = formatted.explicitDecimals;
+      } else {
+        delete cellDecimalsOut[sheet][resolvedAddr];
+      }
+    }
+  };
+
+  const collectNumericMetric = (metricKey: string): number[] => {
+    const out: number[] = [];
+    students.forEach((stu) => {
+      const raw = studentComputedMap[stu.id]?.[metricKey];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        out.push(raw);
+      }
+    });
+    return out;
+  };
+
+  const getMetadataOrStatValue = (key: string, m: ExcelColumnMapping): string | number => {
     if (key === 'meta:className') return metaValues.className;
+    if (key === 'meta:majorName') return metaValues.majorName || '-';
     if (key === 'meta:subjectName') return metaValues.subjectName;
     if (key === 'meta:teacherName') return metaValues.teacherName || '-';
     if (key === 'meta:kkm') return metaValues.kkm;
@@ -721,9 +1439,152 @@ export function computeAllWorkbookInjections(params: {
         metaValues.semester as 'Ganjil' | 'Genap',
       );
     }
+    if (key === 'meta:semester') return metaValues.semester || '-';
     if (key === 'meta:homeroomTeacher') return metaValues.homeroomTeacher || '-';
     if (key === 'meta:todayDate') return getTodayIsoDate();
+    if (key === 'meta:studentCount') return students.length;
+    if (key === 'meta:chapterCount') return chapters.length;
+    if (key === 'meta:activityCount') return activities.length;
+
+    if (key === 'manual:text') {
+      const raw = (m.manualValue || '').trim();
+      if (!raw) return '';
+      if (/^-?\d+(?:[.,]\d+)?$/.test(raw)) {
+        const parsed = Number(raw.replace(',', '.'));
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return raw;
+    }
+
+    if (key.startsWith('stat:')) {
+      const finalVals = collectNumericMetric('finalScore');
+      if (key === 'stat:class_avg') {
+        const avg = computeRawAverage(finalVals);
+        return avg ?? '';
+      }
+      if (key === 'stat:class_max') {
+        return finalVals.length > 0 ? Math.max(...finalVals) : '';
+      }
+      if (key === 'stat:class_min') {
+        return finalVals.length > 0 ? Math.min(...finalVals) : '';
+      }
+      if (key === 'stat:class_sum') {
+        return finalVals.length > 0 ? finalVals.reduce((a, b) => a + b, 0) : '';
+      }
+      if (key === 'stat:daily_avg') return computeRawAverage(collectNumericMetric('dailyAvg')) ?? '';
+      if (key === 'stat:formatif_avg') return computeRawAverage(collectNumericMetric('formatifAvg')) ?? '';
+      if (key === 'stat:sumatif_avg') return computeRawAverage(collectNumericMetric('sumatifAvg')) ?? '';
+      if (key === 'stat:mid_avg') return computeRawAverage(collectNumericMetric('midAvg')) ?? '';
+      if (key === 'stat:sem_avg') return computeRawAverage(collectNumericMetric('semAvg')) ?? '';
+      if (key === 'stat:attendance_avg') return computeRawAverage(collectNumericMetric('att:score')) ?? '';
+      if (key === 'stat:pass_count') {
+        return finalVals.filter((v) => roundExcelNumber(v, 1) >= metaValues.kkm).length;
+      }
+      if (key === 'stat:fail_count') {
+        return finalVals.filter((v) => roundExcelNumber(v, 1) < metaValues.kkm).length;
+      }
+      if (key === 'stat:pass_rate') {
+        if (finalVals.length === 0) return '';
+        const passed = finalVals.filter((v) => roundExcelNumber(v, 1) >= metaValues.kkm).length;
+        return (passed / finalVals.length) * 100;
+      }
+    }
+
     return '';
+  };
+
+  const resolveStudentMetricForMapping = (
+    stu: PreviewStudentInput,
+    m: ExcelColumnMapping,
+    resolvedNonTestSource: NonTestSourceType,
+  ): string | number | undefined => {
+    const rec = studentComputedMap[stu.id];
+    if (!rec) return undefined;
+
+    if (m.dataKey === 'series:non_test') {
+      const valKey =
+        resolvedNonTestSource === 'attendance_score'
+          ? 'att:score'
+          : resolvedNonTestSource === 'other_avg'
+            ? 'otherAvg'
+            : resolvedNonTestSource === 'both_avg'
+              ? 'nonTestBothAvg'
+              : 'practiceAvg';
+      return rec[valKey];
+    }
+
+    if (m.dataKey === 'chAvg:idx') {
+      const idx = Math.max(0, m.chapterIndex ?? 0);
+      return rec[`chAvgIdx:${idx}`];
+    }
+    if (m.dataKey === 'chFmtAvg:idx') {
+      const idx = Math.max(0, m.chapterIndex ?? 0);
+      return rec[`chFmtAvgIdx:${idx}`];
+    }
+    if (m.dataKey === 'chSumAvg:idx') {
+      const idx = Math.max(0, m.chapterIndex ?? 0);
+      return rec[`chSumAvgIdx:${idx}`];
+    }
+
+    if (m.dataKey === 'manual:text') {
+      return getMetadataOrStatValue('manual:text', m);
+    }
+
+    if (m.dataKey === 'formula:custom') {
+      const expr = (m.formulaExpression || '').trim();
+      if (!expr) return undefined;
+      const numOrEmpty = (v: string | number | undefined): number[] =>
+        typeof v === 'number' && Number.isFinite(v) ? [v] : [];
+      const nonTestValKey =
+        resolvedNonTestSource === 'attendance_score'
+          ? 'att:score'
+          : resolvedNonTestSource === 'other_avg'
+            ? 'otherAvg'
+            : resolvedNonTestSource === 'both_avg'
+              ? 'nonTestBothAvg'
+              : 'practiceAvg';
+
+      const res = evaluateExcelCustomFormula(expr, (ident) => {
+        const u = ident.trim().toUpperCase();
+        if (u === 'DAILY' || u === 'HARIAN' || u === 'SLM') return numOrEmpty(rec.dailyAvg);
+        if (u === 'FORMATIF' || u === 'FMT') return numOrEmpty(rec.formatifAvg);
+        if (u === 'SUMATIF' || u === 'SUM') return numOrEmpty(rec.sumatifAvg);
+        if (u === 'PRACTICE' || u === 'PRAKTIK') return numOrEmpty(rec.practiceAvg);
+        if (u === 'OTHER' || u === 'LAIN') return numOrEmpty(rec.otherAvg);
+        if (u === 'NONTES' || u === 'NON_TEST' || u === 'NONTEST') return numOrEmpty(rec[nonTestValKey]);
+        if (u === 'ATT' || u === 'HADIR' || u === 'KEHADIRAN') return numOrEmpty(rec['att:score']);
+        if (u === 'MID' || u === 'STS' || u === 'UTS') return numOrEmpty(rec.midAvg);
+        if (u === 'SEM' || u === 'SAS' || u === 'UAS') return numOrEmpty(rec.semAvg);
+        if (u === 'SEMESTER' || u === 'TES' || u === 'MIDSEM') return numOrEmpty(rec.midSemAvg);
+        if (u === 'FINAL' || u === 'AKHIR' || u === 'GABUNGAN') return numOrEmpty(rec.finalScore);
+        if (u === 'KKM') return [metaValues.kkm];
+        if (u === 'BAB' || u === 'ALL_BAB') {
+          return chapters
+            .map((_, idx) => rec[`chAvgIdx:${idx}`])
+            .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        }
+        const babFmtMatch = /^BAB(\d+)_(?:FMT|FORMATIF)$/.exec(u);
+        if (babFmtMatch) {
+          return numOrEmpty(rec[`chFmtAvgIdx:${Math.max(0, Number(babFmtMatch[1]) - 1)}`]);
+        }
+        const babSumMatch = /^BAB(\d+)_(?:SUM|SUMATIF)$/.exec(u);
+        if (babSumMatch) {
+          return numOrEmpty(rec[`chSumAvgIdx:${Math.max(0, Number(babSumMatch[1]) - 1)}`]);
+        }
+        const babMatch = /^BAB(\d+)$/.exec(u);
+        if (babMatch) {
+          return numOrEmpty(rec[`chAvgIdx:${Math.max(0, Number(babMatch[1]) - 1)}`]);
+        }
+        return numOrEmpty(rec[ident]);
+      });
+      return res ?? undefined;
+    }
+
+    if (m.dataKey.startsWith('meta:') || m.dataKey.startsWith('stat:')) {
+      return getMetadataOrStatValue(m.dataKey, m);
+    }
+
+    return rec[m.dataKey];
   };
 
   const resolveStudentRow = (
@@ -742,8 +1603,91 @@ export function computeAllWorkbookInjections(params: {
     return baseRow + idx;
   };
 
+  const resolveCurriculumSeriesItems = (dataKey: string): Array<string | number> | null => {
+    if (dataKey === 'series:tp') {
+      return chapters.flatMap((ch) => parseLearningObjectives(ch.learningObjective));
+    }
+    if (dataKey === 'series:materi' || dataKey === 'series:bab_titles') {
+      return chapters.map((ch) => formatBabText(stripBabPrefix(ch.title)));
+    }
+    if (dataKey === 'series:bab_titles_full') {
+      return chapters.map((ch) => formatBabText(ch.title));
+    }
+    if (dataKey === 'series:activity_titles') {
+      return activities.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:daily_titles') {
+      return dailyActs.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:formatif_titles') {
+      return formatifActs.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:sumatif_titles') {
+      return sumatifActs.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:mid_titles') {
+      return midActs.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:sem_titles') {
+      return semActs.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:activity_tp') {
+      return activities.map((act) => {
+        const resolved = resolveActivityObjective(act, chapterMap.get(act.chapterId));
+        return resolved ? resolved.text : '';
+      });
+    }
+    if (dataKey === 'series:activity_dates') {
+      return activities.map((act) => (act.date ? formatShortDateId(act.date) : ''));
+    }
+    if (dataKey === 'series:activity_categories') {
+      return activities.map((act) =>
+        isMidSemesterActivity(act)
+          ? 'STS / Mid Semester'
+          : isSemesterExamActivity(act)
+            ? 'SAS / Akhir Semester'
+            : formatAssessmentCategoryLabel(act.assessmentCategory),
+      );
+    }
+    if (dataKey === 'series:bab_class_avg') {
+      return chapters.map((ch) => {
+        const vals = collectNumericMetric(`chAvg:${ch.id}`);
+        return computeRawAverage(vals) ?? '';
+      });
+    }
+    if (dataKey === 'series:bab_class_max') {
+      return chapters.map((ch) => {
+        const vals = collectNumericMetric(`chAvg:${ch.id}`);
+        return vals.length > 0 ? Math.max(...vals) : '';
+      });
+    }
+    if (dataKey === 'series:bab_class_min') {
+      return chapters.map((ch) => {
+        const vals = collectNumericMetric(`chAvg:${ch.id}`);
+        return vals.length > 0 ? Math.min(...vals) : '';
+      });
+    }
+    if (dataKey === 'series:bab_pass_rate') {
+      return chapters.map((ch) => {
+        const vals = collectNumericMetric(`chAvg:${ch.id}`);
+        if (vals.length === 0) return '';
+        const passed = vals.filter((v) => roundExcelNumber(v, 1) >= metaValues.kkm).length;
+        return (passed / vals.length) * 100;
+      });
+    }
+    if (dataKey === 'series:activity_class_avg') {
+      return activities.map((act) => {
+        const vals = collectNumericMetric(`act:${act.id}`);
+        return computeRawAverage(vals) ?? '';
+      });
+    }
+    return null;
+  };
+
   mappings.forEach((m) => {
-    const rawTargetSheet = m.sheetName || defaultSheet || selectedSheet;
+    const rawTargetSheet = singleSheetOverrideForTeacher
+      ? selectedSheet
+      : m.sheetName || defaultSheet || selectedSheet;
     const targetSheet =
       sheetNames.length === 0 || sheetNames.includes(rawTargetSheet)
         ? rawTargetSheet
@@ -751,48 +1695,47 @@ export function computeAllWorkbookInjections(params: {
     if (!targetSheet) return;
     const kind = m.mappingKind;
 
+    const resolvedNonTestSource = resolveDefaultNonTestSource(
+      activities,
+      nonTestSourceOverride || m.nonTestSource,
+    );
+
+    // 1) Sel Tunggal Spesifik (Mapel / Statistik Kelas / Manual)
     if (kind === 'single_subject' || (!kind && m.targetCell && !m.excelColumn)) {
       const addr = m.targetCell.trim().toUpperCase();
       if (!/^[A-Z]{1,3}\d+$/.test(addr)) return;
-      if (m.dataKey.startsWith('meta:')) {
-        put(targetSheet, addr, getMetadataValue(m.dataKey));
+      if (
+        m.dataKey.startsWith('meta:') ||
+        m.dataKey.startsWith('stat:') ||
+        m.dataKey === 'manual:text'
+      ) {
+        put(targetSheet, addr, getMetadataOrStatValue(m.dataKey, m), m);
       } else if (m.studentId) {
-        put(targetSheet, addr, studentComputedMap[m.studentId]?.[m.dataKey]);
+        put(targetSheet, addr, studentComputedMap[m.studentId]?.[m.dataKey], m);
       }
       return;
     }
 
+    // 2) Deret dalam Satu Kolom (Atas -> Bawah)
     if (kind === 'col_series') {
       const colClean = m.excelColumn.trim().toUpperCase();
       if (!/^[A-Z]{1,3}$/.test(colClean)) return;
       const baseRow = Math.max(1, m.startRow ?? startRow);
 
-      if (m.dataKey === 'series:tp') {
-        const tpItems = chapters.flatMap((ch) =>
-          parseLearningObjectives(ch.learningObjective),
-        );
-        tpItems.forEach((tp, idx) => {
-          put(targetSheet, `${colClean}${baseRow + idx}`, tp);
-        });
-        return;
-      }
-      if (m.dataKey === 'series:materi') {
-        chapters.forEach((ch, idx) => {
-          put(targetSheet, `${colClean}${baseRow + idx}`, formatBabText(stripBabPrefix(ch.title)));
-        });
-        return;
-      }
-      if (m.dataKey === 'student:name') {
-        students.forEach((stu, idx) => {
-          put(targetSheet, `${colClean}${baseRow + idx}`, stu.name);
+      const curriculumItems = resolveCurriculumSeriesItems(m.dataKey);
+      if (curriculumItems) {
+        curriculumItems.forEach((item, idx) => {
+          put(targetSheet, `${colClean}${baseRow + idx}`, item, m);
         });
         return;
       }
 
-      const resolvedNonTestSource = resolveDefaultNonTestSource(
-        activities,
-        nonTestSourceOverride || m.nonTestSource,
-      );
+      if (m.dataKey === 'student:name') {
+        students.forEach((stu, idx) => {
+          put(targetSheet, `${colClean}${baseRow + idx}`, stu.name, m);
+        });
+        return;
+      }
 
       students.forEach((stu, idx) => {
         const targetRow = resolveStudentRow(
@@ -804,106 +1747,115 @@ export function computeAllWorkbookInjections(params: {
         );
         if (!targetRow) return;
         const addr = `${colClean}${targetRow}`;
-
-        if (m.dataKey === 'series:non_test') {
-          const valKey =
-            resolvedNonTestSource === 'attendance_score'
-              ? 'att:score'
-              : resolvedNonTestSource === 'other_avg'
-                ? 'otherAvg'
-                : resolvedNonTestSource === 'both_avg'
-                  ? 'nonTestBothAvg'
-                  : 'practiceAvg';
-          put(targetSheet, addr, studentComputedMap[stu.id]?.[valKey]);
-        } else if (m.dataKey.startsWith('meta:')) {
-          put(targetSheet, addr, getMetadataValue(m.dataKey));
-        } else {
-          put(targetSheet, addr, studentComputedMap[stu.id]?.[m.dataKey]);
-        }
+        const val = resolveStudentMetricForMapping(stu, m, resolvedNonTestSource);
+        put(targetSheet, addr, val, m);
       });
       return;
     }
 
+    // 3) Deret dalam Satu Baris (Kiri -> Kanan)
     if (kind === 'row_series') {
       const startColNum = colLetterToNumber(m.excelColumn);
       if (startColNum <= 0) return;
       const targetRow = Math.max(1, m.startRow ?? 1);
       const step = Math.max(1, m.colStep ?? 1);
 
-      if (m.dataKey === 'series:bab_titles') {
-        chapters.forEach((ch, idx) => {
+      const curriculumItems = resolveCurriculumSeriesItems(m.dataKey);
+      if (curriculumItems) {
+        curriculumItems.forEach((item, idx) => {
           const colL = colNumberToLetter(startColNum + idx * step);
-          put(targetSheet, `${colL}${targetRow}`, formatBabText(stripBabPrefix(ch.title)));
+          put(targetSheet, `${colL}${targetRow}`, item, m);
         });
         return;
       }
-      if (m.dataKey === 'series:tp') {
-        const tpItems = chapters.flatMap((ch) =>
-          parseLearningObjectives(ch.learningObjective),
-        );
-        tpItems.forEach((tp, idx) => {
-          const colL = colNumberToLetter(startColNum + idx * step);
-          put(targetSheet, `${colL}${targetRow}`, tp);
-        });
-        return;
-      }
-      if (m.dataKey === 'series:activity_titles') {
-        activities.forEach((act, idx) => {
-          const colL = colNumberToLetter(startColNum + idx * step);
-          put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
-        });
-        return;
-      }
-      if (m.dataKey === 'series:activity_tp') {
-        const chapterMap = new Map(chapters.map((ch) => [ch.id, ch]));
-        activities.forEach((act, idx) => {
-          const colL = colNumberToLetter(startColNum + idx * step);
-          const resolved = resolveActivityObjective(act, chapterMap.get(act.chapterId));
-          if (resolved) {
-            put(targetSheet, `${colL}${targetRow}`, resolved.text);
-          }
-        });
-        return;
-      }
-      if (m.dataKey === 'series:formatif_titles') {
-        activities
-          .filter((a) => isDailyActivity(a) && isFormatifActivity(a))
-          .forEach((act, idx) => {
-            const colL = colNumberToLetter(startColNum + idx * step);
-            put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
-          });
-        return;
-      }
-      if (m.dataKey === 'series:sumatif_titles') {
-        activities
-          .filter((a) => isDailyActivity(a) && isSumatifActivity(a))
-          .forEach((act, idx) => {
-            const colL = colNumberToLetter(startColNum + idx * step);
-            put(targetSheet, `${colL}${targetRow}`, formatBabText(act.title));
-          });
-        return;
-      }
-      if (m.dataKey === 'student:name') {
-        students.forEach((stu, idx) => {
-          const colL = colNumberToLetter(startColNum + idx * step);
-          put(targetSheet, `${colL}${targetRow}`, stu.name);
-        });
-        return;
-      }
+
+      // Per-student horizontal row series (supports all student identity, attendance, grade, status & formula keys!)
+      students.forEach((stu, idx) => {
+        const colL = colNumberToLetter(startColNum + idx * step);
+        const val = resolveStudentMetricForMapping(stu, m, resolvedNonTestSource);
+        put(targetSheet, `${colL}${targetRow}`, val, m);
+      });
       return;
     }
 
+    // 4) Gabungan: Header Kiri -> Kanan + Nilai Siswa Atas -> Bawah
     if (kind === 'combined_bab') {
       const startColNum = colLetterToNumber(m.excelColumn);
       if (startColNum <= 0) return;
-      const babRow = Math.max(1, m.headerRow ?? 7);
-      const valStartRow = Math.max(1, m.valueStartRow ?? babRow + 1);
+      const headerRowNum = Math.max(1, m.headerRow ?? 7);
+      const valStartRow = Math.max(1, m.valueStartRow ?? headerRowNum + 1);
       const step = Math.max(1, m.colStep ?? 1);
       const matchCol = m.matchByColumn ?? '';
 
-      chapters.forEach((ch, chIdx) => {
-        const colL = colNumberToLetter(startColNum + chIdx * step);
-        put(targetSheet, `${colL}${babRow}`, formatBabText(stripBabPrefix(ch.title)));
+      interface CombinedColumnItem {
+        header: string;
+        metricKey: string;
+      }
+
+      const items: CombinedColumnItem[] = [];
+      const key = m.dataKey || 'combined:bab_with_avgs';
+
+      if (key === 'combined:bab_formatif_avgs') {
+        chapters.forEach((ch) => {
+          items.push({
+            header: formatBabText(stripBabPrefix(ch.title)),
+            metricKey: `chFmtAvg:${ch.id}`,
+          });
+        });
+      } else if (key === 'combined:bab_sumatif_avgs') {
+        chapters.forEach((ch) => {
+          items.push({
+            header: formatBabText(stripBabPrefix(ch.title)),
+            metricKey: `chSumAvg:${ch.id}`,
+          });
+        });
+      } else if (key === 'combined:tp_with_avgs') {
+        chapters.forEach((ch) => {
+          const tpList = parseLearningObjectives(ch.learningObjective);
+          tpList.forEach((tpText, tpIdx) => {
+            items.push({
+              header: tpText,
+              metricKey: `tpAvg:${ch.id}:${tpIdx}`,
+            });
+          });
+        });
+      } else if (key === 'combined:daily_activities') {
+        dailyActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:formatif_activities') {
+        formatifActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:sumatif_activities') {
+        sumatifActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:mid_activities') {
+        midActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:sem_activities') {
+        semActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:all_activities') {
+        activities.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else {
+        // Default: combined:bab_with_avgs
+        chapters.forEach((ch) => {
+          items.push({
+            header: formatBabText(stripBabPrefix(ch.title)),
+            metricKey: `chAvg:${ch.id}`,
+          });
+        });
+      }
+
+      items.forEach((colItem, colIdx) => {
+        const colL = colNumberToLetter(startColNum + colIdx * step);
+        put(targetSheet, `${colL}${headerRowNum}`, colItem.header);
 
         students.forEach((stu, sIdx) => {
           const targetRow = resolveStudentRow(
@@ -917,7 +1869,9 @@ export function computeAllWorkbookInjections(params: {
           put(
             targetSheet,
             `${colL}${targetRow}`,
-            studentComputedMap[stu.id]?.[`chAvg:${ch.id}`],
+            studentComputedMap[stu.id]?.[colItem.metricKey],
+            m,
+            colItem.metricKey,
           );
         });
       });
@@ -930,7 +1884,7 @@ export function computeAllWorkbookInjections(params: {
     const baseRow = Math.max(1, m.startRow ?? startRow);
     if (m.dataKey === 'student:name') {
       students.forEach((stu, idx) => {
-        put(targetSheet, `${colClean}${baseRow + idx}`, stu.name);
+        put(targetSheet, `${colClean}${baseRow + idx}`, stu.name, m);
       });
       return;
     }
@@ -944,11 +1898,8 @@ export function computeAllWorkbookInjections(params: {
       );
       if (!targetRow) return;
       const addr = `${colClean}${targetRow}`;
-      if (m.dataKey.startsWith('meta:')) {
-        put(targetSheet, addr, getMetadataValue(m.dataKey));
-      } else {
-        put(targetSheet, addr, studentComputedMap[stu.id]?.[m.dataKey]);
-      }
+      const val = resolveStudentMetricForMapping(stu, m, resolvedNonTestSource);
+      put(targetSheet, addr, val, m);
     });
   });
 

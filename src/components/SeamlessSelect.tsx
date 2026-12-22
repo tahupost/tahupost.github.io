@@ -9,6 +9,7 @@ export interface SeamlessSelectOption {
   value: string;
   label: string;
   sublabel?: string;
+  group?: string;
   disabled?: boolean;
 }
 
@@ -272,37 +273,51 @@ export function SeamlessSelect({
                   {options.map((opt, idx) => {
                     const isSelected = opt.value === value;
                     const isHighlighted = idx === highlightedIndex;
+                    const prevGroup = idx > 0 ? options[idx - 1]?.group : undefined;
+                    const showGroupHeader = Boolean(opt.group && opt.group !== prevGroup);
                     return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        disabled={opt.disabled}
-                        onClick={() => handleSelect(opt)}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
-                        className={`w-full min-h-[44px] sm:min-h-[38px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          size === 'compact' ? 'text-xs' : 'text-sm'
-                        } ${
-                          isSelected
-                            ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-semibold'
-                            : isHighlighted
-                              ? 'bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100'
-                              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
-                        }`}
-                      >
-                        <span className="flex-1 min-w-0 leading-snug break-words">
-                          <span className="block">{opt.label}</span>
-                          {opt.sublabel && (
-                            <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                              {opt.sublabel}
-                            </span>
-                          )}
-                        </span>
-                        {isSelected && (
-                          <Check className="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400" />
+                      <React.Fragment key={opt.value}>
+                        {showGroupHeader && (
+                          <div
+                            className={`px-3.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 select-none ${
+                              idx > 0
+                                ? 'mt-1 border-t border-slate-100 dark:border-slate-800/90'
+                                : ''
+                            }`}
+                          >
+                            {opt.group}
+                          </div>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          disabled={opt.disabled}
+                          onClick={() => handleSelect(opt)}
+                          onMouseEnter={() => setHighlightedIndex(idx)}
+                          className={`w-full min-h-[44px] sm:min-h-[38px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                            size === 'compact' ? 'text-xs' : 'text-sm'
+                          } ${
+                            isSelected
+                              ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-semibold'
+                              : isHighlighted
+                                ? 'bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100'
+                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                          }`}
+                        >
+                          <span className="flex-1 min-w-0 leading-snug break-words">
+                            <span className="block">{opt.label}</span>
+                            {opt.sublabel && (
+                              <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
+                                {opt.sublabel}
+                              </span>
+                            )}
+                          </span>
+                          {isSelected && (
+                            <Check className="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-400" />
+                          )}
+                        </button>
+                      </React.Fragment>
                     );
                   })}
                 </div>
