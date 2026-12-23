@@ -281,7 +281,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       setLoadingFormats(true);
 
       const [res, formats] = await Promise.all([
-        getPublicSharedAcademicLink(shortId, isManualRefresh),
+        getPublicSharedAcademicLink(shortId, true),
         listPublicSchoolReportCardFormats(isManualRefresh),
       ]);
       setReportCardFormats(formats);
@@ -406,20 +406,22 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     [sortedActivities],
   );
 
-  const sortedSessions = useMemo(
-    () =>
-      [...(link?.sessions || [])]
-        .sort((a, b) => a.meetingNumber - b.meetingNumber || a.date.localeCompare(b.date))
-        .map((s) => ({
-          ...s,
-          classId: link?.classId || '',
-          subjectId: link?.subjectId || '',
-          createdBy: '',
-        })) as AttendanceSession[],
-    [link],
-  );
+  const sortedSessions = useMemo(() => {
+    const rawSessions =
+      link?.sessions && link.sessions.length > 0
+        ? link.sessions
+        : link?.combinedSessions || [];
+    return [...rawSessions]
+      .sort((a, b) => a.meetingNumber - b.meetingNumber || a.date.localeCompare(b.date))
+      .map((s) => ({
+        ...s,
+        classId: link?.classId || '',
+        subjectId: link?.subjectId || '',
+        createdBy: '',
+      })) as AttendanceSession[];
+  }, [link]);
 
-  // Combined Recap source (uses combined snapshots when distinct, else main snapshots)
+  // Combined Recap source (uses combined snapshots when distinct and non-empty, else main snapshots)
   const combinedSource = useMemo(() => {
     if (!link) {
       return {
@@ -432,10 +434,24 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     }
     const useDistinct = Boolean(link.combinedStudents && link.combinedStudents.length > 0);
     const studentsList = useDistinct ? link.combinedStudents! : link.students;
-    const chaptersList = useDistinct ? link.combinedChapters || [] : link.chapters;
-    const activitiesList = useDistinct ? link.combinedActivities || [] : link.activities;
-    const gradesMap = useDistinct ? link.combinedGrades || {} : link.grades;
-    const sessionsList = useDistinct ? link.combinedSessions || [] : link.sessions;
+    const chaptersList =
+      useDistinct && link.combinedChapters && link.combinedChapters.length > 0
+        ? link.combinedChapters
+        : link.chapters || [];
+    const activitiesList =
+      useDistinct && link.combinedActivities && link.combinedActivities.length > 0
+        ? link.combinedActivities
+        : link.activities || [];
+    const gradesMap =
+      useDistinct && link.combinedGrades && Object.keys(link.combinedGrades).length > 0
+        ? link.combinedGrades
+        : link.grades || {};
+    const sessionsList =
+      useDistinct && link.combinedSessions && link.combinedSessions.length > 0
+        ? link.combinedSessions
+        : link.sessions && link.sessions.length > 0
+          ? link.sessions
+          : link.combinedSessions || [];
 
     return {
       students: studentsList,

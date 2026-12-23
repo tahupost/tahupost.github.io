@@ -60,6 +60,7 @@ import { isFirestoreOfflineError } from './lib/firebase';
 import {
   ClassCreatorInfo,
   ensureSubjectTeacherDisplayName,
+  getSharedAcademicLink,
   getUserLastContext,
   listActivities,
   listAttendanceSessions,
@@ -101,6 +102,7 @@ import {
   isDailyActivity,
   normalizeCombinedWeights,
   resolveSharedRouteFromLocation,
+  resolveSubjectShortId,
   formatAcademicYearWithSemester,
   isGeneralMajorClass,
   isGradeXClass,
@@ -407,6 +409,11 @@ function AcademicWorkspace() {
   const [activities, setActivities] = useState<LearningActivity[]>([]);
   const [grades, setGrades] = useState<Record<string, Record<string, number | null>>>({});
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
+  const [loadedSlices, setLoadedSlices] = useState<{
+    subjectKey: string;
+    grades: boolean;
+    attendance: boolean;
+  }>({ subjectKey: '', grades: false, attendance: false });
   const [loadingData, setLoadingData] = useState(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
 
@@ -429,6 +436,7 @@ function AcademicWorkspace() {
     subject: Subject;
   } | null>(null);
   const pendingShareSyncRef = useRef(false);
+  const healedShareKeyRef = useRef<string>('');
   const classesRef = useRef<SchoolClass[]>([]);
   const activeSubjectLoadKeyRef = useRef<string>('');
   const remoteContextTimerRef = useRef<number | null>(null);
@@ -1046,6 +1054,7 @@ function AcademicWorkspace() {
         setActivities([]);
         setGrades({});
         setSessions([]);
+        setLoadedSlices({ subjectKey, grades: false, attendance: false });
       }
 
       const needAll =
@@ -1055,7 +1064,8 @@ function AcademicWorkspace() {
         activeTab === 'excel' ||
         Boolean(shareModalTarget);
       const needGradesSlice = needAll || activeTab === 'grades';
-      const needAttendanceSlice = needAll || activeTab === 'attendance';
+      // GradesModule also requires attendance sessions for Susulan (Sakit/Izin) checks and share sync
+      const needAttendanceSlice = needAll || activeTab === 'attendance' || activeTab === 'grades';
 
       if (!needGradesSlice && !needAttendanceSlice && !forceRefresh) {
         return;
@@ -1082,6 +1092,15 @@ function AcademicWorkspace() {
         if (actList !== null) setActivities(actList);
         if (gradeMap !== null) setGrades(gradeMap);
         if (sessList !== null) setSessions(sessList);
+        setLoadedSlices((prev) => ({
+          subjectKey,
+          grades:
+            prev.subjectKey === subjectKey
+              ? prev.grades || (chList !== null && actList !== null && gradeMap !== null)
+              : chList !== null && actList !== null && gradeMap !== null,
+          attendance:
+            prev.subjectKey === subjectKey ? prev.attendance || sessList !== null : sessList !== null,
+        }));
       } catch (err) {
         if (activeSubjectLoadKeyRef.current === subjectKey) {
           setDataLoadError(
@@ -1463,7 +1482,12 @@ function AcademicWorkspace() {
       );
 
       if (siblingClasses.length === 0) {
-        if (!cancelled) setRawSiblingRecap(null);
+        if (!cancelled) {
+          setRawSiblingRecap({
+            key: siblingFetchKey,
+            payloads: [],
+          });
+        }
         return;
       }
 
@@ -1631,6 +1655,23 @@ function AcademicWorkspace() {
     };
   }, [rawSiblingRecap, siblingFetchKey, chapters, activities, grades, sessions]);
 
+  const currentSubjectKey =
+    selectedClass && selectedSubject ? `${selectedClass.id}:${selectedSubject.id}` : '';
+  const hasGradesLoaded =
+    Boolean(currentSubjectKey) &&
+    loadedSlices.subjectKey === currentSubjectKey &&
+    loadedSlices.grades;
+  const hasAttendanceLoaded =
+    Boolean(currentSubjectKey) &&
+    loadedSlices.subjectKey === currentSubjectKey &&
+    loadedSlices.attendance;
+  const hasCombinedScope = combinedScope.sourceMasterClassIds.length > 0;
+  const siblingRecapReady =
+    !hasCombinedScope ||
+    (Boolean(siblingFetchKey) && rawSiblingRecap?.key === siblingFetchKey);
+  const canIncludeCombinedSnapshot =
+    hasCombinedScope && hasGradesLoaded && hasAttendanceLoaded && siblingRecapReady;
+
   useEffect(() => {
     if (!pendingShareSyncRef.current || !selectedClass || !selectedSubject) return;
     pendingShareSyncRef.current = false;
@@ -1643,43 +1684,142 @@ function AcademicWorkspace() {
           ? staffProfile?.displayName
           : undefined,
       weights,
-      students,
-      chapters,
-      activities,
-      grades,
-      sessions,
-      combinedStudents:
-        combinedScope.sourceMasterClassIds.length > 0
-          ? combinedScope.combinedStudents
-          : undefined,
-      combinedChapters:
-        combinedScope.sourceMasterClassIds.length > 0
-          ? effectiveCombinedRecap.chapters
-          : undefined,
-      combinedActivities:
-        combinedScope.sourceMasterClassIds.length > 0
-          ? effectiveCombinedRecap.activities
-          : undefined,
-      combinedGrades:
-        combinedScope.sourceMasterClassIds.length > 0
-          ? effectiveCombinedRecap.grades
-          : undefined,
-      combinedSessions:
-        combinedScope.sourceMasterClassIds.length > 0
-          ? effectiveCombinedRecap.sessions
-          : undefined,
+      students: students.length > 0 ? students : undefined,
+      chapters: hasGradesLoaded ? chapters : undefined,
+      activities: hasGradesLoaded ? activities : undefined,
+      grades: hasGradesLoaded ? grades : undefined,
+      sessions: hasAttendanceLoaded ? sessions : undefined,
+      combinedStudents: canIncludeCombinedSnapshot
+        ? combinedScope.combinedStudents
+        : undefined,
+      combinedChapters: canIncludeCombinedSnapshot
+        ? effectiveCombinedRecap.chapters
+        : undefined,
+      combinedActivities: canIncludeCombinedSnapshot
+        ? effectiveCombinedRecap.activities
+        : undefined,
+      combinedGrades: canIncludeCombinedSnapshot
+        ? effectiveCombinedRecap.grades
+        : undefined,
+      combinedSessions: canIncludeCombinedSnapshot
+        ? effectiveCombinedRecap.sessions
+        : undefined,
+      preserveExistingCombined: hasCombinedScope && !canIncludeCombinedSnapshot,
     });
   }, [
     chapters,
     activities,
     grades,
     sessions,
+    hasGradesLoaded,
+    hasAttendanceLoaded,
+    hasCombinedScope,
+    canIncludeCombinedSnapshot,
     selectedClass,
     selectedSubject,
     weights,
     students,
     combinedScope.combinedStudents,
     effectiveCombinedRecap,
+  ]);
+
+  // One-shot self-healing sync: repairs any previously saved shared link whose sessions or Non-Tes meta drifted out of sync
+  useEffect(() => {
+    if (!selectedClass || !selectedSubject || !hasAttendanceLoaded) return;
+    const shortId = resolveSubjectShortId(selectedSubject, selectedClass);
+    const healSig = [
+      shortId,
+      sessions.length,
+      canIncludeCombinedSnapshot ? effectiveCombinedRecap.sessions.length : 'no-comb',
+      selectedSubject.nonTestSource || '',
+      selectedSubject.reportFormatId || '',
+    ].join('|');
+    if (healedShareKeyRef.current === healSig) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const existing = await getSharedAcademicLink(shortId);
+        if (cancelled) return;
+        healedShareKeyRef.current = healSig;
+        if (!existing || !existing.enabled) return;
+
+        const driftedMainSessions =
+          sessions.length > 0 && (existing.sessions?.length ?? 0) !== sessions.length;
+        const driftedCombinedSessions =
+          canIncludeCombinedSnapshot &&
+          effectiveCombinedRecap.sessions.length > 0 &&
+          (existing.combinedSessions?.length ?? 0) !== effectiveCombinedRecap.sessions.length;
+        const driftedNonTestSource =
+          Boolean(selectedSubject.nonTestSource) &&
+          existing.meta?.nonTestSource !== selectedSubject.nonTestSource;
+        const driftedFormatId =
+          Boolean(selectedSubject.reportFormatId) &&
+          existing.meta?.reportFormatId !== selectedSubject.reportFormatId;
+
+        if (
+          driftedMainSessions ||
+          driftedCombinedSessions ||
+          driftedNonTestSource ||
+          driftedFormatId
+        ) {
+          await syncActiveSharedAcademicLink({
+            schoolClass: selectedClass,
+            subject: selectedSubject,
+            teacherDisplayName:
+              selectedSubject.teacherEmail?.trim().toLowerCase() ===
+              staffProfile?.email?.trim().toLowerCase()
+                ? staffProfile?.displayName
+                : undefined,
+            weights,
+            students: students.length > 0 ? students : undefined,
+            chapters: hasGradesLoaded ? chapters : undefined,
+            activities: hasGradesLoaded ? activities : undefined,
+            grades: hasGradesLoaded ? grades : undefined,
+            sessions,
+            combinedStudents: canIncludeCombinedSnapshot
+              ? combinedScope.combinedStudents
+              : undefined,
+            combinedChapters: canIncludeCombinedSnapshot
+              ? effectiveCombinedRecap.chapters
+              : undefined,
+            combinedActivities: canIncludeCombinedSnapshot
+              ? effectiveCombinedRecap.activities
+              : undefined,
+            combinedGrades: canIncludeCombinedSnapshot
+              ? effectiveCombinedRecap.grades
+              : undefined,
+            combinedSessions: canIncludeCombinedSnapshot
+              ? effectiveCombinedRecap.sessions
+              : undefined,
+            preserveExistingCombined: hasCombinedScope && !canIncludeCombinedSnapshot,
+          });
+        }
+      } catch {
+        // Silent self-heal: ignore transient errors
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedClass,
+    selectedSubject,
+    hasGradesLoaded,
+    hasAttendanceLoaded,
+    hasCombinedScope,
+    canIncludeCombinedSnapshot,
+    sessions,
+    chapters,
+    activities,
+    grades,
+    students,
+    weights,
+    combinedScope.combinedStudents,
+    effectiveCombinedRecap,
+    staffProfile?.displayName,
+    staffProfile?.email,
   ]);
 
   useEffect(() => {
@@ -2737,31 +2877,28 @@ function AcademicWorkspace() {
                         schoolClass: selectedClass,
                         subject: { ...selectedSubject, combinedWeights: savedWeights },
                         weights: savedWeights,
-                        students,
-                        chapters,
-                        activities,
-                        grades,
-                        sessions,
-                        combinedStudents:
-                          combinedScope.sourceMasterClassIds.length > 0
-                            ? combinedScope.combinedStudents
-                            : undefined,
-                        combinedChapters:
-                          combinedScope.sourceMasterClassIds.length > 0
-                            ? effectiveCombinedRecap.chapters
-                            : undefined,
-                        combinedActivities:
-                          combinedScope.sourceMasterClassIds.length > 0
-                            ? effectiveCombinedRecap.activities
-                            : undefined,
-                        combinedGrades:
-                          combinedScope.sourceMasterClassIds.length > 0
-                            ? effectiveCombinedRecap.grades
-                            : undefined,
-                        combinedSessions:
-                          combinedScope.sourceMasterClassIds.length > 0
-                            ? effectiveCombinedRecap.sessions
-                            : undefined,
+                        students: students.length > 0 ? students : undefined,
+                        chapters: hasGradesLoaded ? chapters : undefined,
+                        activities: hasGradesLoaded ? activities : undefined,
+                        grades: hasGradesLoaded ? grades : undefined,
+                        sessions: hasAttendanceLoaded ? sessions : undefined,
+                        combinedStudents: canIncludeCombinedSnapshot
+                          ? combinedScope.combinedStudents
+                          : undefined,
+                        combinedChapters: canIncludeCombinedSnapshot
+                          ? effectiveCombinedRecap.chapters
+                          : undefined,
+                        combinedActivities: canIncludeCombinedSnapshot
+                          ? effectiveCombinedRecap.activities
+                          : undefined,
+                        combinedGrades: canIncludeCombinedSnapshot
+                          ? effectiveCombinedRecap.grades
+                          : undefined,
+                        combinedSessions: canIncludeCombinedSnapshot
+                          ? effectiveCombinedRecap.sessions
+                          : undefined,
+                        preserveExistingCombined:
+                          hasCombinedScope && !canIncludeCombinedSnapshot,
                       });
                     }}
                     onOpenShareModal={() =>
@@ -3141,12 +3278,12 @@ function AcademicWorkspace() {
             ? {
                 classId: selectedClass.id,
                 subjectId: selectedSubject.id,
-                students,
-                chapters,
-                activities,
-                grades,
-                sessions,
-                ...(combinedScope.sourceMasterClassIds.length > 0
+                students: students.length > 0 ? students : undefined,
+                chapters: hasGradesLoaded ? chapters : undefined,
+                activities: hasGradesLoaded ? activities : undefined,
+                grades: hasGradesLoaded ? grades : undefined,
+                sessions: hasAttendanceLoaded ? sessions : undefined,
+                ...(canIncludeCombinedSnapshot
                   ? {
                       combinedStudents: combinedScope.combinedStudents,
                       combinedChapters: effectiveCombinedRecap.chapters,
@@ -3154,7 +3291,9 @@ function AcademicWorkspace() {
                       combinedGrades: effectiveCombinedRecap.grades,
                       combinedSessions: effectiveCombinedRecap.sessions,
                     }
-                  : {}),
+                  : hasCombinedScope
+                    ? { preserveExistingCombined: true }
+                    : {}),
               }
             : null
         }

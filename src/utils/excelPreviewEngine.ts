@@ -1169,12 +1169,12 @@ export function computeStudentExcelMetrics(params: {
   const dailyActs = activities.filter((a) => isDailyActivity(a));
   const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
   const sumatifActs = dailyActs.filter((a) => isSumatifActivity(a));
-  const practiceActs = dailyActs.filter(
+  const practiceActs = activities.filter(
     (a) =>
       a.activityType === 'Tugas Praktik' ||
       /praktik/i.test(a.customTypeLabel || ''),
   );
-  const otherActs = dailyActs.filter((a) => a.activityType === 'Lain-lain');
+  const otherActs = activities.filter((a) => a.activityType === 'Lain-lain');
   const midActs = activities.filter((a) => isMidSemesterActivity(a));
   const semActs = activities.filter((a) => isSemesterExamActivity(a));
 

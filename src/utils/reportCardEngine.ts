@@ -1567,8 +1567,12 @@ export function buildReportCardTable(params: {
   const dailyActs = activities.filter((a) => isDailyActivity(a));
   const formatifActs = activities.filter((a) => isFormatifActivity(a));
   const sumatifActs = activities.filter((a) => isSumatifActivity(a));
-  const practiceActs = activities.filter((a) => isDailyActivity(a) && a.activityType === 'Tugas Praktik');
-  const otherActs = activities.filter((a) => isDailyActivity(a) && a.activityType === 'Lain-lain');
+  const practiceActs = activities.filter(
+    (a) =>
+      a.activityType === 'Tugas Praktik' ||
+      /praktik/i.test(a.customTypeLabel || ''),
+  );
+  const otherActs = activities.filter((a) => a.activityType === 'Lain-lain');
   const midActs = activities.filter((a) => isMidSemesterActivity(a));
   const semActs = activities.filter((a) => isSemesterExamActivity(a));
   const normalizedWeights = normalizeCombinedWeights(weights);

@@ -6260,6 +6260,8 @@ export interface SaveSharedAcademicLinkInput {
   combinedActivities?: LearningActivity[];
   combinedGrades?: Record<string, Record<string, number | null>>;
   combinedSessions?: AttendanceSession[];
+  /** Keep existing combined* snapshots when background sync runs from a tab without sibling recap data loaded */
+  preserveExistingCombined?: boolean;
 }
 
 async function resolveTeacherFullNameWithDegrees(
@@ -6310,6 +6312,37 @@ async function resolveTeacherFullNameWithDegrees(
   return subjectName || fallback || '';
 }
 
+async function resolveSharedStudentsFallback(
+  schoolClass: SchoolClass,
+  subject: Subject,
+): Promise<Student[]> {
+  if (schoolClass.masterClassId) {
+    const classIds = Array.from(
+      new Set([schoolClass.masterClassId, ...(subject.mergedMasterClassIds || [])].filter(Boolean)),
+    );
+    try {
+      const masterRows = await listMasterStudentsByClassIds(classIds, false);
+      const activeRows = masterRows.filter((s) => s.active !== false);
+      if (activeRows.length > 0) {
+        return activeRows.map((ms, idx) => ({
+          id: ms.id,
+          classId: schoolClass.id,
+          nis: ms.nis,
+          name: ms.name,
+          gender: ms.gender,
+          orderIndex: Number.isFinite(ms.orderIndex) ? ms.orderIndex : idx + 1,
+          className: schoolClass.name,
+          majorName: ms.majorName,
+          createdBy: ms.createdBy,
+        }));
+      }
+    } catch {
+      // Fall back to legacy subcollection below
+    }
+  }
+  return listStudents(schoolClass.id);
+}
+
 export async function saveSharedAcademicLink(
   input: SaveSharedAcademicLinkInput,
 ): Promise<SharedAcademicLink> {
@@ -6341,6 +6374,13 @@ export async function saveSharedAcademicLink(
   const needStudentsData = input.enabled && hasAnyVisibility;
 
   try {
+    const hasNonEmptyStudents = Array.isArray(input.students) && input.students.length > 0;
+    const hasNonEmptyChapters = Array.isArray(input.chapters) && input.chapters.length > 0;
+    const hasNonEmptyActivities = Array.isArray(input.activities) && input.activities.length > 0;
+    const hasNonEmptyGrades =
+      input.grades !== undefined && Object.keys(input.grades).length > 0;
+    const hasNonEmptySessions = Array.isArray(input.sessions) && input.sessions.length > 0;
+
     const [
       resolvedStudents,
       resolvedChapters,
@@ -6350,28 +6390,28 @@ export async function saveSharedAcademicLink(
       resolvedTeacherName,
     ] = await Promise.all([
       needStudentsData
-        ? input.students !== undefined
-          ? Promise.resolve(input.students)
-          : listStudents(input.schoolClass.id)
+        ? hasNonEmptyStudents
+          ? Promise.resolve(input.students!)
+          : resolveSharedStudentsFallback(input.schoolClass, input.subject)
         : Promise.resolve([] as Student[]),
       needGradesData
-        ? input.chapters !== undefined
-          ? Promise.resolve(input.chapters)
+        ? hasNonEmptyChapters
+          ? Promise.resolve(input.chapters!)
           : listChapters(input.schoolClass.id, input.subject.id)
         : Promise.resolve([] as Chapter[]),
       needGradesData
-        ? input.activities !== undefined
-          ? Promise.resolve(input.activities)
+        ? hasNonEmptyActivities
+          ? Promise.resolve(input.activities!)
           : listActivities(input.schoolClass.id, input.subject.id)
         : Promise.resolve([] as LearningActivity[]),
       needGradesData
-        ? input.grades !== undefined
-          ? Promise.resolve(input.grades)
+        ? hasNonEmptyGrades
+          ? Promise.resolve(input.grades!)
           : listStudentGrades(input.schoolClass.id, input.subject.id)
         : Promise.resolve({} as Record<string, Record<string, number | null>>),
       needAttendanceData
-        ? input.sessions !== undefined
-          ? Promise.resolve(input.sessions)
+        ? hasNonEmptySessions
+          ? Promise.resolve(input.sessions!)
           : listAttendanceSessions(input.schoolClass.id, input.subject.id)
         : Promise.resolve([] as AttendanceSession[]),
       resolveTeacherFullNameWithDegrees(input.subject, input.teacherDisplayName),
@@ -6537,41 +6577,88 @@ export async function saveSharedAcademicLink(
       );
     }
 
-    const hasDistinctCombined =
-      input.enabled &&
-      (input.visibility.combined || showReportCard) &&
-      Boolean(input.combinedStudents && input.combinedStudents.length > 0);
-
-    const combinedPayload = hasDistinctCombined
-      ? {
-          combinedStudents: toSharedStudents(input.combinedStudents || resolvedStudents),
-          combinedChapters: toSharedChapters(input.combinedChapters || resolvedChapters),
-          combinedActivities: toSharedActivities(input.combinedActivities || resolvedActivities),
-          combinedGrades: toSharedGrades(input.combinedGrades || resolvedGrades),
-          combinedSessions: toSharedSessions(input.combinedSessions || resolvedSessions),
-        }
-      : {
-          combinedStudents: [],
-          combinedChapters: [],
-          combinedActivities: [],
-          combinedGrades: {},
-          combinedSessions: [],
-        };
-
     const cachedLink = getCachedValue<SharedAcademicLink | null>(cacheKey);
     let docExists: boolean;
+    let existingDoc: Partial<SharedAcademicLink> | null = null;
     let existingOwnerUid = '';
     if (cachedLink.hit) {
       docExists = cachedLink.value !== null;
+      existingDoc = cachedLink.value;
       existingOwnerUid = String(cachedLink.value?.ownerUid || '');
     } else {
       trackFirestoreRead('Berbagi Laporan', 'checkSharedLinkExists', 1, path);
       const existingSnap = await getDoc(ref);
       docExists = existingSnap.exists();
       if (docExists) {
-        existingOwnerUid = String((existingSnap.data() as Partial<SharedAcademicLink>).ownerUid || '');
+        existingDoc = existingSnap.data() as Partial<SharedAcademicLink>;
+        existingOwnerUid = String(existingDoc.ownerUid || '');
       }
     }
+
+    const hasDistinctCombined =
+      input.enabled &&
+      (input.visibility.combined || showReportCard) &&
+      Boolean(input.combinedStudents && input.combinedStudents.length > 0);
+
+    const shouldPreserveCombined =
+      !hasDistinctCombined &&
+      Boolean(input.preserveExistingCombined) &&
+      input.enabled &&
+      (input.visibility.combined || showReportCard) &&
+      Array.isArray(existingDoc?.combinedStudents) &&
+      existingDoc.combinedStudents.length > 0;
+
+    const combinedPayload = hasDistinctCombined
+      ? {
+          combinedStudents: toSharedStudents(input.combinedStudents!),
+          combinedChapters: toSharedChapters(
+            input.combinedChapters && input.combinedChapters.length > 0
+              ? input.combinedChapters
+              : resolvedChapters,
+          ),
+          combinedActivities: toSharedActivities(
+            input.combinedActivities && input.combinedActivities.length > 0
+              ? input.combinedActivities
+              : resolvedActivities,
+          ),
+          combinedGrades: toSharedGrades(
+            input.combinedGrades && Object.keys(input.combinedGrades).length > 0
+              ? input.combinedGrades
+              : resolvedGrades,
+          ),
+          combinedSessions: toSharedSessions(
+            input.combinedSessions && input.combinedSessions.length > 0
+              ? input.combinedSessions
+              : resolvedSessions,
+          ),
+        }
+      : shouldPreserveCombined && existingDoc
+        ? {
+            combinedStudents: existingDoc.combinedStudents || [],
+            combinedChapters:
+              existingDoc.combinedChapters && existingDoc.combinedChapters.length > 0
+                ? existingDoc.combinedChapters
+                : chaptersSnap,
+            combinedActivities:
+              existingDoc.combinedActivities && existingDoc.combinedActivities.length > 0
+                ? existingDoc.combinedActivities
+                : activitiesSnap,
+            combinedGrades:
+              existingDoc.combinedGrades && Object.keys(existingDoc.combinedGrades).length > 0
+                ? existingDoc.combinedGrades
+                : gradesSnap,
+            combinedSessions:
+              existingDoc.combinedSessions && existingDoc.combinedSessions.length > 0
+                ? existingDoc.combinedSessions
+                : sessionsSnap,
+          }
+        : {
+            combinedStudents: [],
+            combinedChapters: [],
+            combinedActivities: [],
+            combinedGrades: {},
+            combinedSessions: [],
+          };
 
     const ownerUid = (
       docExists ? existingOwnerUid : input.subject.createdBy || uid
@@ -6706,20 +6793,48 @@ export async function updateSubjectNonTestSource(
   try {
     const shortId = resolveSubjectShortId(subject, schoolClass);
     const existingLink = await getSharedAcademicLink(shortId);
-    if (existingLink && existingLink.meta?.nonTestSource !== nonTestSource) {
+    const needsSessionBackfill =
+      Boolean(existingLink?.enabled) &&
+      (existingLink?.sessions?.length ?? 0) === 0;
+    if (
+      existingLink &&
+      (existingLink.meta?.nonTestSource !== nonTestSource || needsSessionBackfill)
+    ) {
       const nextMeta: SharedReportMeta = {
         ...existingLink.meta,
         nonTestSource,
       };
-      const linkRef = doc(db, 'sharedAcademicLinks', shortId);
-      await updateDoc(linkRef, {
+      const updatePatch: Record<string, unknown> = {
         meta: nextMeta,
         updatedAt: serverTimestamp(),
-      });
+      };
+      let updatedSessions = existingLink.sessions;
+      let updatedCombinedSessions = existingLink.combinedSessions;
+      if (needsSessionBackfill) {
+        const freshSessions = await listAttendanceSessions(schoolClass.id, subject.id);
+        if (freshSessions.length > 0) {
+          updatedSessions = toSharedSessions(freshSessions);
+          updatePatch.sessions = updatedSessions;
+          if (
+            (existingLink.combinedStudents?.length ?? 0) > 0 &&
+            (existingLink.combinedSessions?.length ?? 0) === 0
+          ) {
+            updatedCombinedSessions = updatedSessions;
+            updatePatch.combinedSessions = updatedCombinedSessions;
+          }
+        }
+      }
+      const linkRef = doc(db, 'sharedAcademicLinks', shortId);
+      await updateDoc(linkRef, updatePatch);
       trackFirestoreWrite('Berbagi Laporan', 'syncSharedLinkNonTestSource', 1, linkRef.path);
       setCachedValue<SharedAcademicLink>(
         `sharedLink:${shortId}`,
-        { ...existingLink, meta: nextMeta },
+        {
+          ...existingLink,
+          meta: nextMeta,
+          sessions: updatedSessions,
+          combinedSessions: updatedCombinedSessions,
+        },
         CACHE_TTL.SHARED_LINK,
         1,
       );

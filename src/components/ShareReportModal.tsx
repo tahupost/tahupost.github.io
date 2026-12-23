@@ -35,16 +35,17 @@ import {
 export interface WorkspaceShareSnapshot {
   classId: string;
   subjectId: string;
-  students: Student[];
-  chapters: Chapter[];
-  activities: LearningActivity[];
-  grades: Record<string, Record<string, number | null>>;
-  sessions: AttendanceSession[];
+  students?: Student[];
+  chapters?: Chapter[];
+  activities?: LearningActivity[];
+  grades?: Record<string, Record<string, number | null>>;
+  sessions?: AttendanceSession[];
   combinedStudents?: Student[];
   combinedChapters?: Chapter[];
   combinedActivities?: LearningActivity[];
   combinedGrades?: Record<string, Record<string, number | null>>;
   combinedSessions?: AttendanceSession[];
+  preserveExistingCombined?: boolean;
 }
 
 interface Props {
@@ -198,6 +199,7 @@ export const ShareReportModal: React.FC<Props> = ({
               combinedActivities: workspaceSnapshot.combinedActivities,
               combinedGrades: workspaceSnapshot.combinedGrades,
               combinedSessions: workspaceSnapshot.combinedSessions,
+              preserveExistingCombined: workspaceSnapshot.preserveExistingCombined,
             }
           : {}),
       });
