@@ -374,11 +374,13 @@ function AcademicWorkspace() {
   const [tabDirection, setTabDirection] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const appRootRef = useRef<HTMLDivElement | null>(null);
   const desktopSidebarRef = useRef<HTMLElement | null>(null);
   const desktopNavRef = useRef<HTMLElement | null>(null);
   const mobileNavRef = useRef<HTMLElement | null>(null);
   const [desktopNavShadow, setDesktopNavShadow] = useState({ top: false, bottom: false });
   const [mobileNavShadow, setMobileNavShadow] = useState({ top: false, bottom: false });
+  const [mainHeaderShadow, setMainHeaderShadow] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPwaApp, setIsPwaApp] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1924,6 +1926,33 @@ function AcademicWorkspace() {
   ]);
 
   useEffect(() => {
+    if (authStatus !== 'authorized') {
+      setMainHeaderShadow(false);
+      return;
+    }
+
+    const syncMainHeaderShadow = () => {
+      const scrollTop = isFullscreen
+        ? (appRootRef.current?.scrollTop ?? 0)
+        : window.scrollY || document.documentElement?.scrollTop || 0;
+      const next = scrollTop > 1;
+      setMainHeaderShadow((prev) => (prev === next ? prev : next));
+    };
+
+    const rafId = window.requestAnimationFrame(syncMainHeaderShadow);
+    const scrollTarget: Window | HTMLDivElement =
+      isFullscreen && appRootRef.current ? appRootRef.current : window;
+    scrollTarget.addEventListener('scroll', syncMainHeaderShadow, { passive: true });
+    window.addEventListener('resize', syncMainHeaderShadow);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      scrollTarget.removeEventListener('scroll', syncMainHeaderShadow);
+      window.removeEventListener('resize', syncMainHeaderShadow);
+    };
+  }, [authStatus, isFullscreen, activeTab]);
+
+  useEffect(() => {
     if (!authReady || authStatus !== 'authorized') return;
     const asideEl = desktopSidebarRef.current;
     if (!asideEl) return;
@@ -2062,6 +2091,7 @@ function AcademicWorkspace() {
 
   return (
     <div
+      ref={appRootRef}
       data-app-root="true"
       data-fullscreen-scroller={isFullscreen ? 'true' : undefined}
       className={`min-h-screen w-full flex bg-slate-50 lg:bg-white dark:bg-slate-950 lg:dark:bg-slate-900 text-slate-900 dark:text-slate-100 ${
@@ -2295,9 +2325,22 @@ function AcademicWorkspace() {
         <header
           data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className="sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip lg:overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4"
+          className={`sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip lg:overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
+            mainHeaderShadow
+              ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)] lg:shadow-none'
+              : 'shadow-none'
+          }`}
         >
-          {/* Desktop L-Frame seamless top hairline + persistent concave rounded inner corner */}
+          {/* Desktop L-Frame scroll shadow aligned to main content edge + seamless top hairline */}
+          <div
+            data-app-desktop-only="true"
+            aria-hidden="true"
+            className={`hidden lg:block pointer-events-none absolute inset-y-0 left-[17px] right-0 transition-shadow duration-200 ${
+              mainHeaderShadow
+                ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)]'
+                : 'shadow-none'
+            }`}
+          />
           <div
             data-app-desktop-only="true"
             aria-hidden="true"

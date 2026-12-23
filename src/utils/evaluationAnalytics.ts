@@ -1052,6 +1052,15 @@ export interface PresentWithoutAssessmentItem {
   reason: 'empty' | 'zero';
 }
 
+export interface ActivityTypeSubDetailItem {
+  label: string;
+  totalCount: number;
+  completedCount: number;
+  completionRate: number;
+  averageScore: number | null;
+  presentMissedCount: number;
+}
+
 export interface ActivityTypeRateItem {
   typeKey: string;
   label: string;
@@ -1061,6 +1070,7 @@ export interface ActivityTypeRateItem {
   completionRate: number;
   averageScore: number | null;
   presentMissedCount: number;
+  subDetails?: ActivityTypeSubDetailItem[];
 }
 
 export interface AssessmentDisciplineSummary {
@@ -1093,6 +1103,7 @@ const ACTIVITY_TYPE_ORDER: Record<string, number> = {
   'Tanya Jawab': 3,
   'Tugas Kelompok': 4,
   'Lain-lain': 5,
+  'Mid & Semester': 90,
   'Mid Semester': 90,
   Semester: 91,
 };
@@ -1102,6 +1113,30 @@ function resolveActivityTypeDisplayLabel(act: LearningActivity): string {
     return act.customTypeLabel.trim();
   }
   return act.activityType;
+}
+
+function resolveActivityTypeRateBucket(act: LearningActivity): {
+  key: string;
+  label: string;
+  subDetailLabel?: string;
+} {
+  if (
+    act.category === 'mid_semester' ||
+    act.activityType === 'Mid Semester' ||
+    act.category === 'semester' ||
+    act.activityType === 'Semester'
+  ) {
+    return { key: 'Mid & Semester', label: 'Mid & Semester' };
+  }
+  if (act.activityType === 'Lain-lain') {
+    const customLabel = act.customTypeLabel?.trim();
+    return {
+      key: 'Lain-lain',
+      label: 'Lain-lain',
+      subDetailLabel: customLabel || act.title?.trim() || 'Tanpa keterangan khusus',
+    };
+  }
+  return { key: act.activityType, label: act.activityType };
 }
 
 /**
@@ -1142,6 +1177,14 @@ export function buildAssessmentDisciplineSummary(params: {
   let syncedAssessmentCount = 0;
   const presentWithoutAssessmentItems: PresentWithoutAssessmentItem[] = [];
 
+  type SubBucket = {
+    label: string;
+    totalCount: number;
+    completedCount: number;
+    scores: (number | null | undefined)[];
+    presentMissedCount: number;
+  };
+
   const typeBuckets = new Map<
     string,
     {
@@ -1150,6 +1193,7 @@ export function buildAssessmentDisciplineSummary(params: {
       completedCount: number;
       scores: (number | null | undefined)[];
       presentMissedCount: number;
+      subBuckets: Map<string, SubBucket>;
     }
   >();
 
@@ -1165,12 +1209,14 @@ export function buildAssessmentDisciplineSummary(params: {
     }
 
     const typeLabel = resolveActivityTypeDisplayLabel(act);
-    const bucket = typeBuckets.get(typeLabel) || {
-      label: typeLabel,
+    const rateBucketInfo = resolveActivityTypeRateBucket(act);
+    const bucket = typeBuckets.get(rateBucketInfo.key) || {
+      label: rateBucketInfo.label,
       totalCount: 0,
       completedCount: 0,
       scores: [],
       presentMissedCount: 0,
+      subBuckets: new Map<string, SubBucket>(),
     };
     bucket.totalCount += 1;
     if (isCompleted) {
@@ -1178,11 +1224,31 @@ export function buildAssessmentDisciplineSummary(params: {
       bucket.scores.push(rawScore);
     }
 
+    let subBucket: SubBucket | null = null;
+    if (rateBucketInfo.subDetailLabel) {
+      subBucket = bucket.subBuckets.get(rateBucketInfo.subDetailLabel) || {
+        label: rateBucketInfo.subDetailLabel,
+        totalCount: 0,
+        completedCount: 0,
+        scores: [],
+        presentMissedCount: 0,
+      };
+      subBucket.totalCount += 1;
+      if (isCompleted) {
+        subBucket.completedCount += 1;
+        subBucket.scores.push(rawScore);
+      }
+      bucket.subBuckets.set(rateBucketInfo.subDetailLabel, subBucket);
+    }
+
     const wasPresentSameDate = Boolean(act.date && presentMeetingByDate.has(act.date));
     if (wasPresentSameDate) {
       syncedAssessmentCount += 1;
       if (!isCompleted) {
         bucket.presentMissedCount += 1;
+        if (subBucket) {
+          subBucket.presentMissedCount += 1;
+        }
         presentWithoutAssessmentItems.push({
           activityId: act.id,
           title: act.title,
@@ -1196,7 +1262,7 @@ export function buildAssessmentDisciplineSummary(params: {
       }
     }
 
-    typeBuckets.set(typeLabel, bucket);
+    typeBuckets.set(rateBucketInfo.key, bucket);
   }
 
   const totalAssessments = sortedActivities.length;
@@ -1230,17 +1296,37 @@ export function buildAssessmentDisciplineSummary(params: {
   }
 
   const activityTypeRates: ActivityTypeRateItem[] = Array.from(typeBuckets.entries())
-    .map(([typeKey, b]) => ({
-      typeKey,
-      label: b.label,
-      totalCount: b.totalCount,
-      completedCount: b.completedCount,
-      missingCount: Math.max(0, b.totalCount - b.completedCount),
-      completionRate:
-        b.totalCount > 0 ? Math.round((b.completedCount / b.totalCount) * 1000) / 10 : 0,
-      averageScore: computeAverage(b.scores),
-      presentMissedCount: b.presentMissedCount,
-    }))
+    .map(([typeKey, b]) => {
+      const subDetails: ActivityTypeSubDetailItem[] | undefined =
+        b.subBuckets.size > 0
+          ? Array.from(b.subBuckets.values())
+              .map((sb) => ({
+                label: sb.label,
+                totalCount: sb.totalCount,
+                completedCount: sb.completedCount,
+                completionRate:
+                  sb.totalCount > 0
+                    ? Math.round((sb.completedCount / sb.totalCount) * 1000) / 10
+                    : 0,
+                averageScore: computeAverage(sb.scores),
+                presentMissedCount: sb.presentMissedCount,
+              }))
+              .sort((a, c) => a.label.localeCompare(c.label, 'id'))
+          : undefined;
+
+      return {
+        typeKey,
+        label: b.label,
+        totalCount: b.totalCount,
+        completedCount: b.completedCount,
+        missingCount: Math.max(0, b.totalCount - b.completedCount),
+        completionRate:
+          b.totalCount > 0 ? Math.round((b.completedCount / b.totalCount) * 1000) / 10 : 0,
+        averageScore: computeAverage(b.scores),
+        presentMissedCount: b.presentMissedCount,
+        ...(subDetails ? { subDetails } : {}),
+      };
+    })
     .sort((a, b) => {
       const orderA = ACTIVITY_TYPE_ORDER[a.label] ?? 50;
       const orderB = ACTIVITY_TYPE_ORDER[b.label] ?? 50;

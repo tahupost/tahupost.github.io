@@ -752,6 +752,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
   const [focusedChapterId, setFocusedChapterId] = useState<string | null>(null);
   const [copiedTpDesc, setCopiedTpDesc] = useState(false);
   const [showTpChapterMatrix, setShowTpChapterMatrix] = useState(true);
+  const [tpChapterSlideIndex, setTpChapterSlideIndex] = useState(0);
+  const [tpChapterSlideDir, setTpChapterSlideDir] = useState<number>(1);
+  const [expandedOtherActivityRate, setExpandedOtherActivityRate] = useState(false);
+  const studentRailListRef = useRef<HTMLDivElement | null>(null);
+  const [studentRailScrolled, setStudentRailScrolled] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [printPreviewPayload, setPrintPreviewPayload] =
     useState<CombinedRecapExportPayload | null>(null);
@@ -821,6 +826,34 @@ export const CombinedRecapModule: React.FC<Props> = ({
       return true;
     });
   }, [studentEvaluations, effectiveSearchQuery, originClassFilter]);
+
+  useEffect(() => {
+    setExpandedOtherActivityRate(false);
+    setTpChapterSlideIndex(0);
+    setTpChapterSlideDir(1);
+  }, [selectedStudentId]);
+
+  useEffect(() => {
+    const syncRailShadow = () => {
+      const el = studentRailListRef.current;
+      const next = Boolean(el && el.scrollTop > 1);
+      setStudentRailScrolled((prev) => (prev === next ? prev : next));
+    };
+    const rafId = window.requestAnimationFrame(syncRailShadow);
+    window.addEventListener('resize', syncRailShadow);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && studentRailListRef.current) {
+      ro = new ResizeObserver(syncRailShadow);
+      ro.observe(studentRailListRef.current);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', syncRailShadow);
+      ro?.disconnect();
+    };
+  }, [filteredEvaluations.length]);
 
   useEffect(() => {
     if (filteredEvaluations.length === 0) return;
@@ -1308,7 +1341,13 @@ export const CombinedRecapModule: React.FC<Props> = ({
         <div className="grid grid-cols-1 xl:grid-cols-[236px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)] gap-5 items-start">
           {/* Desktop Student Rail */}
           <aside className="hidden xl:flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden xl:sticky xl:top-20 max-h-[calc(100vh-6.5rem)]">
-            <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div
+              className={`relative z-10 shrink-0 bg-white dark:bg-slate-900 px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 transition-shadow duration-200 ${
+                studentRailScrolled
+                  ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)]'
+                  : 'shadow-none'
+              }`}
+            >
               <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
                 Daftar Siswa
               </span>
@@ -1316,7 +1355,14 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 {filteredEvaluations.length} siswa
               </span>
             </div>
-            <div className="p-2 overflow-y-auto academic-scroll space-y-0.5">
+            <div
+              ref={studentRailListRef}
+              onScroll={(e) => {
+                const next = e.currentTarget.scrollTop > 1;
+                setStudentRailScrolled((prev) => (prev === next ? prev : next));
+              }}
+              className="p-2 overflow-y-auto academic-scroll space-y-0.5"
+            >
               {filteredEvaluations.map((entry, idx) => {
                 const isSelected = activeEval.student.id === entry.student.id;
                 return (
@@ -1716,7 +1762,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                           {disc.activityTypeRates.length} jenis aktivitas
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 items-start">
                         {disc.activityTypeRates.map((tr) => {
                           const rateColor =
                             tr.completionRate >= 85
@@ -1730,45 +1776,163 @@ export const CombinedRecapModule: React.FC<Props> = ({
                               : tr.completionRate >= 65
                                 ? 'bg-amber-500'
                                 : 'bg-rose-600';
+                          const hasExpandableDetails =
+                            tr.typeKey === 'Lain-lain' &&
+                            Array.isArray(tr.subDetails) &&
+                            tr.subDetails.length > 0;
+                          const isExpanded = hasExpandableDetails && expandedOtherActivityRate;
 
                           return (
                             <div
                               key={tr.typeKey}
-                              className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 px-3 py-2.5 space-y-2"
+                              className={`rounded-xl border transition-colors ${
+                                hasExpandableDetails
+                                  ? isExpanded
+                                    ? 'border-teal-300 dark:border-teal-800 bg-white dark:bg-slate-900/90'
+                                    : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 hover:border-teal-300 dark:hover:border-teal-800'
+                                  : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50'
+                              }`}
                             >
-                              <div className="flex items-baseline justify-between gap-2 min-w-0">
-                                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
-                                  {tr.label}
-                                </span>
-                                <span
-                                  className={`text-xs font-bold font-mono tabular-nums shrink-0 ${rateColor}`}
+                              {hasExpandableDetails ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedOtherActivityRate((prev) => !prev)}
+                                  aria-expanded={isExpanded}
+                                  className="w-full text-left px-3 py-2.5 space-y-2 cursor-pointer"
                                 >
-                                  {tr.completionRate.toFixed(0)}%
-                                </span>
-                              </div>
-                              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all ${fillColor}`}
-                                  style={{
-                                    width: `${Math.min(100, Math.max(0, tr.completionRate))}%`,
-                                  }}
-                                />
-                              </div>
-                              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                                <span className="font-mono tabular-nums">
-                                  {tr.completedCount}/{tr.totalCount} diikuti
-                                </span>
-                                <span className="truncate">
-                                  {tr.averageScore !== null
-                                    ? `Rata ${formatScoreNumber(tr.averageScore)}`
-                                    : 'Belum dinilai'}
-                                </span>
-                              </div>
-                              {tr.presentMissedCount > 0 && (
-                                <p className="text-[10.5px] font-medium text-rose-700 dark:text-rose-400">
-                                  {tr.presentMissedCount}x hadir tidak mengikuti
-                                </p>
+                                  <div className="flex items-center justify-between gap-2 min-w-0">
+                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                      <span className="truncate">{tr.label}</span>
+                                      <ChevronDown
+                                        className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+                                          isExpanded ? 'rotate-180 text-teal-600 dark:text-teal-400' : ''
+                                        }`}
+                                      />
+                                    </span>
+                                    <span
+                                      className={`text-xs font-bold font-mono tabular-nums shrink-0 ${rateColor}`}
+                                    >
+                                      {tr.completionRate.toFixed(0)}%
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all ${fillColor}`}
+                                      style={{
+                                        width: `${Math.min(100, Math.max(0, tr.completionRate))}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span className="font-mono tabular-nums">
+                                      {tr.completedCount}/{tr.totalCount} diikuti
+                                    </span>
+                                    <span className="truncate">
+                                      {tr.averageScore !== null
+                                        ? `Rata ${formatScoreNumber(tr.averageScore)}`
+                                        : 'Belum dinilai'}
+                                    </span>
+                                  </div>
+                                  {tr.presentMissedCount > 0 && (
+                                    <p className="text-[10.5px] font-medium text-rose-700 dark:text-rose-400">
+                                      {tr.presentMissedCount}x hadir tidak mengikuti
+                                    </p>
+                                  )}
+                                </button>
+                              ) : (
+                                <div className="px-3 py-2.5 space-y-2">
+                                  <div className="flex items-baseline justify-between gap-2 min-w-0">
+                                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                      {tr.label}
+                                    </span>
+                                    <span
+                                      className={`text-xs font-bold font-mono tabular-nums shrink-0 ${rateColor}`}
+                                    >
+                                      {tr.completionRate.toFixed(0)}%
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all ${fillColor}`}
+                                      style={{
+                                        width: `${Math.min(100, Math.max(0, tr.completionRate))}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span className="font-mono tabular-nums">
+                                      {tr.completedCount}/{tr.totalCount} diikuti
+                                    </span>
+                                    <span className="truncate">
+                                      {tr.averageScore !== null
+                                        ? `Rata ${formatScoreNumber(tr.averageScore)}`
+                                        : 'Belum dinilai'}
+                                    </span>
+                                  </div>
+                                  {tr.presentMissedCount > 0 && (
+                                    <p className="text-[10.5px] font-medium text-rose-700 dark:text-rose-400">
+                                      {tr.presentMissedCount}x hadir tidak mengikuti
+                                    </p>
+                                  )}
+                                </div>
                               )}
+
+                              <AnimatePresence initial={false}>
+                                {isExpanded && tr.subDetails && (
+                                  <motion.div
+                                    key="other-activity-subdetails"
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{
+                                      height: 'auto',
+                                      opacity: 1,
+                                      transition: {
+                                        height: { duration: 0.2, ease: MOTION_EASE_OUT },
+                                        opacity: { duration: 0.16, ease: MOTION_EASE_OUT },
+                                      },
+                                    }}
+                                    exit={{
+                                      height: 0,
+                                      opacity: 0,
+                                      transition: {
+                                        height: { duration: 0.16, ease: MOTION_EASE_IN },
+                                        opacity: { duration: 0.1, ease: MOTION_EASE_IN },
+                                      },
+                                    }}
+                                    className="overflow-hidden"
+                                  >
+                                    <div className="px-3 pb-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                                      <p className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                                        Rincian Lain-lain ({tr.subDetails.length})
+                                      </p>
+                                      {tr.subDetails.map((sub) => (
+                                        <div
+                                          key={sub.label}
+                                          className="rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5 space-y-0.5"
+                                        >
+                                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                                            <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                              {sub.label}
+                                            </span>
+                                            <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400 shrink-0">
+                                              {sub.completionRate.toFixed(0)}%
+                                            </span>
+                                          </div>
+                                          <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-400">
+                                            <span className="font-mono tabular-nums">
+                                              {sub.completedCount}/{sub.totalCount} diikuti
+                                            </span>
+                                            <span>
+                                              {sub.averageScore !== null
+                                                ? `Rata ${formatScoreNumber(sub.averageScore)}`
+                                                : 'Belum dinilai'}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
                             </div>
                           );
                         })}
@@ -2309,89 +2473,151 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       />
                     </button>
 
-                    {showTpChapterMatrix && (
-                      <div className="space-y-2">
-                        {activeConclusion.tpChapterLinks.map((chLink) => (
-                          <div
-                            key={chLink.chapterId}
-                            className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                                  {chLink.fullLabel}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span
-                                  className={`text-xs font-mono tabular-nums font-bold px-2 py-0.5 rounded-md border ${
-                                    chLink.chapterScore === null
-                                      ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 font-sans italic font-normal'
-                                      : chLink.belowKkm
-                                        ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
-                                        : 'border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300'
-                                  }`}
+                    {showTpChapterMatrix && (() => {
+                      const totalChapterSlides = activeConclusion.tpChapterLinks.length;
+                      const safeSlideIdx = Math.min(
+                        Math.max(0, tpChapterSlideIndex),
+                        Math.max(0, totalChapterSlides - 1),
+                      );
+                      const chLink = activeConclusion.tpChapterLinks[safeSlideIdx];
+                      if (!chLink) return null;
+
+                      const handlePrevChapterSlide = () => {
+                        if (safeSlideIdx <= 0) return;
+                        setTpChapterSlideDir(-1);
+                        setTpChapterSlideIndex(safeSlideIdx - 1);
+                      };
+                      const handleNextChapterSlide = () => {
+                        if (safeSlideIdx >= totalChapterSlides - 1) return;
+                        setTpChapterSlideDir(1);
+                        setTpChapterSlideIndex(safeSlideIdx + 1);
+                      };
+
+                      return (
+                        <div className="space-y-2.5">
+                          {totalChapterSlides > 1 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-500 dark:text-slate-400">
+                                Bab {safeSlideIdx + 1} dari {totalChapterSlides}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={handlePrevChapterSlide}
+                                  disabled={safeSlideIdx <= 0}
+                                  aria-label="Bab sebelumnya"
+                                  className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                                 >
-                                  {chLink.chapterScore !== null
-                                    ? `Nilai Bab ${formatScoreNumber(chLink.chapterScore)}`
-                                    : 'Belum dinilai'}
-                                </span>
+                                  <ChevronLeft className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleNextChapterSlide}
+                                  disabled={safeSlideIdx >= totalChapterSlides - 1}
+                                  aria-label="Bab berikutnya"
+                                  className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                                >
+                                  <ChevronRight className="w-4 h-4" />
+                                </button>
                               </div>
                             </div>
+                          )}
 
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                              {chLink.chapterNarrative}
-                            </p>
-
-                            {chLink.objectives.length > 0 && (
-                              <div className="space-y-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800">
-                                {chLink.objectives.map((obj) => (
-                                  <div
-                                    key={`${chLink.chapterId}-link-${obj.index}`}
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] bg-slate-50/80 dark:bg-slate-950/60 rounded-lg px-2.5 py-1.5"
-                                  >
-                                    <div className="min-w-0 text-slate-700 dark:text-slate-300 leading-snug">
-                                      <span className="font-bold text-teal-700 dark:text-teal-400 mr-1.5">
-                                        {obj.label}
-                                      </span>
-                                      <span>{obj.text}</span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <span
-                                        className={`font-semibold text-[10px] ${
-                                          obj.effectiveScore === null
-                                            ? 'text-slate-400 dark:text-slate-500 italic'
-                                            : obj.belowKkm
-                                              ? 'text-rose-700 dark:text-rose-400'
-                                              : 'text-emerald-700 dark:text-emerald-400'
-                                        }`}
-                                      >
-                                        {obj.statusLabel}
-                                      </span>
-                                      <span
-                                        className={`font-mono tabular-nums font-bold px-1.5 py-0.5 rounded border text-[10px] ${
-                                          obj.effectiveScore === null
-                                            ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
-                                            : obj.belowKkm
-                                              ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
-                                              : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                        }`}
-                                      >
-                                        {obj.effectiveScore !== null
-                                          ? `${formatScoreNumber(obj.effectiveScore)}${
-                                              obj.isDirectScore ? '' : ' (Bab)'
-                                            }`
-                                          : '—'}
-                                      </span>
-                                    </div>
+                          <div className="overflow-hidden">
+                            <AnimatePresence mode="wait" initial={false}>
+                              <motion.div
+                                key={chLink.chapterId}
+                                initial={{ opacity: 0, x: tpChapterSlideDir * 24 }}
+                                animate={{
+                                  opacity: 1,
+                                  x: 0,
+                                  transition: { duration: 0.18, ease: MOTION_EASE_OUT },
+                                }}
+                                exit={{
+                                  opacity: 0,
+                                  x: tpChapterSlideDir * -24,
+                                  transition: { duration: 0.14, ease: MOTION_EASE_IN },
+                                }}
+                                className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                      {chLink.fullLabel}
+                                    </p>
                                   </div>
-                                ))}
-                              </div>
-                            )}
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span
+                                      className={`text-xs font-mono tabular-nums font-bold px-2 py-0.5 rounded-md border ${
+                                        chLink.chapterScore === null
+                                          ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 font-sans italic font-normal'
+                                          : chLink.belowKkm
+                                            ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                                            : 'border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300'
+                                      }`}
+                                    >
+                                      {chLink.chapterScore !== null
+                                        ? `Nilai Bab ${formatScoreNumber(chLink.chapterScore)}`
+                                        : 'Belum dinilai'}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                  {chLink.chapterNarrative}
+                                </p>
+
+                                {chLink.objectives.length > 0 && (
+                                  <div className="space-y-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                                    {chLink.objectives.map((obj) => (
+                                      <div
+                                        key={`${chLink.chapterId}-link-${obj.index}`}
+                                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] bg-slate-50/80 dark:bg-slate-950/60 rounded-lg px-2.5 py-1.5"
+                                      >
+                                        <div className="min-w-0 text-slate-700 dark:text-slate-300 leading-snug">
+                                          <span className="font-bold text-teal-700 dark:text-teal-400 mr-1.5">
+                                            {obj.label}
+                                          </span>
+                                          <span>{obj.text}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <span
+                                            className={`font-semibold text-[10px] ${
+                                              obj.effectiveScore === null
+                                                ? 'text-slate-400 dark:text-slate-500 italic'
+                                                : obj.belowKkm
+                                                  ? 'text-rose-700 dark:text-rose-400'
+                                                  : 'text-emerald-700 dark:text-emerald-400'
+                                            }`}
+                                          >
+                                            {obj.statusLabel}
+                                          </span>
+                                          <span
+                                            className={`font-mono tabular-nums font-bold px-1.5 py-0.5 rounded border text-[10px] ${
+                                              obj.effectiveScore === null
+                                                ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                                                : obj.belowKkm
+                                                  ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                                  : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                            }`}
+                                          >
+                                            {obj.effectiveScore !== null
+                                              ? `${formatScoreNumber(obj.effectiveScore)}${
+                                                  obj.isDirectScore ? '' : ' (Bab)'
+                                                }`
+                                              : '—'}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </motion.div>
+                            </AnimatePresence>
                           </div>
-                        ))}
-                      </div>
-                    )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
