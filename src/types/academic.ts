@@ -289,6 +289,7 @@ export type ActivityCategory = 'chapter_activity' | 'mid_semester' | 'semester';
 export type AssessmentCategory = 'formatif' | 'sumatif';
 
 export type ActivityType =
+  | 'Ulangan Harian'
   | 'Tugas Individu'
   | 'Tugas Kelompok'
   | 'Tanya Jawab'
@@ -303,6 +304,11 @@ export const CHAPTER_ACTIVITY_TYPES: ActivityType[] = [
   'Tanya Jawab',
   'Tugas Praktik',
   'Lain-lain',
+];
+
+export const SUMATIF_CHAPTER_ACTIVITY_TYPES: ActivityType[] = [
+  'Ulangan Harian',
+  ...CHAPTER_ACTIVITY_TYPES,
 ];
 
 export interface LearningActivity {
@@ -390,10 +396,12 @@ export interface ExamRemedialSettings {
 
 export interface GradingPolicySettings {
   id: string; // 'grading_policy'
-  lockEnabled: boolean; // true = enforce 1-3 day late max score caps & >3 day edit lock for teachers
-  lateDay1MaxScore: number; // default 90 (0..100)
-  lateDay2MaxScore: number; // default 85 (0..100)
-  lateDay3MaxScore: number; // default 80 (0..100)
+  lockEnabled: boolean; // true = enforce late max score caps & past-deadline edit lock for teachers
+  maxLateDays: number; // configurable 1..30 days (default 3)
+  lateDayMaxScores: number[]; // length === maxLateDays; index 0 = H+1, index 1 = H+2, ...
+  lateDay1MaxScore: number; // backward-compatible mirror of lateDayMaxScores[0]
+  lateDay2MaxScore: number; // backward-compatible mirror of lateDayMaxScores[1]
+  lateDay3MaxScore: number; // backward-compatible mirror of lateDayMaxScores[2]
   susulanMinScore: number; // default 75 (0..100)
   susulanMaxScore: number; // default 80 (0..100)
   remedialMaxScore: number; // default 75 (0..100)

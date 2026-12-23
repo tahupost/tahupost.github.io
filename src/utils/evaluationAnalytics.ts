@@ -1087,6 +1087,7 @@ export const ASSESSMENT_DISCIPLINE_TEXT_CLASS: Record<AssessmentDisciplineLabel,
 };
 
 const ACTIVITY_TYPE_ORDER: Record<string, number> = {
+  'Ulangan Harian': 0,
   'Tugas Individu': 1,
   'Tugas Praktik': 2,
   'Tanya Jawab': 3,

@@ -7070,6 +7070,8 @@ let gradingPolicySaveVersion = 0;
 export const DEFAULT_GRADING_POLICY_SETTINGS: GradingPolicySettings = {
   id: GRADING_POLICY_SETTING_DOC_ID,
   lockEnabled: true,
+  maxLateDays: 3,
+  lateDayMaxScores: [90, 85, 80],
   lateDay1MaxScore: 90,
   lateDay2MaxScore: 85,
   lateDay3MaxScore: 80,
@@ -7088,6 +7090,32 @@ function sanitizePolicyScore(val: unknown, fallback: number): number {
   const num = typeof val === 'number' ? val : Number(val);
   if (!Number.isFinite(num)) return fallback;
   return Math.round(Math.min(100, Math.max(0, num)) * 10) / 10;
+}
+
+function sanitizePolicyMaxLateDays(val: unknown, fallback = 3): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(30, Math.max(1, Math.round(num)));
+}
+
+function sanitizeLateDayMaxScoresArray(
+  rawScores: unknown,
+  maxLateDays: number,
+  legacyFallbacks: [number, number, number],
+): number[] {
+  const arr = Array.isArray(rawScores) ? rawScores : [];
+  const result: number[] = [];
+  for (let i = 0; i < maxLateDays; i++) {
+    if (i < arr.length && Number.isFinite(Number(arr[i]))) {
+      result.push(sanitizePolicyScore(arr[i], legacyFallbacks[i] ?? 75));
+    } else if (i < legacyFallbacks.length) {
+      result.push(legacyFallbacks[i]);
+    } else {
+      const prev = result[i - 1] ?? 80;
+      result.push(Math.max(0, Math.round((prev - 5) * 10) / 10));
+    }
+  }
+  return result;
 }
 
 export async function getGradingPolicySettings(
@@ -7116,9 +7144,41 @@ export async function getGradingPolicySettings(
         }
 
         if (!snap.exists()) {
-          return { ...DEFAULT_GRADING_POLICY_SETTINGS };
+          return {
+            ...DEFAULT_GRADING_POLICY_SETTINGS,
+            lateDayMaxScores: [...DEFAULT_GRADING_POLICY_SETTINGS.lateDayMaxScores],
+          };
         }
         const raw = snap.data() as Partial<GradingPolicySettings>;
+        const legacyDefaults: [number, number, number] = [
+          sanitizePolicyScore(
+            raw.lateDay1MaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
+          ),
+          sanitizePolicyScore(
+            raw.lateDay2MaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
+          ),
+          sanitizePolicyScore(
+            raw.lateDay3MaxScore,
+            DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
+          ),
+        ];
+        const inferredDays =
+          Array.isArray(raw.lateDayMaxScores) && raw.lateDayMaxScores.length > 0
+            ? raw.lateDayMaxScores.length
+            : DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays;
+        const maxLateDays = sanitizePolicyMaxLateDays(
+          raw.maxLateDays !== undefined ? raw.maxLateDays : inferredDays,
+          DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays,
+        );
+        const lateDayMaxScores = sanitizeLateDayMaxScoresArray(
+          raw.lateDayMaxScores,
+          maxLateDays,
+          legacyDefaults,
+        );
+        const lastLateScore = lateDayMaxScores[lateDayMaxScores.length - 1] ?? 80;
+
         const susulanMinScore = sanitizePolicyScore(
           raw.susulanMinScore,
           DEFAULT_GRADING_POLICY_SETTINGS.susulanMinScore,
@@ -7136,18 +7196,11 @@ export async function getGradingPolicySettings(
             typeof raw.lockEnabled === 'boolean'
               ? raw.lockEnabled
               : DEFAULT_GRADING_POLICY_SETTINGS.lockEnabled,
-          lateDay1MaxScore: sanitizePolicyScore(
-            raw.lateDay1MaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
-          ),
-          lateDay2MaxScore: sanitizePolicyScore(
-            raw.lateDay2MaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
-          ),
-          lateDay3MaxScore: sanitizePolicyScore(
-            raw.lateDay3MaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
-          ),
+          maxLateDays,
+          lateDayMaxScores,
+          lateDay1MaxScore: lateDayMaxScores[0] ?? legacyDefaults[0],
+          lateDay2MaxScore: lateDayMaxScores[1] ?? lastLateScore,
+          lateDay3MaxScore: lateDayMaxScores[2] ?? lastLateScore,
           susulanMinScore,
           susulanMaxScore,
           remedialMaxScore: sanitizePolicyScore(
@@ -7167,9 +7220,8 @@ export async function getGradingPolicySettings(
 
 export async function saveGradingPolicySettings(payload: {
   lockEnabled: boolean;
-  lateDay1MaxScore: number;
-  lateDay2MaxScore: number;
-  lateDay3MaxScore: number;
+  maxLateDays: number;
+  lateDayMaxScores: number[];
   susulanMinScore: number;
   susulanMaxScore: number;
   remedialMaxScore: number;
@@ -7192,20 +7244,28 @@ export async function saveGradingPolicySettings(payload: {
     );
   }
 
+  const maxLateDays = sanitizePolicyMaxLateDays(
+    payload.maxLateDays,
+    DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays,
+  );
+  const lateDayMaxScores = sanitizeLateDayMaxScoresArray(
+    payload.lateDayMaxScores,
+    maxLateDays,
+    [
+      DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
+    ],
+  );
+  const lastLateScore = lateDayMaxScores[lateDayMaxScores.length - 1] ?? 80;
+
   const cleanData = {
     lockEnabled: Boolean(payload.lockEnabled),
-    lateDay1MaxScore: sanitizePolicyScore(
-      payload.lateDay1MaxScore,
-      DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
-    ),
-    lateDay2MaxScore: sanitizePolicyScore(
-      payload.lateDay2MaxScore,
-      DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
-    ),
-    lateDay3MaxScore: sanitizePolicyScore(
-      payload.lateDay3MaxScore,
-      DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
-    ),
+    maxLateDays,
+    lateDayMaxScores,
+    lateDay1MaxScore: lateDayMaxScores[0] ?? DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
+    lateDay2MaxScore: lateDayMaxScores[1] ?? lastLateScore,
+    lateDay3MaxScore: lateDayMaxScores[2] ?? lastLateScore,
     susulanMinScore,
     susulanMaxScore,
     remedialMaxScore: sanitizePolicyScore(

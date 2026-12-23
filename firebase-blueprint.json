@@ -371,6 +371,7 @@
         "activityType": {
           "type": "string",
           "enum": [
+            "Ulangan Harian",
             "Tugas Individu",
             "Tugas Kelompok",
             "Tanya Jawab",
@@ -1563,11 +1564,19 @@
     },
     "GradingPolicySetting": {
       "title": "GradingPolicySetting",
-      "description": "Kebijakan penilaian khusus Admin: kunci batas waktu pengeditan asesmen (>3 hari), nilai maksimal keterlambatan H+1/H+2/H+3, rentang nilai asesmen susulan, dan nilai maksimal remedial UTS/UAS.",
+      "description": "Kebijakan penilaian khusus Admin SIAKAD: kunci batas waktu pengeditan asesmen, jumlah hari maksimal keterlambatan dinamis beserta nilai maksimal tiap hari, rentang nilai asesmen susulan, dan nilai maksimal remedial UTS/UAS.",
       "type": "object",
       "properties": {
         "lockEnabled": {
           "type": "boolean"
+        },
+        "maxLateDays": {
+          "type": "number",
+          "description": "Jumlah hari maksimal keterlambatan (1 hingga 30 hari)."
+        },
+        "lateDayMaxScores": {
+          "type": "array",
+          "description": "Daftar nilai maksimal keterlambatan per hari (indeks 0 = H+1 hingga H+maxLateDays)."
         },
         "lateDay1MaxScore": {
           "type": "number"
