@@ -2754,8 +2754,8 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+              <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end sm:justify-between gap-2">
+                <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400 truncate">
                   {changedCount > 0 ? (
                     <strong className="text-teal-700 dark:text-teal-400">
                       {changedCount} perubahan siap disimpan
@@ -2769,12 +2769,12 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     'Pilih TKR atau TAB untuk setiap siswa'
                   )}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-nowrap items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     disabled={savingOtoTracks}
                     onClick={() => setOtoTrackModalOpen(false)}
-                    className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[40px] px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Batal
                   </button>
@@ -2782,7 +2782,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     type="button"
                     disabled={savingOtoTracks || changedCount === 0}
                     onClick={handleSaveOtoTracks}
-                    className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-4 sm:px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {savingOtoTracks ? 'Menyimpan...' : 'Simpan Penjurusan'}
                   </button>

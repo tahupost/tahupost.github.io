@@ -2068,6 +2068,7 @@ export const GradesModule: React.FC<Props> = ({
           onSettingsSaved={(next) => setExamSettings(next)}
           onReloadGrades={onReload}
           onQuickAddExamActivity={(category) => openAddActivity(category)}
+          onOpenActivityDetail={(act) => void openDetailModal(act)}
         />
       ) : students.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
@@ -2482,16 +2483,34 @@ export const GradesModule: React.FC<Props> = ({
                         {chActs.map((act, aIdx) => {
                           const linkedObj = resolveActivityObjective(act, ch);
                           const assessLabel = formatAssessmentCategoryLabel(act.assessmentCategory);
+                          const actPolicy = getActivityPolicy(act);
+                          const isLocked = actPolicy.isLockedForTeacher;
+                          const isLateCap =
+                            actPolicy.maxAllowedScore !== null &&
+                            actPolicy.maxAllowedScore < 100;
+                          const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                          const headerTooltip = isLocked
+                            ? `${act.title} (${dayDateLabel}) · Pengeditan dibatasi kebijakan server SIAKAD — klik untuk detail & informasi`
+                            : isLateCap
+                              ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                              : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
                           return (
                             <th
                               key={act.id}
-                              className={`py-1.5 px-2 min-w-[106px] max-w-[132px] w-[114px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => void openDetailModal(act)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  void openDetailModal(act);
+                                }
+                              }}
+                              title={headerTooltip}
+                              className={`py-2 px-2.5 min-w-[126px] max-w-[158px] w-[136px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-teal-50/75 dark:hover:bg-teal-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, chStart + aIdx))}`}
                             >
-                              <div className="flex flex-col gap-0.5">
-                                <span
-                                  title={act.title}
-                                  className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
-                                >
+                              <div className="flex flex-col gap-0.5 text-left">
+                                <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
                                   {act.title}
                                 </span>
                                 <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400 truncate block leading-tight">
@@ -2522,59 +2541,19 @@ export const GradesModule: React.FC<Props> = ({
                                     )}
                                   </div>
                                 )}
-                                <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
-                                  {formatShortDateId(act.date)}
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
+                                  {dayDateLabel}
                                 </span>
-                                {(() => {
-                                  const actPolicy = getActivityPolicy(act);
-                                  const isLocked = actPolicy.isLockedForTeacher;
-                                  const isLateCap =
-                                    actPolicy.maxAllowedScore !== null &&
-                                    actPolicy.maxAllowedScore < 100;
-                                  return (
-                                    <>
-                                      {isLateCap && (
-                                        <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight">
-                                          H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
-                                        </span>
-                                      )}
-                                      <div className="flex items-center gap-1 mt-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => void openDetailModal(act)}
-                                          title="Lihat detail lengkap & pengaturan kolom"
-                                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                                        >
-                                          <Info className="w-2.5 h-2.5 text-teal-700 dark:text-teal-400" />
-                                          Detail
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => openActivityScoreEditor(act)}
-                                          title={
-                                            isLocked
-                                              ? `Pengeditan dibatasi kebijakan server SIAKAD (> ${actPolicy.maxLateDays} hari) — klik untuk detail`
-                                              : isLateCap
-                                                ? `Edit nilai (Terlambat ${actPolicy.daysLate} hari · Maks ${actPolicy.maxAllowedScore})`
-                                                : 'Edit nilai khusus kolom ini'
-                                          }
-                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold border rounded cursor-pointer ${
-                                            isLocked
-                                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                                              : 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60'
-                                          }`}
-                                        >
-                                          {isLocked ? (
-                                            <Lock className="w-2.5 h-2.5" />
-                                          ) : (
-                                            <SlidersHorizontal className="w-2.5 h-2.5" />
-                                          )}
-                                          Nilai
-                                        </button>
-                                      </div>
-                                    </>
-                                  );
-                                })()}
+                                {isLocked ? (
+                                  <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-amber-700 dark:text-amber-400 leading-tight mt-0.5">
+                                    <Lock className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">Terkunci</span>
+                                  </span>
+                                ) : isLateCap ? (
+                                  <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
+                                    H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                                  </span>
+                                ) : null}
                               </div>
                             </th>
                           );
@@ -2610,63 +2589,47 @@ export const GradesModule: React.FC<Props> = ({
                     const isLateCap =
                       actPolicy.maxAllowedScore !== null &&
                       actPolicy.maxAllowedScore < 100;
+                    const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                    const headerTooltip = isLocked
+                      ? `${act.title} (${dayDateLabel}) · Pengeditan dibatasi kebijakan server SIAKAD — klik untuk detail & informasi`
+                      : isLateCap
+                        ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                        : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
                     return (
                       <th
                         key={act.id}
-                        className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => void openDetailModal(act)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            void openDetailModal(act);
+                          }
+                        }}
+                        title={headerTooltip}
+                        className={`py-2 px-2.5 min-w-[122px] max-w-[148px] w-[130px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-sky-50/75 dark:hover:bg-sky-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
                       >
-                        <div className="flex flex-col gap-0.5">
-                          <span
-                            title={act.title}
-                            className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
-                          >
+                        <div className="flex flex-col gap-0.5 text-left">
+                          <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
                             {act.title}
                           </span>
                           <span className="text-[10px] font-medium text-sky-700 dark:text-sky-400 truncate block leading-tight">
                             UTS
                           </span>
-                          <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
-                            {formatShortDateId(act.date)}
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
+                            {dayDateLabel}
                           </span>
-                          {isLateCap && (
-                            <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight">
+                          {isLocked ? (
+                            <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-amber-700 dark:text-amber-400 leading-tight mt-0.5">
+                              <Lock className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">Terkunci</span>
+                            </span>
+                          ) : isLateCap ? (
+                            <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
                               H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
                             </span>
-                          )}
-                          <div className="flex items-center gap-1 mt-1">
-                            <button
-                              type="button"
-                              onClick={() => void openDetailModal(act)}
-                              title="Lihat detail lengkap & pengaturan kolom"
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Info className="w-2.5 h-2.5 text-sky-700 dark:text-sky-400" />
-                              Detail
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openActivityScoreEditor(act)}
-                              title={
-                                isLocked
-                                  ? `Pengeditan dibatasi kebijakan server SIAKAD (> ${actPolicy.maxLateDays} hari) — klik untuk detail`
-                                  : isLateCap
-                                    ? `Edit nilai (Terlambat ${actPolicy.daysLate} hari · Maks ${actPolicy.maxAllowedScore})`
-                                    : 'Edit nilai khusus kolom ini'
-                              }
-                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold border rounded cursor-pointer ${
-                                isLocked
-                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                                  : 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 hover:bg-sky-100'
-                              }`}
-                            >
-                              {isLocked ? (
-                                <Lock className="w-2.5 h-2.5" />
-                              ) : (
-                                <SlidersHorizontal className="w-2.5 h-2.5" />
-                              )}
-                              Nilai
-                            </button>
-                          </div>
+                          ) : null}
                         </div>
                       </th>
                     );
@@ -2678,63 +2641,47 @@ export const GradesModule: React.FC<Props> = ({
                     const isLateCap =
                       actPolicy.maxAllowedScore !== null &&
                       actPolicy.maxAllowedScore < 100;
+                    const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                    const headerTooltip = isLocked
+                      ? `${act.title} (${dayDateLabel}) · Pengeditan dibatasi kebijakan server SIAKAD — klik untuk detail & informasi`
+                      : isLateCap
+                        ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                        : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
                     return (
                       <th
                         key={act.id}
-                        className={`py-1.5 px-2 min-w-[98px] max-w-[120px] w-[108px] border-r border-slate-200 dark:border-slate-700 align-top transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => void openDetailModal(act)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            void openDetailModal(act);
+                          }
+                        }}
+                        title={headerTooltip}
+                        className={`py-2 px-2.5 min-w-[122px] max-w-[148px] w-[130px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-indigo-50/75 dark:hover:bg-indigo-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
                       >
-                        <div className="flex flex-col gap-0.5">
-                          <span
-                            title={act.title}
-                            className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block"
-                          >
+                        <div className="flex flex-col gap-0.5 text-left">
+                          <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
                             {act.title}
                           </span>
                           <span className="text-[10px] font-medium text-indigo-700 dark:text-indigo-400 truncate block leading-tight">
                             UAS
                           </span>
-                          <span className="text-[10px] text-slate-500 font-mono truncate block leading-tight">
-                            {formatShortDateId(act.date)}
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
+                            {dayDateLabel}
                           </span>
-                          {isLateCap && (
-                            <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight">
+                          {isLocked ? (
+                            <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-amber-700 dark:text-amber-400 leading-tight mt-0.5">
+                              <Lock className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">Terkunci</span>
+                            </span>
+                          ) : isLateCap ? (
+                            <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
                               H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
                             </span>
-                          )}
-                          <div className="flex items-center gap-1 mt-1">
-                            <button
-                              type="button"
-                              onClick={() => void openDetailModal(act)}
-                              title="Lihat detail lengkap & pengaturan kolom"
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Info className="w-2.5 h-2.5 text-indigo-700 dark:text-indigo-400" />
-                              Detail
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openActivityScoreEditor(act)}
-                              title={
-                                isLocked
-                                  ? `Pengeditan dibatasi kebijakan server SIAKAD (> ${actPolicy.maxLateDays} hari) — klik untuk detail`
-                                  : isLateCap
-                                    ? `Edit nilai (Terlambat ${actPolicy.daysLate} hari · Maks ${actPolicy.maxAllowedScore})`
-                                    : 'Edit nilai khusus kolom ini'
-                              }
-                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold border rounded cursor-pointer ${
-                                isLocked
-                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                                  : 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100'
-                              }`}
-                            >
-                              {isLocked ? (
-                                <Lock className="w-2.5 h-2.5" />
-                              ) : (
-                                <SlidersHorizontal className="w-2.5 h-2.5" />
-                              )}
-                              Nilai
-                            </button>
-                          </div>
+                          ) : null}
                         </div>
                       </th>
                     );
@@ -3843,24 +3790,25 @@ export const GradesModule: React.FC<Props> = ({
               )}
             </div>
 
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
-              <div>
+            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2">
+              <div className="min-w-0">
                 {docPhotoUrl && hasAttachedDocument(docDetails) && (
                   <button
                     type="button"
                     disabled={removingAttachment}
                     onClick={() => handleRemoveActivityAttachment(docModalActivity, 'both')}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-rose-200 dark:border-rose-900/70 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-rose-200 dark:border-rose-900/70 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Hapus Semua File
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="sm:hidden">Hapus Semua</span>
+                    <span className="hidden sm:inline">Hapus Semua File</span>
                   </button>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setDocModalActivity(null)}
-                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Tutup
               </button>
@@ -3936,7 +3884,7 @@ export const GradesModule: React.FC<Props> = ({
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">Hari &amp; Tanggal</p>
                     <p className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
-                      {detailModalActivity.dayName}, {formatShortDateId(detailModalActivity.date)}
+                      {getIndonesianDayName(detailModalActivity.date)}, {formatShortDateId(detailModalActivity.date)}
                     </p>
                   </div>
                 </div>
@@ -4187,8 +4135,8 @@ export const GradesModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-slate-900">
-                <div className="flex items-center gap-2">
+              <div className="px-3.5 sm:px-4 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 bg-white dark:bg-slate-900">
+                <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -4196,10 +4144,11 @@ export const GradesModule: React.FC<Props> = ({
                       setDetailModalActivity(null);
                       void openEditActivity(target);
                     }}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer"
+                    className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Edit Info Kolom
+                    <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="sm:hidden">Edit Info</span>
+                    <span className="hidden sm:inline">Edit Info Kolom</span>
                   </button>
                   <button
                     type="button"
@@ -4208,9 +4157,9 @@ export const GradesModule: React.FC<Props> = ({
                       setDetailModalActivity(null);
                       handleDeleteActivity(target);
                     }}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl cursor-pointer"
+                    className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
                     Hapus
                   </button>
                 </div>
@@ -4231,14 +4180,19 @@ export const GradesModule: React.FC<Props> = ({
                           ? 'Pengeditan nilai dibatasi oleh kebijakan server sistem SIAKAD'
                           : 'Edit nilai khusus kolom ini'
                       }
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl cursor-pointer"
+                      className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {detailLocked ? (
-                        <Lock className="w-3.5 h-3.5" />
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
                       ) : (
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      {detailLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
+                      <span className="sm:hidden">
+                        {detailLocked ? 'Terkunci' : 'Edit Nilai'}
+                      </span>
+                      <span className="hidden sm:inline">
+                        {detailLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
+                      </span>
                     </button>
                   );
                 })()}
@@ -4785,7 +4739,7 @@ export const GradesModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:justify-end gap-2">
+              <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 {selectedTableContext.activity && (
                   <button
                     type="button"
@@ -4801,14 +4755,19 @@ export const GradesModule: React.FC<Props> = ({
                         ? `Pengeditan dibatasi kebijakan server sistem SIAKAD (> ${cellActPolicy?.maxLateDays ?? gradingPolicy.maxLateDays} hari)`
                         : 'Edit nilai khusus kolom ini'
                     }
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                   >
                     {cellActLocked ? (
-                      <Lock className="w-4 h-4" />
+                      <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     ) : (
-                      <Edit3 className="w-4 h-4" />
+                      <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     )}
-                    {cellActLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
+                    <span className="sm:hidden">
+                      {cellActLocked ? 'Terkunci' : 'Edit Kolom'}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {cellActLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
+                    </span>
                   </button>
                 )}
                 <button
@@ -4825,14 +4784,15 @@ export const GradesModule: React.FC<Props> = ({
                       ? 'Seluruh asesmen pada mapel ini dibatasi kebijakan server sistem SIAKAD'
                       : 'Buka editor nilai siswa (asesmen terkunci tetap tidak dapat diedit)'
                   }
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
                 >
                   {allActivitiesLocked ? (
-                    <Lock className="w-4 h-4 text-slate-400" />
+                    <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0" />
                   ) : (
-                    <SlidersHorizontal className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-700 dark:text-teal-400 shrink-0" />
                   )}
-                  Edit Semua Nilai Siswa
+                  <span className="sm:hidden">Semua Nilai</span>
+                  <span className="hidden sm:inline">Edit Semua Nilai Siswa</span>
                 </button>
               </div>
             </ModalOverlay>
@@ -4912,7 +4872,7 @@ export const GradesModule: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
               {isAdmin && (
                 <button
                   type="button"
@@ -4920,16 +4880,16 @@ export const GradesModule: React.FC<Props> = ({
                     setLockedNoticeTarget(null);
                     setViewMode('policy');
                   }}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 text-xs font-semibold cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <ShieldCheck className="w-4 h-4" />
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
                   Dasbor Kebijakan
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setLockedNoticeTarget(null)}
-                className="min-h-[40px] px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                className="min-h-[40px] px-4 sm:px-5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
               >
                 Mengerti
               </button>
@@ -5071,17 +5031,17 @@ export const GradesModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end sm:justify-between gap-2.5">
+                <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
                   <BookOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                  <span>
+                  <span className="truncate">
                     <strong className="font-mono text-slate-800 dark:text-slate-200">{chapters.length}</strong> Bab ·{' '}
                     <strong className="font-mono text-slate-800 dark:text-slate-200">{totalTpCount}</strong> TP ·{' '}
                     <strong className="font-mono text-slate-800 dark:text-slate-200">{totalChapterActivitiesCount}</strong> Aktivitas
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+                <div className="grid grid-cols-2 sm:flex sm:flex-nowrap sm:items-center gap-2 w-full sm:w-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => {

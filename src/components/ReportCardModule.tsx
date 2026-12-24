@@ -3858,42 +3858,30 @@ export const ReportCardModule: React.FC<Props> = ({
             overlayClassName="bg-slate-900/60 p-3 sm:p-6"
             panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden"
           >
-            <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Pratinjau Cetak Nilai Rapor
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {filteredTable.format.name} • {schoolClass.name} — {subject.name}
-                </p>
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Printer className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    Pratinjau Cetak Nilai Rapor
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {filteredTable.format.name} · {schoolClass.name} — {subject.name}
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportPdf}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Unduh PDF Siap Cetak
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Cetak Langsung
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrintPreviewOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setPrintPreviewOpen(false)}
+                aria-label="Tutup pratinjau cetak"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div data-popup-scroll="true" className="flex-1 min-h-0 p-5 overflow-auto overscroll-contain space-y-4">
+            <div data-popup-scroll="true" className="flex-1 min-h-0 p-4 sm:p-5 overflow-auto overscroll-contain space-y-4">
               <div className="text-center space-y-0.5 pb-2 border-b border-slate-200 dark:border-slate-800">
                 {filteredTable.format.schoolName && (
                   <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -3918,6 +3906,33 @@ export const ReportCardModule: React.FC<Props> = ({
                   </div>
                 </div>
               )}
+            </div>
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPrintPreviewOpen(false)}
+                className="min-h-[38px] px-3 sm:px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Cetak</span>
+                <span className="hidden sm:inline">Cetak Langsung</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Unduh PDF</span>
+                <span className="hidden sm:inline">Unduh PDF Siap Cetak</span>
+              </button>
             </div>
           </ModalOverlay>
         )}

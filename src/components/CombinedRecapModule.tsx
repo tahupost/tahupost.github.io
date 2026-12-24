@@ -2876,21 +2876,22 @@ export const CombinedRecapModule: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-end gap-2">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setPrintPreviewPayload(null)}
-                className="min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Tutup
               </button>
               <button
                 type="button"
                 onClick={() => exportCombinedRecapPdf(printPreviewPayload)}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Download className="w-3.5 h-3.5" />
-                Unduh PDF untuk Cetak
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Unduh PDF</span>
+                <span className="hidden sm:inline">Unduh PDF untuk Cetak</span>
               </button>
             </div>
           </ModalOverlay>

@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
   Award,
-  BookOpen,
-  CalendarCheck,
+  CalendarClock,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileText,
@@ -19,11 +19,13 @@ import {
   RefreshCw,
   Search,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { SeamlessSelect } from './SeamlessSelect';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { CombinedRecapModule } from './CombinedRecapModule';
@@ -35,7 +37,6 @@ import {
 } from '../services/academicService';
 import { fetchSharedActivityAssetBlob } from '../lib/cloudinaryClient';
 import { formatBytesId } from '../lib/fileCompression';
-import { useAdaptiveNameTier, useStickyTableScroll } from '../hooks/useTableInteractions';
 import { syncStatusBarWithHeader } from '../utils/statusBarSync';
 import { NotFoundView, useLockScrollAndZoom } from './NotFoundView';
 import {
@@ -50,18 +51,12 @@ import {
   SharedActivitySnapshot,
   Student,
   Subject,
-  computeAttendanceSummary,
-  computeAverage,
-  computeSemesterAverage,
   formatAcademicYearWithSemester,
-  formatAdaptiveStudentName,
   formatAssessmentCategoryLabel,
   formatBabText,
   formatShortDateId,
-  getCompletionStatus,
+  getIndonesianDayName,
   isDailyActivity,
-  isMidSemesterActivity,
-  isSemesterExamActivity,
   resolveActivityObjective,
 } from '../types/academic';
 
@@ -69,57 +64,36 @@ interface Props {
   shortId: string;
 }
 
-type StudentTab = 'attendance' | 'grades' | 'combined' | 'reportCard';
+type StudentTab = 'susulan' | 'combined' | 'reportCard';
 
-const STATUS_BADGE: Record<AttendanceStatus, string> = {
-  H: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
-  I: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
-  S: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
-  A: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800',
-  B: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200 dark:bg-fuchsia-950/50 dark:text-fuchsia-300 dark:border-fuchsia-800',
-};
+interface SharedSusulanItem {
+  cellKey: string;
+  student: { id: string; name: string; nis: string };
+  activity: SharedActivitySnapshot;
+  chapterLabel: string;
+  currentScore: number | null;
+  attendanceStatus: 'S' | 'I';
+}
 
-/**
- * Isolated scroll container so each tab under AnimatePresence mode="wait"
- * mounts its own ref + sticky-scroll listeners cleanly (preventing detached
- * exit nodes from locking window scroll or breaking sticky-col-shadow).
- */
-const StickyTableScrollContainer: React.FC<{
-  reattachKey?: string;
-  children: React.ReactNode;
-}> = ({ reattachKey, children }) => {
-  const localScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(localScrollRef, reattachKey);
-  return (
-    <div
-      ref={localScrollRef}
-      className="overflow-auto max-h-[max(16rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
-    >
-      {children}
-    </div>
-  );
-};
+interface SharedSusulanStudentGroup {
+  student: { id: string; name: string; nis: string };
+  items: SharedSusulanItem[];
+}
 
 export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
-  const adaptiveNameTier = useAdaptiveNameTier();
   const [link, setLink] = useState<SharedAcademicLink | null>(null);
   const [status, setStatus] = useState<'loading' | 'ok' | 'not_found' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState<StudentTab>(() => {
     try {
       const saved = window.sessionStorage.getItem(`siakad_shared_tab_${shortId}`);
-      if (
-        saved === 'attendance' ||
-        saved === 'grades' ||
-        saved === 'combined' ||
-        saved === 'reportCard'
-      ) {
+      if (saved === 'susulan' || saved === 'combined' || saved === 'reportCard') {
         return saved;
       }
     } catch {
       // ignore
     }
-    return 'grades';
+    return 'susulan';
   });
   useEffect(() => {
     try {
@@ -128,6 +102,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       // ignore
     }
   }, [shortId, activeTab]);
+  const [selectedSusulanStudentId, setSelectedSusulanStudentId] = useState<string>('');
   const [reportCardFormats, setReportCardFormats] = useState<SchoolReportCardFormat[]>([]);
   const [loadingFormats, setLoadingFormats] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -291,17 +266,15 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         setLink(res.data);
         setStatus('ok');
         const vis = res.data.visibility;
+        const canShowCombined = vis.combined !== false;
         const canShowReportCard =
           vis.reportCard === true ||
           (vis.reportCard !== false && formats.length > 0);
         setActiveTab((prev) => {
-          if (prev === 'reportCard' && canShowReportCard) return prev;
-          if (prev !== 'reportCard' && vis[prev]) return prev;
-          if (vis.attendance) return 'attendance';
-          if (vis.grades) return 'grades';
-          if (vis.combined) return 'combined';
-          if (canShowReportCard) return 'reportCard';
-          return 'grades';
+          if (prev === 'susulan') return 'susulan';
+          if (prev === 'combined' && canShowCombined) return 'combined';
+          if (prev === 'reportCard' && canShowReportCard) return 'reportCard';
+          return 'susulan';
         });
       } else if (res.status === 'not_found') {
         setLink(null);
@@ -326,32 +299,31 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     return loadingFormats || reportCardFormats.length > 0;
   }, [link, loadingFormats, reportCardFormats.length]);
 
+  const showCombinedTab = useMemo(() => {
+    if (!link) return false;
+    return link.visibility.combined !== false;
+  }, [link]);
+
   const availableTabs = useMemo(() => {
     if (!link) return [] as { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[];
-    const tabs: { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [];
-    if (link.visibility.attendance) {
-      tabs.push({ id: 'attendance', label: 'Daftar Hadir', icon: CalendarCheck });
-    }
-    if (link.visibility.grades) {
-      tabs.push({ id: 'grades', label: 'Penilaian', icon: BookOpen });
-    }
-    if (link.visibility.combined) {
-      tabs.push({ id: 'combined', label: 'Evaluasi Belajar', icon: Layers });
+    const tabs: { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+      { id: 'susulan', label: 'Asesmen Susulan', icon: CalendarClock },
+    ];
+    if (showCombinedTab) {
+      tabs.push({ id: 'combined', label: 'Evaluasi', icon: Layers });
     }
     if (showReportCardTab) {
       tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award });
     }
     return tabs;
-  }, [link, showReportCardTab]);
+  }, [link, showCombinedTab, showReportCardTab]);
 
-  // Synchronize page title with active shared view section so shared links always reflect "Evaluasi Belajar"
+  // Synchronize page title with active shared view section
   useEffect(() => {
     if (!link) return;
     const prevTitle = document.title;
     const activeTabMeta = availableTabs.find((t) => t.id === activeTab);
-    const sectionTitle =
-      activeTabMeta?.label ||
-      (link.visibility.combined ? 'Evaluasi Belajar' : 'Laporan Akademik Siswa');
+    const sectionTitle = activeTabMeta?.label || 'Laporan Akademik Siswa';
     document.title = `${sectionTitle} · ${link.meta.subjectName} (${link.meta.className}) — SIAKAD Presisi`;
     return () => {
       document.title = prevTitle;
@@ -360,66 +332,10 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
 
   const kkm = link?.meta?.kkm || 75;
 
-  const filteredStudents = useMemo(() => {
-    if (!link) return [];
-    const q = searchQuery.trim().toLowerCase();
-    return link.students.filter(
-      (s) => !q || s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q),
-    );
-  }, [link, searchQuery]);
-
   const sortedChapters = useMemo(
     () => [...(link?.chapters || [])].sort((a, b) => a.orderIndex - b.orderIndex),
     [link],
   );
-
-  const sortedActivities = useMemo(
-    () =>
-      [...(link?.activities || [])].sort(
-        (a, b) => a.orderIndex - b.orderIndex || a.date.localeCompare(b.date),
-      ),
-    [link],
-  );
-
-  const dailyActivities = useMemo(
-    () => sortedActivities.filter((a) => isDailyActivity(a)),
-    [sortedActivities],
-  );
-
-  const chapterActsMap = useMemo(() => {
-    const map: Record<string, typeof sortedActivities> = {};
-    sortedChapters.forEach((c) => {
-      map[c.id] = [];
-    });
-    dailyActivities.forEach((a) => {
-      if (map[a.chapterId]) map[a.chapterId].push(a);
-    });
-    return map;
-  }, [sortedChapters, dailyActivities]);
-
-  const midActivities = useMemo(
-    () => sortedActivities.filter((a) => isMidSemesterActivity(a)),
-    [sortedActivities],
-  );
-  const semActivities = useMemo(
-    () => sortedActivities.filter((a) => isSemesterExamActivity(a)),
-    [sortedActivities],
-  );
-
-  const sortedSessions = useMemo(() => {
-    const rawSessions =
-      link?.sessions && link.sessions.length > 0
-        ? link.sessions
-        : link?.combinedSessions || [];
-    return [...rawSessions]
-      .sort((a, b) => a.meetingNumber - b.meetingNumber || a.date.localeCompare(b.date))
-      .map((s) => ({
-        ...s,
-        classId: link?.classId || '',
-        subjectId: link?.subjectId || '',
-        createdBy: '',
-      })) as AttendanceSession[];
-  }, [link]);
 
   // Combined Recap source (uses combined snapshots when distinct and non-empty, else main snapshots)
   const combinedSource = useMemo(() => {
@@ -524,6 +440,83 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     };
   }, [link, combinedSource]);
 
+  // ==================== ASESMEN SUSULAN DATA (STRICT SAKIT / IZIN ONLY) ====================
+  const susulanStudentGroups = useMemo<SharedSusulanStudentGroup[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const studentsList = combinedSource.students.filter(
+      (s) => !q || s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q),
+    );
+    const dailyActs = combinedSource.activities.filter((a) => isDailyActivity(a));
+    if (studentsList.length === 0 || dailyActs.length === 0) return [];
+
+    const chapterMap: Record<string, string> = {};
+    combinedSource.chapters.forEach((c) => {
+      chapterMap[c.id] = formatBabText(c.title);
+    });
+
+    const attendanceByDateAndStudent = new Map<string, Map<string, AttendanceStatus>>();
+    for (const sess of combinedSource.sessions) {
+      const dateKey = (sess.date || '').trim();
+      if (!dateKey) continue;
+      let studentMap = attendanceByDateAndStudent.get(dateKey);
+      if (!studentMap) {
+        studentMap = new Map<string, AttendanceStatus>();
+        attendanceByDateAndStudent.set(dateKey, studentMap);
+      }
+      const records = sess.records || {};
+      Object.entries(records).forEach(([studentId, st]) => {
+        if (st) studentMap!.set(studentId, st);
+      });
+    }
+
+    const groups: SharedSusulanStudentGroup[] = [];
+    for (const stu of studentsList) {
+      const stuScores = combinedSource.grades[stu.id] || {};
+      const items: SharedSusulanItem[] = [];
+
+      for (const act of dailyActs) {
+        const raw = stuScores[act.id] ?? null;
+        const needsSusulan = raw === null || raw === undefined || raw === 0 || raw < kkm;
+        if (!needsSusulan) continue;
+
+        const actDate = (act.date || '').trim();
+        const attStatus: AttendanceStatus | null = actDate
+          ? (attendanceByDateAndStudent.get(actDate)?.get(stu.id) ?? null)
+          : null;
+        if (attStatus !== 'S' && attStatus !== 'I') continue;
+
+        items.push({
+          cellKey: `${stu.id}::${act.id}`,
+          student: stu,
+          activity: act,
+          chapterLabel: chapterMap[act.chapterId] || 'Bab',
+          currentScore: typeof raw === 'number' ? raw : null,
+          attendanceStatus: attStatus,
+        });
+      }
+
+      if (items.length > 0) {
+        groups.push({ student: stu, items });
+      }
+    }
+
+    return groups;
+  }, [combinedSource, searchQuery, kkm]);
+
+  const totalSusulanItems = useMemo(
+    () => susulanStudentGroups.reduce((acc, g) => acc + g.items.length, 0),
+    [susulanStudentGroups],
+  );
+
+  const activeSusulanStudentIndex = useMemo(() => {
+    if (susulanStudentGroups.length === 0) return -1;
+    const idx = susulanStudentGroups.findIndex((g) => g.student.id === selectedSusulanStudentId);
+    return idx >= 0 ? idx : 0;
+  }, [susulanStudentGroups, selectedSusulanStudentId]);
+
+  const activeSusulanGroup =
+    activeSusulanStudentIndex >= 0 ? susulanStudentGroups[activeSusulanStudentIndex] : null;
+
   useLockScrollAndZoom(status === 'loading');
 
   if (status === 'loading') {
@@ -561,7 +554,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       <NotFoundView
         reason="share_link"
         requestedCode={shortId}
-        customDescription="Tautan berbagi nilai, daftar hadir, dan evaluasi belajar untuk kode ini tidak ditemukan, sudah kedaluwarsa, atau sedang dinonaktifkan oleh guru pengampu."
+        customDescription="Tautan berbagi asesmen susulan, evaluasi belajar, dan nilai rapor untuk kode ini tidak ditemukan, sudah kedaluwarsa, atau sedang dinonaktifkan oleh guru pengampu."
         onRetry={() => void loadData(true)}
         retrying={refreshing}
       />
@@ -718,493 +711,375 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         )}
 
         <AnimatePresence mode="wait" initial={false}>
-        {/* ==================== TAB: DAFTAR HADIR ==================== */}
-        {activeTab === 'attendance' && link.visibility.attendance && (
+        {/* ==================== TAB: ASESMEN SUSULAN ==================== */}
+        {activeTab === 'susulan' && (
           <motion.div
-            key="shared-tab-attendance"
+            key="shared-tab-susulan"
             initial={SUBTAB_TRANSITION.initial}
             animate={SUBTAB_TRANSITION.animate}
             exit={SUBTAB_TRANSITION.exit}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
           >
-            {sortedSessions.length === 0 ? (
-              <div className="p-10 text-center text-xs sm:text-sm text-slate-500">
-                Belum ada catatan pertemuan daftar hadir.
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100">
+                    Daftar Asesmen Susulan
+                  </h2>
+                  {susulanStudentGroups.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                      {susulanStudentGroups.length} siswa · {totalSusulanItems} asesmen
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Menampilkan daftar asesmen harian bagi siswa yang berhalangan hadir dengan keterangan{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">Sakit (S)</strong> atau{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">Izin (I)</strong> dan belum tuntas (&lt; KKM {kkm}).
+                </p>
               </div>
-            ) : (
-              <StickyTableScrollContainer reattachKey={`att:${sortedSessions.length}:${filteredStudents.length}`}>
-                <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                  <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-                    <tr>
-                      <th className="hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-2.5 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10">
-                        No
-                      </th>
-                      <th className="sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-2.5 px-3 font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[130px] sm:min-w-[190px] sticky-col-shadow">
-                        Nama Siswa
-                      </th>
-                      {sortedSessions.map((sess) => (
-                        <th
-                          key={sess.id}
-                          className="py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[68px]"
-                        >
-                          <div className="font-bold text-slate-900 dark:text-slate-100">
-                            P{sess.meetingNumber}
-                          </div>
-                          <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
-                            {sess.dayName.slice(0, 3)}, {formatShortDateId(sess.date).slice(0, 5)}
-                          </div>
-                        </th>
-                      ))}
-                      <th className="py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[40px]">H</th>
-                      <th className="py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[40px]">S</th>
-                      <th className="py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[40px]">I</th>
-                      <th className="py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[40px]">A</th>
-                      <th className="py-2 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[40px]">B</th>
-                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 bg-teal-50 dark:bg-teal-950/50 min-w-[78px]">
-                        Skor Hadir
-                      </th>
-                      <th className="py-2 px-3 text-center font-bold bg-teal-50 dark:bg-teal-950/50 min-w-[110px]">
-                        Predikat
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStudents.map((stu, idx) => {
-                      const att = computeAttendanceSummary(stu.id, sortedSessions);
-                      return (
-                        <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                          <td className="hidden sm:table-cell sticky left-0 z-10 bg-white dark:bg-slate-900 py-2.5 px-2 text-center font-mono text-xs text-slate-400 border-r border-slate-100 dark:border-slate-800">
-                            {idx + 1}
-                          </td>
-                          <td className="sticky left-0 sm:left-[40px] z-10 bg-white dark:bg-slate-900 py-2.5 px-3 border-r border-slate-100 dark:border-slate-800 sticky-col-shadow">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
-                            </p>
-                            {stu.nis && (
-                              <p className="text-[10px] font-mono text-slate-400">{stu.nis}</p>
-                            )}
-                          </td>
-                          {sortedSessions.map((sess) => {
-                            const st = sess.records?.[stu.id];
-                            return (
-                              <td
-                                key={sess.id}
-                                className="py-2 px-1.5 text-center border-r border-slate-100 dark:border-slate-800"
-                              >
-                                {st ? (
-                                  <span
-                                    className={`inline-flex items-center justify-center w-6 h-6 rounded-md border font-mono text-[11px] font-bold ${STATUS_BADGE[st]}`}
-                                  >
-                                    {st}
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-300">-</span>
-                                )}
-                              </td>
-                            );
-                          })}
-                          <td className="py-2 px-2 text-center font-mono text-xs border-r border-slate-100 dark:border-slate-800">{att.hadir}</td>
-                          <td className="py-2 px-2 text-center font-mono text-xs border-r border-slate-100 dark:border-slate-800">{att.sakit}</td>
-                          <td className="py-2 px-2 text-center font-mono text-xs border-r border-slate-100 dark:border-slate-800">{att.izin}</td>
-                          <td className="py-2 px-2 text-center font-mono text-xs border-r border-slate-100 dark:border-slate-800">{att.alpa}</td>
-                          <td className="py-2 px-2 text-center font-mono text-xs border-r border-slate-100 dark:border-slate-800">{att.bolos}</td>
-                          <td className="py-2 px-2.5 text-center font-mono font-bold text-teal-700 dark:text-teal-400 border-r border-slate-100 dark:border-slate-800">
-                            {att.score !== null ? `${att.score}%` : '-'}
-                          </td>
-                          <td className="py-2 px-3 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                            {att.label}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </StickyTableScrollContainer>
-            )}
-          </motion.div>
-        )}
+            </div>
 
-        {/* ==================== TAB: PENILAIAN ==================== */}
-        {activeTab === 'grades' && link.visibility.grades && (
-          <motion.div
-            key="shared-tab-grades"
-            initial={SUBTAB_TRANSITION.initial}
-            animate={SUBTAB_TRANSITION.animate}
-            exit={SUBTAB_TRANSITION.exit}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
-          >
-            {sortedActivities.length === 0 ? (
-              <div className="p-10 text-center text-xs sm:text-sm text-slate-500">
-                Belum ada kolom penilaian pada mata pelajaran ini.
-              </div>
-            ) : (
-              <StickyTableScrollContainer reattachKey={`grades:${sortedActivities.length}:${filteredStudents.length}`}>
-                <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                  <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-                    <tr>
-                      <th
-                        rowSpan={2}
-                        className="hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2 text-center font-semibold border-r border-slate-200 dark:border-slate-700 w-10"
+            <div className="p-4 sm:p-5">
+              {susulanStudentGroups.length === 0 ? (
+                <div className="py-10 px-4 text-center space-y-2">
+                  <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {searchQuery.trim()
+                      ? `Tidak ada data asesmen susulan untuk "${searchQuery.trim()}"`
+                      : 'Tidak ada siswa yang perlu mengikuti asesmen susulan'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    {searchQuery.trim()
+                      ? 'Pastikan ejaan nama atau NIS sesuai, atau Anda tidak memiliki tanggungan asesmen susulan pada mata pelajaran ini.'
+                      : 'Seluruh siswa yang berstatus Sakit (S) atau Izin (I) pada tanggal asesmen harian telah menuntaskan penilaiannya.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Mobile & Tablet Student Picker + Stepper */}
+                  <div className="lg:hidden space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                        Pilih Siswa ({susulanStudentGroups.length})
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                        {activeSusulanStudentIndex + 1} / {susulanStudentGroups.length}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={activeSusulanStudentIndex <= 0}
+                        onClick={() => {
+                          const prev = susulanStudentGroups[activeSusulanStudentIndex - 1];
+                          if (prev) setSelectedSusulanStudentId(prev.student.id);
+                        }}
+                        aria-label="Siswa sebelumnya"
+                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
                       >
-                        No
-                      </th>
-                      <th
-                        rowSpan={2}
-                        className="sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-3 font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[130px] sm:min-w-[190px] sticky-col-shadow"
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <div className="flex-1 min-w-0">
+                        <SeamlessSelect
+                          ariaLabel="Pilih siswa asesmen susulan"
+                          value={activeSusulanGroup?.student.id || ''}
+                          onChange={setSelectedSusulanStudentId}
+                          options={susulanStudentGroups.map((g) => ({
+                            value: g.student.id,
+                            label: `${g.student.name} (${g.items.length} asesmen)`,
+                          }))}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={activeSusulanStudentIndex >= susulanStudentGroups.length - 1}
+                        onClick={() => {
+                          const next = susulanStudentGroups[activeSusulanStudentIndex + 1];
+                          if (next) setSelectedSusulanStudentId(next.student.id);
+                        }}
+                        aria-label="Siswa berikutnya"
+                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
                       >
-                        Nama Siswa
-                      </th>
-                      {sortedChapters.map((ch) => {
-                        const chActs = chapterActsMap[ch.id] || [];
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Desktop Student List Sidebar */}
+                  <div className="hidden lg:block lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/40 dark:bg-slate-950/30">
+                    <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                        Daftar Siswa Susulan
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                        {susulanStudentGroups.length} siswa
+                      </span>
+                    </div>
+                    <div className="max-h-[460px] overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {susulanStudentGroups.map((grp) => {
+                        const isSelected = activeSusulanGroup?.student.id === grp.student.id;
                         return (
-                          <th
-                            key={ch.id}
-                            colSpan={chActs.length + 2}
-                            className="py-2.5 px-3 text-center font-bold bg-teal-50 dark:bg-teal-950/50 border-r border-slate-200 dark:border-slate-700"
+                          <button
+                            key={grp.student.id}
+                            type="button"
+                            onClick={() => setSelectedSusulanStudentId(grp.student.id)}
+                            className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                              isSelected
+                                ? 'bg-teal-50/90 dark:bg-teal-950/40 text-teal-950 dark:text-teal-100'
+                                : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-800 dark:text-slate-200'
+                            }`}
                           >
-                            {formatBabText(ch.title)}
-                          </th>
+                            <div className="min-w-0">
+                              <p
+                                className={`text-xs font-semibold truncate ${
+                                  isSelected ? 'text-teal-900 dark:text-teal-200' : ''
+                                }`}
+                              >
+                                {grp.student.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                <span className="font-mono">{grp.student.nis || '-'}</span>
+                                <span> · </span>
+                                <span>{grp.items.length} asesmen susulan</span>
+                              </p>
+                            </div>
+                            <ChevronRight
+                              className={`w-4 h-4 shrink-0 ${
+                                isSelected
+                                  ? 'text-teal-700 dark:text-teal-400'
+                                  : 'text-slate-300 dark:text-slate-600'
+                              }`}
+                            />
+                          </button>
                         );
                       })}
-                      <th
-                        colSpan={2}
-                        className="py-2.5 px-3 text-center font-bold bg-slate-200/70 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700"
-                      >
-                        Rekap Harian
-                      </th>
-                      {midActivities.length > 0 && (
-                        <th
-                          colSpan={midActivities.length}
-                          className="py-2.5 px-3 text-center font-bold bg-amber-50 dark:bg-amber-950/40 border-r border-slate-200 dark:border-slate-700"
-                        >
-                          Mid Semester
-                        </th>
-                      )}
-                      {semActivities.length > 0 && (
-                        <th
-                          colSpan={semActivities.length}
-                          className="py-2.5 px-3 text-center font-bold bg-indigo-50 dark:bg-indigo-950/40 border-r border-slate-200 dark:border-slate-700"
-                        >
-                          Semester
-                        </th>
-                      )}
-                      <th
-                        colSpan={2}
-                        className="py-2.5 px-3 text-center font-bold bg-indigo-50/70 dark:bg-indigo-950/50"
-                      >
-                        Rekap Semester
-                      </th>
-                    </tr>
-                    <tr className="bg-slate-50 dark:bg-slate-900">
-                      {sortedChapters.map((ch) => {
-                        const chActs = chapterActsMap[ch.id] || [];
-                        return (
-                          <React.Fragment key={ch.id}>
-                            {chActs.map((act) => {
-                              const hasDoc = hasActivityAttachment(act);
-                              const meta = link.activityDocsMeta?.[act.id];
-                              const resolvedObj = resolveActivityObjective(act, ch);
-                              return (
-                                <th
-                                  key={act.id}
-                                  className="py-2 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[104px]"
+                    </div>
+                  </div>
+
+                  {/* Focused Selected Student Assessments */}
+                  {activeSusulanGroup && (
+                    <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+                      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {activeSusulanGroup.student.name}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            <span className="font-mono">NIS: {activeSusulanGroup.student.nis || '-'}</span>
+                            <span> · </span>
+                            <span>{activeSusulanGroup.items.length} asesmen susulan</span>
+                          </p>
+                        </div>
+                        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-mono text-slate-500 tabular-nums mr-1">
+                            {activeSusulanStudentIndex + 1} / {susulanStudentGroups.length}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={activeSusulanStudentIndex <= 0}
+                            onClick={() => {
+                              const prev = susulanStudentGroups[activeSusulanStudentIndex - 1];
+                              if (prev) setSelectedSusulanStudentId(prev.student.id);
+                            }}
+                            aria-label="Siswa sebelumnya"
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={activeSusulanStudentIndex >= susulanStudentGroups.length - 1}
+                            onClick={() => {
+                              const next = susulanStudentGroups[activeSusulanStudentIndex + 1];
+                              if (next) setSelectedSusulanStudentId(next.student.id);
+                            }}
+                            aria-label="Siswa berikutnya"
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Mobile Card Layout */}
+                      <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                        {activeSusulanGroup.items.map((row) => {
+                          const hasDoc = hasActivityAttachment(row.activity);
+                          const meta = link.activityDocsMeta?.[row.activity.id];
+                          return (
+                            <div key={row.cellKey} className="p-3.5 space-y-2.5">
+                              <div className="flex items-start justify-between gap-2.5">
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                                    {row.activity.title}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                                    {row.chapterLabel} · {getIndonesianDayName(row.activity.date)},{' '}
+                                    {formatShortDateId(row.activity.date)}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`shrink-0 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold whitespace-nowrap ${
+                                    row.attendanceStatus === 'S'
+                                      ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                                      : 'bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300'
+                                  }`}
                                 >
-                                  <div className="truncate max-w-[125px] mx-auto">{act.title}</div>
-                                  <div className="text-[10px] font-normal text-slate-400">
-                                    {formatShortDateId(act.date)}
-                                  </div>
-                                  {(act.assessmentCategory || resolvedObj) && (
-                                    <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
-                                      {act.assessmentCategory && (
-                                        <span
-                                          className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-semibold ${
-                                            act.assessmentCategory === 'sumatif'
-                                              ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300'
-                                              : 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                                          }`}
-                                        >
-                                          {formatAssessmentCategoryLabel(act.assessmentCategory)}
-                                        </span>
-                                      )}
-                                      {resolvedObj && (
-                                        <span
-                                          title={`TP ${resolvedObj.index + 1}: ${resolvedObj.text}`}
-                                          className="inline-flex items-center px-1.5 py-0.2 rounded bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 text-[9.5px] font-semibold"
-                                        >
-                                          TP {resolvedObj.index + 1}
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                  {hasDoc && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void openActivityDocModal(act)}
-                                      title="Lihat dokumentasi & lampiran aktivitas"
-                                      className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-[10px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer"
-                                    >
-                                      {(act.hasPhoto || meta?.hasPhoto) && <Camera className="w-2.5 h-2.5" />}
-                                      {(act.hasDocFile || meta?.hasDocFile) && <Paperclip className="w-2.5 h-2.5" />}
-                                      {(act.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
-                                        <Link2 className="w-2.5 h-2.5" />
-                                      )}
-                                      {!(
-                                        act.hasPhoto ||
-                                        meta?.hasPhoto ||
-                                        act.hasDocFile ||
-                                        meta?.hasDocFile ||
-                                        act.hasLink ||
-                                        meta?.hasLink ||
-                                        meta?.docLinkUrl
-                                      ) && <FileText className="w-2.5 h-2.5" />}
-                                      <span>Lampiran</span>
-                                    </button>
-                                  )}
-                                </th>
-                              );
-                            })}
-                            <th className="py-2 px-2.5 text-center font-bold bg-teal-50/60 dark:bg-teal-950/30 border-r border-slate-200 dark:border-slate-700 min-w-[78px]">
-                              Rata Bab
-                            </th>
-                            <th className="py-2 px-2.5 text-center font-bold bg-teal-50/60 dark:bg-teal-950/30 border-r border-slate-200 dark:border-slate-700 min-w-[96px]">
-                              Status
-                            </th>
-                          </React.Fragment>
-                        );
-                      })}
-                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[82px]">
-                        Rata Harian
-                      </th>
-                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[96px]">
-                        Ketuntasan
-                      </th>
-                      {midActivities.map((act) => {
-                        const hasDoc = hasActivityAttachment(act);
-                        const meta = link.activityDocsMeta?.[act.id];
-                        return (
-                          <th
-                            key={act.id}
-                            className="py-2 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[96px]"
-                          >
-                            <div>{act.title}</div>
-                            {hasDoc && (
-                              <button
-                                type="button"
-                                onClick={() => void openActivityDocModal(act)}
-                                title="Lihat dokumentasi & lampiran"
-                                className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer"
-                              >
-                                {(act.hasPhoto || meta?.hasPhoto) && <Camera className="w-2.5 h-2.5" />}
-                                {(act.hasDocFile || meta?.hasDocFile) && <Paperclip className="w-2.5 h-2.5" />}
-                                {(act.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
-                                  <Link2 className="w-2.5 h-2.5" />
-                                )}
-                                {!(
-                                  act.hasPhoto ||
-                                  meta?.hasPhoto ||
-                                  act.hasDocFile ||
-                                  meta?.hasDocFile ||
-                                  act.hasLink ||
-                                  meta?.hasLink ||
-                                  meta?.docLinkUrl
-                                ) && <FileText className="w-2.5 h-2.5" />}
-                                <span>Lampiran</span>
-                              </button>
-                            )}
-                          </th>
-                        );
-                      })}
-                      {semActivities.map((act) => {
-                        const hasDoc = hasActivityAttachment(act);
-                        const meta = link.activityDocsMeta?.[act.id];
-                        return (
-                          <th
-                            key={act.id}
-                            className="py-2 px-2.5 text-center font-semibold border-r border-slate-200 dark:border-slate-700 min-w-[96px]"
-                          >
-                            <div>{act.title}</div>
-                            {hasDoc && (
-                              <button
-                                type="button"
-                                onClick={() => void openActivityDocModal(act)}
-                                title="Lihat dokumentasi & lampiran"
-                                className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-[10px] font-semibold text-indigo-800 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 cursor-pointer"
-                              >
-                                {(act.hasPhoto || meta?.hasPhoto) && <Camera className="w-2.5 h-2.5" />}
-                                {(act.hasDocFile || meta?.hasDocFile) && <Paperclip className="w-2.5 h-2.5" />}
-                                {(act.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
-                                  <Link2 className="w-2.5 h-2.5" />
-                                )}
-                                {!(
-                                  act.hasPhoto ||
-                                  meta?.hasPhoto ||
-                                  act.hasDocFile ||
-                                  meta?.hasDocFile ||
-                                  act.hasLink ||
-                                  meta?.hasLink ||
-                                  meta?.docLinkUrl
-                                ) && <FileText className="w-2.5 h-2.5" />}
-                                <span>Lampiran</span>
-                              </button>
-                            )}
-                          </th>
-                        );
-                      })}
-                      <th className="py-2 px-2.5 text-center font-bold border-r border-slate-200 dark:border-slate-700 min-w-[92px] bg-indigo-50/40 dark:bg-indigo-950/30">
-                        Rata Semester
-                      </th>
-                      <th className="py-2 px-2.5 text-center font-bold min-w-[96px] bg-indigo-50/40 dark:bg-indigo-950/30">
-                        Ketuntasan
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStudents.map((stu, idx) => {
-                      const stuScores = link.grades[stu.id] || {};
-                      const dailyAvg = computeAverage(dailyActivities.map((a) => stuScores[a.id]));
-                      const dailyStatus = getCompletionStatus(dailyAvg, kkm);
-                      const midAvg = computeAverage(midActivities.map((a) => stuScores[a.id]));
-                      const semAvg = computeAverage(semActivities.map((a) => stuScores[a.id]));
-                      const semesterAvg = computeSemesterAverage(midAvg, semAvg);
-                      const semesterStatus = getCompletionStatus(semesterAvg, kkm);
+                                  {row.attendanceStatus === 'S' ? 'Sakit (S)' : 'Izin (I)'}
+                                </span>
+                              </div>
 
-                      return (
-                        <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                          <td className="hidden sm:table-cell sticky left-0 z-10 bg-white dark:bg-slate-900 py-2.5 px-2 text-center font-mono text-xs text-slate-400 border-r border-slate-100 dark:border-slate-800">
-                            {idx + 1}
-                          </td>
-                          <td className="sticky left-0 sm:left-[40px] z-10 bg-white dark:bg-slate-900 py-2.5 px-3 border-r border-slate-100 dark:border-slate-800 sticky-col-shadow">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
-                            </p>
-                            {stu.nis?.trim() && (
-                              <p className="text-[10px] font-mono text-slate-400">{stu.nis}</p>
-                            )}
-                          </td>
-                          {sortedChapters.map((ch) => {
-                            const chActs = chapterActsMap[ch.id] || [];
-                            const chAvg = computeAverage(chActs.map((a) => stuScores[a.id]));
-                            const chStatus = getCompletionStatus(chAvg, kkm);
-                            return (
-                              <React.Fragment key={ch.id}>
-                                {chActs.map((act) => {
-                                  const val = stuScores[act.id];
-                                  const hasVal = typeof val === 'number';
-                                  const isBelow = hasVal && val < kkm;
-                                  return (
-                                    <td
-                                      key={act.id}
-                                      className={`py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800 ${
-                                        !hasVal
-                                          ? 'text-slate-400'
-                                          : isBelow
-                                            ? 'text-rose-700 dark:text-rose-400'
-                                            : 'text-slate-800 dark:text-slate-100'
-                                      }`}
-                                    >
-                                      {hasVal ? val : '-'}
-                                    </td>
-                                  );
-                                })}
-                                <td className="py-2 px-2.5 text-center font-mono font-bold border-r border-slate-100 dark:border-slate-800 bg-teal-50/30 dark:bg-teal-950/20">
-                                  {chAvg !== null ? chAvg : '-'}
-                                </td>
-                                <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-slate-800 bg-teal-50/30 dark:bg-teal-950/20">
-                                  {chStatus === 'Belum Dinilai' ? (
-                                    <span className="text-xs text-slate-400">-</span>
-                                  ) : chStatus === 'Tuntas' ? (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                      <CheckCircle2 className="w-3.5 h-3.5" />
-                                      Tuntas
+                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                                <div className="text-[11px]">
+                                  <span className="text-slate-500 dark:text-slate-400">Nilai Saat Ini: </span>
+                                  {row.currentScore === null ? (
+                                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                                      Kosong
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
-                                      <AlertCircle className="w-3.5 h-3.5" />
-                                      Tidak Tuntas
+                                    <span className="font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                                      {row.currentScore}
                                     </span>
                                   )}
-                                </td>
-                              </React.Fragment>
-                            );
-                          })}
-                          <td className="py-2 px-2.5 text-center font-mono font-bold border-r border-slate-100 dark:border-slate-800">
-                            {dailyAvg !== null ? dailyAvg : '-'}
-                          </td>
-                          <td className="py-2 px-2.5 text-center border-r border-slate-100 dark:border-slate-800">
-                            {dailyStatus === 'Belum Dinilai' ? (
-                              <span className="text-xs text-slate-400">-</span>
-                            ) : dailyStatus === 'Tuntas' ? (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Tuntas
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
-                                <AlertCircle className="w-3.5 h-3.5" />
-                                Tidak Tuntas
-                              </span>
-                            )}
-                          </td>
-                          {midActivities.map((act) => {
-                            const val = stuScores[act.id];
-                            return (
-                              <td
-                                key={act.id}
-                                className={`py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800 ${
-                                  typeof val === 'number' && val < kkm
-                                    ? 'text-rose-700 dark:text-rose-400'
-                                    : ''
-                                }`}
-                              >
-                                {typeof val === 'number' ? val : '-'}
-                              </td>
-                            );
-                          })}
-                          {semActivities.map((act) => {
-                            const val = stuScores[act.id];
-                            return (
-                              <td
-                                key={act.id}
-                                className={`py-2 px-2.5 text-center font-mono font-semibold border-r border-slate-100 dark:border-slate-800 ${
-                                  typeof val === 'number' && val < kkm
-                                    ? 'text-rose-700 dark:text-rose-400'
-                                    : ''
-                                }`}
-                              >
-                                {typeof val === 'number' ? val : '-'}
-                              </td>
-                            );
-                          })}
-                          <td className="py-2 px-2.5 text-center font-mono font-bold text-indigo-800 dark:text-indigo-300 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20">
-                            {semesterAvg !== null ? semesterAvg : '-'}
-                          </td>
-                          <td className="py-2 px-2.5 text-center bg-indigo-50/30 dark:bg-indigo-950/20">
-                            {semesterStatus === 'Belum Dinilai' ? (
-                              <span className="text-xs text-slate-400">-</span>
-                            ) : semesterStatus === 'Tuntas' ? (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Tuntas
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
-                                <AlertCircle className="w-3.5 h-3.5" />
-                                Tidak Tuntas
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </StickyTableScrollContainer>
-            )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void openActivityDocModal(row.activity)}
+                                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                    hasDoc
+                                      ? 'border-teal-200 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50'
+                                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                  title="Lihat lampiran & catatan dokumentasi asesmen"
+                                >
+                                  {(row.activity.hasPhoto || meta?.hasPhoto) && (
+                                    <Camera className="w-3 h-3 shrink-0" />
+                                  )}
+                                  {(row.activity.hasDocFile || meta?.hasDocFile) && (
+                                    <Paperclip className="w-3 h-3 shrink-0" />
+                                  )}
+                                  {(row.activity.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
+                                    <Link2 className="w-3 h-3 shrink-0" />
+                                  )}
+                                  {!(
+                                    row.activity.hasPhoto ||
+                                    meta?.hasPhoto ||
+                                    row.activity.hasDocFile ||
+                                    meta?.hasDocFile ||
+                                    row.activity.hasLink ||
+                                    meta?.hasLink ||
+                                    meta?.docLinkUrl
+                                  ) && <FileText className="w-3 h-3 shrink-0" />}
+                                  <span>{hasDoc ? 'Lampiran & Catatan' : 'Detail Asesmen'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Desktop Table Layout */}
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="bg-slate-50/60 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                              <th className="py-2.5 px-3.5">Asesmen &amp; Bab</th>
+                              <th className="py-2.5 px-3 text-center">Kehadiran</th>
+                              <th className="py-2.5 px-3 text-center">Nilai Saat Ini</th>
+                              <th className="py-2.5 px-3.5 text-center">Lampiran &amp; Catatan</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                            {activeSusulanGroup.items.map((row) => {
+                              const hasDoc = hasActivityAttachment(row.activity);
+                              const meta = link.activityDocsMeta?.[row.activity.id];
+                              return (
+                                <tr
+                                  key={row.cellKey}
+                                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                                >
+                                  <td className="py-3 px-3.5 align-middle">
+                                    <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                      {row.activity.title}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                      {row.chapterLabel} · {getIndonesianDayName(row.activity.date)},{' '}
+                                      {formatShortDateId(row.activity.date)}
+                                    </p>
+                                  </td>
+                                  <td className="py-3 px-3 text-center align-middle">
+                                    <span
+                                      className={`text-[11px] font-semibold whitespace-nowrap ${
+                                        row.attendanceStatus === 'S'
+                                          ? 'text-amber-700 dark:text-amber-400'
+                                          : 'text-sky-700 dark:text-sky-400'
+                                      }`}
+                                    >
+                                      {row.attendanceStatus === 'S' ? 'Sakit (S)' : 'Izin (I)'}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-3 text-center align-middle">
+                                    {row.currentScore === null ? (
+                                      <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                        Kosong
+                                      </span>
+                                    ) : (
+                                      <span className="font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                                        {row.currentScore}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-3.5 text-center align-middle">
+                                    <button
+                                      type="button"
+                                      onClick={() => void openActivityDocModal(row.activity)}
+                                      className={`min-h-[30px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                        hasDoc
+                                          ? 'border-teal-200 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50'
+                                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      }`}
+                                      title="Lihat lampiran & catatan dokumentasi asesmen"
+                                    >
+                                      {(row.activity.hasPhoto || meta?.hasPhoto) && (
+                                        <Camera className="w-3 h-3 shrink-0" />
+                                      )}
+                                      {(row.activity.hasDocFile || meta?.hasDocFile) && (
+                                        <Paperclip className="w-3 h-3 shrink-0" />
+                                      )}
+                                      {(row.activity.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
+                                        <Link2 className="w-3 h-3 shrink-0" />
+                                      )}
+                                      {!(
+                                        row.activity.hasPhoto ||
+                                        meta?.hasPhoto ||
+                                        row.activity.hasDocFile ||
+                                        meta?.hasDocFile ||
+                                        row.activity.hasLink ||
+                                        meta?.hasLink ||
+                                        meta?.docLinkUrl
+                                      ) && <FileText className="w-3 h-3 shrink-0" />}
+                                      <span>{hasDoc ? 'Lampiran & Catatan' : 'Detail'}</span>
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </motion.div>
         )}
 
-        {/* ==================== TAB: REKAP GABUNGAN ==================== */}
-        {activeTab === 'combined' && link.visibility.combined && sharedCombinedData && (
+        {/* ==================== TAB: EVALUASI ==================== */}
+        {activeTab === 'combined' && showCombinedTab && sharedCombinedData && (
           <motion.div
             key="shared-tab-combined"
             initial={SUBTAB_TRANSITION.initial}
@@ -1290,7 +1165,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                       ? ` · ${formatAssessmentCategoryLabel(selectedDocActivity.assessmentCategory)}`
                       : ''}
                     {' · '}
-                    {selectedDocActivity.dayName}, {formatShortDateId(selectedDocActivity.date)}
+                    {getIndonesianDayName(selectedDocActivity.date)}, {formatShortDateId(selectedDocActivity.date)}
                   </p>
                 </div>
                 <button
@@ -1452,11 +1327,11 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                 </div>
               </div>
 
-              <div className="shrink-0 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={closeActivityDocModal}
-                  className="min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Tutup
                 </button>

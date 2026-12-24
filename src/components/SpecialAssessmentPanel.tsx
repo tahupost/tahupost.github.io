@@ -5,12 +5,16 @@ import {
   AlertTriangle,
   Calendar,
   CalendarClock,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Clock,
+  FileText,
+  Link2,
   Lock,
+  Paperclip,
   Plus,
   Save,
   Settings2,
@@ -37,6 +41,7 @@ import {
   StudentGradeSpecialEntry,
   formatBabText,
   formatShortDateId,
+  getIndonesianDayName,
   getTodayIsoDate,
   isDailyActivity,
   isMidSemesterActivity,
@@ -76,6 +81,7 @@ interface Props {
   onSettingsSaved: (next: ExamRemedialSettings) => void;
   onReloadGrades: () => Promise<void>;
   onQuickAddExamActivity: (category: ActivityCategory) => void;
+  onOpenActivityDetail?: (activity: LearningActivity) => void;
 }
 
 function getWindowBadge(
@@ -156,6 +162,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
   onSettingsSaved,
   onReloadGrades,
   onQuickAddExamActivity,
+  onOpenActivityDetail,
 }) => {
   const susulanMin = gradingPolicy.susulanMinScore;
   const susulanMax = gradingPolicy.susulanMaxScore;
@@ -1178,11 +1185,135 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="overflow-x-auto">
+                    {/* Mobile Card Layout */}
+                    <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                      {activeSusulanGroup.items.map((row) => {
+                        const draftVal =
+                          row.cellKey in susulanDrafts
+                            ? susulanDrafts[row.cellKey]
+                            : row.existingMeta
+                              ? String(row.currentScore ?? '')
+                              : '';
+                        const errMsg = susulanValidationErrors[row.cellKey];
+                        const hasAttachment = Boolean(
+                          row.activity.hasPhoto ||
+                            row.activity.hasDocFile ||
+                            row.activity.hasLink ||
+                            row.activity.docText?.trim(),
+                        );
+
+                        return (
+                          <div key={row.cellKey} className="p-3.5 space-y-3">
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                                  {row.activity.title}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                                  {row.chapterLabel} · {getIndonesianDayName(row.activity.date)},{' '}
+                                  {formatShortDateId(row.activity.date)}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold whitespace-nowrap ${
+                                  row.attendanceStatus === 'S'
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                                    : 'bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300'
+                                }`}
+                              >
+                                {row.attendanceStatus === 'S' ? 'Sakit (S)' : 'Izin (I)'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-end justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+                              <div className="space-y-1.5 min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                  <span className="text-slate-500 dark:text-slate-400">Nilai Awal:</span>
+                                  {row.originalScore === null ? (
+                                    <span className="font-semibold text-rose-600 dark:text-rose-400">
+                                      Kosong
+                                    </span>
+                                  ) : (
+                                    <span className="font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                                      {row.originalScore}
+                                    </span>
+                                  )}
+                                  {row.existingMeta && (
+                                    <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                      · Tersimpan
+                                    </span>
+                                  )}
+                                </div>
+
+                                {onOpenActivityDetail && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenActivityDetail(row.activity)}
+                                    className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                      hasAttachment
+                                        ? 'border-teal-200 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50'
+                                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                    title="Lihat lampiran file & catatan dokumentasi asesmen"
+                                  >
+                                    {row.activity.hasPhoto && <Camera className="w-3 h-3 shrink-0" />}
+                                    {row.activity.hasDocFile && <Paperclip className="w-3 h-3 shrink-0" />}
+                                    {row.activity.hasLink && <Link2 className="w-3 h-3 shrink-0" />}
+                                    {!(row.activity.hasPhoto || row.activity.hasDocFile || row.activity.hasLink) && (
+                                      <FileText className="w-3 h-3 shrink-0" />
+                                    )}
+                                    <span>{hasAttachment ? 'Lampiran & Catatan' : 'Catatan Asesmen'}</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="shrink-0 flex flex-col items-end space-y-1">
+                                <label className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                  Susulan ({susulanMin}–{susulanMax})
+                                </label>
+                                <input
+                                  type="number"
+                                  min={susulanMin}
+                                  max={susulanMax}
+                                  step="0.5"
+                                  disabled={!scheduleEval.susulan.isActive}
+                                  value={draftVal}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setSusulanDrafts((prev) => ({
+                                      ...prev,
+                                      [row.cellKey]: val,
+                                    }));
+                                    setFeedbackMsg(null);
+                                  }}
+                                  placeholder={`${susulanMin}–${susulanMax}`}
+                                  className={`w-28 min-h-[38px] px-2.5 py-1.5 rounded-xl border font-mono text-sm font-semibold tabular-nums text-center bg-white dark:bg-slate-950 disabled:opacity-50 disabled:cursor-not-allowed ${
+                                    errMsg
+                                      ? 'border-rose-500 text-rose-700 dark:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500/30'
+                                      : 'border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600'
+                                  }`}
+                                />
+                              </div>
+                            </div>
+                            {errMsg && (
+                              <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                {errMsg}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table Layout */}
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-slate-50/60 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                             <th className="py-2.5 px-3.5">Asesmen &amp; Bab</th>
+                            {onOpenActivityDetail && (
+                              <th className="py-2.5 px-3 text-center">Lampiran</th>
+                            )}
                             <th className="py-2.5 px-3 text-center">Kehadiran</th>
                             <th className="py-2.5 px-3 text-center">Nilai Awal</th>
                             <th className="py-2.5 px-3.5 w-44">Nilai Susulan ({susulanMin}–{susulanMax})</th>
@@ -1197,6 +1328,12 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                                   ? String(row.currentScore ?? '')
                                   : '';
                             const errMsg = susulanValidationErrors[row.cellKey];
+                            const hasAttachment = Boolean(
+                              row.activity.hasPhoto ||
+                                row.activity.hasDocFile ||
+                                row.activity.hasLink ||
+                                row.activity.docText?.trim(),
+                            );
 
                             return (
                               <tr
@@ -1208,9 +1345,32 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                                     {row.activity.title}
                                   </p>
                                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    {row.chapterLabel} · {formatShortDateId(row.activity.date)}
+                                    {row.chapterLabel} · {getIndonesianDayName(row.activity.date)},{' '}
+                                    {formatShortDateId(row.activity.date)}
                                   </p>
                                 </td>
+                                {onOpenActivityDetail && (
+                                  <td className="py-3 px-3 text-center align-middle">
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenActivityDetail(row.activity)}
+                                      className={`min-h-[30px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                        hasAttachment
+                                          ? 'border-teal-200 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50'
+                                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                      }`}
+                                      title="Lihat lampiran file & catatan dokumentasi asesmen"
+                                    >
+                                      {row.activity.hasPhoto && <Camera className="w-3 h-3 shrink-0" />}
+                                      {row.activity.hasDocFile && <Paperclip className="w-3 h-3 shrink-0" />}
+                                      {row.activity.hasLink && <Link2 className="w-3 h-3 shrink-0" />}
+                                      {!(row.activity.hasPhoto || row.activity.hasDocFile || row.activity.hasLink) && (
+                                        <FileText className="w-3 h-3 shrink-0" />
+                                      )}
+                                      <span>{hasAttachment ? 'Lampiran' : 'Catatan'}</span>
+                                    </button>
+                                  </td>
+                                )}
                                 <td className="py-3 px-3 text-center align-middle">
                                   <span
                                     className={`text-[11px] font-semibold whitespace-nowrap ${
@@ -1868,20 +2028,20 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div className="shrink-0 flex flex-nowrap items-center justify-end gap-2 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                 <button
                   type="button"
                   onClick={onCloseSettingsModal}
-                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Save className="w-4 h-4" />
+                  <Save className="w-4 h-4 shrink-0" />
                   {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
                 </button>
               </div>
