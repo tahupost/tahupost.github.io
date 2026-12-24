@@ -713,9 +713,10 @@ service cloud.firestore {
       data.enabled is bool &&
       data.visibility is map &&
       data.visibility.keys().hasAll(['attendance', 'grades', 'combined']) &&
-      data.visibility.keys().hasOnly(['attendance', 'grades', 'combined', 'reportCard']) &&
+      data.visibility.keys().hasOnly(['attendance', 'grades', 'susulan', 'combined', 'reportCard']) &&
       data.visibility.attendance is bool &&
       data.visibility.grades is bool &&
+      (!('susulan' in data.visibility) || data.visibility.susulan is bool) &&
       data.visibility.combined is bool &&
       (!('reportCard' in data.visibility) || data.visibility.reportCard is bool) &&
       data.meta is map &&

@@ -1248,14 +1248,23 @@ export const ClassSubjectManager: React.FC<Props> = ({
             onBackdropClick={savingClass ? undefined : () => setClassModalOpen(false)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingClass ? 'Edit Kelas' : isAdmin ? 'Tambah Kelas Kerja' : 'Pilih Kelas dari Data Induk'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tentukan kelas kerja, tahun ajaran, dan semester aktif.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingClass ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <FolderPlus className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingClass ? 'Edit Kelas' : isAdmin ? 'Tambah Kelas Kerja' : 'Pilih Kelas dari Data Induk'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Tentukan kelas kerja, tahun ajaran, dan semester aktif.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1456,14 +1465,23 @@ export const ClassSubjectManager: React.FC<Props> = ({
             onBackdropClick={savingSubject ? undefined : () => setSubjectModalOpen(false)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingSubject ? 'Edit Mata Pelajaran' : isAdmin ? 'Tambah Mata Pelajaran' : 'Pilih Mata Pelajaran'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Pilih mata pelajaran dan atur nilai KKM untuk kelas ini.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingSubject ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <BookOpen className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingSubject ? 'Edit Mata Pelajaran' : isAdmin ? 'Tambah Mata Pelajaran' : 'Pilih Mata Pelajaran'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Pilih mata pelajaran dan atur nilai KKM untuk kelas ini.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1617,14 +1635,23 @@ export const ClassSubjectManager: React.FC<Props> = ({
             onBackdropClick={savingStudent ? undefined : () => setStudentModalOpen(false)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingStudent ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Isi NIS, nama lengkap, dan jenis kelamin siswa untuk kelas ini.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingStudent ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <UserPlus className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingStudent ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Isi NIS, nama lengkap, dan jenis kelamin siswa untuk kelas ini.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1704,14 +1731,19 @@ export const ClassSubjectManager: React.FC<Props> = ({
             onBackdropClick={importingBulk ? undefined : () => setBulkOpen(false)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  Impor Banyak Siswa Sekaligus
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tempel daftar siswa satu baris per siswa untuk diimpor ke kelas aktif.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    Impor Banyak Siswa Sekaligus
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Tempel daftar siswa satu baris per siswa untuk diimpor ke kelas aktif.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

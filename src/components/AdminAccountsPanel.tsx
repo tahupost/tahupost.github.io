@@ -367,20 +367,29 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
             onBackdropClick={saving ? undefined : () => setModalOpen(false)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingAccount ? 'Edit Akun Pengguna' : 'Daftarkan Akun Manual'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Atur email Google, nama, gelar akademik, peran, dan hak akses pengguna.
-                </p>
+            <div className="shrink-0 p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingAccount ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <UserPlus className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingAccount ? 'Edit Akun Pengguna' : 'Daftarkan Akun Manual'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Atur email Google, nama, gelar akademik, peran, dan hak akses pengguna.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 aria-label="Tutup"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

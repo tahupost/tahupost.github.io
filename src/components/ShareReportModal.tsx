@@ -73,8 +73,9 @@ export const ShareReportModal: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [enabled, setEnabled] = useState(true);
   const [visibility, setVisibility] = useState<SharedReportVisibility>({
-    attendance: true,
-    grades: true,
+    attendance: false,
+    grades: false,
+    susulan: true,
     combined: true,
     reportCard: true,
   });
@@ -103,16 +104,18 @@ export const ShareReportModal: React.FC<Props> = ({
         if (existing) {
           setEnabled(Boolean(existing.enabled));
           setVisibility({
-            attendance: Boolean(existing.visibility?.attendance),
-            grades: Boolean(existing.visibility?.grades),
+            attendance: false,
+            grades: false,
+            susulan: existing.visibility?.susulan !== false,
             combined: Boolean(existing.visibility?.combined),
             reportCard: existing.visibility?.reportCard !== false,
           });
         } else {
           setEnabled(true);
           setVisibility({
-            attendance: true,
-            grades: true,
+            attendance: false,
+            grades: false,
+            susulan: true,
             combined: true,
             reportCard: true,
           });
@@ -140,8 +143,7 @@ export const ShareReportModal: React.FC<Props> = ({
   const showModal = Boolean(isOpen && schoolClass && subject);
 
   const selectedCount =
-    (visibility.attendance ? 1 : 0) +
-    (visibility.grades ? 1 : 0) +
+    (visibility.susulan !== false ? 1 : 0) +
     (visibility.combined ? 1 : 0) +
     (visibility.reportCard !== false ? 1 : 0);
 
@@ -167,7 +169,7 @@ export const ShareReportModal: React.FC<Props> = ({
 
     if (enabled && selectedCount === 0) {
       setErrorMsg(
-        'Centang minimal satu bagian (Daftar Hadir, Penilaian, Evaluasi Belajar, atau Nilai Rapor) agar tautan aktif dapat dilihat siswa.',
+        'Centang minimal satu bagian (Asesmen Susulan, Evaluasi Belajar, atau Nilai Rapor) agar tautan aktif dapat dilihat siswa.',
       );
       return;
     }
@@ -232,7 +234,7 @@ export const ShareReportModal: React.FC<Props> = ({
         >
         <div className="shrink-0 px-5 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
               <Share2 className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -356,21 +358,16 @@ export const ShareReportModal: React.FC<Props> = ({
                     Data yang Ditampilkan ke Siswa
                   </label>
                   <span className="text-[11px] font-medium text-slate-500">
-                    {selectedCount} dari 4 dipilih
+                    {selectedCount} dari 3 dipilih
                   </span>
                 </div>
 
                 <div className="space-y-2">
                   {[
                     {
-                      key: 'attendance' as const,
-                      title: 'Daftar Hadir',
-                      desc: 'Rekap status kehadiran per pertemuan (H/I/S/A/B), skor & predikat kehadiran.',
-                    },
-                    {
-                      key: 'grades' as const,
-                      title: 'Penilaian',
-                      desc: 'Rincian nilai per Bab, Mid Semester, Semester, rata-rata harian & status KKM.',
+                      key: 'susulan' as const,
+                      title: 'Asesmen Susulan',
+                      desc: 'Daftar asesmen harian susulan beserta lampiran & catatan dokumentasi bagi siswa berstatus Sakit (S) atau Izin (I).',
                     },
                     {
                       key: 'combined' as const,
@@ -386,7 +383,9 @@ export const ShareReportModal: React.FC<Props> = ({
                     const checked =
                       item.key === 'reportCard'
                         ? visibility.reportCard !== false
-                        : Boolean(visibility[item.key]);
+                        : item.key === 'susulan'
+                          ? visibility.susulan !== false
+                          : Boolean(visibility[item.key]);
                     return (
                       <label
                         key={item.key}

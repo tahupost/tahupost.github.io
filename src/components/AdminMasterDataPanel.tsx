@@ -1639,14 +1639,23 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             key="master-class-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingMClass ? 'Edit Kelas Induk' : 'Tambah Kelas Induk'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Atur tingkat, jurusan, nama kelas, dan wali kelas standar.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingMClass ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <Layers className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingMClass ? 'Edit Kelas Induk' : 'Tambah Kelas Induk'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Atur tingkat, jurusan, nama kelas, dan wali kelas standar.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1887,14 +1896,23 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             key="master-subject-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingMSub ? 'Edit Mapel Induk' : 'Tambah Mapel Induk'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tentukan nama mata pelajaran standar, KKM, dan kelompok pilihan.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingMSub ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <BookOpen className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingMSub ? 'Edit Mapel Induk' : 'Tambah Mapel Induk'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Tentukan nama mata pelajaran standar, KKM, dan kelompok pilihan.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1978,14 +1996,23 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             key="master-student-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingMStudent ? 'Edit Siswa Induk' : 'Tambah Siswa Induk'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Lengkapi kelas induk, NIS, nama lengkap, dan jenis kelamin siswa.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingMStudent ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <UserPlus className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingMStudent ? 'Edit Siswa Induk' : 'Tambah Siswa Induk'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Lengkapi kelas induk, NIS, nama lengkap, dan jenis kelamin siswa.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -2121,14 +2148,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             key="master-bulk-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  Impor Siswa Induk Sekaligus
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tempel daftar siswa per baris untuk dimasukkan ke kelas induk tujuan.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    Impor Siswa Induk Sekaligus
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Tempel daftar siswa per baris untuk dimasukkan ke kelas induk tujuan.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -2213,20 +2245,25 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               onSubmit={handleSaveMergeRule}
               className="flex flex-col min-h-0 flex-1"
             >
-            <div className="shrink-0 flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingMergeRule ? 'Edit Aturan Penggabungan Siswa' : 'Tentukan Penggabungan Siswa'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Gabungkan daftar siswa lintas kelas atau jurusan untuk mata pelajaran tertentu.
-                </p>
+            <div className="shrink-0 flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-700 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <GitMerge className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingMergeRule ? 'Edit Aturan Penggabungan Siswa' : 'Tentukan Penggabungan Siswa'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Gabungkan daftar siswa lintas kelas atau jurusan untuk mata pelajaran tertentu.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMergeModalOpen(false)}
                 aria-label="Tutup"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2379,14 +2416,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             key="master-promote-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  Kenaikan Kelas Otomatis
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Setiap kelas otomatis naik 1 tingkat pada jurusan yang sama (X → XI, XI → XII, XII → Lulus/Arsip). Khusus X OTO otomatis masuk ke XI TKR atau XI TAB sesuai jurusan pilihan siswa.
-                </p>
+            <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <ArrowUpRight className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    Kenaikan Kelas Otomatis
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                    Setiap kelas otomatis naik 1 tingkat pada jurusan yang sama (X → XI, XI → XII, XII → Lulus/Arsip). Khusus X OTO otomatis masuk ke XI TKR atau XI TAB sesuai jurusan pilihan siswa.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -2606,14 +2648,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               key="master-oto-track-modal"
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                    Penjurusan Khusus Kelas X OTO
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Pilih jurusan kelas XI (TKR atau TAB) untuk setiap siswa X OTO. Saat kenaikan kelas, siswa otomatis masuk ke kelas jurusannya masing-masing.
-                  </p>
+              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/70 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <Compass className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                      Penjurusan Khusus Kelas X OTO
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                      Pilih jurusan kelas XI (TKR atau TAB) untuk setiap siswa X OTO. Saat kenaikan kelas, siswa otomatis masuk ke kelas jurusannya masing-masing.
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -2824,14 +2871,19 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               key="master-transfer-major-modal"
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                    Pindah Jurusan Siswa
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Pindahkan satu atau beberapa siswa ke kelas jurusan lain pada tingkat yang sama. Menu ini terpisah dari kenaikan kelas.
-                  </p>
+              <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/70 text-sky-700 dark:text-sky-400 flex items-center justify-center shrink-0">
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                      Pindah Jurusan Siswa
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                      Pindahkan satu atau beberapa siswa ke kelas jurusan lain pada tingkat yang sama. Menu ini terpisah dari kenaikan kelas.
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

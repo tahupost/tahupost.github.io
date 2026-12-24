@@ -2885,14 +2885,23 @@ export const GradesModule: React.FC<Props> = ({
             key="grade-chapter-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingChapter ? 'Edit Bab & Tujuan Pembelajaran' : 'Tambah Bab Baru'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Atur nama Bab dan daftar tujuan pembelajaran mata pelajaran.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingChapter ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <FolderPlus className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingChapter ? 'Edit Bab & Tujuan Pembelajaran' : 'Tambah Bab Baru'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Atur nama Bab dan daftar tujuan pembelajaran mata pelajaran.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -2965,20 +2974,29 @@ export const GradesModule: React.FC<Props> = ({
             key="grade-activity-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-                  {editingActivity
-                    ? 'Edit Kolom Penilaian'
-                    : actCategory === 'mid_semester'
-                      ? 'Tambah Kolom Mid Semester'
-                      : actCategory === 'semester'
-                        ? 'Tambah Kolom Semester'
-                        : 'Tambah Aktivitas Pembelajaran'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Lengkapi detail kolom nilai, tanggal pelaksanaan, catatan, dan dokumentasi.
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  {editingActivity ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <ClipboardList className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    {editingActivity
+                      ? 'Edit Kolom Penilaian'
+                      : actCategory === 'mid_semester'
+                        ? 'Tambah Kolom Mid Semester'
+                        : actCategory === 'semester'
+                          ? 'Tambah Kolom Semester'
+                          : 'Tambah Aktivitas Pembelajaran'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Lengkapi detail kolom nilai, tanggal pelaksanaan, catatan, dan dokumentasi.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -3522,14 +3540,19 @@ export const GradesModule: React.FC<Props> = ({
             key="grade-objective-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
-                  {formatBabText(objectiveViewerChapter.title)}
-                </h3>
-                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
-                  Tujuan Pembelajaran Bab · {subject.name}
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Target className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight break-words">
+                    {formatBabText(objectiveViewerChapter.title)}
+                  </h3>
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5 truncate">
+                    Tujuan Pembelajaran Bab · {subject.name}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -3592,17 +3615,22 @@ export const GradesModule: React.FC<Props> = ({
             key="grade-doc-modal"
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
-                  {docModalActivity.title}
-                </h3>
-                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
-                  {docModalActivity.activityType === 'Lain-lain' && docModalActivity.customTypeLabel
-                    ? docModalActivity.customTypeLabel
-                    : docModalActivity.activityType}{' '}
-                  · {docModalActivity.dayName}, {formatShortDateId(docModalActivity.date)}
-                </p>
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight break-words">
+                    {docModalActivity.title}
+                  </h3>
+                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5 truncate">
+                    {docModalActivity.activityType === 'Lain-lain' && docModalActivity.customTypeLabel
+                      ? docModalActivity.customTypeLabel
+                      : docModalActivity.activityType}{' '}
+                    · {docModalActivity.dayName}, {formatShortDateId(docModalActivity.date)}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -3842,20 +3870,25 @@ export const GradesModule: React.FC<Props> = ({
               key="grade-detail-modal"
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                    Detail Lengkap Kolom Penilaian · {categoryText}
-                  </p>
-                  <h3 className="text-lg font-bold font-display mt-0.5 break-words">
-                    {detailModalActivity.title}
-                  </h3>
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 truncate">
+                      Detail Lengkap Kolom Penilaian · {categoryText}
+                    </p>
+                    <h3 className="text-base sm:text-lg font-bold font-display mt-0.5 leading-tight break-words">
+                      {detailModalActivity.title}
+                    </h3>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDetailModalActivity(null)}
                   aria-label="Tutup"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -4218,20 +4251,25 @@ export const GradesModule: React.FC<Props> = ({
               key="grade-score-activity-modal"
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                    Ruang Edit Nilai Khusus · {modalPolicy.assessmentKindLabel} · {formatShortDateId(scoreModalActivity.date)}
-                  </p>
-                  <h3 className="text-lg font-bold font-display mt-0.5 break-words">
-                    {scoreModalActivity.title}
-                  </h3>
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <Edit3 className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 truncate">
+                      Ruang Edit Nilai Khusus · {modalPolicy.assessmentKindLabel} · {formatShortDateId(scoreModalActivity.date)}
+                    </p>
+                    <h3 className="text-base sm:text-lg font-bold font-display mt-0.5 leading-tight break-words">
+                      {scoreModalActivity.title}
+                    </h3>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setScoreModalActivity(null)}
                   aria-label="Tutup"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -4486,21 +4524,26 @@ export const GradesModule: React.FC<Props> = ({
               key="grade-score-student-modal"
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                    Ruang Edit Nilai Siswa
-                    {scoreModalStudent.nis?.trim() ? ` · NIS ${scoreModalStudent.nis}` : ''}
-                  </p>
-                  <h3 className="text-lg font-bold font-display mt-0.5 break-words">
-                    {scoreModalStudent.name}
-                  </h3>
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <Award className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 truncate">
+                      Ruang Edit Nilai Siswa
+                      {scoreModalStudent.nis?.trim() ? ` · NIS ${scoreModalStudent.nis}` : ''}
+                    </p>
+                    <h3 className="text-base sm:text-lg font-bold font-display mt-0.5 leading-tight break-words">
+                      {scoreModalStudent.name}
+                    </h3>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setScoreModalStudent(null)}
                   aria-label="Tutup"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>

@@ -6359,18 +6359,20 @@ export async function saveSharedAcademicLink(
     semester: 25,
   };
 
+  const showSusulan = input.visibility.susulan !== false;
   const showReportCard = input.visibility.reportCard !== false;
   const hasAnyVisibility =
+    showSusulan ||
     input.visibility.attendance ||
     input.visibility.grades ||
     input.visibility.combined ||
     showReportCard;
   const needGradesData =
     input.enabled &&
-    (input.visibility.grades || input.visibility.combined || showReportCard);
+    (showSusulan || input.visibility.grades || input.visibility.combined || showReportCard);
   const needAttendanceData =
     input.enabled &&
-    (input.visibility.attendance || input.visibility.combined || showReportCard);
+    (showSusulan || input.visibility.attendance || input.visibility.combined || showReportCard);
   const needStudentsData = input.enabled && hasAnyVisibility;
 
   try {
@@ -6597,14 +6599,14 @@ export async function saveSharedAcademicLink(
 
     const hasDistinctCombined =
       input.enabled &&
-      (input.visibility.combined || showReportCard) &&
+      (showSusulan || input.visibility.combined || showReportCard) &&
       Boolean(input.combinedStudents && input.combinedStudents.length > 0);
 
     const shouldPreserveCombined =
       !hasDistinctCombined &&
       Boolean(input.preserveExistingCombined) &&
       input.enabled &&
-      (input.visibility.combined || showReportCard) &&
+      (showSusulan || input.visibility.combined || showReportCard) &&
       Array.isArray(existingDoc?.combinedStudents) &&
       existingDoc.combinedStudents.length > 0;
 
@@ -6673,6 +6675,7 @@ export async function saveSharedAcademicLink(
       visibility: {
         attendance: Boolean(input.visibility.attendance),
         grades: Boolean(input.visibility.grades),
+        susulan: showSusulan,
         combined: Boolean(input.visibility.combined),
         reportCard: showReportCard,
       },
@@ -6758,6 +6761,7 @@ export async function syncActiveSharedAcademicLink(
       visibility: {
         attendance: Boolean(existing.visibility?.attendance),
         grades: Boolean(existing.visibility?.grades),
+        susulan: existing.visibility?.susulan !== false,
         combined: Boolean(existing.visibility?.combined),
         reportCard: existing.visibility?.reportCard !== false,
       },

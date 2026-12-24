@@ -245,34 +245,36 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
         >
           {/* Header */}
           <div className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
                 {headerIcon}
-                <h3 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
                   {preview.fileName}
                 </h3>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
-                  <Lock className="w-3 h-3" />
-                  {preview.storageProvider === 'cloudinary'
-                    ? 'Pratinjau Privat · Cloudinary'
-                    : preview.kind === 'image'
-                      ? 'Pratinjau Gambar Aplikasi'
-                      : 'Pratinjau Dokumen Aplikasi'}
-                </span>
-                {preview.subtitle && <span>{preview.subtitle}</span>}
-                {displaySize > 0 && (
-                  <span className="font-mono">
-                    Ukuran: {formatBytesId(displaySize)}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1 text-teal-700 dark:text-teal-400 font-semibold">
+                    <Lock className="w-3 h-3" />
+                    {preview.storageProvider === 'cloudinary'
+                      ? 'Pratinjau Privat · Cloudinary'
+                      : preview.kind === 'image'
+                        ? 'Pratinjau Gambar Aplikasi'
+                        : 'Pratinjau Dokumen Aplikasi'}
                   </span>
-                )}
-                {preview.decompressedFromGzip && (
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
-                    <CheckCircle2 className="w-3 h-3" />
-                    Dekompresi GZIP otomatis
-                  </span>
-                )}
+                  {preview.subtitle && <span>{preview.subtitle}</span>}
+                  {displaySize > 0 && (
+                    <span className="font-mono">
+                      Ukuran: {formatBytesId(displaySize)}
+                    </span>
+                  )}
+                  {preview.decompressedFromGzip && (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Dekompresi GZIP otomatis
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 

@@ -266,14 +266,18 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         setLink(res.data);
         setStatus('ok');
         const vis = res.data.visibility;
+        const canShowSusulan = vis.susulan !== false;
         const canShowCombined = vis.combined !== false;
         const canShowReportCard =
           vis.reportCard === true ||
           (vis.reportCard !== false && formats.length > 0);
         setActiveTab((prev) => {
-          if (prev === 'susulan') return 'susulan';
+          if (prev === 'susulan' && canShowSusulan) return 'susulan';
           if (prev === 'combined' && canShowCombined) return 'combined';
           if (prev === 'reportCard' && canShowReportCard) return 'reportCard';
+          if (canShowSusulan) return 'susulan';
+          if (canShowCombined) return 'combined';
+          if (canShowReportCard) return 'reportCard';
           return 'susulan';
         });
       } else if (res.status === 'not_found') {
@@ -299,6 +303,11 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     return loadingFormats || reportCardFormats.length > 0;
   }, [link, loadingFormats, reportCardFormats.length]);
 
+  const showSusulanTab = useMemo(() => {
+    if (!link) return false;
+    return link.visibility.susulan !== false;
+  }, [link]);
+
   const showCombinedTab = useMemo(() => {
     if (!link) return false;
     return link.visibility.combined !== false;
@@ -306,9 +315,10 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
 
   const availableTabs = useMemo(() => {
     if (!link) return [] as { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[];
-    const tabs: { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-      { id: 'susulan', label: 'Asesmen Susulan', icon: CalendarClock },
-    ];
+    const tabs: { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [];
+    if (showSusulanTab) {
+      tabs.push({ id: 'susulan', label: 'Asesmen Susulan', icon: CalendarClock });
+    }
     if (showCombinedTab) {
       tabs.push({ id: 'combined', label: 'Evaluasi', icon: Layers });
     }
@@ -316,7 +326,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award });
     }
     return tabs;
-  }, [link, showCombinedTab, showReportCardTab]);
+  }, [link, showSusulanTab, showCombinedTab, showReportCardTab]);
 
   // Synchronize page title with active shared view section
   useEffect(() => {
@@ -712,7 +722,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
 
         <AnimatePresence mode="wait" initial={false}>
         {/* ==================== TAB: ASESMEN SUSULAN ==================== */}
-        {activeTab === 'susulan' && (
+        {activeTab === 'susulan' && showSusulanTab && (
           <motion.div
             key="shared-tab-susulan"
             initial={SUBTAB_TRANSITION.initial}
@@ -1154,19 +1164,24 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
               key="shared-student-doc-modal"
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 break-words">
-                    {selectedDocActivity.title}
-                  </h3>
-                  <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
-                    {typeLabel}
-                    {selectedDocActivity.assessmentCategory
-                      ? ` · ${formatAssessmentCategoryLabel(selectedDocActivity.assessmentCategory)}`
-                      : ''}
-                    {' · '}
-                    {getIndonesianDayName(selectedDocActivity.date)}, {formatShortDateId(selectedDocActivity.date)}
-                  </p>
+              <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight break-words">
+                      {selectedDocActivity.title}
+                    </h3>
+                    <p className="text-xs font-semibold text-teal-700 dark:text-teal-400 mt-0.5 truncate">
+                      {typeLabel}
+                      {selectedDocActivity.assessmentCategory
+                        ? ` · ${formatAssessmentCategoryLabel(selectedDocActivity.assessmentCategory)}`
+                        : ''}
+                      {' · '}
+                      {getIndonesianDayName(selectedDocActivity.date)}, {formatShortDateId(selectedDocActivity.date)}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

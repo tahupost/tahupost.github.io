@@ -1369,7 +1369,7 @@
         },
         "visibility": {
           "type": "object",
-          "description": "Pengaturan tampilan bagian laporan siswa: attendance, grades, combined, dan reportCard (Nilai Rapor)."
+          "description": "Pengaturan tampilan bagian laporan siswa: susulan (Asesmen Susulan), combined (Evaluasi Belajar), reportCard (Nilai Rapor), serta kolom kompatibilitas attendance dan grades."
         },
         "meta": {
           "type": "object",

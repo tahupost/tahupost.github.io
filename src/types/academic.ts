@@ -1061,6 +1061,7 @@ export function normalizeCombinedWeights(
 export interface SharedReportVisibility {
   attendance: boolean;
   grades: boolean;
+  susulan?: boolean;
   combined: boolean;
   reportCard?: boolean;
 }

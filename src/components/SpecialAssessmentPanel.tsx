@@ -1853,15 +1853,19 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
             panelClassName="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
           >
             <form onSubmit={(e) => void handleSaveSettings(e)}>
-              <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                <div className="min-w-0">
-                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
-                    Pengaturan Paket Asesmen Susulan &amp; Remedial
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Kontrol terpusat Admin / Operator — satu pengaktifan dengan jadwal otomatis per tahap ujian
-                  </p>
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                      Pengaturan Paket Asesmen Susulan &amp; Remedial
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      Kontrol terpusat Admin / Operator — satu pengaktifan dengan jadwal otomatis per tahap ujian
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"

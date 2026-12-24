@@ -2655,14 +2655,19 @@ export const CombinedRecapModule: React.FC<Props> = ({
             onBackdropClick={() => setPrintPreviewPayload(null)}
             panelClassName="w-full max-w-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold font-display text-slate-900 dark:text-slate-100 truncate">
-                  Pratinjau Cetak Evaluasi Belajar
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {printPreviewPayload.studentName} · {printPreviewPayload.subjectName}
-                </p>
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Printer className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                    Pratinjau Cetak Evaluasi Belajar
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {printPreviewPayload.studentName} · {printPreviewPayload.subjectName}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
