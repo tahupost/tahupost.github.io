@@ -2051,14 +2051,19 @@ export const ReportCardModule: React.FC<Props> = ({
     const isChapterGroupedAutoExpand =
       autoExpand === 'chapter_activities' ||
       autoExpand === 'chapter_formatif_activities' ||
-      autoExpand === 'chapter_sumatif_activities';
+      autoExpand === 'chapter_sumatif_activities' ||
+      autoExpand === 'chapter_sumatif_lm_activities' ||
+      autoExpand === 'chapter_sumatif_as_activities';
     const hasAutoDbExpand =
       autoExpand === 'chapters' ||
+      autoExpand === 'chapters_sumatif_lm' ||
       isChapterGroupedAutoExpand ||
       autoExpand === 'chapter_objectives' ||
       autoExpand === 'daily_activities' ||
       autoExpand === 'formatif_activities' ||
       autoExpand === 'sumatif_activities' ||
+      autoExpand === 'sumatif_lm_activities' ||
+      autoExpand === 'sumatif_as_activities' ||
       autoExpand === 'mid_activities' ||
       autoExpand === 'sem_activities';
     const canHaveStackedSubHeader = !isGroup || autoExpand !== 'none';
@@ -2442,7 +2447,9 @@ export const ReportCardModule: React.FC<Props> = ({
 
                       {(col.sourceType === 'chapter_avg' ||
                         col.sourceType === 'chapter_formatif_avg' ||
-                        col.sourceType === 'chapter_sumatif_avg') &&
+                        col.sourceType === 'chapter_sumatif_avg' ||
+                        col.sourceType === 'chapter_sumatif_lm_avg' ||
+                        col.sourceType === 'chapter_sumatif_as_avg') &&
                         autoExpand !== 'manual_series' && (
                         <div className="min-w-0">
                           <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">

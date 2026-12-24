@@ -343,6 +343,11 @@
           "enum": ["formatif", "sumatif"],
           "description": "Kategori penilaian aktivitas pembelajaran (Formatif atau Sumatif)."
         },
+        "sumatifScope": {
+          "type": "string",
+          "enum": ["lingkup_materi", "akhir_semester"],
+          "description": "Jenis penilaian sumatif: Sumatif Akhir Lingkup Materi atau Sumatif Akhir Semester."
+        },
         "objectiveIndex": {
           "type": "number",
           "description": "Indeks 0-based Tujuan Pembelajaran (TP) terkait pada Bab."

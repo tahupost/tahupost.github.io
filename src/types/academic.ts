@@ -311,6 +311,8 @@ export const SUMATIF_CHAPTER_ACTIVITY_TYPES: ActivityType[] = [
   ...CHAPTER_ACTIVITY_TYPES,
 ];
 
+export type SumatifScope = 'lingkup_materi' | 'akhir_semester';
+
 export interface LearningActivity {
   id: string;
   classId: string;
@@ -318,6 +320,7 @@ export interface LearningActivity {
   chapterId: string;
   category: ActivityCategory;
   assessmentCategory?: AssessmentCategory;
+  sumatifScope?: SumatifScope;
   objectiveIndex?: number;
   objectiveText?: string;
   title: string;
@@ -780,12 +783,17 @@ export type ReportCardHeaderColor =
 export type ReportCardAutoExpandKind =
   | 'none'
   | 'chapters'
+  | 'chapters_sumatif_lm'
   | 'daily_activities'
   | 'chapter_activities'
   | 'formatif_activities'
   | 'sumatif_activities'
+  | 'sumatif_lm_activities'
+  | 'sumatif_as_activities'
   | 'chapter_formatif_activities'
   | 'chapter_sumatif_activities'
+  | 'chapter_sumatif_lm_activities'
+  | 'chapter_sumatif_as_activities'
   | 'chapter_objectives'
   | 'mid_activities'
   | 'sem_activities'
@@ -808,9 +816,15 @@ export type ReportCardDataSource =
   | 'chapter_avg'
   | 'chapter_formatif_avg'
   | 'chapter_sumatif_avg'
+  | 'chapter_sumatif_lm_avg'
+  | 'chapter_sumatif_as_avg'
   | 'daily_avg'
   | 'formatif_avg'
   | 'sumatif_avg'
+  | 'sumatif_lm_avg'
+  | 'sumatif_as_avg'
+  | 'sumatif_as_tes_avg'
+  | 'sumatif_as_nontes_avg'
   | 'practice_avg'
   | 'other_avg'
   | 'non_test_auto'
@@ -1102,6 +1116,7 @@ export interface SharedActivitySnapshot {
   chapterId: string;
   category: ActivityCategory;
   assessmentCategory?: AssessmentCategory;
+  sumatifScope?: SumatifScope;
   objectiveIndex?: number;
   objectiveText?: string;
   title: string;
@@ -1583,11 +1598,74 @@ export function isSumatifActivity(
   return isMidSemesterActivity(act) || isSemesterExamActivity(act);
 }
 
+export function resolveSumatifScope(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory' | 'sumatifScope'>,
+): SumatifScope | null {
+  if (!isSumatifActivity(act)) return null;
+  if (act.sumatifScope === 'lingkup_materi' || act.sumatifScope === 'akhir_semester') {
+    return act.sumatifScope;
+  }
+  if (isSemesterExamActivity(act)) {
+    return 'akhir_semester';
+  }
+  // Mid Semester (UTS) & aktivitas sumatif harian default ke Sumatif Akhir Lingkup Materi
+  return 'lingkup_materi';
+}
+
+export function isSumatifLingkupMateriActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory' | 'sumatifScope'>,
+): boolean {
+  return resolveSumatifScope(act) === 'lingkup_materi';
+}
+
+export function isSumatifAkhirSemesterActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory' | 'sumatifScope'>,
+): boolean {
+  return resolveSumatifScope(act) === 'akhir_semester';
+}
+
+export function isStandaloneSumatifAsActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory' | 'sumatifScope'>,
+): boolean {
+  return (
+    act.category === 'chapter_activity' &&
+    !isMidSemesterActivity(act) &&
+    !isSemesterExamActivity(act) &&
+    isSumatifAkhirSemesterActivity(act)
+  );
+}
+
+export function isChapterDailyActivity(
+  act: Pick<LearningActivity, 'category' | 'activityType' | 'assessmentCategory' | 'sumatifScope'>,
+): boolean {
+  return isDailyActivity(act) && !isStandaloneSumatifAsActivity(act);
+}
+
+export function formatSumatifScopeLabel(
+  scope?: SumatifScope | null,
+  short = false,
+): string {
+  if (scope === 'lingkup_materi') {
+    return short ? 'Sumatif LM' : 'Sumatif Akhir Lingkup Materi';
+  }
+  if (scope === 'akhir_semester') {
+    return short ? 'Sumatif AS' : 'Sumatif Akhir Semester';
+  }
+  return '';
+}
+
 export function formatAssessmentCategoryLabel(
   cat?: AssessmentCategory,
+  sumatifScope?: SumatifScope | null,
+  short = false,
 ): string {
   if (cat === 'formatif') return 'Formatif';
-  if (cat === 'sumatif') return 'Sumatif';
+  if (cat === 'sumatif') {
+    if (sumatifScope) {
+      return formatSumatifScopeLabel(sumatifScope, short);
+    }
+    return 'Sumatif';
+  }
   return '';
 }
 

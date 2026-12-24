@@ -24,14 +24,17 @@ import {
   formatAssessmentCategoryLabel,
   formatBabText,
   formatShortDateId,
-  isDailyActivity,
+  isChapterDailyActivity,
   isFormatifActivity,
   isMidSemesterActivity,
   isSemesterExamActivity,
   isSumatifActivity,
+  isSumatifAkhirSemesterActivity,
+  isSumatifLingkupMateriActivity,
   normalizeCombinedWeights,
   parseLearningObjectives,
   resolveActivityObjective,
+  resolveSumatifScope,
   stripBabPrefix,
 } from '../types/academic';
 import { resolveDefaultNonTestSource } from './excelPreviewEngine';
@@ -185,15 +188,20 @@ export const REPORT_CARD_DATA_SOURCE_OPTIONS: Array<{
   { value: 'chapter_avg', label: 'Rata-rata Bab Tertentu / Per Bab', group: 'Penilaian Database', numeric: true },
   { value: 'chapter_formatif_avg', label: 'Rata-rata Formatif Bab Tertentu', group: 'Penilaian Database', numeric: true },
   { value: 'chapter_sumatif_avg', label: 'Rata-rata Sumatif Bab Tertentu', group: 'Penilaian Database', numeric: true },
-  { value: 'daily_avg', label: 'Rata-rata Asesmen Harian / SLM', group: 'Penilaian Database', numeric: true },
+  { value: 'chapter_sumatif_lm_avg', label: 'Rata-rata Sumatif Akhir Lingkup Materi Bab Tertentu', group: 'Penilaian Database', numeric: true },
+  { value: 'daily_avg', label: 'Rata-rata Asesmen Harian / Per Bab', group: 'Penilaian Database', numeric: true },
   { value: 'formatif_avg', label: 'Rata-rata Nilai Formatif', group: 'Penilaian Database', numeric: true },
-  { value: 'sumatif_avg', label: 'Rata-rata Nilai Sumatif', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_avg', label: 'Rata-rata Nilai Sumatif (Semua)', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_lm_avg', label: 'Rata-rata Sumatif Akhir Lingkup Materi (Bab + UTS)', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_as_avg', label: 'Rata-rata Sumatif Akhir Semester (Mandiri + UAS)', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_as_tes_avg', label: 'Rata-rata Sumatif Akhir Semester — Tes / UAS', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_as_nontes_avg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes', group: 'Penilaian Database', numeric: true },
   { value: 'practice_avg', label: 'Rata-rata Nilai Praktik', group: 'Penilaian Database', numeric: true },
   { value: 'other_avg', label: 'Rata-rata Asesmen Lainnya', group: 'Penilaian Database', numeric: true },
   { value: 'non_test_auto', label: 'Nilai Non-Tes (Opsi Mapel)', group: 'Penilaian Database', numeric: true },
-  { value: 'mid_avg', label: 'Rata-rata STS / Mid Semester', group: 'Penilaian Database', numeric: true },
-  { value: 'sem_avg', label: 'Rata-rata SAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
-  { value: 'semester_avg', label: 'Rata-rata Gabungan STS & SAS', group: 'Penilaian Database', numeric: true },
+  { value: 'mid_avg', label: 'Rata-rata UTS / Mid Semester', group: 'Penilaian Database', numeric: true },
+  { value: 'sem_avg', label: 'Rata-rata UAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
+  { value: 'semester_avg', label: 'Rata-rata Gabungan UTS & UAS', group: 'Penilaian Database', numeric: true },
   { value: 'weighted_combined', label: 'Nilai Gabungan (Bobot Mapel)', group: 'Penilaian Database', numeric: true },
 
   { value: 'formula_avg', label: 'Rumus: Rata-rata Sel/Kolom Pilihan', group: 'Rumus & Kalkulasi', numeric: true },
@@ -216,15 +224,19 @@ export const REPORT_CARD_AUTO_EXPAND_OPTIONS: Array<{
 }> = [
   { value: 'none', label: 'Manual (Tanpa Ekspansi Otomatis)', hint: 'Tentukan nama & sub-kolom secara bebas manual' },
   { value: 'chapters', label: 'Otomatis Per Bab (Database)', hint: 'Membuat kolom otomatis untuk setiap Bab aktif' },
+  { value: 'chapters_sumatif_lm', label: 'Otomatis Per Bab + UTS (Sumatif Akhir Lingkup Materi)', hint: '1 kolom rata-rata Sumatif Akhir Lingkup Materi tiap Bab + UTS (jika UTS termasuk Sumatif LM)' },
   { value: 'chapter_activities', label: 'Otomatis Per Bab + Sub-Asesmen', hint: 'Setiap Bab menjadi sub-grup dengan sub-kolom tiap aktivitasnya' },
   { value: 'chapter_formatif_activities', label: 'Otomatis Per Bab + Sub-Asesmen Formatif', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas kategori Formatif' },
   { value: 'chapter_sumatif_activities', label: 'Otomatis Per Bab + Sub-Asesmen Sumatif', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas kategori Sumatif' },
+  { value: 'chapter_sumatif_lm_activities', label: 'Otomatis Per Bab + Sub-Asesmen Sumatif Akhir Lingkup Materi', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas Sumatif Akhir Lingkup Materi' },
   { value: 'chapter_objectives', label: 'Otomatis Per TP (Tujuan Pembelajaran)', hint: '1 kolom rata-rata untuk setiap TP pada seluruh Bab' },
-  { value: 'daily_activities', label: 'Otomatis Semua Aktivitas Harian', hint: '1 kolom untuk setiap asesmen harian / praktik / lainnya' },
+  { value: 'daily_activities', label: 'Otomatis Semua Aktivitas Harian / Bab', hint: '1 kolom untuk setiap asesmen harian di dalam Bab' },
   { value: 'formatif_activities', label: 'Otomatis Aktivitas Formatif', hint: '1 kolom untuk setiap aktivitas berkategori Formatif' },
-  { value: 'sumatif_activities', label: 'Otomatis Aktivitas Sumatif', hint: '1 kolom untuk setiap aktivitas berkategori Sumatif' },
-  { value: 'mid_activities', label: 'Otomatis Aktivitas STS / UTS', hint: '1 kolom untuk setiap penilaian Mid Semester' },
-  { value: 'sem_activities', label: 'Otomatis Aktivitas SAS / UAS', hint: '1 kolom untuk setiap penilaian Akhir Semester' },
+  { value: 'sumatif_activities', label: 'Otomatis Aktivitas Sumatif (Semua)', hint: '1 kolom untuk setiap aktivitas berkategori Sumatif' },
+  { value: 'sumatif_lm_activities', label: 'Otomatis Aktivitas Sumatif Akhir Lingkup Materi', hint: '1 kolom untuk setiap aktivitas Sumatif Akhir Lingkup Materi (termasuk UTS)' },
+  { value: 'sumatif_as_activities', label: 'Otomatis Aktivitas Sumatif Akhir Semester', hint: '1 kolom untuk setiap aktivitas Sumatif Akhir Semester (Mandiri & UAS)' },
+  { value: 'mid_activities', label: 'Otomatis Aktivitas UTS / Mid Semester', hint: '1 kolom untuk setiap penilaian Mid Semester' },
+  { value: 'sem_activities', label: 'Otomatis Aktivitas UAS / Akhir Semester', hint: '1 kolom untuk setiap penilaian Akhir Semester' },
   { value: 'manual_series', label: 'Seri Kolom Bernomor Manual', hint: 'Membuat N kolom bernomor otomatis (mis. LM 1..LM 5)' },
 ];
 
@@ -668,8 +680,10 @@ function resolveStackedSubHeader(
   const activityObjective = (ctx.objectiveText || linkedObj?.text || chapterObjective || '').trim();
   const tpLabel = ctx.objectiveLabel || linkedObj?.label || '';
   const assessmentCategory = ctx.activity
-    ? formatAssessmentCategoryLabel(ctx.activity.assessmentCategory) ||
-      (isSumatifActivity(ctx.activity) ? 'Sumatif' : '')
+    ? formatAssessmentCategoryLabel(
+        ctx.activity.assessmentCategory,
+        resolveSumatifScope(ctx.activity),
+      ) || (isSumatifActivity(ctx.activity) ? 'Sumatif' : '')
     : '';
   const activityTitle = (ctx.activity?.title || '').trim();
   const activityDate = ctx.activity?.date ? formatShortDateId(ctx.activity.date) : '';
@@ -773,7 +787,7 @@ function buildAutoExpandedLeaves(
   const autoExpand = def.autoExpand || 'none';
   const sortedChapters = [...chapters].sort((a, b) => a.orderIndex - b.orderIndex);
   const dailyActs = [...activities]
-    .filter((a) => isDailyActivity(a))
+    .filter((a) => isChapterDailyActivity(a))
     .sort((a, b) => a.orderIndex - b.orderIndex);
   const midActs = [...activities]
     .filter((a) => isMidSemesterActivity(a))
@@ -802,16 +816,27 @@ function buildAutoExpandedLeaves(
     textWrap: def.textWrap,
   });
 
-  if (autoExpand === 'chapters') {
-    if (sortedChapters.length === 0) {
+  if (autoExpand === 'chapters' || autoExpand === 'chapters_sumatif_lm') {
+    const isSlmOnly = autoExpand === 'chapters_sumatif_lm';
+    const chSourceType: ReportCardDataSource = isSlmOnly ? 'chapter_sumatif_lm_avg' : 'chapter_avg';
+    const slmMidActs = isSlmOnly
+      ? midActs.filter((a) => isSumatifLingkupMateriActivity(a))
+      : [];
+
+    if (sortedChapters.length === 0 && slmMidActs.length === 0) {
       const subHdr = resolveStackedSubHeader(def, { n: 1, seriesIndex: 0 });
       return [
         {
           ...makeCommon(),
           ...subHdr,
           key: `${def.id}__empty_bab`,
-          label: applyLabelTemplate(def.labelTemplate, 'Bab 1', { n: 1, title: '', bab: 'Bab 1' }),
-          sourceType: 'chapter_avg',
+          label: applyLabelTemplate(def.labelTemplate, isSlmOnly ? 'Sumatif 1' : 'Bab 1', {
+            n: 1,
+            title: '',
+            bab: 'Bab 1',
+            category: isSlmOnly ? 'Sumatif Akhir Lingkup Materi' : '',
+          }),
+          sourceType: chSourceType,
           isNumeric: true,
           isIdentity: false,
           align: 'center',
@@ -820,7 +845,8 @@ function buildAutoExpandedLeaves(
         },
       ];
     }
-    return sortedChapters.map((ch, idx) => {
+
+    const chapterLeaves: ExpandedLeafColumn[] = sortedChapters.map((ch, idx) => {
       const cleanTitle = stripBabPrefix(formatBabText(ch.title));
       const subHdr = resolveStackedSubHeader(def, {
         n: idx + 1,
@@ -832,13 +858,14 @@ function buildAutoExpandedLeaves(
         ...makeCommon(),
         ...subHdr,
         key: `${def.id}__bab_${idx + 1}`,
-        label: applyLabelTemplate(def.labelTemplate, `Bab ${idx + 1}`, {
+        label: applyLabelTemplate(def.labelTemplate, isSlmOnly ? `Sumatif ${idx + 1}` : `Bab ${idx + 1}`, {
           n: idx + 1,
           title: cleanTitle,
           bab: `Bab ${idx + 1}`,
+          category: isSlmOnly ? 'Sumatif Akhir Lingkup Materi' : '',
         }),
         shortLabel: cleanTitle,
-        sourceType: 'chapter_avg',
+        sourceType: chSourceType,
         isNumeric: true,
         isIdentity: false,
         align: 'center',
@@ -847,6 +874,37 @@ function buildAutoExpandedLeaves(
         chapterIndex: idx + 1,
       };
     });
+
+    const utsLeaves: ExpandedLeafColumn[] = slmMidActs.map((act, mIdx) => {
+      const n = chapterLeaves.length + mIdx + 1;
+      const utsTitle = act.title || 'Mid Semester (UTS)';
+      const subHdr = resolveStackedSubHeader(def, {
+        n,
+        seriesIndex: chapterLeaves.length + mIdx,
+        activity: act,
+        fallbackTitle: utsTitle,
+      });
+      return {
+        ...makeCommon(),
+        ...subHdr,
+        key: `${def.id}__uts_${mIdx + 1}`,
+        label: applyLabelTemplate(def.labelTemplate, utsTitle, {
+          n,
+          title: utsTitle,
+          bab: 'UTS',
+          category: 'Sumatif Akhir Lingkup Materi',
+        }),
+        shortLabel: utsTitle,
+        sourceType: 'mid_avg',
+        isNumeric: true,
+        isIdentity: false,
+        align: 'center',
+        widthPx: Math.max(baseWidth, 88),
+        activityId: act.id,
+      };
+    });
+
+    return [...chapterLeaves, ...utsLeaves];
   }
 
   if (autoExpand === 'daily_activities') {
@@ -897,13 +955,45 @@ function buildAutoExpandedLeaves(
     });
   }
 
-  if (autoExpand === 'formatif_activities' || autoExpand === 'sumatif_activities') {
+  if (
+    autoExpand === 'formatif_activities' ||
+    autoExpand === 'sumatif_activities' ||
+    autoExpand === 'sumatif_lm_activities' ||
+    autoExpand === 'sumatif_as_activities'
+  ) {
     const isFmt = autoExpand === 'formatif_activities';
+    const isSumLm = autoExpand === 'sumatif_lm_activities';
+    const isSumAs = autoExpand === 'sumatif_as_activities';
     const targetActs = [...activities]
-      .filter((a) => (isFmt ? isFormatifActivity(a) : isSumatifActivity(a)))
+      .filter((a) => {
+        if (isFmt) return isFormatifActivity(a);
+        if (isSumLm) return isSumatifLingkupMateriActivity(a);
+        if (isSumAs) return isSumatifAkhirSemesterActivity(a);
+        return isSumatifActivity(a);
+      })
       .sort((a, b) => a.orderIndex - b.orderIndex);
-    const fallbackBase = isFmt ? 'Formatif' : 'Sumatif';
-    const fallbackSource: ReportCardDataSource = isFmt ? 'formatif_avg' : 'sumatif_avg';
+    const fallbackBase = isFmt
+      ? 'Formatif'
+      : isSumLm
+        ? 'Sumatif LM'
+        : isSumAs
+          ? 'Sumatif AS'
+          : 'Sumatif';
+    const categoryText = isFmt
+      ? 'Formatif'
+      : isSumLm
+        ? 'Sumatif Akhir Lingkup Materi'
+        : isSumAs
+          ? 'Sumatif Akhir Semester'
+          : 'Sumatif';
+    const fallbackSource: ReportCardDataSource = isFmt
+      ? 'formatif_avg'
+      : isSumLm
+        ? 'sumatif_lm_avg'
+        : isSumAs
+          ? 'sumatif_as_avg'
+          : 'sumatif_avg';
+    const keyPrefix = isFmt ? 'fmt' : isSumLm ? 'sumlm' : isSumAs ? 'sumas' : 'sum';
 
     if (targetActs.length === 0) {
       const subHdr = resolveStackedSubHeader(def, { n: 1, seriesIndex: 0 });
@@ -915,7 +1005,7 @@ function buildAutoExpandedLeaves(
           label: applyLabelTemplate(def.labelTemplate, `${fallbackBase} 1`, {
             n: 1,
             title: `${fallbackBase} 1`,
-            category: fallbackBase,
+            category: categoryText,
           }),
           sourceType: fallbackSource,
           isNumeric: true,
@@ -939,12 +1029,12 @@ function buildAutoExpandedLeaves(
       return {
         ...makeCommon(),
         ...subHdr,
-        key: `${def.id}__${isFmt ? 'fmt' : 'sum'}_${idx + 1}`,
+        key: `${def.id}__${keyPrefix}_${idx + 1}`,
         label: applyLabelTemplate(def.labelTemplate, act.title || `${fallbackBase} ${idx + 1}`, {
           n: idx + 1,
           title: act.title || `${fallbackBase} ${idx + 1}`,
           tp: linkedObj?.label || '',
-          category: fallbackBase,
+          category: categoryText,
         }),
         sourceType: fallbackSource,
         isNumeric: true,
@@ -1146,7 +1236,9 @@ function buildAutoExpandedLeaves(
         chapterIndex:
           def.sourceType === 'chapter_avg' ||
           def.sourceType === 'chapter_formatif_avg' ||
-          def.sourceType === 'chapter_sumatif_avg'
+          def.sourceType === 'chapter_sumatif_avg' ||
+          def.sourceType === 'chapter_sumatif_lm_avg' ||
+          def.sourceType === 'chapter_sumatif_as_avg'
             ? idx + 1
             : def.chapterIndex,
         manualValue: def.manualValue,
@@ -1160,7 +1252,9 @@ function buildAutoExpandedLeaves(
   const singleChapter =
     def.sourceType === 'chapter_avg' ||
     def.sourceType === 'chapter_formatif_avg' ||
-    def.sourceType === 'chapter_sumatif_avg'
+    def.sourceType === 'chapter_sumatif_avg' ||
+    def.sourceType === 'chapter_sumatif_lm_avg' ||
+    def.sourceType === 'chapter_sumatif_as_avg'
       ? sortedChapters[(def.chapterIndex || 1) - 1]
       : undefined;
   const subHdr = resolveStackedSubHeader(def, {
@@ -1207,27 +1301,51 @@ function buildHeaderTreeNodes(
     if (
       autoExpand === 'chapter_activities' ||
       autoExpand === 'chapter_formatif_activities' ||
-      autoExpand === 'chapter_sumatif_activities'
+      autoExpand === 'chapter_sumatif_activities' ||
+      autoExpand === 'chapter_sumatif_lm_activities' ||
+      autoExpand === 'chapter_sumatif_as_activities'
     ) {
       let globalSubTaskIndex = 0;
-      const filterCat: 'formatif' | 'sumatif' | null =
+      const filterCat: 'formatif' | 'sumatif' | 'sumatif_lm' | 'sumatif_as' | null =
         autoExpand === 'chapter_formatif_activities'
           ? 'formatif'
           : autoExpand === 'chapter_sumatif_activities'
             ? 'sumatif'
-            : null;
+            : autoExpand === 'chapter_sumatif_lm_activities'
+              ? 'sumatif_lm'
+              : autoExpand === 'chapter_sumatif_as_activities'
+                ? 'sumatif_as'
+                : null;
       const fallbackAvgSource: ReportCardDataSource =
         filterCat === 'formatif'
           ? 'chapter_formatif_avg'
           : filterCat === 'sumatif'
             ? 'chapter_sumatif_avg'
-            : 'chapter_avg';
+            : filterCat === 'sumatif_lm'
+              ? 'chapter_sumatif_lm_avg'
+              : filterCat === 'sumatif_as'
+                ? 'chapter_sumatif_as_avg'
+                : 'chapter_avg';
       const fallbackTaskSource: ReportCardDataSource =
         filterCat === 'formatif'
           ? 'formatif_avg'
           : filterCat === 'sumatif'
             ? 'sumatif_avg'
-            : 'daily_avg';
+            : filterCat === 'sumatif_lm'
+              ? 'sumatif_lm_avg'
+              : filterCat === 'sumatif_as'
+                ? 'sumatif_as_avg'
+                : 'daily_avg';
+      const filterCatLabel =
+        filterCat === 'formatif'
+          ? 'Formatif'
+          : filterCat === 'sumatif'
+            ? 'Sumatif'
+            : filterCat === 'sumatif_lm'
+              ? 'Sumatif Akhir Lingkup Materi'
+              : filterCat === 'sumatif_as'
+                ? 'Sumatif Akhir Semester'
+                : '';
 
       const babNodes: HeaderTreeNode[] =
         sortedChapters.length === 0
@@ -1254,7 +1372,7 @@ function buildHeaderTreeNodes(
                       n: 1,
                       title: 'Asesmen 1',
                       bab: 'Bab 1',
-                      category: filterCat === 'formatif' ? 'Formatif' : filterCat === 'sumatif' ? 'Sumatif' : '',
+                      category: filterCatLabel,
                     }),
                     sourceType: fallbackAvgSource,
                     isNumeric: true,
@@ -1272,9 +1390,11 @@ function buildHeaderTreeNodes(
           : sortedChapters.map((ch, chIdx) => {
               const chActs = activities
                 .filter((a) => {
-                  if (!isDailyActivity(a) || a.chapterId !== ch.id) return false;
+                  if (!isChapterDailyActivity(a) || a.chapterId !== ch.id) return false;
                   if (filterCat === 'formatif') return isFormatifActivity(a);
                   if (filterCat === 'sumatif') return isSumatifActivity(a);
+                  if (filterCat === 'sumatif_lm') return isSumatifLingkupMateriActivity(a);
+                  if (filterCat === 'sumatif_as') return isSumatifAkhirSemesterActivity(a);
                   return true;
                 })
                 .sort((a, b) => a.orderIndex - b.orderIndex);
@@ -1290,7 +1410,10 @@ function buildHeaderTreeNodes(
                       globalSubTaskIndex += 1;
                       const continuousN = globalSubTaskIndex;
                       const linkedObj = resolveActivityObjective(act, ch);
-                      const catLabel = formatAssessmentCategoryLabel(act.assessmentCategory);
+                      const catLabel = formatAssessmentCategoryLabel(
+                        act.assessmentCategory,
+                        resolveSumatifScope(act),
+                      );
                       return leafToHeaderNode({
                         key: `${colDef.id}__b${chIdx + 1}_a${actIdx + 1}`,
                         defId: colDef.id,
@@ -1354,7 +1477,7 @@ function buildHeaderTreeNodes(
                               n: continuousN,
                               title: `Rata Bab ${chIdx + 1}`,
                               bab: `Bab ${chIdx + 1}`,
-                              category: filterCat === 'formatif' ? 'Formatif' : filterCat === 'sumatif' ? 'Sumatif' : '',
+                              category: filterCatLabel,
                             },
                           ),
                           sourceType: fallbackAvgSource,
@@ -1564,9 +1687,23 @@ export function buildReportCardTable(params: {
   const options = resolveTableOptions(format.tableOptions);
   const defaultEmpty = options.emptyCellText;
   const sortedChapters = [...chapters].sort((a, b) => a.orderIndex - b.orderIndex);
-  const dailyActs = activities.filter((a) => isDailyActivity(a));
+  const dailyActs = activities.filter((a) => isChapterDailyActivity(a));
   const formatifActs = activities.filter((a) => isFormatifActivity(a));
   const sumatifActs = activities.filter((a) => isSumatifActivity(a));
+  const sumatifLmActs = activities.filter((a) => isSumatifLingkupMateriActivity(a));
+  const sumatifAsActs = activities.filter((a) => isSumatifAkhirSemesterActivity(a));
+  const sumatifAsTesActs = sumatifAsActs.filter(
+    (a) =>
+      isMidSemesterActivity(a) ||
+      isSemesterExamActivity(a) ||
+      a.activityType === 'Ulangan Harian',
+  );
+  const sumatifAsNonTesActs = sumatifAsActs.filter(
+    (a) =>
+      !isMidSemesterActivity(a) &&
+      !isSemesterExamActivity(a) &&
+      a.activityType !== 'Ulangan Harian',
+  );
   const practiceActs = activities.filter(
     (a) =>
       a.activityType === 'Tugas Praktik' ||
@@ -1693,6 +1830,28 @@ export function buildReportCardTable(params: {
         return { rawNumeric: computeAverage(chActs.map((a) => stGrades[a.id])) };
       }
 
+      case 'chapter_sumatif_lm_avg': {
+        const targetCh = leaf.chapterId
+          ? sortedChapters.find((c) => c.id === leaf.chapterId)
+          : sortedChapters[(leaf.chapterIndex || 1) - 1];
+        if (!targetCh) return { rawNumeric: null };
+        const chActs = dailyActs.filter(
+          (a) => a.chapterId === targetCh.id && isSumatifLingkupMateriActivity(a),
+        );
+        return { rawNumeric: computeAverage(chActs.map((a) => stGrades[a.id])) };
+      }
+
+      case 'chapter_sumatif_as_avg': {
+        const targetCh = leaf.chapterId
+          ? sortedChapters.find((c) => c.id === leaf.chapterId)
+          : sortedChapters[(leaf.chapterIndex || 1) - 1];
+        if (!targetCh) return { rawNumeric: null };
+        const chActs = dailyActs.filter(
+          (a) => a.chapterId === targetCh.id && isSumatifAkhirSemesterActivity(a),
+        );
+        return { rawNumeric: computeAverage(chActs.map((a) => stGrades[a.id])) };
+      }
+
       case 'daily_avg':
         return { rawNumeric: computeAverage(dailyActs.map((a) => stGrades[a.id])) };
 
@@ -1701,6 +1860,18 @@ export function buildReportCardTable(params: {
 
       case 'sumatif_avg':
         return { rawNumeric: computeAverage(sumatifActs.map((a) => stGrades[a.id])) };
+
+      case 'sumatif_lm_avg':
+        return { rawNumeric: computeAverage(sumatifLmActs.map((a) => stGrades[a.id])) };
+
+      case 'sumatif_as_avg':
+        return { rawNumeric: computeAverage(sumatifAsActs.map((a) => stGrades[a.id])) };
+
+      case 'sumatif_as_tes_avg':
+        return { rawNumeric: computeAverage(sumatifAsTesActs.map((a) => stGrades[a.id])) };
+
+      case 'sumatif_as_nontes_avg':
+        return { rawNumeric: computeAverage(sumatifAsNonTesActs.map((a) => stGrades[a.id])) };
 
       case 'practice_avg':
         return { rawNumeric: computeAverage(practiceActs.map((a) => stGrades[a.id])) };

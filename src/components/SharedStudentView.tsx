@@ -499,7 +499,11 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
           cellKey: `${stu.id}::${act.id}`,
           student: stu,
           activity: act,
-          chapterLabel: chapterMap[act.chapterId] || 'Bab',
+          chapterLabel:
+            chapterMap[act.chapterId] ||
+            (act.assessmentCategory === 'sumatif' && act.sumatifScope === 'akhir_semester'
+              ? 'Sumatif Akhir Semester'
+              : 'Bab'),
           currentScore: typeof raw === 'number' ? raw : null,
           attendanceStatus: attStatus,
         });

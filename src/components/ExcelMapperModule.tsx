@@ -133,7 +133,13 @@ function parseDecimalInput(raw: string): number | undefined {
 }
 
 function isChapterIndexedDataKey(key: string): boolean {
-  return key === 'chAvg:idx' || key === 'chFmtAvg:idx' || key === 'chSumAvg:idx';
+  return (
+    key === 'chAvg:idx' ||
+    key === 'chFmtAvg:idx' ||
+    key === 'chSumAvg:idx' ||
+    key === 'chSumLmAvg:idx' ||
+    key === 'chSumAsAvg:idx'
+  );
 }
 
 function isSequentialOnlyColSeriesKey(key: string): boolean {
@@ -1961,7 +1967,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                               className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                             />
                             <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                              Variabel: <span className="font-mono">DAILY, FORMATIF, SUMATIF, PRACTICE, OTHER, NONTES, ATT, MID, SEM, SEMESTER, FINAL, KKM, BAB1..N</span> · Fungsi: <span className="font-mono">AVG(), SUM(), MIN(), MAX(), ROUND(), IF()</span>
+                              Variabel: <span className="font-mono">DAILY, FORMATIF, SUMATIF, SUMATIF_LM, SUMATIF_AS, SUMATIF_AS_TES, SUMATIF_AS_NONTES, PRACTICE, OTHER, NONTES, ATT, MID, SEM, SEMESTER, FINAL, KKM, BAB1..N</span> · Fungsi: <span className="font-mono">AVG(), SUM(), MIN(), MAX(), ROUND(), IF()</span>
                             </p>
                           </div>
                         )}
@@ -2116,7 +2122,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                               className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                             />
                             <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                              Variabel: <span className="font-mono">DAILY, FORMATIF, SUMATIF, PRACTICE, OTHER, NONTES, ATT, MID, SEM, SEMESTER, FINAL, KKM, BAB1..N</span>
+                              Variabel: <span className="font-mono">DAILY, FORMATIF, SUMATIF, SUMATIF_LM, SUMATIF_AS, SUMATIF_AS_TES, SUMATIF_AS_NONTES, PRACTICE, OTHER, NONTES, ATT, MID, SEM, SEMESTER, FINAL, KKM, BAB1..N</span>
                             </p>
                           </div>
                         )}

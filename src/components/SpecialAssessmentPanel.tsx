@@ -340,7 +340,11 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
           cellKey: `${stu.id}::${act.id}`,
           student: stu,
           activity: act,
-          chapterLabel: chapterMap[act.chapterId] || 'Bab',
+          chapterLabel:
+            chapterMap[act.chapterId] ||
+            (act.assessmentCategory === 'sumatif' && act.sumatifScope === 'akhir_semester'
+              ? 'Sumatif Akhir Semester'
+              : 'Bab'),
           currentScore: raw,
           existingMeta: isExistingSusulan ? meta : null,
           originalScore: isExistingSusulan ? meta.originalScore : raw,

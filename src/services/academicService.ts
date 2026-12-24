@@ -1510,6 +1510,7 @@ export async function saveActivity(
     activityType: LearningActivity['activityType'];
     customTypeLabel: string;
     assessmentCategory?: LearningActivity['assessmentCategory'];
+    sumatifScope?: LearningActivity['sumatifScope'] | null;
     objectiveIndex?: number | null;
     objectiveText?: string;
     docText: string;
@@ -1663,6 +1664,11 @@ export async function saveActivity(
       input.assessmentCategory === 'formatif' || input.assessmentCategory === 'sumatif'
         ? input.assessmentCategory
         : undefined;
+    const cleanSumatifScope =
+      cleanAssessmentCategory === 'sumatif' &&
+      (input.sumatifScope === 'lingkup_materi' || input.sumatifScope === 'akhir_semester')
+        ? input.sumatifScope
+        : undefined;
     const cleanObjectiveIndex =
       typeof input.objectiveIndex === 'number' &&
       Number.isFinite(input.objectiveIndex) &&
@@ -1679,6 +1685,7 @@ export async function saveActivity(
       chapterId: input.chapterId,
       category: input.category,
       ...(cleanAssessmentCategory ? { assessmentCategory: cleanAssessmentCategory } : {}),
+      ...(cleanSumatifScope ? { sumatifScope: cleanSumatifScope } : {}),
       ...(cleanObjectiveIndex !== undefined ? { objectiveIndex: cleanObjectiveIndex } : {}),
       ...(cleanObjectiveText ? { objectiveText: cleanObjectiveText } : {}),
       title: input.title.trim().slice(0, FIELD_LIMITS.activityTitleMax),
@@ -1709,6 +1716,9 @@ export async function saveActivity(
       };
       if (!cleanAssessmentCategory) {
         updateBody.assessmentCategory = deleteField();
+      }
+      if (!cleanSumatifScope) {
+        updateBody.sumatifScope = deleteField();
       }
       if (cleanObjectiveIndex === undefined) {
         updateBody.objectiveIndex = deleteField();
@@ -6125,6 +6135,9 @@ function toSharedActivities(list: LearningActivity[]): SharedActivitySnapshot[] 
     category: a.category,
     ...(a.assessmentCategory === 'formatif' || a.assessmentCategory === 'sumatif'
       ? { assessmentCategory: a.assessmentCategory }
+      : {}),
+    ...(a.sumatifScope === 'lingkup_materi' || a.sumatifScope === 'akhir_semester'
+      ? { sumatifScope: a.sumatifScope }
       : {}),
     ...(typeof a.objectiveIndex === 'number' && a.objectiveIndex >= 0
       ? { objectiveIndex: Math.floor(a.objectiveIndex) }

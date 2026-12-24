@@ -13,13 +13,16 @@ import {
   formatShortDateId,
   getCompletionStatus,
   getTodayIsoDate,
-  isDailyActivity,
+  isChapterDailyActivity,
   isFormatifActivity,
   isMidSemesterActivity,
   isSemesterExamActivity,
   isSumatifActivity,
+  isSumatifAkhirSemesterActivity,
+  isSumatifLingkupMateriActivity,
   parseLearningObjectives,
   resolveActivityObjective,
+  resolveSumatifScope,
   stripBabPrefix,
 } from '../types/academic';
 import {
@@ -89,6 +92,7 @@ export interface PreviewActivityInput {
   date?: string;
   category: LearningActivity['category'];
   assessmentCategory?: LearningActivity['assessmentCategory'];
+  sumatifScope?: LearningActivity['sumatifScope'];
   objectiveIndex?: number;
   objectiveText?: string;
   activityType: LearningActivity['activityType'];
@@ -142,7 +146,9 @@ export const EXCEL_SINGLE_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'stat:class_sum', label: 'Total Jumlah Nilai Akhir Kelas (SUM)', group: 'Statistik Ringkasan Kelas', numeric: true },
   { key: 'stat:daily_avg', label: 'Rata-rata Asesmen Harian Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
   { key: 'stat:formatif_avg', label: 'Rata-rata Nilai Formatif Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
-  { key: 'stat:sumatif_avg', label: 'Rata-rata Nilai Sumatif Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:sumatif_avg', label: 'Rata-rata Nilai Sumatif Kelas (Semua)', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:sumatif_lm_avg', label: 'Rata-rata Sumatif Akhir Lingkup Materi Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
+  { key: 'stat:sumatif_as_avg', label: 'Rata-rata Sumatif Akhir Semester Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
   { key: 'stat:mid_avg', label: 'Rata-rata STS / Mid Semester Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
   { key: 'stat:sem_avg', label: 'Rata-rata SAS / Akhir Semester Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
   { key: 'stat:attendance_avg', label: 'Rata-rata Skor Kehadiran Kelas', group: 'Statistik Ringkasan Kelas', numeric: true },
@@ -174,15 +180,20 @@ export const EXCEL_COL_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'chAvg:idx', label: 'Rata-rata Bab Tertentu (Pilih Bab ke-N)', group: 'Penilaian Database', numeric: true },
   { key: 'chFmtAvg:idx', label: 'Rata-rata Formatif Bab Tertentu (Pilih Bab ke-N)', group: 'Penilaian Database', numeric: true },
   { key: 'chSumAvg:idx', label: 'Rata-rata Sumatif Bab Tertentu (Pilih Bab ke-N)', group: 'Penilaian Database', numeric: true },
-  { key: 'dailyAvg', label: 'Rata-rata Asesmen Harian / SLM (tanpa STS & SAS)', group: 'Penilaian Database', numeric: true },
+  { key: 'chSumLmAvg:idx', label: 'Rata-rata Sumatif Akhir Lingkup Materi Bab Tertentu', group: 'Penilaian Database', numeric: true },
+  { key: 'dailyAvg', label: 'Rata-rata Asesmen Harian / Per Bab (tanpa UTS & UAS)', group: 'Penilaian Database', numeric: true },
   { key: 'formatifAvg', label: 'Rata-rata Nilai Formatif', group: 'Penilaian Database', numeric: true },
-  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif', group: 'Penilaian Database', numeric: true },
+  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif (Semua)', group: 'Penilaian Database', numeric: true },
+  { key: 'sumatifLmAvg', label: 'Rata-rata Sumatif Akhir Lingkup Materi (Bab + UTS)', group: 'Penilaian Database', numeric: true },
+  { key: 'sumatifAsAvg', label: 'Rata-rata Sumatif Akhir Semester (Mandiri + UAS)', group: 'Penilaian Database', numeric: true },
+  { key: 'sumatifAsTesAvg', label: 'Rata-rata Sumatif Akhir Semester — Tes / UAS', group: 'Penilaian Database', numeric: true },
+  { key: 'sumatifAsNonTesAvg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes', group: 'Penilaian Database', numeric: true },
   { key: 'practiceAvg', label: 'Rata-rata Nilai Praktik', group: 'Penilaian Database', numeric: true },
   { key: 'otherAvg', label: 'Rata-rata Asesmen Lainnya', group: 'Penilaian Database', numeric: true },
   { key: 'series:non_test', label: 'Nilai Non-Tes (Opsi Mapel: Praktik / Lain-lain / Kehadiran)', group: 'Penilaian Database', numeric: true },
-  { key: 'midAvg', label: 'Rata-rata STS / Mid Semester', group: 'Penilaian Database', numeric: true },
-  { key: 'semAvg', label: 'Rata-rata SAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
-  { key: 'midSemAvg', label: 'Rata-rata Gabungan STS & SAS', group: 'Penilaian Database', numeric: true },
+  { key: 'midAvg', label: 'Rata-rata UTS / Mid Semester', group: 'Penilaian Database', numeric: true },
+  { key: 'semAvg', label: 'Rata-rata UAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
+  { key: 'midSemAvg', label: 'Rata-rata Gabungan UTS & UAS', group: 'Penilaian Database', numeric: true },
   { key: 'finalScore', label: 'Nilai Gabungan / Akhir (Bobot Mapel)', group: 'Penilaian Database', numeric: true },
 
   { key: 'formula:custom', label: 'Rumus Ekspresi Matematika Kustom', group: 'Rumus & Kalkulasi', numeric: true },
@@ -197,7 +208,9 @@ export const EXCEL_COL_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'series:bab_titles_full', label: 'Judul Bab Lengkap (dengan kata "Bab")', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
   { key: 'series:activity_titles', label: 'Judul Semua Aktivitas / Asesmen', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
   { key: 'series:formatif_titles', label: 'Judul Aktivitas Formatif', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
-  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif (Semua)', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:sumatif_lm_titles', label: 'Judul Aktivitas Sumatif Akhir Lingkup Materi', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
+  { key: 'series:sumatif_as_titles', label: 'Judul Aktivitas Sumatif Akhir Semester', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
   { key: 'series:activity_tp', label: 'TP Terkait Aktivitas Pembelajaran', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
   { key: 'series:activity_dates', label: 'Tanggal Aktivitas Pembelajaran', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
   { key: 'series:activity_categories', label: 'Kategori Penilaian Aktivitas (Formatif / Sumatif)', group: 'Daftar Materi & Kurikulum (Berurutan)', numeric: false },
@@ -210,7 +223,9 @@ export const EXCEL_ROW_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'series:activity_titles', label: 'Judul Semua Aktivitas / Asesmen', group: 'Header Bab, TP & Aktivitas', numeric: false },
   { key: 'series:daily_titles', label: 'Judul Aktivitas Harian / SLM', group: 'Header Bab, TP & Aktivitas', numeric: false },
   { key: 'series:formatif_titles', label: 'Judul Aktivitas Formatif', group: 'Header Bab, TP & Aktivitas', numeric: false },
-  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:sumatif_titles', label: 'Judul Aktivitas Sumatif (Semua)', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:sumatif_lm_titles', label: 'Judul Aktivitas Sumatif Akhir Lingkup Materi', group: 'Header Bab, TP & Aktivitas', numeric: false },
+  { key: 'series:sumatif_as_titles', label: 'Judul Aktivitas Sumatif Akhir Semester', group: 'Header Bab, TP & Aktivitas', numeric: false },
   { key: 'series:mid_titles', label: 'Judul Aktivitas STS / Mid Semester', group: 'Header Bab, TP & Aktivitas', numeric: false },
   { key: 'series:sem_titles', label: 'Judul Aktivitas SAS / Akhir Semester', group: 'Header Bab, TP & Aktivitas', numeric: false },
   { key: 'series:activity_tp', label: 'TP Terkait Aktivitas Pembelajaran', group: 'Header Bab, TP & Aktivitas', numeric: false },
@@ -236,15 +251,20 @@ export const EXCEL_ROW_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'chAvg:idx', label: 'Rata-rata Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'chFmtAvg:idx', label: 'Rata-rata Formatif Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'chSumAvg:idx', label: 'Rata-rata Sumatif Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
-  { key: 'dailyAvg', label: 'Rata-rata Asesmen Harian per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'chSumLmAvg:idx', label: 'Rata-rata Sumatif Akhir Lingkup Materi Bab Tertentu per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'dailyAvg', label: 'Rata-rata Asesmen Harian / Per Bab per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'formatifAvg', label: 'Rata-rata Nilai Formatif per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
-  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'sumatifAvg', label: 'Rata-rata Nilai Sumatif per Siswa (Semua)', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'sumatifLmAvg', label: 'Rata-rata Sumatif Akhir Lingkup Materi (Bab + UTS) per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'sumatifAsAvg', label: 'Rata-rata Sumatif Akhir Semester (Mandiri + UAS) per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'sumatifAsTesAvg', label: 'Rata-rata Sumatif Akhir Semester — Tes / UAS per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'sumatifAsNonTesAvg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'practiceAvg', label: 'Rata-rata Nilai Praktik per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'otherAvg', label: 'Rata-rata Asesmen Lainnya per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'series:non_test', label: 'Nilai Non-Tes per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
-  { key: 'midAvg', label: 'Rata-rata STS / Mid Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
-  { key: 'semAvg', label: 'Rata-rata SAS / Akhir Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
-  { key: 'midSemAvg', label: 'Rata-rata Gabungan STS & SAS per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'midAvg', label: 'Rata-rata UTS / Mid Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'semAvg', label: 'Rata-rata UAS / Akhir Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'midSemAvg', label: 'Rata-rata Gabungan UTS & UAS per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'finalScore', label: 'Nilai Gabungan / Akhir per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'formula:custom', label: 'Rumus Ekspresi Matematika Kustom per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'predicateLetter', label: 'Predikat Otomatis per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: false },
@@ -281,6 +301,13 @@ export const EXCEL_COMBINED_SOURCE_OPTIONS: ExcelSourceOption[] = [
     numeric: true,
   },
   {
+    key: 'combined:bab_sumatif_lm_avgs',
+    label: 'Per Bab + UTS · Sumatif Akhir Lingkup Materi',
+    sublabel: 'Judul Bab & UTS (jika termasuk Sumatif LM) mendatar + rata-rata nilainya ke bawah',
+    group: 'Per Bab & TP (Tujuan Pembelajaran)',
+    numeric: true,
+  },
+  {
     key: 'combined:tp_with_avgs',
     label: 'Per TP (Tujuan Pembelajaran) + Rata-rata TP',
     sublabel: 'Teks TP tiap Bab mendatar + rata-rata nilai aktivitas terkait tiap TP ke bawah',
@@ -289,8 +316,8 @@ export const EXCEL_COMBINED_SOURCE_OPTIONS: ExcelSourceOption[] = [
   },
   {
     key: 'combined:daily_activities',
-    label: 'Semua Aktivitas Harian + Nilai Siswa',
-    sublabel: 'Judul tiap asesmen harian mendatar + nilai siswa masing-masing aktivitas ke bawah',
+    label: 'Semua Aktivitas Harian / Bab + Nilai Siswa',
+    sublabel: 'Judul tiap asesmen harian di dalam Bab mendatar + nilai siswa masing-masing ke bawah',
     group: 'Per Aktivitas / Asesmen',
     numeric: true,
   },
@@ -303,8 +330,22 @@ export const EXCEL_COMBINED_SOURCE_OPTIONS: ExcelSourceOption[] = [
   },
   {
     key: 'combined:sumatif_activities',
-    label: 'Aktivitas Sumatif + Nilai Siswa',
+    label: 'Aktivitas Sumatif (Semua) + Nilai Siswa',
     sublabel: 'Judul tiap aktivitas Sumatif mendatar + nilai siswa ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:sumatif_lm_activities',
+    label: 'Aktivitas Sumatif Akhir Lingkup Materi + Nilai Siswa',
+    sublabel: 'Judul tiap aktivitas Sumatif Akhir Lingkup Materi (termasuk UTS) mendatar + nilai siswa ke bawah',
+    group: 'Per Aktivitas / Asesmen',
+    numeric: true,
+  },
+  {
+    key: 'combined:sumatif_as_activities',
+    label: 'Aktivitas Sumatif Akhir Semester + Nilai Siswa',
+    sublabel: 'Judul tiap aktivitas Sumatif Akhir Semester (Mandiri & UAS) mendatar + nilai siswa ke bawah',
     group: 'Per Aktivitas / Asesmen',
     numeric: true,
   },
@@ -345,6 +386,8 @@ export function isNumericExcelDataKey(key: string, kind?: ExcelMappingKind): boo
     key.startsWith('chAvg:') ||
     key.startsWith('chFmtAvg:') ||
     key.startsWith('chSumAvg:') ||
+    key.startsWith('chSumLmAvg:') ||
+    key.startsWith('chSumAsAvg:') ||
     key.startsWith('tpAvg:') ||
     key.startsWith('act:') ||
     key.startsWith('stat:') ||
@@ -1166,9 +1209,23 @@ export function computeStudentExcelMetrics(params: {
     defaultMajorName,
   } = params;
 
-  const dailyActs = activities.filter((a) => isDailyActivity(a));
-  const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
-  const sumatifActs = dailyActs.filter((a) => isSumatifActivity(a));
+  const dailyActs = activities.filter((a) => isChapterDailyActivity(a));
+  const formatifActs = activities.filter((a) => isFormatifActivity(a));
+  const sumatifActs = activities.filter((a) => isSumatifActivity(a));
+  const sumatifLmActs = activities.filter((a) => isSumatifLingkupMateriActivity(a));
+  const sumatifAsActs = activities.filter((a) => isSumatifAkhirSemesterActivity(a));
+  const sumatifAsTesActs = sumatifAsActs.filter(
+    (a) =>
+      isMidSemesterActivity(a) ||
+      isSemesterExamActivity(a) ||
+      a.activityType === 'Ulangan Harian',
+  );
+  const sumatifAsNonTesActs = sumatifAsActs.filter(
+    (a) =>
+      !isMidSemesterActivity(a) &&
+      !isSemesterExamActivity(a) &&
+      a.activityType !== 'Ulangan Harian',
+  );
   const practiceActs = activities.filter(
     (a) =>
       a.activityType === 'Tugas Praktik' ||
@@ -1216,15 +1273,23 @@ export function computeStudentExcelMetrics(params: {
       const chActs = dailyActs.filter((a) => a.chapterId === ch.id);
       const chFmtActs = chActs.filter((a) => isFormatifActivity(a));
       const chSumActs = chActs.filter((a) => isSumatifActivity(a));
+      const chSumLmActs = chActs.filter((a) => isSumatifLingkupMateriActivity(a));
+      const chSumAsActs = chActs.filter((a) => isSumatifAkhirSemesterActivity(a));
       const avg = computeRawAverage(chActs.map((a) => stuScores[a.id]));
       const fmtAvg = computeRawAverage(chFmtActs.map((a) => stuScores[a.id]));
       const sumAvg = computeRawAverage(chSumActs.map((a) => stuScores[a.id]));
+      const sumLmAvg = computeRawAverage(chSumLmActs.map((a) => stuScores[a.id]));
+      const sumAsAvg = computeRawAverage(chSumAsActs.map((a) => stuScores[a.id]));
       record[`chAvg:${ch.id}`] = avg ?? '';
       record[`chFmtAvg:${ch.id}`] = fmtAvg ?? '';
       record[`chSumAvg:${ch.id}`] = sumAvg ?? '';
+      record[`chSumLmAvg:${ch.id}`] = sumLmAvg ?? '';
+      record[`chSumAsAvg:${ch.id}`] = sumAsAvg ?? '';
       record[`chAvgIdx:${chIdx}`] = avg ?? '';
       record[`chFmtAvgIdx:${chIdx}`] = fmtAvg ?? '';
       record[`chSumAvgIdx:${chIdx}`] = sumAvg ?? '';
+      record[`chSumLmAvgIdx:${chIdx}`] = sumLmAvg ?? '';
+      record[`chSumAsAvgIdx:${chIdx}`] = sumAsAvg ?? '';
       record[`chStatus:${ch.id}`] = getCompletionStatus(
         avg !== null ? roundExcelNumber(avg, 1) : null,
         kkm,
@@ -1251,6 +1316,10 @@ export function computeStudentExcelMetrics(params: {
     const dailyAvg = computeRawAverage(dailyActs.map((a) => stuScores[a.id]));
     const formatifAvg = computeRawAverage(formatifActs.map((a) => stuScores[a.id]));
     const sumatifAvg = computeRawAverage(sumatifActs.map((a) => stuScores[a.id]));
+    const sumatifLmAvg = computeRawAverage(sumatifLmActs.map((a) => stuScores[a.id]));
+    const sumatifAsAvg = computeRawAverage(sumatifAsActs.map((a) => stuScores[a.id]));
+    const sumatifAsTesAvg = computeRawAverage(sumatifAsTesActs.map((a) => stuScores[a.id]));
+    const sumatifAsNonTesAvg = computeRawAverage(sumatifAsNonTesActs.map((a) => stuScores[a.id]));
     const midAvg = computeRawAverage(midActs.map((a) => stuScores[a.id]));
     const semAvg = computeRawAverage(semActs.map((a) => stuScores[a.id]));
     const midSemAvg = computeRawAverage([midAvg, semAvg]);
@@ -1282,6 +1351,10 @@ export function computeStudentExcelMetrics(params: {
     record.dailyAvg = dailyAvg ?? '';
     record.formatifAvg = formatifAvg ?? '';
     record.sumatifAvg = sumatifAvg ?? '';
+    record.sumatifLmAvg = sumatifLmAvg ?? '';
+    record.sumatifAsAvg = sumatifAsAvg ?? '';
+    record.sumatifAsTesAvg = sumatifAsTesAvg ?? '';
+    record.sumatifAsNonTesAvg = sumatifAsNonTesAvg ?? '';
     record.midAvg = midAvg ?? '';
     record.semAvg = semAvg ?? '';
     record.midSemAvg = midSemAvg ?? '';
@@ -1356,9 +1429,11 @@ export function computeAllWorkbookInjections(
   const bySheet: Record<string, Record<string, string | number>> = {};
   if (sheetNames.length === 0 && !selectedSheet) return bySheet;
 
-  const dailyActs = activities.filter((a) => isDailyActivity(a));
-  const formatifActs = dailyActs.filter((a) => isFormatifActivity(a));
-  const sumatifActs = dailyActs.filter((a) => isSumatifActivity(a));
+  const dailyActs = activities.filter((a) => isChapterDailyActivity(a));
+  const formatifActs = activities.filter((a) => isFormatifActivity(a));
+  const sumatifActs = activities.filter((a) => isSumatifActivity(a));
+  const sumatifLmActs = activities.filter((a) => isSumatifLingkupMateriActivity(a));
+  const sumatifAsActs = activities.filter((a) => isSumatifAkhirSemesterActivity(a));
   const midActs = activities.filter((a) => isMidSemesterActivity(a));
   const semActs = activities.filter((a) => isSemesterExamActivity(a));
   const chapterMap = new Map(chapters.map((ch) => [ch.id, ch]));
@@ -1474,6 +1549,8 @@ export function computeAllWorkbookInjections(
       if (key === 'stat:daily_avg') return computeRawAverage(collectNumericMetric('dailyAvg')) ?? '';
       if (key === 'stat:formatif_avg') return computeRawAverage(collectNumericMetric('formatifAvg')) ?? '';
       if (key === 'stat:sumatif_avg') return computeRawAverage(collectNumericMetric('sumatifAvg')) ?? '';
+      if (key === 'stat:sumatif_lm_avg') return computeRawAverage(collectNumericMetric('sumatifLmAvg')) ?? '';
+      if (key === 'stat:sumatif_as_avg') return computeRawAverage(collectNumericMetric('sumatifAsAvg')) ?? '';
       if (key === 'stat:mid_avg') return computeRawAverage(collectNumericMetric('midAvg')) ?? '';
       if (key === 'stat:sem_avg') return computeRawAverage(collectNumericMetric('semAvg')) ?? '';
       if (key === 'stat:attendance_avg') return computeRawAverage(collectNumericMetric('att:score')) ?? '';
@@ -1525,6 +1602,14 @@ export function computeAllWorkbookInjections(
       const idx = Math.max(0, m.chapterIndex ?? 0);
       return rec[`chSumAvgIdx:${idx}`];
     }
+    if (m.dataKey === 'chSumLmAvg:idx') {
+      const idx = Math.max(0, m.chapterIndex ?? 0);
+      return rec[`chSumLmAvgIdx:${idx}`];
+    }
+    if (m.dataKey === 'chSumAsAvg:idx') {
+      const idx = Math.max(0, m.chapterIndex ?? 0);
+      return rec[`chSumAsAvgIdx:${idx}`];
+    }
 
     if (m.dataKey === 'manual:text') {
       return getMetadataOrStatValue('manual:text', m);
@@ -1549,6 +1634,10 @@ export function computeAllWorkbookInjections(
         if (u === 'DAILY' || u === 'HARIAN' || u === 'SLM') return numOrEmpty(rec.dailyAvg);
         if (u === 'FORMATIF' || u === 'FMT') return numOrEmpty(rec.formatifAvg);
         if (u === 'SUMATIF' || u === 'SUM') return numOrEmpty(rec.sumatifAvg);
+        if (u === 'SUMATIF_LM' || u === 'SLM_SUMATIF') return numOrEmpty(rec.sumatifLmAvg);
+        if (u === 'SUMATIF_AS' || u === 'SAS_SUMATIF') return numOrEmpty(rec.sumatifAsAvg);
+        if (u === 'SUMATIF_AS_TES') return numOrEmpty(rec.sumatifAsTesAvg);
+        if (u === 'SUMATIF_AS_NONTES') return numOrEmpty(rec.sumatifAsNonTesAvg);
         if (u === 'PRACTICE' || u === 'PRAKTIK') return numOrEmpty(rec.practiceAvg);
         if (u === 'OTHER' || u === 'LAIN') return numOrEmpty(rec.otherAvg);
         if (u === 'NONTES' || u === 'NON_TEST' || u === 'NONTEST') return numOrEmpty(rec[nonTestValKey]);
@@ -1566,6 +1655,14 @@ export function computeAllWorkbookInjections(
         const babFmtMatch = /^BAB(\d+)_(?:FMT|FORMATIF)$/.exec(u);
         if (babFmtMatch) {
           return numOrEmpty(rec[`chFmtAvgIdx:${Math.max(0, Number(babFmtMatch[1]) - 1)}`]);
+        }
+        const babSumLmMatch = /^BAB(\d+)_(?:SUMATIF_LM|SLM)$/.exec(u);
+        if (babSumLmMatch) {
+          return numOrEmpty(rec[`chSumLmAvgIdx:${Math.max(0, Number(babSumLmMatch[1]) - 1)}`]);
+        }
+        const babSumAsMatch = /^BAB(\d+)_(?:SUMATIF_AS|SAS)$/.exec(u);
+        if (babSumAsMatch) {
+          return numOrEmpty(rec[`chSumAsAvgIdx:${Math.max(0, Number(babSumAsMatch[1]) - 1)}`]);
         }
         const babSumMatch = /^BAB(\d+)_(?:SUM|SUMATIF)$/.exec(u);
         if (babSumMatch) {
@@ -1625,6 +1722,12 @@ export function computeAllWorkbookInjections(
     if (dataKey === 'series:sumatif_titles') {
       return sumatifActs.map((act) => formatBabText(act.title));
     }
+    if (dataKey === 'series:sumatif_lm_titles') {
+      return sumatifLmActs.map((act) => formatBabText(act.title));
+    }
+    if (dataKey === 'series:sumatif_as_titles') {
+      return sumatifAsActs.map((act) => formatBabText(act.title));
+    }
     if (dataKey === 'series:mid_titles') {
       return midActs.map((act) => formatBabText(act.title));
     }
@@ -1646,7 +1749,7 @@ export function computeAllWorkbookInjections(
           ? 'STS / Mid Semester'
           : isSemesterExamActivity(act)
             ? 'SAS / Akhir Semester'
-            : formatAssessmentCategoryLabel(act.assessmentCategory),
+            : formatAssessmentCategoryLabel(act.assessmentCategory, resolveSumatifScope(act)),
       );
     }
     if (dataKey === 'series:bab_class_avg') {
@@ -1809,6 +1912,28 @@ export function computeAllWorkbookInjections(
             metricKey: `chSumAvg:${ch.id}`,
           });
         });
+      } else if (key === 'combined:bab_sumatif_lm_avgs') {
+        chapters.forEach((ch) => {
+          items.push({
+            header: formatBabText(stripBabPrefix(ch.title)),
+            metricKey: `chSumLmAvg:${ch.id}`,
+          });
+        });
+        midActs
+          .filter((act) => isSumatifLingkupMateriActivity(act))
+          .forEach((act) => {
+            items.push({
+              header: formatBabText(act.title || 'UTS'),
+              metricKey: `act:${act.id}`,
+            });
+          });
+      } else if (key === 'combined:bab_sumatif_as_avgs') {
+        chapters.forEach((ch) => {
+          items.push({
+            header: formatBabText(stripBabPrefix(ch.title)),
+            metricKey: `chSumAsAvg:${ch.id}`,
+          });
+        });
       } else if (key === 'combined:tp_with_avgs') {
         chapters.forEach((ch) => {
           const tpList = parseLearningObjectives(ch.learningObjective);
@@ -1829,6 +1954,14 @@ export function computeAllWorkbookInjections(
         });
       } else if (key === 'combined:sumatif_activities') {
         sumatifActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:sumatif_lm_activities') {
+        sumatifLmActs.forEach((act) => {
+          items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
+        });
+      } else if (key === 'combined:sumatif_as_activities') {
+        sumatifAsActs.forEach((act) => {
           items.push({ header: formatBabText(act.title), metricKey: `act:${act.id}` });
         });
       } else if (key === 'combined:mid_activities') {

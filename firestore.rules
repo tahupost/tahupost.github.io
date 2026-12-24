@@ -257,7 +257,7 @@ service cloud.firestore {
         'hasPhoto', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'classId', 'subjectId', 'chapterId', 'category',
-        'assessmentCategory', 'objectiveIndex', 'objectiveText',
+        'assessmentCategory', 'sumatifScope', 'objectiveIndex', 'objectiveText',
         'title', 'date', 'dayName', 'activityType', 'customTypeLabel', 'docText',
         'hasPhoto', 'hasDocFile', 'hasLink', 'orderIndex', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
@@ -266,6 +266,7 @@ service cloud.firestore {
       data.chapterId is string && data.chapterId.size() <= 128 &&
       data.category in ['chapter_activity', 'mid_semester', 'semester'] &&
       (!('assessmentCategory' in data) || data.assessmentCategory in ['formatif', 'sumatif']) &&
+      (!('sumatifScope' in data) || data.sumatifScope in ['lingkup_materi', 'akhir_semester']) &&
       (!('objectiveIndex' in data) || (data.objectiveIndex is number && data.objectiveIndex >= 0 && data.objectiveIndex <= 50)) &&
       (!('objectiveText' in data) || (data.objectiveText is string && data.objectiveText.size() <= 300)) &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
@@ -927,7 +928,7 @@ service cloud.firestore {
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'chapterId', 'category', 'assessmentCategory', 'objectiveIndex', 'objectiveText',
+              'chapterId', 'category', 'assessmentCategory', 'sumatifScope', 'objectiveIndex', 'objectiveText',
               'title', 'date', 'dayName',
               'activityType', 'customTypeLabel', 'docText', 'hasPhoto', 'hasDocFile', 'hasLink',
               'orderIndex', 'updatedAt'

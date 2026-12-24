@@ -4,6 +4,7 @@ import {
   getTodayIsoDate,
   isMidSemesterActivity,
   isSemesterExamActivity,
+  resolveSumatifScope,
 } from '../types/academic';
 import {
   addCalendarDays,
@@ -158,13 +159,26 @@ export function normalizeGradingPolicy(
 }
 
 export function resolveActivityAssessmentKindLabel(activity: LearningActivity): string {
+  const scope = resolveSumatifScope(activity);
   if (isMidSemesterActivity(activity)) {
-    return 'Sumatif Tengah Semester (UTS)';
+    if (scope === 'akhir_semester') {
+      return 'Sumatif Akhir Semester (UTS)';
+    }
+    return 'Sumatif Akhir Lingkup Materi (UTS)';
   }
   if (isSemesterExamActivity(activity)) {
+    if (scope === 'lingkup_materi') {
+      return 'Sumatif Akhir Lingkup Materi (UAS)';
+    }
     return 'Sumatif Akhir Semester (UAS)';
   }
   if (activity.assessmentCategory === 'sumatif') {
+    if (scope === 'akhir_semester') {
+      return 'Sumatif Akhir Semester';
+    }
+    if (scope === 'lingkup_materi') {
+      return 'Sumatif Akhir Lingkup Materi';
+    }
     return 'Asesmen Sumatif';
   }
   return 'Asesmen Formatif';
@@ -193,11 +207,10 @@ export function evaluateActivityGradingPolicy(
     ? formatLongDateWithDayId(deadlineDateIso)
     : '-';
 
-  const lockReasonTitle = 'Pengeditan Nilai Dibatasi';
-  const lockReasonSummary = `Perubahan nilai "${activity.title}" dibatasi kebijakan server sistem SIAKAD karena melewati batas keterlambatan ${maxLateDays} hari (H+${daysLate}).`;
+  const lockReasonTitle = 'Batas Waktu Perubahan Nilai Terlewati';
+  const lockReasonSummary = `Perubahan nilai tidak dapat dilakukan karena telah melewati batas waktu ${maxLateDays} hari sejak asesmen dimulai. Apabila diperlukan perubahan nilai, silakan hubungi pengelola SIAKAD.`;
   const lockReasonDetail = `Asesmen tanggal ${formattedActivityDate} memiliki batas akhir pengeditan hingga ${formattedDeadlineDate}.`;
-  const lockContactHint =
-    'Jika tetap ingin mengubah nilai, silakan hubungi Admin SIAKAD.';
+  const lockContactHint = '';
 
   if (!normalized.lockEnabled) {
     return {
