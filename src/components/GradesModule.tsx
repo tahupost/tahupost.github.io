@@ -8,6 +8,8 @@ import {
   CalendarClock,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Download,
   Edit3,
@@ -32,6 +34,7 @@ import {
   Target,
   Trash2,
   Unlock,
+  Users,
   X,
 } from 'lucide-react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
@@ -189,6 +192,8 @@ export const GradesModule: React.FC<Props> = ({
   );
   const [missingStatusFilter, setMissingStatusFilter] = useState<'all' | 'unsubmitted' | 'below_kkm'>('all');
   const [missingActivityFilter, setMissingActivityFilter] = useState<string>('all');
+  const [selectedMissingStudentId, setSelectedMissingStudentId] = useState<string>('');
+  const [missingSidebarScrolled, setMissingSidebarScrolled] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
@@ -631,6 +636,35 @@ export const GradesModule: React.FC<Props> = ({
     missingActivityFilter,
     missingStatusFilter,
   ]);
+
+  const activeMissingRow = useMemo(() => {
+    const rows = missingTrackerData.visibleRows;
+    if (rows.length === 0) return null;
+    return (
+      rows.find((entry) => entry.student.id === selectedMissingStudentId) ||
+      rows[0]
+    );
+  }, [missingTrackerData.visibleRows, selectedMissingStudentId]);
+
+  const activeMissingStudentIndex = useMemo(() => {
+    if (!activeMissingRow) return 0;
+    const idx = missingTrackerData.visibleRows.findIndex(
+      (entry) => entry.student.id === activeMissingRow.student.id,
+    );
+    return idx >= 0 ? idx : 0;
+  }, [missingTrackerData.visibleRows, activeMissingRow]);
+
+  useEffect(() => {
+    const rows = missingTrackerData.visibleRows;
+    if (rows.length === 0) {
+      if (selectedMissingStudentId !== '') setSelectedMissingStudentId('');
+      setMissingSidebarScrolled(false);
+      return;
+    }
+    if (!rows.some((entry) => entry.student.id === selectedMissingStudentId)) {
+      setSelectedMissingStudentId(rows[0].student.id);
+    }
+  }, [missingTrackerData.visibleRows, selectedMissingStudentId]);
 
   // Dedicated Activity Score Editor Modal handlers
   const openActivityScoreEditor = (act: LearningActivity) => {
@@ -2180,213 +2214,390 @@ export const GradesModule: React.FC<Props> = ({
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {missingTrackerData.visibleRows.map(({ student, filteredIssues }) => {
-                const unsubmittedCount = filteredIssues.filter(
-                  (i) => i.kind === 'empty' || i.kind === 'zero',
-                ).length;
-                const belowCount = filteredIssues.filter((i) => i.kind === 'below_kkm').length;
-                return (
-                  <div
-                    key={student.id}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                            {student.name}
-                          </h3>
-                          {student.nis && (
-                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                              NIS: {student.nis}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 mt-1 text-xs">
-                          {unsubmittedCount > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                              <AlertTriangle className="w-3 h-3" />
-                              {unsubmittedCount} Belum Setor (Kosong / 0)
-                            </span>
-                          )}
-                          {belowCount > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                              <AlertCircle className="w-3 h-3" />
-                              {belowCount} Di Bawah KKM (&lt; {kkm})
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={allActivitiesLocked}
-                        onClick={() => {
-                          if (allActivitiesLocked) return;
-                          openStudentScoreEditor(student);
-                        }}
-                        title={
-                          allActivitiesLocked
-                            ? 'Pengeditan nilai dibatasi oleh kebijakan server sistem SIAKAD'
-                            : 'Lengkapi nilai siswa'
-                        }
-                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 self-start sm:self-center"
-                      >
-                        {allActivitiesLocked ? (
-                          <Lock className="w-3.5 h-3.5" />
-                        ) : (
-                          <Edit3 className="w-3.5 h-3.5" />
-                        )}
-                        {allActivitiesLocked ? 'Nilai Terkunci' : 'Lengkapi Nilai Siswa'}
-                      </button>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Mobile & Tablet Student Picker + Stepper */}
+                <div className="lg:hidden space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Pilih Siswa ({missingTrackerData.visibleRows.length})
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                      {activeMissingStudentIndex + 1} / {missingTrackerData.visibleRows.length}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={activeMissingStudentIndex <= 0}
+                      onClick={() => {
+                        const prev = missingTrackerData.visibleRows[activeMissingStudentIndex - 1];
+                        if (prev) setSelectedMissingStudentId(prev.student.id);
+                      }}
+                      aria-label="Siswa sebelumnya"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <SeamlessSelect
+                        ariaLabel="Pilih siswa belum setor atau di bawah KKM"
+                        value={activeMissingRow?.student.id || ''}
+                        onChange={setSelectedMissingStudentId}
+                        options={missingTrackerData.visibleRows.map((entry) => ({
+                          value: entry.student.id,
+                          label: `${entry.student.name} (${entry.filteredIssues.length} kendala)`,
+                        }))}
+                      />
                     </div>
+                    <button
+                      type="button"
+                      disabled={
+                        activeMissingStudentIndex >= missingTrackerData.visibleRows.length - 1
+                      }
+                      onClick={() => {
+                        const next = missingTrackerData.visibleRows[activeMissingStudentIndex + 1];
+                        if (next) setSelectedMissingStudentId(next.student.id);
+                      }}
+                      aria-label="Siswa berikutnya"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                      {filteredIssues.map(({ activity, groupLabel, score, kind }) => {
-                        const isUnsubmitted = kind === 'empty' || kind === 'zero';
-                        const typeLabel =
-                          activity.activityType === 'Lain-lain' && activity.customTypeLabel
-                            ? activity.customTypeLabel
-                            : activity.activityType;
-                        const hasDocText = Boolean(activity.docText && activity.docText.trim());
-                        const hasAnyDoc =
-                          hasDocText ||
-                          Boolean(activity.hasPhoto) ||
-                          Boolean(activity.hasDocFile) ||
-                          Boolean(activity.hasLink);
-                        return (
-                          <div
-                            key={activity.id}
-                            className={`p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2.5 ${
-                              isUnsubmitted
-                                ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60'
-                                : 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/60'
-                            }`}
-                          >
-                            <div className="space-y-2">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                                    {activity.title}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                                    {groupLabel} · {typeLabel}
-                                  </p>
-                                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                                    {activity.dayName}, {formatShortDateId(activity.date)}
-                                  </p>
-                                </div>
-                                <span
-                                  className={`shrink-0 px-2 py-1 rounded-lg font-mono text-[11px] font-bold ${
-                                    kind === 'empty'
-                                      ? 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                      : kind === 'zero'
-                                        ? 'bg-amber-200/80 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200'
-                                        : 'bg-rose-200/80 dark:bg-rose-900/70 text-rose-900 dark:text-rose-200'
-                                  }`}
-                                >
-                                  {kind === 'empty' ? 'Kosong' : `Nilai ${score}`}
-                                </span>
-                              </div>
-
-                              {/* Detail Dokumentasi Asesmen */}
-                              <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 space-y-1">
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
-                                    <FileText className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
-                                    Dokumentasi Asesmen
+                {/* Desktop Student List Sidebar */}
+                <div className="hidden lg:block lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/40 dark:bg-slate-950/30">
+                  <div
+                    className={`relative z-10 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-2 transition-shadow duration-200 ${
+                      missingSidebarScrolled
+                        ? 'shadow-[0_4px_12px_-4px_rgba(15,23,42,0.14)] dark:shadow-[0_6px_14px_-4px_rgba(0,0,0,0.5)]'
+                        : ''
+                    }`}
+                  >
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      Daftar Siswa
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                      {missingTrackerData.visibleRows.length} siswa
+                    </span>
+                  </div>
+                  <div
+                    onScroll={(e) => setMissingSidebarScrolled(e.currentTarget.scrollTop > 1)}
+                    className="max-h-[520px] overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800 academic-scroll"
+                  >
+                    {missingTrackerData.visibleRows.map((entry) => {
+                      const isSelected = activeMissingRow?.student.id === entry.student.id;
+                      const entryUnsubCount = entry.filteredIssues.filter(
+                        (i) => i.kind === 'empty' || i.kind === 'zero',
+                      ).length;
+                      const entryBelowCount = entry.filteredIssues.filter(
+                        (i) => i.kind === 'below_kkm',
+                      ).length;
+                      return (
+                        <button
+                          key={entry.student.id}
+                          type="button"
+                          onClick={() => setSelectedMissingStudentId(entry.student.id)}
+                          className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                            isSelected
+                              ? 'bg-teal-50/90 dark:bg-teal-950/40 text-teal-950 dark:text-teal-100'
+                              : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-800 dark:text-slate-200'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-semibold truncate ${
+                                isSelected ? 'text-teal-900 dark:text-teal-200' : ''
+                              }`}
+                            >
+                              {entry.student.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                              <span className="font-mono">{entry.student.nis || '-'}</span>
+                              {entryUnsubCount > 0 && (
+                                <>
+                                  <span> · </span>
+                                  <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                    {entryUnsubCount} belum setor
                                   </span>
-                                  <div className="flex items-center gap-2">
-                                    {activity.hasPhoto && (
-                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400">
-                                        <Camera className="w-3 h-3 shrink-0" />
-                                        Foto
-                                      </span>
-                                    )}
-                                    {activity.hasDocFile && (
-                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-400">
-                                        <Paperclip className="w-3 h-3 shrink-0" />
-                                        Dokumen
-                                      </span>
-                                    )}
-                                    {activity.hasLink && (
-                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
-                                        <Link2 className="w-3 h-3 shrink-0" />
-                                        Tautan
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                {hasDocText ? (
-                                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 whitespace-pre-line">
-                                    {activity.docText}
-                                  </p>
-                                ) : (
-                                  <p className="text-[11px] italic text-slate-400 dark:text-slate-500">
-                                    {(() => {
-                                      const parts: string[] = [];
-                                      if (activity.hasPhoto) parts.push('foto');
-                                      if (activity.hasDocFile) parts.push('dokumen');
-                                      if (activity.hasLink) parts.push('tautan web');
-                                      return parts.length > 0
-                                        ? `Dokumentasi berupa lampiran ${parts.join(', ')} asesmen.`
-                                        : 'Belum ada catatan dokumentasi pada asesmen ini.';
-                                    })()}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
+                                </>
+                              )}
+                              {entryBelowCount > 0 && (
+                                <>
+                                  <span> · </span>
+                                  <span className="text-rose-700 dark:text-rose-400 font-medium">
+                                    {entryBelowCount} &lt; KKM
+                                  </span>
+                                </>
+                              )}
+                            </p>
+                          </div>
+                          <ChevronRight
+                            className={`w-4 h-4 shrink-0 ${
+                              isSelected
+                                ? 'text-teal-700 dark:text-teal-400'
+                                : 'text-slate-300 dark:text-slate-600'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                            <div className="flex items-center gap-1.5 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => void openDetailModal(activity)}
-                                className="flex-1 min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-500 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
-                                title={
-                                  hasAnyDoc
-                                    ? 'Buka detail & dokumentasi lengkap asesmen ini'
-                                    : 'Buka detail asesmen ini'
-                                }
-                              >
-                                <Info className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
-                                {hasAnyDoc ? 'Lihat Dokumentasi' : 'Detail Asesmen'}
-                              </button>
-                              {(() => {
-                                const actPolicy = getActivityPolicy(activity);
-                                const isLocked = actPolicy.isLockedForTeacher;
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => openActivityScoreEditor(activity)}
-                                    className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
-                                      isLocked
-                                        ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                                        : 'bg-teal-700 hover:bg-teal-800 text-white'
-                                    }`}
-                                    title={
-                                      isLocked
-                                        ? `Pengeditan dibatasi kebijakan server SIAKAD (> ${actPolicy.maxLateDays} hari) — klik untuk detail`
-                                        : 'Edit nilai pada kolom asesmen ini'
-                                    }
-                                  >
-                                    {isLocked ? (
-                                      <Lock className="w-3 h-3 shrink-0" />
-                                    ) : (
-                                      <Edit3 className="w-3 h-3 shrink-0" />
-                                    )}
-                                    {isLocked ? 'Terkunci' : 'Edit Nilai'}
-                                  </button>
-                                );
-                              })()}
+                {/* Focused Selected Student Detail */}
+                {activeMissingRow &&
+                  (() => {
+                    const { student, filteredIssues } = activeMissingRow;
+                    const unsubmittedCount = filteredIssues.filter(
+                      (i) => i.kind === 'empty' || i.kind === 'zero',
+                    ).length;
+                    const belowCount = filteredIssues.filter(
+                      (i) => i.kind === 'below_kkm',
+                    ).length;
+                    return (
+                      <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+                        <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {student.name}
+                              </h3>
+                              {student.nis && (
+                                <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                                  NIS: {student.nis}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+                              {unsubmittedCount > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                  <AlertTriangle className="w-3 h-3" />
+                                  {unsubmittedCount} Belum Setor (Kosong / 0)
+                                </span>
+                              )}
+                              {belowCount > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                  <AlertCircle className="w-3 h-3" />
+                                  {belowCount} Di Bawah KKM (&lt; {kkm})
+                                </span>
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+
+                          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={allActivitiesLocked}
+                              onClick={() => {
+                                if (allActivitiesLocked) return;
+                                openStudentScoreEditor(student);
+                              }}
+                              title={
+                                allActivitiesLocked
+                                  ? 'Pengeditan nilai dibatasi oleh kebijakan server sistem SIAKAD'
+                                  : 'Lengkapi nilai siswa'
+                              }
+                              className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              {allActivitiesLocked ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Edit3 className="w-3.5 h-3.5" />
+                              )}
+                              {allActivitiesLocked ? 'Nilai Terkunci' : 'Lengkapi Nilai'}
+                            </button>
+
+                            <div className="hidden lg:flex items-center gap-1 shrink-0 pl-1 border-l border-slate-200 dark:border-slate-700">
+                              <span className="text-[11px] font-mono text-slate-500 tabular-nums mx-1">
+                                {activeMissingStudentIndex + 1} /{' '}
+                                {missingTrackerData.visibleRows.length}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={activeMissingStudentIndex <= 0}
+                                onClick={() => {
+                                  const prev =
+                                    missingTrackerData.visibleRows[activeMissingStudentIndex - 1];
+                                  if (prev) setSelectedMissingStudentId(prev.student.id);
+                                }}
+                                aria-label="Siswa sebelumnya"
+                                className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                              >
+                                <ChevronLeft className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  activeMissingStudentIndex >=
+                                  missingTrackerData.visibleRows.length - 1
+                                }
+                                onClick={() => {
+                                  const next =
+                                    missingTrackerData.visibleRows[activeMissingStudentIndex + 1];
+                                  if (next) setSelectedMissingStudentId(next.student.id);
+                                }}
+                                aria-label="Siswa berikutnya"
+                                className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                              >
+                                <ChevronRight className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="p-3.5 sm:p-4">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {filteredIssues.map(({ activity, groupLabel, score, kind }) => {
+                              const isUnsubmitted = kind === 'empty' || kind === 'zero';
+                              const typeLabel =
+                                activity.activityType === 'Lain-lain' && activity.customTypeLabel
+                                  ? activity.customTypeLabel
+                                  : activity.activityType;
+                              const hasDocText = Boolean(activity.docText && activity.docText.trim());
+                              const hasAnyDoc =
+                                hasDocText ||
+                                Boolean(activity.hasPhoto) ||
+                                Boolean(activity.hasDocFile) ||
+                                Boolean(activity.hasLink);
+                              return (
+                                <div
+                                  key={activity.id}
+                                  className={`p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2.5 ${
+                                    isUnsubmitted
+                                      ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60'
+                                      : 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/60'
+                                  }`}
+                                >
+                                  <div className="space-y-2">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                                          {activity.title}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                                          {groupLabel} · {typeLabel}
+                                        </p>
+                                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                                          {activity.dayName}, {formatShortDateId(activity.date)}
+                                        </p>
+                                      </div>
+                                      <span
+                                        className={`shrink-0 px-2 py-1 rounded-lg font-mono text-[11px] font-bold ${
+                                          kind === 'empty'
+                                            ? 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                            : kind === 'zero'
+                                              ? 'bg-amber-200/80 dark:bg-amber-900/70 text-amber-900 dark:text-amber-200'
+                                              : 'bg-rose-200/80 dark:bg-rose-900/70 text-rose-900 dark:text-rose-200'
+                                        }`}
+                                      >
+                                        {kind === 'empty' ? 'Kosong' : `Nilai ${score}`}
+                                      </span>
+                                    </div>
+
+                                    {/* Detail Dokumentasi Asesmen */}
+                                    <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 space-y-1">
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
+                                          <FileText className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
+                                          Dokumentasi Asesmen
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                          {activity.hasPhoto && (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400">
+                                              <Camera className="w-3 h-3 shrink-0" />
+                                              Foto
+                                            </span>
+                                          )}
+                                          {activity.hasDocFile && (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-400">
+                                              <Paperclip className="w-3 h-3 shrink-0" />
+                                              Dokumen
+                                            </span>
+                                          )}
+                                          {activity.hasLink && (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
+                                              <Link2 className="w-3 h-3 shrink-0" />
+                                              Tautan
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      {hasDocText ? (
+                                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 whitespace-pre-line">
+                                          {activity.docText}
+                                        </p>
+                                      ) : (
+                                        <p className="text-[11px] italic text-slate-400 dark:text-slate-500">
+                                          {(() => {
+                                            const parts: string[] = [];
+                                            if (activity.hasPhoto) parts.push('foto');
+                                            if (activity.hasDocFile) parts.push('dokumen');
+                                            if (activity.hasLink) parts.push('tautan web');
+                                            return parts.length > 0
+                                              ? `Dokumentasi berupa lampiran ${parts.join(', ')} asesmen.`
+                                              : 'Belum ada catatan dokumentasi pada asesmen ini.';
+                                          })()}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void openDetailModal(activity)}
+                                      className="flex-1 min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-500 text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                                      title={
+                                        hasAnyDoc
+                                          ? 'Buka detail & dokumentasi lengkap asesmen ini'
+                                          : 'Buka detail asesmen ini'
+                                      }
+                                    >
+                                      <Info className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
+                                      {hasAnyDoc ? 'Lihat Dokumentasi' : 'Detail Asesmen'}
+                                    </button>
+                                    {(() => {
+                                      const actPolicy = getActivityPolicy(activity);
+                                      const isLocked = actPolicy.isLockedForTeacher;
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={() => openActivityScoreEditor(activity)}
+                                          className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                                            isLocked
+                                              ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                                              : 'bg-teal-700 hover:bg-teal-800 text-white'
+                                          }`}
+                                          title={
+                                            isLocked
+                                              ? `Pengeditan dibatasi kebijakan server SIAKAD (> ${actPolicy.maxLateDays} hari) — klik untuk detail`
+                                              : 'Edit nilai pada kolom asesmen ini'
+                                          }
+                                        >
+                                          {isLocked ? (
+                                            <Lock className="w-3 h-3 shrink-0" />
+                                          ) : (
+                                            <Edit3 className="w-3 h-3 shrink-0" />
+                                          )}
+                                          {isLocked ? 'Terkunci' : 'Edit Nilai'}
+                                        </button>
+                                      );
+                                    })()}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+              </div>
             </div>
           )}
         </div>
