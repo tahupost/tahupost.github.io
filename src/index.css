@@ -30,6 +30,25 @@
   .font-mono, .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="tel"],
+  input[type="url"],
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"],
+  input[type="week"],
+  textarea {
+    transition-property: border-color, box-shadow, background-color;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
 }
 
 /* Hide all scrollbars cleanly while keeping scroll interaction active */
@@ -85,6 +104,28 @@
   .dark [data-modal-shadow-role="footer"][data-modal-shadow-active="true"] {
     box-shadow: 0 -8px 18px -6px rgba(0, 0, 0, 0.55);
   }
+}
+
+/* Uniform teal focus accent across all text-entry inputs and textareas (matches search inputs in Penilaian, Evaluasi, & Nilai Rapor) */
+:is(
+  input:not([type]),
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="tel"],
+  input[type="url"],
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"],
+  input[type="week"],
+  textarea
+):focus:not(:disabled):not([class*="border-rose-"]):not([class*="focus:ring-rose-"]) {
+  outline: none;
+  border-color: var(--color-teal-600, #0d9488);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-teal-500, #14b8a6) 30%, transparent);
 }
 
 /* Lock background scroll & prevent scroll-chaining whenever any popup/modal/drawer/dropdown is open */
