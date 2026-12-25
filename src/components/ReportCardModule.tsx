@@ -60,6 +60,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { MOTION_EASE_IN, MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { SeamlessSelect } from './SeamlessSelect';
+import { ManualNonTestActivityPicker } from './ManualNonTestActivityPicker';
 import { getEffectiveViewportWidth, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
 import {
   AttendanceSession,
@@ -80,6 +81,7 @@ import {
   SchoolReportCardFormat,
   Student,
   Subject,
+  TeacherNonTestSourceType,
   createClientId,
   formatAcademicYearWithSemester,
   formatAdaptiveStudentName,
@@ -101,10 +103,13 @@ import {
 } from '../utils/reportCardEngine';
 import {
   base64ToArrayBuffer,
+  buildNonTestSourceOptions,
   computeAllWorkbookInjections,
   computeStudentExcelMetrics,
+  getNonTestEligiblePools,
   indexWorkbookBuffer,
   resolveDefaultNonTestSource,
+  resolveEffectiveNonTestActivityIds,
 } from '../utils/excelPreviewEngine';
 import { evaluateWorkbookFormulas } from '../utils/excelFormulaEngine';
 import { patchXlsxBufferSurgically } from '../utils/xlsxSurgicalPatcher';
@@ -120,7 +125,7 @@ interface Props {
   sessions: AttendanceSession[];
   weights: CombinedWeights;
   teacherName?: string;
-  onSubjectNonTestSourceUpdated?: (nextSrc: NonTestSourceType) => void;
+  onSubjectNonTestSourceUpdated?: (nextSrc: NonTestSourceType, nextActivityIds?: string[]) => void;
   onSubjectReportFormatUpdated?: (nextFormatId: string) => void;
   embedded?: boolean;
   externalSearchQuery?: string;
@@ -1071,70 +1076,87 @@ export const ReportCardModule: React.FC<Props> = ({
   const loadingFormats =
     loadingPreloadedFormats !== undefined ? loadingPreloadedFormats : loadingFetchedFormats;
 
-  // Teacher Non-Tes source selection (synchronized with subject.nonTestSource & Firestore)
-  const hasPracticeActivities = useMemo(
-    () =>
-      activities.some(
-        (a) =>
-          a.activityType === 'Tugas Praktik' ||
-          /praktik/i.test(a.customTypeLabel || ''),
-      ),
+  // Teacher Non-Tes source selection (synchronized with subject.nonTestSource, nonTestActivityIds & Firestore)
+  const { sumatifLmPracticeActs, formatifPracticeActs, manualEligibleActs } = useMemo(
+    () => getNonTestEligiblePools(activities),
     [activities],
   );
 
-  const hasOtherActivities = useMemo(
-    () => activities.some((a) => a.activityType === 'Lain-lain'),
-    [activities],
+  const [selectedNonTestSource, setSelectedNonTestSource] = useState<TeacherNonTestSourceType>(() =>
+    resolveDefaultNonTestSource(activities, subject?.nonTestSource),
   );
-
-  const normalizeNonTestChoice = (
-    src?: NonTestSourceType,
-  ): 'practice_avg' | 'other_avg' | 'attendance_score' => {
-    const resolved = resolveDefaultNonTestSource(activities, src);
-    if (resolved === 'both_avg') {
-      return hasPracticeActivities
-        ? 'practice_avg'
-        : hasOtherActivities
-          ? 'other_avg'
-          : 'attendance_score';
-    }
-    return resolved;
-  };
-
-  const [selectedNonTestSource, setSelectedNonTestSource] = useState<
-    'practice_avg' | 'other_avg' | 'attendance_score'
-  >(() => normalizeNonTestChoice(subject?.nonTestSource));
+  const [selectedNonTestActivityIds, setSelectedNonTestActivityIds] = useState<
+    string[] | undefined
+  >(() => subject?.nonTestActivityIds);
 
   useEffect(() => {
-    setSelectedNonTestSource(normalizeNonTestChoice(subject?.nonTestSource));
-  }, [subject?.id, subject?.nonTestSource, activities, hasPracticeActivities, hasOtherActivities]);
+    setSelectedNonTestSource(resolveDefaultNonTestSource(activities, subject?.nonTestSource));
+    setSelectedNonTestActivityIds(subject?.nonTestActivityIds);
+  }, [subject?.id, subject?.nonTestSource, subject?.nonTestActivityIds, activities]);
 
-  const effectiveNonTestSource = useMemo(
-    () => normalizeNonTestChoice(selectedNonTestSource),
-    [selectedNonTestSource, activities, hasPracticeActivities, hasOtherActivities],
+  const effectiveNonTestSource = useMemo<TeacherNonTestSourceType>(
+    () => resolveDefaultNonTestSource(activities, selectedNonTestSource),
+    [selectedNonTestSource, activities],
+  );
+
+  const effectiveManualNonTestIds = useMemo(
+    () => resolveEffectiveNonTestActivityIds(activities, selectedNonTestActivityIds),
+    [activities, selectedNonTestActivityIds],
   );
 
   const handleNonTestSourceChange = (nextVal: string) => {
     if (
-      nextVal !== 'practice_avg' &&
-      nextVal !== 'other_avg' &&
-      nextVal !== 'attendance_score'
+      nextVal !== 'sumatif_lm_practice_avg' &&
+      nextVal !== 'formatif_practice_avg' &&
+      nextVal !== 'manual_activities' &&
+      nextVal !== 'empty'
     ) {
       return;
     }
-    const nextSrc = nextVal;
-    if (nextSrc === 'practice_avg' && !hasPracticeActivities) return;
-    if (nextSrc === 'other_avg' && !hasOtherActivities) return;
+    const nextSrc: TeacherNonTestSourceType = nextVal;
+    if (nextSrc === 'sumatif_lm_practice_avg' && sumatifLmPracticeActs.length === 0) return;
+    if (nextSrc === 'formatif_practice_avg' && formatifPracticeActs.length === 0) return;
+    if (nextSrc === 'manual_activities' && manualEligibleActs.length === 0) return;
+
+    const nextIds =
+      nextSrc === 'manual_activities'
+        ? resolveEffectiveNonTestActivityIds(activities, selectedNonTestActivityIds)
+        : selectedNonTestActivityIds;
+
     setSelectedNonTestSource(nextSrc);
+    if (nextSrc === 'manual_activities') {
+      setSelectedNonTestActivityIds(nextIds);
+    }
     if (!embedded && schoolClass?.id && subject?.id) {
-      onSubjectNonTestSourceUpdated?.(nextSrc);
-      void updateSubjectNonTestSource(schoolClass, subject, nextSrc);
+      onSubjectNonTestSourceUpdated?.(nextSrc, nextSrc === 'manual_activities' ? nextIds : undefined);
+      void updateSubjectNonTestSource(
+        schoolClass,
+        subject,
+        nextSrc,
+        nextSrc === 'manual_activities' ? nextIds : undefined,
+      );
+    }
+  };
+
+  const handleManualNonTestActivityIdsChange = (nextIds: string[]) => {
+    setSelectedNonTestActivityIds(nextIds);
+    setSelectedNonTestSource('manual_activities');
+    if (!embedded && schoolClass?.id && subject?.id) {
+      onSubjectNonTestSourceUpdated?.('manual_activities', nextIds);
+      void updateSubjectNonTestSource(schoolClass, subject, 'manual_activities', nextIds);
     }
   };
 
   const effectiveSubject = useMemo<Subject | null>(
-    () => (subject ? { ...subject, nonTestSource: effectiveNonTestSource } : null),
-    [subject, effectiveNonTestSource],
+    () =>
+      subject
+        ? {
+            ...subject,
+            nonTestSource: effectiveNonTestSource,
+            nonTestActivityIds: effectiveManualNonTestIds,
+          }
+        : null,
+    [subject, effectiveNonTestSource, effectiveManualNonTestIds],
   );
 
   // View filters
@@ -1365,30 +1387,8 @@ export const ReportCardModule: React.FC<Props> = ({
   );
 
   const nonTestDropdownOptions = useMemo(
-    () => [
-      {
-        value: 'practice_avg',
-        label: 'Nilai Praktik',
-        sublabel: hasPracticeActivities
-          ? 'Rata-rata nilai aktivitas berlabel Praktik'
-          : 'Belum ada aktivitas Praktik pada mapel ini',
-        disabled: !hasPracticeActivities,
-      },
-      {
-        value: 'other_avg',
-        label: 'Aktivitas Pembelajaran Lain-lain',
-        sublabel: hasOtherActivities
-          ? 'Rata-rata nilai aktivitas berlabel Lain-lain'
-          : 'Belum ada aktivitas Lain-lain pada mapel ini',
-        disabled: !hasOtherActivities,
-      },
-      {
-        value: 'attendance_score',
-        label: 'Skor Kehadiran (%)',
-        sublabel: 'Persentase skor kehadiran siswa dari daftar hadir',
-      },
-    ],
-    [hasPracticeActivities, hasOtherActivities],
+    () => buildNonTestSourceOptions(activities),
+    [activities],
   );
 
   // ==================== ADMIN BUILDER HANDLERS ====================
@@ -1760,6 +1760,7 @@ export const ReportCardModule: React.FC<Props> = ({
         students,
         studentComputedMap,
         nonTestSourceOverride: effectiveNonTestSource,
+        nonTestActivityIdsOverride: effectiveManualNonTestIds,
         metaValues: {
           className: schoolClass.name,
           majorName: schoolClass.majorName || '',
@@ -3555,19 +3556,31 @@ export const ReportCardModule: React.FC<Props> = ({
                 {schoolClass && effectiveSubject && (
                   <div className="min-w-0 space-y-1">
                     <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      Sumber Data Nilai Non Tes
+                      Sumber Data Nilai Sumatif Akhir Semester Non Tes
                     </label>
                     <SeamlessSelect
                       size="compact"
-                      ariaLabel="Pilih Sumber Data Nilai Non Tes"
+                      ariaLabel="Pilih Sumber Data Nilai Sumatif Akhir Semester Non Tes"
                       value={effectiveNonTestSource}
                       onChange={handleNonTestSourceChange}
                       options={nonTestDropdownOptions}
-                      placeholder="Pilih sumber nilai non tes..."
+                      placeholder="Pilih sumber nilai sumatif akhir semester non tes..."
                     />
                   </div>
                 )}
               </div>
+
+              {schoolClass &&
+                effectiveSubject &&
+                effectiveNonTestSource === 'manual_activities' &&
+                manualEligibleActs.length > 0 && (
+                  <ManualNonTestActivityPicker
+                    eligibleActivities={manualEligibleActs}
+                    chapters={chapters}
+                    selectedIds={effectiveManualNonTestIds}
+                    onChange={handleManualNonTestActivityIdsChange}
+                  />
+                )}
 
               {activeFormat?.description && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">

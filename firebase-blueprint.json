@@ -246,8 +246,25 @@
         },
         "nonTestSource": {
           "type": "string",
-          "enum": ["practice_avg", "other_avg", "attendance_score", "both_avg"],
-          "description": "Ketetapan guru pengampu untuk sumber data Nilai Non Tes pada Nilai Rapor."
+          "enum": [
+            "sumatif_lm_practice_avg",
+            "formatif_practice_avg",
+            "manual_activities",
+            "empty",
+            "practice_avg",
+            "other_avg",
+            "attendance_score",
+            "both_avg"
+          ],
+          "description": "Ketetapan guru pengampu untuk sumber data Nilai Sumatif Akhir Semester Non Tes pada Nilai Rapor dan Ekspor Excel."
+        },
+        "nonTestActivityIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "description": "Daftar ID asesmen (khusus Tugas Praktik dan Lain-lain) yang dipilih secara manual sebagai sumber data Nilai Sumatif Akhir Semester Non Tes."
         },
         "reportFormatId": {
           "type": "string",
@@ -1378,7 +1395,7 @@
         },
         "meta": {
           "type": "object",
-          "description": "Metadata kelas, mata pelajaran, nama lengkap guru pengampu beserta gelar akademik, wali kelas, KKM, bobot nilai, dan ID format Nilai Rapor opsional."
+          "description": "Metadata kelas, mata pelajaran, nama lengkap guru pengampu beserta gelar akademik, wali kelas, KKM, bobot nilai, sumber Nilai Sumatif Akhir Semester Non Tes (nonTestSource & nonTestActivityIds), dan ID format Nilai Rapor opsional."
         },
         "students": {
           "type": "array"

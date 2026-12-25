@@ -1735,6 +1735,7 @@ function AcademicWorkspace() {
       sessions.length,
       canIncludeCombinedSnapshot ? effectiveCombinedRecap.sessions.length : 'no-comb',
       selectedSubject.nonTestSource || '',
+      JSON.stringify(selectedSubject.nonTestActivityIds ?? null),
       selectedSubject.reportFormatId || '',
     ].join('|');
     if (healedShareKeyRef.current === healSig) return;
@@ -1756,6 +1757,10 @@ function AcademicWorkspace() {
         const driftedNonTestSource =
           Boolean(selectedSubject.nonTestSource) &&
           existing.meta?.nonTestSource !== selectedSubject.nonTestSource;
+        const driftedNonTestActivityIds =
+          selectedSubject.nonTestActivityIds !== undefined &&
+          JSON.stringify(existing.meta?.nonTestActivityIds ?? null) !==
+            JSON.stringify(selectedSubject.nonTestActivityIds);
         const driftedFormatId =
           Boolean(selectedSubject.reportFormatId) &&
           existing.meta?.reportFormatId !== selectedSubject.reportFormatId;
@@ -1764,6 +1769,7 @@ function AcademicWorkspace() {
           driftedMainSessions ||
           driftedCombinedSessions ||
           driftedNonTestSource ||
+          driftedNonTestActivityIds ||
           driftedFormatId
         ) {
           await syncActiveSharedAcademicLink({
@@ -2997,10 +3003,18 @@ function AcademicWorkspace() {
                     sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
                     teacherName={selectedSubject.teacherName || staffProfile?.displayName}
-                    onSubjectNonTestSourceUpdated={(nextSrc) => {
+                    onSubjectNonTestSourceUpdated={(nextSrc, nextActivityIds) => {
                       setSubjects((prev) =>
                         prev.map((s) =>
-                          s.id === selectedSubject.id ? { ...s, nonTestSource: nextSrc } : s,
+                          s.id === selectedSubject.id
+                            ? {
+                                ...s,
+                                nonTestSource: nextSrc,
+                                ...(nextActivityIds !== undefined
+                                  ? { nonTestActivityIds: nextActivityIds }
+                                  : {}),
+                              }
+                            : s,
                         ),
                       );
                     }}
@@ -3044,10 +3058,18 @@ function AcademicWorkspace() {
                     grades={effectiveCombinedRecap.grades}
                     sessions={effectiveCombinedRecap.sessions}
                     weights={weights}
-                    onSubjectNonTestSourceUpdated={(nextSrc) => {
+                    onSubjectNonTestSourceUpdated={(nextSrc, nextActivityIds) => {
                       setSubjects((prev) =>
                         prev.map((s) =>
-                          s.id === selectedSubject.id ? { ...s, nonTestSource: nextSrc } : s,
+                          s.id === selectedSubject.id
+                            ? {
+                                ...s,
+                                nonTestSource: nextSrc,
+                                ...(nextActivityIds !== undefined
+                                  ? { nonTestActivityIds: nextActivityIds }
+                                  : {}),
+                              }
+                            : s,
                         ),
                       );
                     }}

@@ -6333,6 +6333,7 @@ export interface SaveSharedAcademicLinkInput {
   teacherDisplayName?: string;
   reportFormatId?: string;
   nonTestSource?: NonTestSourceType;
+  nonTestActivityIds?: string[];
   weights?: CombinedWeights;
   students?: Student[];
   chapters?: Chapter[];
@@ -6510,6 +6511,20 @@ export async function saveSharedAcademicLink(
       .trim()
       .slice(0, 128);
     const resolvedNonTestSource = input.nonTestSource || input.subject.nonTestSource;
+    const rawNonTestActivityIds =
+      input.nonTestActivityIds !== undefined
+        ? input.nonTestActivityIds
+        : input.subject.nonTestActivityIds;
+    const resolvedNonTestActivityIds =
+      rawNonTestActivityIds !== undefined
+        ? Array.from(
+            new Set(
+              rawNonTestActivityIds
+                .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+                .map((id) => id.trim().slice(0, 128)),
+            ),
+          ).slice(0, 100)
+        : undefined;
 
     const meta: SharedReportMeta = {
       className: (input.schoolClass.name || '').trim().slice(0, FIELD_LIMITS.classNameMax),
@@ -6523,6 +6538,9 @@ export async function saveSharedAcademicLink(
       ...(homeroomTeacherClean ? { homeroomTeacher: homeroomTeacherClean } : {}),
       ...(reportFormatIdClean ? { reportFormatId: reportFormatIdClean } : {}),
       ...(resolvedNonTestSource ? { nonTestSource: resolvedNonTestSource } : {}),
+      ...(resolvedNonTestActivityIds !== undefined
+        ? { nonTestActivityIds: resolvedNonTestActivityIds }
+        : {}),
       kkm: Math.min(100, Math.max(0, Number(input.subject.kkm) || 75)),
       weights: {
         attendance: Number(weights.attendance) || 0,
@@ -6852,6 +6870,12 @@ export async function syncActiveSharedAcademicLink(
       reportFormatId:
         input.reportFormatId || input.subject.reportFormatId || existing.meta?.reportFormatId,
       nonTestSource: input.nonTestSource || input.subject.nonTestSource || existing.meta?.nonTestSource,
+      nonTestActivityIds:
+        input.nonTestActivityIds !== undefined
+          ? input.nonTestActivityIds
+          : input.subject.nonTestActivityIds !== undefined
+            ? input.subject.nonTestActivityIds
+            : existing.meta?.nonTestActivityIds,
       weights: input.weights || existing.meta?.weights,
     });
   } catch {
@@ -6863,16 +6887,40 @@ export async function updateSubjectNonTestSource(
   schoolClass: SchoolClass,
   subject: Subject,
   nonTestSource: NonTestSourceType,
+  nonTestActivityIds?: string[],
 ): Promise<void> {
+  const cleanActivityIds =
+    nonTestActivityIds !== undefined
+      ? Array.from(
+          new Set(
+            nonTestActivityIds
+              .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+              .map((id) => id.trim().slice(0, 128)),
+          ),
+        ).slice(0, 100)
+      : undefined;
+
   try {
     const subjRef = doc(db, 'classes', schoolClass.id, 'subjects', subject.id);
-    await updateDoc(subjRef, {
+    const subjectPatch: Record<string, unknown> = {
       nonTestSource,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cleanActivityIds !== undefined) {
+      subjectPatch.nonTestActivityIds = cleanActivityIds;
+    }
+    await updateDoc(subjRef, subjectPatch);
     trackFirestoreWrite('Kelas & Mapel', 'updateSubjectNonTestSource', 1, subjRef.path);
     patchCachedByPrefix<Subject[]>(`subjects:${schoolClass.id}:`, (prev) =>
-      prev.map((s) => (s.id === subject.id ? { ...s, nonTestSource } : s)),
+      prev.map((s) =>
+        s.id === subject.id
+          ? {
+              ...s,
+              nonTestSource,
+              ...(cleanActivityIds !== undefined ? { nonTestActivityIds: cleanActivityIds } : {}),
+            }
+          : s,
+      ),
     );
   } catch {
     // Non-fatal if teacher lacks permission on subject doc
@@ -6884,13 +6932,20 @@ export async function updateSubjectNonTestSource(
     const needsSessionBackfill =
       Boolean(existingLink?.enabled) &&
       (existingLink?.sessions?.length ?? 0) === 0;
+    const prevIdsSig = JSON.stringify(existingLink?.meta?.nonTestActivityIds ?? null);
+    const nextIds =
+      cleanActivityIds !== undefined ? cleanActivityIds : existingLink?.meta?.nonTestActivityIds;
+    const nextIdsSig = JSON.stringify(nextIds ?? null);
     if (
       existingLink &&
-      (existingLink.meta?.nonTestSource !== nonTestSource || needsSessionBackfill)
+      (existingLink.meta?.nonTestSource !== nonTestSource ||
+        prevIdsSig !== nextIdsSig ||
+        needsSessionBackfill)
     ) {
       const nextMeta: SharedReportMeta = {
         ...existingLink.meta,
         nonTestSource,
+        ...(nextIds !== undefined ? { nonTestActivityIds: nextIds } : {}),
       };
       const updatePatch: Record<string, unknown> = {
         meta: nextMeta,

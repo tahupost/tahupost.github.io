@@ -266,6 +266,7 @@ export interface Subject {
   mergedMasterClassIds?: string[];
   combinedWeights?: CombinedWeights;
   nonTestSource?: NonTestSourceType;
+  nonTestActivityIds?: string[];
   reportFormatId?: string;
   createdBy: string;
   createdAt?: unknown;
@@ -454,7 +455,14 @@ export type ExcelMappingKind =
   | 'row_series'
   | 'combined_bab';
 
+export type TeacherNonTestSourceType =
+  | 'sumatif_lm_practice_avg'
+  | 'formatif_practice_avg'
+  | 'manual_activities'
+  | 'empty';
+
 export type NonTestSourceType =
+  | TeacherNonTestSourceType
   | 'practice_avg'
   | 'other_avg'
   | 'attendance_score'
@@ -1090,6 +1098,7 @@ export interface SharedReportMeta {
   homeroomTeacher?: string;
   reportFormatId?: string;
   nonTestSource?: NonTestSourceType;
+  nonTestActivityIds?: string[];
   kkm: number;
   weights: CombinedWeights;
 }

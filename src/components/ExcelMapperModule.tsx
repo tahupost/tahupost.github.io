@@ -46,12 +46,16 @@ import {
   EXCEL_DECIMAL_OPTIONS,
   EXCEL_ROW_SERIES_SOURCE_OPTIONS,
   EXCEL_SINGLE_SOURCE_OPTIONS,
+  buildNonTestSourceOptions,
   computeAllWorkbookInjections,
   computeStudentExcelMetrics,
   formatExcelInjectedDisplay,
+  getNonTestEligiblePools,
   isNumericExcelDataKey,
   resolveDefaultNonTestSource,
+  resolveEffectiveNonTestActivityIds,
 } from '../utils/excelPreviewEngine';
+import { ManualNonTestActivityPicker } from './ManualNonTestActivityPicker';
 import { patchXlsxBufferSurgically } from '../utils/xlsxSurgicalPatcher';
 import {
   AttendanceSession,
@@ -67,6 +71,7 @@ import {
   SchoolExcelFormat,
   Student,
   Subject,
+  TeacherNonTestSourceType,
   createClientId,
   formatAcademicYearWithSemester,
 } from '../types/academic';
@@ -81,7 +86,7 @@ interface Props {
   grades: Record<string, Record<string, number | null>>;
   sessions: AttendanceSession[];
   weights: CombinedWeights;
-  onSubjectNonTestSourceUpdated?: (source: NonTestSourceType) => void;
+  onSubjectNonTestSourceUpdated?: (source: NonTestSourceType, activityIds?: string[]) => void;
 }
 
 interface DetectedCellStyle {
@@ -111,11 +116,11 @@ interface DetectedCell {
   style: DetectedCellStyle;
 }
 
-const NON_TEST_SOURCE_OPTIONS: { value: NonTestSourceType; label: string }[] = [
-  { value: 'practice_avg', label: 'Rata-rata Nilai Aktivitas Label Praktik' },
-  { value: 'other_avg', label: 'Rata-rata Nilai Aktivitas Label Lain-lain' },
-  { value: 'attendance_score', label: 'Skor Kehadiran (%)' },
-  { value: 'both_avg', label: 'Gabungan (Rata-rata Praktik & Skor Kehadiran)' },
+const NON_TEST_SOURCE_OPTIONS: { value: TeacherNonTestSourceType; label: string }[] = [
+  { value: 'sumatif_lm_practice_avg', label: 'Rata-Rata Nilai Sumatif Praktik Lingkup Materi' },
+  { value: 'formatif_practice_avg', label: 'Rata-Rata Nilai Formatif Praktik' },
+  { value: 'manual_activities', label: 'Pilih Asesmen Secara Manual' },
+  { value: 'empty', label: 'Kosongkan Nilai' },
 ];
 
 const MODE_LABELS: { value: ExcelMappingKind; label: string }[] = [
@@ -399,12 +404,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [schoolNameInput, setSchoolNameInput] = useState<string>('Format Standar Sekolah');
   const [publishedForTeachers, setPublishedForTeachers] = useState<boolean>(false);
   const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
-  const [teacherNonTestSource, setTeacherNonTestSource] = useState<
-    'practice_avg' | 'other_avg' | 'attendance_score'
-  >(() => {
-    const resolved = resolveDefaultNonTestSource(activities, subject.nonTestSource);
-    return resolved === 'both_avg' ? 'practice_avg' : resolved;
-  });
+  const [teacherNonTestSource, setTeacherNonTestSource] = useState<TeacherNonTestSourceType>(() =>
+    resolveDefaultNonTestSource(activities, subject.nonTestSource),
+  );
+  const [teacherNonTestActivityIds, setTeacherNonTestActivityIds] = useState<string[] | undefined>(
+    () => subject.nonTestActivityIds,
+  );
 
   useStickyTableScroll(
     gridScrollRef,
@@ -431,7 +436,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [colLetterInput, setColLetterInput] = useState<string>('B');
   const [colStartRow, setColStartRow] = useState<number>(8);
   const [colMatchBy, setColMatchBy] = useState<string>('');
-  const [nonTestSource, setNonTestSource] = useState<NonTestSourceType>('practice_avg');
+  const [nonTestSource, setNonTestSource] = useState<TeacherNonTestSourceType>('sumatif_lm_practice_avg');
   const [colChapterIndex, setColChapterIndex] = useState<number>(0);
   const [colManualValue, setColManualValue] = useState<string>('');
   const [colFormulaExpr, setColFormulaExpr] = useState<string>('');
@@ -441,7 +446,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [rowStartCol, setRowStartCol] = useState<string>('D');
   const [rowSeriesRow, setRowSeriesRow] = useState<number>(7);
   const [rowColStep, setRowColStep] = useState<number>(1);
-  const [rowNonTestSource, setRowNonTestSource] = useState<NonTestSourceType>('practice_avg');
+  const [rowNonTestSource, setRowNonTestSource] = useState<TeacherNonTestSourceType>('sumatif_lm_practice_avg');
   const [rowChapterIndex, setRowChapterIndex] = useState<number>(0);
   const [rowFormulaExpr, setRowFormulaExpr] = useState<string>('');
   const [rowDecimalPlaces, setRowDecimalPlaces] = useState<string>('');
@@ -800,42 +805,63 @@ export const ExcelMapperModule: React.FC<Props> = ({
     };
   }, [isAdmin, schoolClass.id, subject.id]);
 
-  const { hasPracticeActivities, hasOtherActivities } = useMemo(() => {
-    const practiceCount = activities.filter(
-      (a) =>
-        a.activityType === 'Tugas Praktik' ||
-        /praktik/i.test(a.customTypeLabel || ''),
-    ).length;
-    const otherCount = activities.filter((a) => a.activityType === 'Lain-lain').length;
-    return {
-      hasPracticeActivities: practiceCount > 0,
-      hasOtherActivities: otherCount > 0,
-    };
-  }, [activities]);
+  const { sumatifLmPracticeActs, formatifPracticeActs, manualEligibleActs } = useMemo(
+    () => getNonTestEligiblePools(activities),
+    [activities],
+  );
 
-  // Sync persisted subject non-test source with Nilai Rapor & fallback when activity labels are unavailable
+  const teacherNonTestOptions = useMemo(
+    () => buildNonTestSourceOptions(activities),
+    [activities],
+  );
+
+  // Sync persisted subject non-test source & manual activity IDs with Nilai Rapor
   useEffect(() => {
-    const resolved = resolveDefaultNonTestSource(activities, subject.nonTestSource);
-    const normalized: 'practice_avg' | 'other_avg' | 'attendance_score' =
-      resolved === 'both_avg'
-        ? hasPracticeActivities
-          ? 'practice_avg'
-          : hasOtherActivities
-            ? 'other_avg'
-            : 'attendance_score'
-        : resolved;
-    setTeacherNonTestSource(normalized);
-  }, [subject.id, subject.nonTestSource, activities, hasPracticeActivities, hasOtherActivities]);
+    setTeacherNonTestSource(resolveDefaultNonTestSource(activities, subject.nonTestSource));
+    setTeacherNonTestActivityIds(subject.nonTestActivityIds);
+  }, [subject.id, subject.nonTestSource, subject.nonTestActivityIds, activities]);
 
-  const handleSelectTeacherNonTestSource = (
-    nextSrc: 'practice_avg' | 'other_avg' | 'attendance_score',
-  ) => {
-    if (nextSrc === 'practice_avg' && !hasPracticeActivities) return;
-    if (nextSrc === 'other_avg' && !hasOtherActivities) return;
+  const effectiveTeacherNonTestSource = useMemo<TeacherNonTestSourceType>(
+    () => resolveDefaultNonTestSource(activities, teacherNonTestSource),
+    [activities, teacherNonTestSource],
+  );
+
+  const effectiveManualNonTestIds = useMemo(
+    () => resolveEffectiveNonTestActivityIds(activities, teacherNonTestActivityIds),
+    [activities, teacherNonTestActivityIds],
+  );
+
+  const handleSelectTeacherNonTestSource = (nextSrc: TeacherNonTestSourceType) => {
+    if (nextSrc === 'sumatif_lm_practice_avg' && sumatifLmPracticeActs.length === 0) return;
+    if (nextSrc === 'formatif_practice_avg' && formatifPracticeActs.length === 0) return;
+    if (nextSrc === 'manual_activities' && manualEligibleActs.length === 0) return;
+
+    const nextIds =
+      nextSrc === 'manual_activities'
+        ? resolveEffectiveNonTestActivityIds(activities, teacherNonTestActivityIds)
+        : teacherNonTestActivityIds;
+
     setTeacherNonTestSource(nextSrc);
+    if (nextSrc === 'manual_activities') {
+      setTeacherNonTestActivityIds(nextIds);
+    }
     if (schoolClass.id && subject.id) {
-      onSubjectNonTestSourceUpdated?.(nextSrc);
-      void updateSubjectNonTestSource(schoolClass, subject, nextSrc);
+      onSubjectNonTestSourceUpdated?.(nextSrc, nextSrc === 'manual_activities' ? nextIds : undefined);
+      void updateSubjectNonTestSource(
+        schoolClass,
+        subject,
+        nextSrc,
+        nextSrc === 'manual_activities' ? nextIds : undefined,
+      );
+    }
+  };
+
+  const handleSelectTeacherManualNonTestIds = (nextIds: string[]) => {
+    setTeacherNonTestActivityIds(nextIds);
+    setTeacherNonTestSource('manual_activities');
+    if (schoolClass.id && subject.id) {
+      onSubjectNonTestSourceUpdated?.('manual_activities', nextIds);
+      void updateSubjectNonTestSource(schoolClass, subject, 'manual_activities', nextIds);
     }
   };
 
@@ -1029,7 +1055,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
       activities,
       students,
       studentComputedMap,
-      nonTestSourceOverride: subject.id ? teacherNonTestSource : undefined,
+      nonTestSourceOverride: subject.id ? effectiveTeacherNonTestSource : undefined,
+      nonTestActivityIdsOverride: subject.id ? effectiveManualNonTestIds : undefined,
       singleSheetOverrideForTeacher,
       cellDecimalsOut: decimalsOut,
       metaValues: {
@@ -1063,7 +1090,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
     subject,
     kkm,
     isAdmin,
-    teacherNonTestSource,
+    effectiveTeacherNonTestSource,
+    effectiveManualNonTestIds,
   ]);
 
   const previewInjections = useMemo(() => {
@@ -1152,7 +1180,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
       let computedLabel = opt.label;
       if (sourceLabel) {
-        computedLabel = `Nilai Non Tes (${sourceLabel})`;
+        computedLabel = `Nilai Sumatif Akhir Semester Non Tes (${sourceLabel})`;
       } else if (isChapterIndexedDataKey(colDataKey)) {
         const chPrefix =
           colDataKey === 'chFmtAvg:idx'
@@ -1212,7 +1240,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       if (rowDataKey === 'series:non_test') {
         const srcLabel =
           NON_TEST_SOURCE_OPTIONS.find((s) => s.value === rowNonTestSource)?.label || '';
-        computedLabel = srcLabel ? `Nilai Non Tes (${srcLabel})` : opt.label;
+        computedLabel = srcLabel ? `Nilai Sumatif Akhir Semester Non Tes (${srcLabel})` : opt.label;
       } else if (isChapterIndexedDataKey(rowDataKey)) {
         const chPrefix =
           rowDataKey === 'chFmtAvg:idx'
@@ -1908,14 +1936,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
                         {colDataKey === 'series:non_test' && (
                           <div>
                             <label className="block text-xs font-medium text-slate-500 mb-1">
-                              Pilih Pengisi Nilai Non Tes
+                              Pilih Pengisi Nilai Sumatif Akhir Semester Non Tes
                             </label>
                             <SeamlessSelect
-                              ariaLabel="Pilih Pengisi Nilai Non Tes"
+                              ariaLabel="Pilih Pengisi Nilai Sumatif Akhir Semester Non Tes"
                               size="compact"
                               variant="subtle"
                               value={nonTestSource}
-                              onChange={(val) => setNonTestSource(val as NonTestSourceType)}
+                              onChange={(val) => setNonTestSource(val as TeacherNonTestSourceType)}
                               options={NON_TEST_SOURCE_OPTIONS}
                             />
                           </div>
@@ -2079,14 +2107,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
                         {rowDataKey === 'series:non_test' && (
                           <div>
                             <label className="block text-xs font-medium text-slate-500 mb-1">
-                              Pilih Pengisi Nilai Non Tes
+                              Pilih Pengisi Nilai Sumatif Akhir Semester Non Tes
                             </label>
                             <SeamlessSelect
-                              ariaLabel="Pilih Pengisi Nilai Non Tes Mendatar"
+                              ariaLabel="Pilih Pengisi Nilai Sumatif Akhir Semester Non Tes Mendatar"
                               size="compact"
                               variant="subtle"
                               value={rowNonTestSource}
-                              onChange={(val) => setRowNonTestSource(val as NonTestSourceType)}
+                              onChange={(val) => setRowNonTestSource(val as TeacherNonTestSourceType)}
                               options={NON_TEST_SOURCE_OPTIONS}
                             />
                           </div>
@@ -2344,34 +2372,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
               {(!isAdmin || Boolean(schoolClass.id && subject.id)) && (
                 <div className={`space-y-2 ${isAdmin ? 'pt-2 border-t border-slate-100 dark:border-slate-800' : ''}`}>
                   <label className="block text-xs font-semibold">
-                    Sumber Data Nilai Non Tes
+                    Sumber Data Nilai Sumatif Akhir Semester Non Tes
                   </label>
                   <div className="grid grid-cols-1 gap-2">
-                    {[
-                      {
-                        value: 'practice_avg' as const,
-                        title: 'Nilai Praktik',
-                        disabled: !hasPracticeActivities,
-                        desc: hasPracticeActivities
-                          ? 'Gunakan rata-rata nilai aktivitas pembelajaran dengan label praktik'
-                          : 'Tidak dapat dipilih — mapel ini belum memiliki aktivitas berlabel Praktik',
-                      },
-                      {
-                        value: 'other_avg' as const,
-                        title: 'Aktivitas Pembelajaran Lain-lain',
-                        disabled: !hasOtherActivities,
-                        desc: hasOtherActivities
-                          ? 'Gunakan rata-rata nilai aktivitas pembelajaran dengan label Lain-lain'
-                          : 'Tidak dapat dipilih — mapel ini belum memiliki aktivitas berlabel Lain-lain',
-                      },
-                      {
-                        value: 'attendance_score' as const,
-                        title: 'Skor Kehadiran',
-                        disabled: false,
-                        desc: 'Gunakan persentase skor kehadiran siswa dari daftar hadir',
-                      },
-                    ].map((opt) => {
-                      const active = teacherNonTestSource === opt.value && !opt.disabled;
+                    {teacherNonTestOptions.map((opt) => {
+                      const active = effectiveTeacherNonTestSource === opt.value && !opt.disabled;
                       return (
                         <button
                           key={opt.value}
@@ -2396,10 +2401,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
                                     : 'text-slate-700 dark:text-slate-200'
                               }`}
                             >
-                              {opt.title}
+                              {opt.label}
                             </span>
                             <span
-                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                                 active
                                   ? 'border-teal-600 bg-teal-600 text-white'
                                   : 'border-slate-300 dark:border-slate-600'
@@ -2408,13 +2413,24 @@ export const ExcelMapperModule: React.FC<Props> = ({
                               {active && <Check className="w-2.5 h-2.5" />}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            {opt.desc}
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                            {opt.sublabel}
                           </p>
                         </button>
                       );
                     })}
                   </div>
+
+                  {effectiveTeacherNonTestSource === 'manual_activities' &&
+                    manualEligibleActs.length > 0 && (
+                      <ManualNonTestActivityPicker
+                        compact
+                        eligibleActivities={manualEligibleActs}
+                        chapters={chapters}
+                        selectedIds={effectiveManualNonTestIds}
+                        onChange={handleSelectTeacherManualNonTestIds}
+                      />
+                    )}
                 </div>
               )}
 

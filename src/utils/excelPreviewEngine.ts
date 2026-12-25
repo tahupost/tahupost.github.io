@@ -6,6 +6,7 @@ import {
   ExcelMappingKind,
   LearningActivity,
   NonTestSourceType,
+  TeacherNonTestSourceType,
   computeAttendanceSummary,
   formatAcademicYearWithSemester,
   formatAssessmentCategoryLabel,
@@ -190,7 +191,7 @@ export const EXCEL_COL_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'sumatifAsNonTesAvg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes', group: 'Penilaian Database', numeric: true },
   { key: 'practiceAvg', label: 'Rata-rata Nilai Praktik', group: 'Penilaian Database', numeric: true },
   { key: 'otherAvg', label: 'Rata-rata Asesmen Lainnya', group: 'Penilaian Database', numeric: true },
-  { key: 'series:non_test', label: 'Nilai Non-Tes (Opsi Mapel: Praktik / Lain-lain / Kehadiran)', group: 'Penilaian Database', numeric: true },
+  { key: 'series:non_test', label: 'Nilai Sumatif Akhir Semester Non-Tes (Opsi Mapel)', group: 'Penilaian Database', numeric: true },
   { key: 'midAvg', label: 'Rata-rata UTS / Mid Semester', group: 'Penilaian Database', numeric: true },
   { key: 'semAvg', label: 'Rata-rata UAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
   { key: 'midSemAvg', label: 'Rata-rata Gabungan UTS & UAS', group: 'Penilaian Database', numeric: true },
@@ -261,7 +262,7 @@ export const EXCEL_ROW_SERIES_SOURCE_OPTIONS: ExcelSourceOption[] = [
   { key: 'sumatifAsNonTesAvg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'practiceAvg', label: 'Rata-rata Nilai Praktik per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'otherAvg', label: 'Rata-rata Asesmen Lainnya per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
-  { key: 'series:non_test', label: 'Nilai Non-Tes per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
+  { key: 'series:non_test', label: 'Nilai Sumatif Akhir Semester Non-Tes per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'midAvg', label: 'Rata-rata UTS / Mid Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'semAvg', label: 'Rata-rata UAS / Akhir Semester per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
   { key: 'midSemAvg', label: 'Rata-rata Gabungan UTS & UAS per Siswa', group: 'Penilaian Siswa (Mendatar)', numeric: true },
@@ -855,26 +856,177 @@ export async function inspectWorkbookSheet(
   };
 }
 
-export function resolveDefaultNonTestSource(
-  activities: Array<Pick<LearningActivity, 'activityType' | 'customTypeLabel'>>,
-  preferred?: NonTestSourceType,
-): NonTestSourceType {
-  const hasPractice = activities.some(
-    (a) =>
-      a.activityType === 'Tugas Praktik' ||
-      /praktik/i.test(a.customTypeLabel || ''),
-  );
-  const hasOther = activities.some((a) => a.activityType === 'Lain-lain');
+export type NonTestActivityLike = Pick<
+  LearningActivity,
+  'id' | 'category' | 'assessmentCategory' | 'sumatifScope' | 'activityType' | 'customTypeLabel'
+>;
 
-  if (preferred === 'attendance_score' || preferred === 'both_avg') {
-    return preferred;
+export interface NonTestSourceOptionMeta {
+  value: TeacherNonTestSourceType;
+  label: string;
+  sublabel: string;
+  disabled: boolean;
+  count: number;
+}
+
+export function isManualEligibleNonTestActivity(
+  activity: Pick<LearningActivity, 'activityType'>,
+): boolean {
+  return activity.activityType === 'Tugas Praktik' || activity.activityType === 'Lain-lain';
+}
+
+export function getNonTestEligiblePools<T extends NonTestActivityLike>(activities: T[]): {
+  sumatifLmPracticeActs: T[];
+  formatifPracticeActs: T[];
+  manualEligibleActs: T[];
+} {
+  const sumatifLmPracticeActs = activities.filter(
+    (a) => isSumatifLingkupMateriActivity(a) && a.activityType === 'Tugas Praktik',
+  );
+  const formatifPracticeActs = activities.filter(
+    (a) => isFormatifActivity(a) && a.activityType === 'Tugas Praktik',
+  );
+  const manualEligibleActs = activities.filter((a) => isManualEligibleNonTestActivity(a));
+  return {
+    sumatifLmPracticeActs,
+    formatifPracticeActs,
+    manualEligibleActs,
+  };
+}
+
+export function resolveDefaultNonTestSource(
+  activities: NonTestActivityLike[],
+  preferred?: NonTestSourceType,
+): TeacherNonTestSourceType {
+  const { sumatifLmPracticeActs, formatifPracticeActs, manualEligibleActs } =
+    getNonTestEligiblePools(activities);
+  const hasSumatifLmPractice = sumatifLmPracticeActs.length > 0;
+  const hasFormatifPractice = formatifPracticeActs.length > 0;
+  const hasManualEligible = manualEligibleActs.length > 0;
+
+  if (preferred === 'empty') {
+    return 'empty';
   }
-  if (preferred === 'other_avg') {
-    return hasOther ? 'other_avg' : hasPractice ? 'practice_avg' : 'attendance_score';
+  if (preferred === 'sumatif_lm_practice_avg' && hasSumatifLmPractice) {
+    return 'sumatif_lm_practice_avg';
   }
-  if (hasPractice) return 'practice_avg';
-  if (hasOther) return 'other_avg';
-  return 'attendance_score';
+  if (preferred === 'formatif_practice_avg' && hasFormatifPractice) {
+    return 'formatif_practice_avg';
+  }
+  if (preferred === 'manual_activities' && hasManualEligible) {
+    return 'manual_activities';
+  }
+
+  // Default priority:
+  // 1. Rata-Rata Nilai Sumatif Praktik Lingkup Materi
+  // 2. Rata-Rata Nilai Formatif Praktik
+  // 3. Pilih Asesmen Secara Manual
+  // 4. Kosongkan Nilai
+  if (hasSumatifLmPractice) return 'sumatif_lm_practice_avg';
+  if (hasFormatifPractice) return 'formatif_practice_avg';
+  if (hasManualEligible) return 'manual_activities';
+  return 'empty';
+}
+
+export function resolveEffectiveNonTestActivityIds(
+  activities: NonTestActivityLike[],
+  savedIds?: string[],
+): string[] {
+  const { manualEligibleActs } = getNonTestEligiblePools(activities);
+  if (manualEligibleActs.length === 0) return [];
+  if (savedIds === undefined) {
+    return manualEligibleActs.map((a) => a.id);
+  }
+  const validIds = new Set(manualEligibleActs.map((a) => a.id));
+  return Array.from(new Set(savedIds.filter((id) => validIds.has(id))));
+}
+
+export function buildNonTestSourceOptions(
+  activities: NonTestActivityLike[],
+): NonTestSourceOptionMeta[] {
+  const { sumatifLmPracticeActs, formatifPracticeActs, manualEligibleActs } =
+    getNonTestEligiblePools(activities);
+  const sumatifLmCount = sumatifLmPracticeActs.length;
+  const formatifCount = formatifPracticeActs.length;
+  const manualCount = manualEligibleActs.length;
+
+  return [
+    {
+      value: 'sumatif_lm_practice_avg',
+      label: 'Rata-Rata Nilai Sumatif Praktik Lingkup Materi',
+      sublabel:
+        sumatifLmCount > 0
+          ? `Rata-rata dari ${sumatifLmCount} asesmen Sumatif Lingkup Materi berlabel Tugas Praktik`
+          : 'Tidak dapat dipilih — belum ada asesmen Sumatif Lingkup Materi berlabel Tugas Praktik di database',
+      disabled: sumatifLmCount === 0,
+      count: sumatifLmCount,
+    },
+    {
+      value: 'formatif_practice_avg',
+      label: 'Rata-Rata Nilai Formatif Praktik',
+      sublabel:
+        formatifCount > 0
+          ? `Rata-rata dari ${formatifCount} asesmen Formatif berlabel Tugas Praktik`
+          : 'Tidak dapat dipilih — belum ada asesmen Formatif berlabel Tugas Praktik di database',
+      disabled: formatifCount === 0,
+      count: formatifCount,
+    },
+    {
+      value: 'manual_activities',
+      label: 'Pilih Asesmen Secara Manual',
+      sublabel:
+        manualCount > 0
+          ? `Pilih satu atau lebih asesmen (khusus jenis Tugas Praktik & Lain-lain · ${manualCount} tersedia)`
+          : 'Tidak dapat dipilih — belum ada asesmen berlabel Tugas Praktik atau Lain-lain di database',
+      disabled: manualCount === 0,
+      count: manualCount,
+    },
+    {
+      value: 'empty',
+      label: 'Kosongkan Nilai',
+      sublabel: 'Biarkan kolom nilai Sumatif Akhir Semester Non Tes kosong',
+      disabled: false,
+      count: 0,
+    },
+  ];
+}
+
+export function formatNonTestSourceLabel(
+  source: TeacherNonTestSourceType,
+  selectedManualCount?: number,
+): string {
+  switch (source) {
+    case 'sumatif_lm_practice_avg':
+      return 'Rata-Rata Nilai Sumatif Praktik Lingkup Materi';
+    case 'formatif_practice_avg':
+      return 'Rata-Rata Nilai Formatif Praktik';
+    case 'manual_activities':
+      return typeof selectedManualCount === 'number' && selectedManualCount > 0
+        ? `Pilih Asesmen Secara Manual (${selectedManualCount} asesmen)`
+        : 'Pilih Asesmen Secara Manual';
+    case 'empty':
+      return 'Kosongkan Nilai';
+  }
+}
+
+export function computeStudentNonTestScore(
+  studentScores: Record<string, number | null | undefined>,
+  activities: NonTestActivityLike[],
+  preferredSource?: NonTestSourceType,
+  manualActivityIds?: string[],
+): number | null {
+  const resolved = resolveDefaultNonTestSource(activities, preferredSource);
+  if (resolved === 'empty') return null;
+  const { sumatifLmPracticeActs, formatifPracticeActs } = getNonTestEligiblePools(activities);
+  if (resolved === 'sumatif_lm_practice_avg') {
+    return computeRawAverage(sumatifLmPracticeActs.map((a) => studentScores[a.id]));
+  }
+  if (resolved === 'formatif_practice_avg') {
+    return computeRawAverage(formatifPracticeActs.map((a) => studentScores[a.id]));
+  }
+  const targetIds = resolveEffectiveNonTestActivityIds(activities, manualActivityIds);
+  if (targetIds.length === 0) return null;
+  return computeRawAverage(targetIds.map((id) => studentScores[id]));
 }
 
 function computeRawAverage(values: Array<number | null | undefined>): number | null {
@@ -1226,6 +1378,7 @@ export function computeStudentExcelMetrics(params: {
       !isSemesterExamActivity(a) &&
       a.activityType !== 'Ulangan Harian',
   );
+  const { sumatifLmPracticeActs, formatifPracticeActs } = getNonTestEligiblePools(activities);
   const practiceActs = activities.filter(
     (a) =>
       a.activityType === 'Tugas Praktik' ||
@@ -1241,6 +1394,8 @@ export function computeStudentExcelMetrics(params: {
     const att = computeAttendanceSummary(stu.id, sessions);
     const rawAttScore = computeRawAttendanceScore(stu.id, sessions);
     const stuScores = grades[stu.id] || {};
+    const sumatifLmPracticeAvg = computeRawAverage(sumatifLmPracticeActs.map((a) => stuScores[a.id]));
+    const formatifPracticeAvg = computeRawAverage(formatifPracticeActs.map((a) => stuScores[a.id]));
     const practiceAvg = computeRawAverage(practiceActs.map((a) => stuScores[a.id]));
     const otherAvg = computeRawAverage(otherActs.map((a) => stuScores[a.id]));
     const nonTestBothAvg = computeRawAverage([practiceAvg, rawAttScore]);
@@ -1264,6 +1419,8 @@ export function computeStudentExcelMetrics(params: {
         att.totalMeetings > 0
           ? `${att.hadir}H ${att.sakit}S ${att.izin}I ${att.alpa}A`
           : '',
+      sumatifLmPracticeAvg: sumatifLmPracticeAvg ?? '',
+      formatifPracticeAvg: formatifPracticeAvg ?? '',
       practiceAvg: practiceAvg ?? '',
       otherAvg: otherAvg ?? '',
       nonTestBothAvg: nonTestBothAvg ?? '',
@@ -1400,6 +1557,7 @@ export interface ComputeWorkbookInjectionsParams {
   studentComputedMap: Record<string, Record<string, string | number>>;
   metaValues: PreviewMetaValues;
   nonTestSourceOverride?: NonTestSourceType;
+  nonTestActivityIdsOverride?: string[];
   singleSheetOverrideForTeacher?: boolean;
   cellDecimalsOut?: Record<string, Record<string, number>>;
 }
@@ -1422,6 +1580,7 @@ export function computeAllWorkbookInjections(
     studentComputedMap,
     metaValues,
     nonTestSourceOverride,
+    nonTestActivityIdsOverride,
     singleSheetOverrideForTeacher = false,
     cellDecimalsOut,
   } = params;
@@ -1570,24 +1729,46 @@ export function computeAllWorkbookInjections(
     return '';
   };
 
+  const effectiveManualNonTestIds = resolveEffectiveNonTestActivityIds(
+    activities,
+    nonTestActivityIdsOverride,
+  );
+
+  const resolveStudentNonTestMetric = (
+    rec: Record<string, string | number>,
+    resolvedNonTestSource: TeacherNonTestSourceType,
+  ): string | number | undefined => {
+    if (resolvedNonTestSource === 'empty') {
+      return undefined;
+    }
+    if (resolvedNonTestSource === 'sumatif_lm_practice_avg') {
+      return rec.sumatifLmPracticeAvg;
+    }
+    if (resolvedNonTestSource === 'formatif_practice_avg') {
+      return rec.formatifPracticeAvg;
+    }
+    if (effectiveManualNonTestIds.length === 0) {
+      return undefined;
+    }
+    const manualAvg = computeRawAverage(
+      effectiveManualNonTestIds.map((actId) => {
+        const raw = rec[`act:${actId}`];
+        return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+      }),
+    );
+    return manualAvg ?? '';
+  };
+
   const resolveStudentMetricForMapping = (
     stu: PreviewStudentInput,
     m: ExcelColumnMapping,
-    resolvedNonTestSource: NonTestSourceType,
+    resolvedNonTestSource: TeacherNonTestSourceType,
   ): string | number | undefined => {
     const rec = studentComputedMap[stu.id];
     if (!rec) return undefined;
 
     if (m.dataKey === 'series:non_test') {
-      const valKey =
-        resolvedNonTestSource === 'attendance_score'
-          ? 'att:score'
-          : resolvedNonTestSource === 'other_avg'
-            ? 'otherAvg'
-            : resolvedNonTestSource === 'both_avg'
-              ? 'nonTestBothAvg'
-              : 'practiceAvg';
-      return rec[valKey];
+      return resolveStudentNonTestMetric(rec, resolvedNonTestSource);
     }
 
     if (m.dataKey === 'chAvg:idx') {
@@ -1620,14 +1801,7 @@ export function computeAllWorkbookInjections(
       if (!expr) return undefined;
       const numOrEmpty = (v: string | number | undefined): number[] =>
         typeof v === 'number' && Number.isFinite(v) ? [v] : [];
-      const nonTestValKey =
-        resolvedNonTestSource === 'attendance_score'
-          ? 'att:score'
-          : resolvedNonTestSource === 'other_avg'
-            ? 'otherAvg'
-            : resolvedNonTestSource === 'both_avg'
-              ? 'nonTestBothAvg'
-              : 'practiceAvg';
+      const nonTestMetricVal = resolveStudentNonTestMetric(rec, resolvedNonTestSource);
 
       const res = evaluateExcelCustomFormula(expr, (ident) => {
         const u = ident.trim().toUpperCase();
@@ -1640,7 +1814,7 @@ export function computeAllWorkbookInjections(
         if (u === 'SUMATIF_AS_NONTES') return numOrEmpty(rec.sumatifAsNonTesAvg);
         if (u === 'PRACTICE' || u === 'PRAKTIK') return numOrEmpty(rec.practiceAvg);
         if (u === 'OTHER' || u === 'LAIN') return numOrEmpty(rec.otherAvg);
-        if (u === 'NONTES' || u === 'NON_TEST' || u === 'NONTEST') return numOrEmpty(rec[nonTestValKey]);
+        if (u === 'NONTES' || u === 'NON_TEST' || u === 'NONTEST') return numOrEmpty(nonTestMetricVal);
         if (u === 'ATT' || u === 'HADIR' || u === 'KEHADIRAN') return numOrEmpty(rec['att:score']);
         if (u === 'MID' || u === 'STS' || u === 'UTS') return numOrEmpty(rec.midAvg);
         if (u === 'SEM' || u === 'SAS' || u === 'UAS') return numOrEmpty(rec.semAvg);

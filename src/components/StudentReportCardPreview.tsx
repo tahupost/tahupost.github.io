@@ -3,12 +3,12 @@ import { Award, Eye, Info, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import {
   AttendanceSession,
-  NonTestSourceType,
   SchoolExcelFormat,
   SharedAcademicLink,
   SharedActivitySnapshot,
   SharedChapterSnapshot,
   SharedStudentSnapshot,
+  TeacherNonTestSourceType,
 } from '../types/academic';
 import {
   WorkbookFormulaSnapshot,
@@ -22,10 +22,12 @@ import {
   computeAllWorkbookInjections,
   computeStudentExcelMetrics,
   formatExcelInjectedDisplay,
+  formatNonTestSourceLabel,
   indexWorkbookBuffer,
   inspectWorkbookSheet,
   pickDefaultSumatifSheet,
   resolveDefaultNonTestSource,
+  resolveEffectiveNonTestActivityIds,
 } from '../utils/excelPreviewEngine';
 
 interface CombinedSourceData {
@@ -218,7 +220,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
     [activeFormat],
   );
 
-  const effectiveNonTestSource: NonTestSourceType = useMemo(
+  const effectiveNonTestSource: TeacherNonTestSourceType = useMemo(
     () =>
       resolveDefaultNonTestSource(
         source.activities,
@@ -227,20 +229,15 @@ export const StudentReportCardPreview: React.FC<Props> = ({
     [source.activities, link.meta?.nonTestSource, nonTestMapping],
   );
 
-  const nonTestSourceLabel = useMemo(() => {
-    switch (effectiveNonTestSource) {
-      case 'practice_avg':
-        return 'Rata-rata Nilai Tugas Praktik';
-      case 'other_avg':
-        return 'Rata-rata Nilai Aktivitas Pembelajaran Lain-lain';
-      case 'attendance_score':
-        return 'Skor Kehadiran (%)';
-      case 'both_avg':
-        return 'Gabungan Nilai Praktik & Skor Kehadiran';
-      default:
-        return 'Rata-rata Nilai Tugas Praktik';
-    }
-  }, [effectiveNonTestSource]);
+  const effectiveManualNonTestIds = useMemo(
+    () => resolveEffectiveNonTestActivityIds(source.activities, link.meta?.nonTestActivityIds),
+    [source.activities, link.meta?.nonTestActivityIds],
+  );
+
+  const nonTestSourceLabel = useMemo(
+    () => formatNonTestSourceLabel(effectiveNonTestSource, effectiveManualNonTestIds.length),
+    [effectiveNonTestSource, effectiveManualNonTestIds.length],
+  );
 
   const { allSheetInjections, cellDecimalsBySheet } = useMemo(() => {
     if (!activeFormat) {
@@ -264,6 +261,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
       students: source.students,
       studentComputedMap,
       nonTestSourceOverride: link.meta?.nonTestSource,
+      nonTestActivityIdsOverride: link.meta?.nonTestActivityIds,
       cellDecimalsOut: decimalsOut,
       metaValues: {
         className: link.meta.className,
@@ -497,7 +495,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
           <Info className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
           <p className="leading-relaxed">
             <span className="font-semibold text-teal-900 dark:text-teal-200">
-              Ketentuan Nilai Non Tes:
+              Ketentuan Nilai Sumatif Akhir Semester Non Tes:
             </span>{' '}
             Berpatokan pada opsi{' '}
             <span className="font-semibold text-slate-900 dark:text-white">

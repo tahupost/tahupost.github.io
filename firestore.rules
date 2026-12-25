@@ -212,7 +212,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'classId', 'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId',
           'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds',
-          'combinedWeights', 'nonTestSource', 'reportFormatId', 'createdBy', 'createdAt', 'updatedAt'
+          'combinedWeights', 'nonTestSource', 'nonTestActivityIds', 'reportFormatId', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.classId == classId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
@@ -230,7 +230,15 @@ service cloud.firestore {
           (data.mergedMasterClassIds.size() == 0 || (data.mergedMasterClassIds[0] is string && data.mergedMasterClassIds[0].size() <= 128))
         )) &&
         (!('combinedWeights' in data) || isValidCombinedWeights(data.combinedWeights)) &&
-        (!('nonTestSource' in data) || data.nonTestSource in ['practice_avg', 'other_avg', 'attendance_score', 'both_avg']) &&
+        (!('nonTestSource' in data) || data.nonTestSource in [
+          'sumatif_lm_practice_avg', 'formatif_practice_avg', 'manual_activities', 'empty',
+          'practice_avg', 'other_avg', 'attendance_score', 'both_avg'
+        ]) &&
+        (!('nonTestActivityIds' in data) || (
+          data.nonTestActivityIds is list &&
+          data.nonTestActivityIds.size() <= 100 &&
+          (data.nonTestActivityIds.size() == 0 || (data.nonTestActivityIds[0] is string && data.nonTestActivityIds[0].size() >= 1 && data.nonTestActivityIds[0].size() <= 128))
+        )) &&
         (!('reportFormatId' in data) || (data.reportFormatId is string && data.reportFormatId.size() <= 128)) &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         data.createdAt is timestamp &&
@@ -727,7 +735,7 @@ service cloud.firestore {
       ]) &&
       data.meta.keys().hasOnly([
         'className', 'majorName', 'academicYear', 'semester',
-        'subjectName', 'teacherName', 'homeroomTeacher', 'reportFormatId', 'nonTestSource', 'kkm', 'weights'
+        'subjectName', 'teacherName', 'homeroomTeacher', 'reportFormatId', 'nonTestSource', 'nonTestActivityIds', 'kkm', 'weights'
       ]) &&
       data.meta.className is string && data.meta.className.size() <= 80 &&
       data.meta.majorName is string && data.meta.majorName.size() <= 80 &&
@@ -737,7 +745,15 @@ service cloud.firestore {
       data.meta.teacherName is string && data.meta.teacherName.size() <= 100 &&
       (!('homeroomTeacher' in data.meta) || (data.meta.homeroomTeacher is string && data.meta.homeroomTeacher.size() <= 100)) &&
       (!('reportFormatId' in data.meta) || (data.meta.reportFormatId is string && data.meta.reportFormatId.size() <= 128)) &&
-      (!('nonTestSource' in data.meta) || data.meta.nonTestSource in ['practice_avg', 'other_avg', 'attendance_score', 'both_avg']) &&
+      (!('nonTestSource' in data.meta) || data.meta.nonTestSource in [
+        'sumatif_lm_practice_avg', 'formatif_practice_avg', 'manual_activities', 'empty',
+        'practice_avg', 'other_avg', 'attendance_score', 'both_avg'
+      ]) &&
+      (!('nonTestActivityIds' in data.meta) || (
+        data.meta.nonTestActivityIds is list &&
+        data.meta.nonTestActivityIds.size() <= 100 &&
+        (data.meta.nonTestActivityIds.size() == 0 || (data.meta.nonTestActivityIds[0] is string && data.meta.nonTestActivityIds[0].size() >= 1 && data.meta.nonTestActivityIds[0].size() <= 128))
+      )) &&
       data.meta.kkm is number && data.meta.kkm >= 0 && data.meta.kkm <= 100 &&
       data.meta.weights is map && data.meta.weights.size() <= 10 &&
       data.students is list && data.students.size() <= 300 &&
@@ -875,7 +891,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'nonTestSource', 'reportFormatId', 'updatedAt'
+            'name', 'teacherEmail', 'teacherName', 'kkm', 'shortId', 'masterSubjectId', 'isVocationalB5', 'majorId', 'majorName', 'mergedMasterClassIds', 'combinedWeights', 'nonTestSource', 'nonTestActivityIds', 'reportFormatId', 'updatedAt'
           ]);
         allow delete: if isValidId(classId) && isValidId(subjectId) && (
           isAdmin() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)

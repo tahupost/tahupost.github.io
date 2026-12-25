@@ -37,7 +37,7 @@ import {
   resolveSumatifScope,
   stripBabPrefix,
 } from '../types/academic';
-import { resolveDefaultNonTestSource } from './excelPreviewEngine';
+import { computeStudentNonTestScore } from './excelPreviewEngine';
 
 export interface ExpandedLeafColumn {
   key: string;
@@ -198,7 +198,7 @@ export const REPORT_CARD_DATA_SOURCE_OPTIONS: Array<{
   { value: 'sumatif_as_nontes_avg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes', group: 'Penilaian Database', numeric: true },
   { value: 'practice_avg', label: 'Rata-rata Nilai Praktik', group: 'Penilaian Database', numeric: true },
   { value: 'other_avg', label: 'Rata-rata Asesmen Lainnya', group: 'Penilaian Database', numeric: true },
-  { value: 'non_test_auto', label: 'Nilai Non-Tes (Opsi Mapel)', group: 'Penilaian Database', numeric: true },
+  { value: 'non_test_auto', label: 'Nilai Sumatif Akhir Semester Non-Tes (Opsi Mapel)', group: 'Penilaian Database', numeric: true },
   { value: 'mid_avg', label: 'Rata-rata UTS / Mid Semester', group: 'Penilaian Database', numeric: true },
   { value: 'sem_avg', label: 'Rata-rata UAS / Akhir Semester', group: 'Penilaian Database', numeric: true },
   { value: 'semester_avg', label: 'Rata-rata Gabungan UTS & UAS', group: 'Penilaian Database', numeric: true },
@@ -1880,19 +1880,14 @@ export function buildReportCardTable(params: {
         return { rawNumeric: computeAverage(otherActs.map((a) => stGrades[a.id])) };
 
       case 'non_test_auto': {
-        const src = resolveDefaultNonTestSource(activities, subject?.nonTestSource);
-        if (src === 'practice_avg') {
-          return { rawNumeric: computeAverage(practiceActs.map((a) => stGrades[a.id])) };
-        }
-        if (src === 'other_avg') {
-          return { rawNumeric: computeAverage(otherActs.map((a) => stGrades[a.id])) };
-        }
-        if (src === 'both_avg') {
-          const pAvg = computeAverage(practiceActs.map((a) => stGrades[a.id]));
-          const attScore = att.totalMeetings > 0 ? att.score : null;
-          return { rawNumeric: computeAverage([pAvg, attScore]) };
-        }
-        return { rawNumeric: att.totalMeetings > 0 ? att.score : null };
+        return {
+          rawNumeric: computeStudentNonTestScore(
+            stGrades,
+            activities,
+            subject?.nonTestSource,
+            subject?.nonTestActivityIds,
+          ),
+        };
       }
 
       case 'mid_avg':

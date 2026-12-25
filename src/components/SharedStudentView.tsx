@@ -434,6 +434,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       kkm: link.meta.kkm || 75,
       majorName: link.meta.majorName,
       nonTestSource: link.meta.nonTestSource,
+      nonTestActivityIds: link.meta.nonTestActivityIds,
       reportFormatId: link.meta.reportFormatId,
       createdBy: '',
     };
