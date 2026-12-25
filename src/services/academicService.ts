@@ -2109,6 +2109,77 @@ export async function saveActivity(
   }
 }
 
+export async function updateActivityAssessmentCategory(
+  classId: string,
+  subjectId: string,
+  activityId: string,
+  assessmentCategory: LearningActivity['assessmentCategory'],
+  sumatifScope: LearningActivity['sumatifScope'] | null,
+  activityTitle?: string,
+): Promise<void> {
+  requireUid();
+  const path = `classes/${classId}/subjects/${subjectId}/activities/${activityId}`;
+  const actRef = doc(db, 'classes', classId, 'subjects', subjectId, 'activities', activityId);
+  try {
+    const cachedBefore = getCachedArrayItem<LearningActivity>(
+      `activities:${classId}:${subjectId}`,
+      activityId,
+    );
+    const updatePayload: Record<string, unknown> = {
+      assessmentCategory,
+      sumatifScope: assessmentCategory === 'sumatif' ? sumatifScope || 'lingkup_materi' : deleteField(),
+      updatedAt: serverTimestamp(),
+    };
+    await updateDoc(actRef, updatePayload);
+    trackFirestoreWrite('Penilaian', 'updateActivityAssessmentCategory', 1, path);
+
+    patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
+      prev.map((a) => {
+        if (a.id !== activityId) return a;
+        const next: LearningActivity = {
+          ...a,
+          assessmentCategory,
+        };
+        if (assessmentCategory === 'sumatif') {
+          next.sumatifScope = sumatifScope || 'lingkup_materi';
+        } else {
+          delete next.sumatifScope;
+        }
+        return next;
+      }),
+    );
+
+    const labelTitle = activityTitle || cachedBefore?.title || activityId;
+    await recordDataChange({
+      action: 'update',
+      entityType: 'activity',
+      entityLabel: `Aktivitas ${labelTitle}`,
+      summary:
+        assessmentCategory === 'sumatif'
+          ? `Otomatis menetapkan "${labelTitle}" sebagai ${
+              (sumatifScope || 'lingkup_materi') === 'akhir_semester'
+                ? 'Sumatif Akhir Semester'
+                : 'Sumatif Lingkup Materi'
+            }`
+          : `Memperbarui kategori "${labelTitle}" menjadi Formatif`,
+      targetCollectionPath: `classes/${classId}/subjects/${subjectId}/activities`,
+      targetDocId: activityId,
+      beforeData: cachedBefore
+        ? {
+            assessmentCategory: cachedBefore.assessmentCategory,
+            sumatifScope: cachedBefore.sumatifScope ?? null,
+          }
+        : undefined,
+      afterData: {
+        assessmentCategory,
+        sumatifScope: assessmentCategory === 'sumatif' ? sumatifScope || 'lingkup_materi' : null,
+      },
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function getActivityDocumentation(
   classId: string,
   subjectId: string,

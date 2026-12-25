@@ -72,6 +72,7 @@ import {
   saveActivity,
   saveChapter,
   saveStudentGradesBatch,
+  updateActivityAssessmentCategory,
 } from '../services/academicService';
 import { areNumberMapsEqual } from '../lib/firestoreCache';
 import {
@@ -129,6 +130,7 @@ import {
   isSemesterExamActivity,
   isStandaloneSumatifAsActivity,
   isSumatifActivity,
+  isSumatifLingkupMateriActivity,
   parseLearningObjectives,
   resolveActivityObjective,
   resolveSumatifScope,
@@ -208,6 +210,14 @@ export const GradesModule: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!saveMessage) return;
+    const timer = window.setTimeout(() => {
+      setSaveMessage(null);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [saveMessage]);
+
   // Exam schedule & remedial package settings (shared across school, managed by Admin/Operator)
   const [examSettings, setExamSettings] = useState<ExamRemedialSettings>(
     DEFAULT_EXAM_REMEDIAL_SETTINGS,
@@ -285,7 +295,16 @@ export const GradesModule: React.FC<Props> = ({
   const [editingChapter, setEditingChapter] = useState<Chapter | null>(null);
   const [chapterTitle, setChapterTitle] = useState('');
   const [chapterObjective, setChapterObjective] = useState('');
+  const [chapterSaveError, setChapterSaveError] = useState<string | null>(null);
   const [savingChapter, setSavingChapter] = useState(false);
+  const [chapterSlmWarning, setChapterSlmWarning] = useState<{
+    prevChapter: Chapter;
+    lastActivity: LearningActivity | null;
+  } | null>(null);
+  const [pendingPromoteActivity, setPendingPromoteActivity] = useState<{
+    chapter: Chapter;
+    activity: LearningActivity;
+  } | null>(null);
 
   // Chapter Objective Viewer & All Chapters Summary Modal
   const [objectiveViewerChapter, setObjectiveViewerChapter] = useState<Chapter | null>(null);
@@ -1215,31 +1234,87 @@ export const GradesModule: React.FC<Props> = ({
   }, [activeCell, filteredStudents, visibleTableModel, colRanges]);
 
   // Chapter Modal Handlers
-  const openAddChapter = () => {
+  const openAddChapterForm = () => {
     setEditingChapter(null);
     setChapterTitle(`Bab ${chapters.length + 1}: `);
     setChapterObjective('');
+    setChapterSaveError(null);
     setChapterModalOpen(true);
   };
 
+  const openAddChapter = () => {
+    if (chapters.length > 0) {
+      const prevChapter = chapters[chapters.length - 1];
+      const prevActs = chapterActivitiesMap[prevChapter.id] || [];
+      const hasSlm = prevActs.some((act) => isSumatifLingkupMateriActivity(act));
+      if (!hasSlm) {
+        const lastActivity = prevActs.length > 0 ? prevActs[prevActs.length - 1] : null;
+        setChapterSlmWarning({ prevChapter, lastActivity });
+        return;
+      }
+    }
+    setPendingPromoteActivity(null);
+    openAddChapterForm();
+  };
+
+  const handleProceedCreateChapterWithWarning = () => {
+    if (chapterSlmWarning?.lastActivity) {
+      setPendingPromoteActivity({
+        chapter: chapterSlmWarning.prevChapter,
+        activity: chapterSlmWarning.lastActivity,
+      });
+    } else {
+      setPendingPromoteActivity(null);
+    }
+    setChapterSlmWarning(null);
+    openAddChapterForm();
+  };
+
   const openEditChapter = (ch: Chapter) => {
+    setPendingPromoteActivity(null);
     setEditingChapter(ch);
     setChapterTitle(formatBabText(ch.title));
     setChapterObjective(ch.learningObjective || '');
+    setChapterSaveError(null);
     setChapterModalOpen(true);
   };
 
   const handleSaveChapter = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chapterTitle.trim()) return;
+    const trimmedTitle = chapterTitle.trim();
+    if (!trimmedTitle || /:\s*$/.test(trimmedTitle)) {
+      setChapterSaveError('Nama Bab wajib diisi dengan lengkap.');
+      return;
+    }
+    const parsedObjectives = parseLearningObjectives(chapterObjective);
+    if (parsedObjectives.length === 0) {
+      setChapterSaveError('Minimal 1 Tujuan Pembelajaran (TP) wajib dimasukkan.');
+      return;
+    }
+    setChapterSaveError(null);
     setSavingChapter(true);
     try {
       await saveChapter(classId, subject.id, {
         id: editingChapter?.id,
         title: formatBabText(chapterTitle),
-        learningObjective: chapterObjective,
+        learningObjective: chapterObjective.trim(),
         orderIndex: editingChapter ? editingChapter.orderIndex : chapters.length + 1,
       });
+      if (!editingChapter && pendingPromoteActivity) {
+        const { chapter: prevCh, activity: prevAct } = pendingPromoteActivity;
+        await updateActivityAssessmentCategory(
+          classId,
+          subject.id,
+          prevAct.id,
+          'sumatif',
+          'lingkup_materi',
+          prevAct.title,
+        );
+        setSaveMessage(
+          `Bab baru ditambahkan & "${prevAct.title}" pada ${formatBabText(prevCh.title)} otomatis ditetapkan sebagai Sumatif Lingkup Materi.`,
+        );
+        setPendingPromoteActivity(null);
+      }
       setChapterModalOpen(false);
       await onReload();
     } finally {
@@ -2301,15 +2376,25 @@ export const GradesModule: React.FC<Props> = ({
       {/* Search, View Switch & Save Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-          <div className="relative flex-1 min-w-[200px] max-w-xs">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama atau NIS siswa..."
-              className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+              className="w-full min-h-[40px] pl-9 pr-8 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <div
@@ -2413,26 +2498,48 @@ export const GradesModule: React.FC<Props> = ({
           </div>
         </div>
 
-        {(saveMessage || (viewMode === 'special' && canManageExamSchedule)) && (
-          <div className="flex items-center gap-3">
-            {saveMessage && (
-              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                {saveMessage}
-              </span>
-            )}
-            {viewMode === 'special' && canManageExamSchedule && (
-              <button
-                type="button"
-                onClick={() => setExamScheduleModalOpen(true)}
-                className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Settings2 className="w-4 h-4" />
-                Atur Jadwal Paket
-              </button>
-            )}
+        {viewMode === 'special' && canManageExamSchedule && (
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setExamScheduleModalOpen(true)}
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Settings2 className="w-4 h-4" />
+              Atur Jadwal Paket
+            </button>
           </div>
         )}
       </div>
+
+      {/* Standalone Dismissible Status Notice (outside toolbar card so search & tab group layout stays clean) */}
+      <AnimatePresence initial={false}>
+        {saveMessage && (
+          <motion.div
+            key="grades-save-notice"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="rounded-2xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/80 dark:bg-emerald-950/35 px-3.5 py-2.5 sm:px-4 flex items-center justify-between gap-2.5"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              <p className="text-xs font-medium text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                {saveMessage}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSaveMessage(null)}
+              aria-label="Tutup notifikasi"
+              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Filter Daftar Nilai (collapsible — tersembunyi default, buka via tombol akses) */}
       {viewMode === 'table' && (() => {
@@ -2445,7 +2552,7 @@ export const GradesModule: React.FC<Props> = ({
           }
           if (gradeFilterMode === 'sumatif') {
             if (gradeSumatifScopeFilter === 'lingkup_materi') {
-              return 'Sumatif · Akhir Lingkup Materi (Bab & UTS)';
+              return 'Sumatif · Lingkup Materi (Bab & UTS)';
             }
             if (gradeSumatifScopeFilter === 'akhir_semester') {
               return 'Sumatif · Akhir Semester (Mandiri & UAS)';
@@ -2629,7 +2736,7 @@ export const GradesModule: React.FC<Props> = ({
                                 onChange={setGradeSumatifScopeFilter}
                                 items={[
                                   { id: 'all', label: 'Semua Sumatif', icon: Award },
-                                  { id: 'lingkup_materi', label: 'Sumatif Akhir Lingkup Materi', icon: BookOpen },
+                                  { id: 'lingkup_materi', label: 'Sumatif Lingkup Materi', icon: BookOpen },
                                   { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap },
                                 ]}
                               />
@@ -3267,7 +3374,7 @@ export const GradesModule: React.FC<Props> = ({
                     ? 'Belum ada aktivitas penilaian berkategori Formatif pada mata pelajaran ini.'
                     : gradeFilterMode === 'sumatif'
                       ? gradeSumatifScopeFilter === 'lingkup_materi'
-                        ? 'Belum ada aktivitas Sumatif Akhir Lingkup Materi pada mata pelajaran ini.'
+                        ? 'Belum ada aktivitas Sumatif Lingkup Materi pada mata pelajaran ini.'
                         : gradeSumatifScopeFilter === 'akhir_semester'
                           ? 'Belum ada aktivitas Sumatif Akhir Semester pada mata pelajaran ini.'
                           : 'Belum ada aktivitas penilaian berkategori Sumatif pada mata pelajaran ini.'
@@ -4002,7 +4109,11 @@ export const GradesModule: React.FC<Props> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setChapterModalOpen(false)}
+                onClick={() => {
+                  setChapterModalOpen(false);
+                  setPendingPromoteActivity(null);
+                  setChapterSaveError(null);
+                }}
                 aria-label="Tutup"
                 className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
               >
@@ -4014,47 +4125,101 @@ export const GradesModule: React.FC<Props> = ({
                 data-popup-scroll="true"
                 className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
               >
+              {!editingChapter && pendingPromoteActivity && (
+                <div className="px-3.5 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                    Saat Bab baru ini disimpan, asesmen terakhir pada{' '}
+                    <strong>{formatBabText(pendingPromoteActivity.chapter.title)}</strong> ({' '}
+                    <strong>{pendingPromoteActivity.activity.title}</strong> ) akan otomatis diubah menjadi{' '}
+                    <strong>Sumatif Lingkup Materi</strong>.
+                  </p>
+                </div>
+              )}
+              {chapterSaveError && (
+                <div className="px-3.5 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50/80 dark:bg-rose-950/35 flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium text-rose-800 dark:text-rose-200 leading-relaxed">
+                    {chapterSaveError}
+                  </p>
+                </div>
+              )}
               <div>
-                <label className="block text-xs font-semibold mb-1.5">Nama Bab</label>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Nama Bab <span className="text-rose-600 dark:text-rose-400">*</span>
+                </label>
                 <input
                   type="text"
                   required
                   maxLength={FIELD_LIMITS.chapterTitleMax}
                   value={chapterTitle}
-                  onChange={(e) => setChapterTitle(e.target.value)}
+                  onChange={(e) => {
+                    setChapterTitle(e.target.value);
+                    if (chapterSaveError) setChapterSaveError(null);
+                  }}
                   placeholder="Contoh: Bab 1: Aljabar Linear"
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Tujuan Pembelajaran Bab
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-semibold">
+                    Tujuan Pembelajaran Bab <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      parseLearningObjectives(chapterObjective).length > 0
+                        ? 'text-teal-700 dark:text-teal-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {parseLearningObjectives(chapterObjective).length > 0
+                      ? `${parseLearningObjectives(chapterObjective).length} TP terisi`
+                      : 'Wajib minimal 1 TP'}
+                  </span>
+                </div>
                 <textarea
                   rows={4}
+                  required
                   maxLength={FIELD_LIMITS.learningObjectiveMax}
                   value={chapterObjective}
-                  onChange={(e) => setChapterObjective(e.target.value)}
-                  placeholder="Tuliskan tujuan pembelajaran (1 baris = 1 poin TP)..."
-                  className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  onChange={(e) => {
+                    setChapterObjective(e.target.value);
+                    if (chapterSaveError) setChapterSaveError(null);
+                  }}
+                  placeholder="Tuliskan minimal 1 tujuan pembelajaran (1 baris = 1 poin TP)..."
+                  className={`w-full p-3.5 text-sm rounded-xl border bg-white dark:bg-slate-950 ${
+                    chapterSaveError && parseLearningObjectives(chapterObjective).length === 0
+                      ? 'border-rose-400 dark:border-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/30'
+                      : 'border-slate-200 dark:border-slate-700'
+                  }`}
                 />
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  Gunakan baris baru (Enter) untuk menambahkan poin tujuan pembelajaran ke-2 dan seterusnya.
+                  Wajib diisi minimal 1 poin tujuan pembelajaran. Gunakan baris baru (Enter) untuk menambahkan poin TP ke-2 dan seterusnya.
                 </p>
               </div>
               </div>
               <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setChapterModalOpen(false)}
+                  onClick={() => {
+                    setChapterModalOpen(false);
+                    setPendingPromoteActivity(null);
+                    setChapterSaveError(null);
+                  }}
                   className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={savingChapter}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  disabled={
+                    savingChapter ||
+                    !chapterTitle.trim() ||
+                    /:\s*$/.test(chapterTitle.trim()) ||
+                    parseLearningObjectives(chapterObjective).length === 0
+                  }
+                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-teal-700 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap transition-colors"
                 >
                   {savingChapter ? 'Menyimpan...' : 'Simpan Bab'}
                 </button>
@@ -4210,7 +4375,7 @@ export const GradesModule: React.FC<Props> = ({
                             items={[
                               {
                                 id: 'lingkup_materi',
-                                label: 'Sumatif Akhir Lingkup Materi',
+                                label: 'Sumatif Lingkup Materi',
                                 icon: BookOpen,
                               },
                               {
@@ -4220,18 +4385,18 @@ export const GradesModule: React.FC<Props> = ({
                               },
                             ]}
                           />
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                             {actCategory === 'mid_semester'
                               ? actSumatifScope === 'lingkup_materi'
-                                ? 'Mid Semester (UTS) termasuk Sumatif Akhir Lingkup Materi dan tersinkron ke Nilai Rapor & Ekspor Excel.'
-                                : 'Mid Semester (UTS) ditandai sebagai Sumatif Akhir Semester dan tersinkron ke Nilai Rapor & Ekspor Excel.'
+                                ? 'Mid Semester (UTS) dikelompokkan sebagai Sumatif Lingkup Materi untuk mengukur ketercapaian materi yang telah dipelajari hingga tengah semester.'
+                                : 'Mid Semester (UTS) dikelompokkan sebagai Sumatif Akhir Semester untuk penilaian capaian komprehensif semester berjalan.'
                               : actCategory === 'semester'
                                 ? actSumatifScope === 'akhir_semester'
-                                  ? 'Semester (UAS) berlabel Sumatif Akhir Semester dan tersinkron ke Nilai Rapor & Ekspor Excel.'
-                                  : 'Semester (UAS) ditandai sebagai Sumatif Akhir Lingkup Materi.'
+                                  ? 'Semester (UAS) dikelompokkan sebagai Sumatif Akhir Semester untuk mengukur ketercapaian seluruh lingkup materi dalam satu semester.'
+                                  : 'Semester (UAS) dikelompokkan sebagai Sumatif Lingkup Materi untuk melengkapi penilaian capaian lingkup materi.'
                                 : actSumatifScope === 'lingkup_materi'
-                                  ? 'Sumatif Akhir Lingkup Materi: terikat pada Bab & TP tertentu.'
-                                  : 'Sumatif Akhir Semester berdiri sendiri (tidak bergantung ke Bab) dan tersinkron ke Nilai Rapor & Ekspor Excel.'}
+                                  ? 'Sumatif Lingkup Materi: asesmen untuk mengukur ketercapaian tujuan pembelajaran setelah menyelesaikan satu Bab atau lingkup materi.'
+                                  : 'Sumatif Akhir Semester: asesmen menyeluruh di akhir semester untuk mengukur capaian seluruh materi tanpa terikat pada satu Bab tertentu.'}
                           </p>
                         </div>
                       )}
@@ -6330,6 +6495,107 @@ export const GradesModule: React.FC<Props> = ({
             </ModalOverlay>
           );
         })()}
+      </AnimatePresence>
+
+      {/* Modal Notifikasi Bab Sebelumnya Belum Memiliki Sumatif Lingkup Materi */}
+      <AnimatePresence>
+        {chapterSlmWarning && (
+          <ModalOverlay
+            key="chapter-slm-warning-modal"
+            onBackdropClick={() => setChapterSlmWarning(null)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+          >
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight">
+                    Belum Ada Sumatif Lingkup Materi
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    Konfirmasi sebelum membuat Bab baru
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChapterSlmWarning(null)}
+                aria-label="Tutup"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-3.5"
+            >
+              <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                <strong>{formatBabText(chapterSlmWarning.prevChapter.title)}</strong> belum memiliki
+                asesmen berkategori <strong>Sumatif Lingkup Materi</strong>.
+              </p>
+
+              {chapterSlmWarning.lastActivity ? (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 space-y-2">
+                  <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                    Jika Anda tetap melanjutkan membuat Bab baru, asesmen terakhir pada bab tersebut
+                    akan <strong>otomatis diubah menjadi Sumatif Lingkup Materi</strong> saat Bab baru
+                    disimpan:
+                  </p>
+                  <div className="rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200/80 dark:border-amber-800/70 px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {chapterSlmWarning.lastActivity.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {chapterSlmWarning.lastActivity.activityType === 'Lain-lain' &&
+                        chapterSlmWarning.lastActivity.customTypeLabel
+                          ? chapterSlmWarning.lastActivity.customTypeLabel
+                          : chapterSlmWarning.lastActivity.activityType}
+                        {chapterSlmWarning.lastActivity.date
+                          ? ` · ${formatShortDateId(chapterSlmWarning.lastActivity.date)}`
+                          : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                      → Sumatif LM
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Bab sebelumnya juga belum memiliki aktivitas asesmen apa pun. Anda dapat tetap
+                    melanjutkan membuat Bab baru, lalu menambahkan asesmen Sumatif Lingkup Materi pada{' '}
+                    <strong>{formatBabText(chapterSlmWarning.prevChapter.title)}</strong> kapan saja.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <div className="grid grid-cols-2 sm:flex sm:flex-nowrap sm:items-center sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setChapterSlmWarning(null)}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleProceedCreateChapterWithWarning}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Tetap Lanjutkan
+                </button>
+              </div>
+            </div>
+          </ModalOverlay>
+        )}
       </AnimatePresence>
 
       {/* Modal Pratinjau Dokumen Privat (Dekompresi GZIP Otomatis) */}

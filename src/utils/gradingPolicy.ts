@@ -164,11 +164,11 @@ export function resolveActivityAssessmentKindLabel(activity: LearningActivity): 
     if (scope === 'akhir_semester') {
       return 'Sumatif Akhir Semester (UTS)';
     }
-    return 'Sumatif Akhir Lingkup Materi (UTS)';
+    return 'Sumatif Lingkup Materi (UTS)';
   }
   if (isSemesterExamActivity(activity)) {
     if (scope === 'lingkup_materi') {
-      return 'Sumatif Akhir Lingkup Materi (UAS)';
+      return 'Sumatif Lingkup Materi (UAS)';
     }
     return 'Sumatif Akhir Semester (UAS)';
   }
@@ -177,7 +177,7 @@ export function resolveActivityAssessmentKindLabel(activity: LearningActivity): 
       return 'Sumatif Akhir Semester';
     }
     if (scope === 'lingkup_materi') {
-      return 'Sumatif Akhir Lingkup Materi';
+      return 'Sumatif Lingkup Materi';
     }
     return 'Asesmen Sumatif';
   }

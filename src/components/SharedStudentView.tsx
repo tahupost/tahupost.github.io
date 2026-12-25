@@ -107,9 +107,26 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
   const [loadingFormats, setLoadingFormats] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [headerShadow, setHeaderShadow] = useState(false);
   const [darkMode, setDarkMode] = useState(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
   );
+
+  useEffect(() => {
+    const syncHeaderShadow = () => {
+      const scrollTop = window.scrollY || document.documentElement?.scrollTop || 0;
+      const next = scrollTop > 1;
+      setHeaderShadow((prev) => (prev === next ? prev : next));
+    };
+    const rafId = window.requestAnimationFrame(syncHeaderShadow);
+    window.addEventListener('scroll', syncHeaderShadow, { passive: true });
+    window.addEventListener('resize', syncHeaderShadow);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', syncHeaderShadow);
+      window.removeEventListener('resize', syncHeaderShadow);
+    };
+  }, [activeTab]);
 
   // Student Activity Documentation & Private Attachment Modal
   const [selectedDocActivity, setSelectedDocActivity] = useState<SharedActivitySnapshot | null>(null);
@@ -616,7 +633,11 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       {/* Top Bar */}
       <header
         data-app-header="true"
-        className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800"
+        className={`fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-shadow duration-200 ${
+          headerShadow
+            ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)]'
+            : 'shadow-none'
+        }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">

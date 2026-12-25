@@ -188,11 +188,11 @@ export const REPORT_CARD_DATA_SOURCE_OPTIONS: Array<{
   { value: 'chapter_avg', label: 'Rata-rata Bab Tertentu / Per Bab', group: 'Penilaian Database', numeric: true },
   { value: 'chapter_formatif_avg', label: 'Rata-rata Formatif Bab Tertentu', group: 'Penilaian Database', numeric: true },
   { value: 'chapter_sumatif_avg', label: 'Rata-rata Sumatif Bab Tertentu', group: 'Penilaian Database', numeric: true },
-  { value: 'chapter_sumatif_lm_avg', label: 'Rata-rata Sumatif Akhir Lingkup Materi Bab Tertentu', group: 'Penilaian Database', numeric: true },
+  { value: 'chapter_sumatif_lm_avg', label: 'Rata-rata Sumatif Lingkup Materi Bab Tertentu', group: 'Penilaian Database', numeric: true },
   { value: 'daily_avg', label: 'Rata-rata Asesmen Harian / Per Bab', group: 'Penilaian Database', numeric: true },
   { value: 'formatif_avg', label: 'Rata-rata Nilai Formatif', group: 'Penilaian Database', numeric: true },
   { value: 'sumatif_avg', label: 'Rata-rata Nilai Sumatif (Semua)', group: 'Penilaian Database', numeric: true },
-  { value: 'sumatif_lm_avg', label: 'Rata-rata Sumatif Akhir Lingkup Materi (Bab + UTS)', group: 'Penilaian Database', numeric: true },
+  { value: 'sumatif_lm_avg', label: 'Rata-rata Sumatif Lingkup Materi (Bab + UTS)', group: 'Penilaian Database', numeric: true },
   { value: 'sumatif_as_avg', label: 'Rata-rata Sumatif Akhir Semester (Mandiri + UAS)', group: 'Penilaian Database', numeric: true },
   { value: 'sumatif_as_tes_avg', label: 'Rata-rata Sumatif Akhir Semester — Tes / UAS', group: 'Penilaian Database', numeric: true },
   { value: 'sumatif_as_nontes_avg', label: 'Rata-rata Sumatif Akhir Semester — Non-Tes', group: 'Penilaian Database', numeric: true },
@@ -224,16 +224,16 @@ export const REPORT_CARD_AUTO_EXPAND_OPTIONS: Array<{
 }> = [
   { value: 'none', label: 'Manual (Tanpa Ekspansi Otomatis)', hint: 'Tentukan nama & sub-kolom secara bebas manual' },
   { value: 'chapters', label: 'Otomatis Per Bab (Database)', hint: 'Membuat kolom otomatis untuk setiap Bab aktif' },
-  { value: 'chapters_sumatif_lm', label: 'Otomatis Per Bab + UTS (Sumatif Akhir Lingkup Materi)', hint: '1 kolom rata-rata Sumatif Akhir Lingkup Materi tiap Bab + UTS (jika UTS termasuk Sumatif LM)' },
+  { value: 'chapters_sumatif_lm', label: 'Otomatis Per Bab + UTS (Sumatif Lingkup Materi)', hint: '1 kolom rata-rata Sumatif Lingkup Materi tiap Bab + UTS (jika UTS termasuk Sumatif LM)' },
   { value: 'chapter_activities', label: 'Otomatis Per Bab + Sub-Asesmen', hint: 'Setiap Bab menjadi sub-grup dengan sub-kolom tiap aktivitasnya' },
   { value: 'chapter_formatif_activities', label: 'Otomatis Per Bab + Sub-Asesmen Formatif', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas kategori Formatif' },
   { value: 'chapter_sumatif_activities', label: 'Otomatis Per Bab + Sub-Asesmen Sumatif', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas kategori Sumatif' },
-  { value: 'chapter_sumatif_lm_activities', label: 'Otomatis Per Bab + Sub-Asesmen Sumatif Akhir Lingkup Materi', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas Sumatif Akhir Lingkup Materi' },
+  { value: 'chapter_sumatif_lm_activities', label: 'Otomatis Per Bab + Sub-Asesmen Sumatif Lingkup Materi', hint: 'Setiap Bab menjadi sub-grup berisi aktivitas Sumatif Lingkup Materi' },
   { value: 'chapter_objectives', label: 'Otomatis Per TP (Tujuan Pembelajaran)', hint: '1 kolom rata-rata untuk setiap TP pada seluruh Bab' },
   { value: 'daily_activities', label: 'Otomatis Semua Aktivitas Harian / Bab', hint: '1 kolom untuk setiap asesmen harian di dalam Bab' },
   { value: 'formatif_activities', label: 'Otomatis Aktivitas Formatif', hint: '1 kolom untuk setiap aktivitas berkategori Formatif' },
   { value: 'sumatif_activities', label: 'Otomatis Aktivitas Sumatif (Semua)', hint: '1 kolom untuk setiap aktivitas berkategori Sumatif' },
-  { value: 'sumatif_lm_activities', label: 'Otomatis Aktivitas Sumatif Akhir Lingkup Materi', hint: '1 kolom untuk setiap aktivitas Sumatif Akhir Lingkup Materi (termasuk UTS)' },
+  { value: 'sumatif_lm_activities', label: 'Otomatis Aktivitas Sumatif Lingkup Materi', hint: '1 kolom untuk setiap aktivitas Sumatif Lingkup Materi (termasuk UTS)' },
   { value: 'sumatif_as_activities', label: 'Otomatis Aktivitas Sumatif Akhir Semester', hint: '1 kolom untuk setiap aktivitas Sumatif Akhir Semester (Mandiri & UAS)' },
   { value: 'mid_activities', label: 'Otomatis Aktivitas UTS / Mid Semester', hint: '1 kolom untuk setiap penilaian Mid Semester' },
   { value: 'sem_activities', label: 'Otomatis Aktivitas UAS / Akhir Semester', hint: '1 kolom untuk setiap penilaian Akhir Semester' },
@@ -834,7 +834,7 @@ function buildAutoExpandedLeaves(
             n: 1,
             title: '',
             bab: 'Bab 1',
-            category: isSlmOnly ? 'Sumatif Akhir Lingkup Materi' : '',
+            category: isSlmOnly ? 'Sumatif Lingkup Materi' : '',
           }),
           sourceType: chSourceType,
           isNumeric: true,
@@ -862,7 +862,7 @@ function buildAutoExpandedLeaves(
           n: idx + 1,
           title: cleanTitle,
           bab: `Bab ${idx + 1}`,
-          category: isSlmOnly ? 'Sumatif Akhir Lingkup Materi' : '',
+          category: isSlmOnly ? 'Sumatif Lingkup Materi' : '',
         }),
         shortLabel: cleanTitle,
         sourceType: chSourceType,
@@ -892,7 +892,7 @@ function buildAutoExpandedLeaves(
           n,
           title: utsTitle,
           bab: 'UTS',
-          category: 'Sumatif Akhir Lingkup Materi',
+          category: 'Sumatif Lingkup Materi',
         }),
         shortLabel: utsTitle,
         sourceType: 'mid_avg',
@@ -982,7 +982,7 @@ function buildAutoExpandedLeaves(
     const categoryText = isFmt
       ? 'Formatif'
       : isSumLm
-        ? 'Sumatif Akhir Lingkup Materi'
+        ? 'Sumatif Lingkup Materi'
         : isSumAs
           ? 'Sumatif Akhir Semester'
           : 'Sumatif';
@@ -1342,7 +1342,7 @@ function buildHeaderTreeNodes(
           : filterCat === 'sumatif'
             ? 'Sumatif'
             : filterCat === 'sumatif_lm'
-              ? 'Sumatif Akhir Lingkup Materi'
+              ? 'Sumatif Lingkup Materi'
               : filterCat === 'sumatif_as'
                 ? 'Sumatif Akhir Semester'
                 : '';
@@ -2248,7 +2248,7 @@ export function createKurikulumMerdekaStarterFormat(
     name: 'Format Resmi Nilai Rapor — Kurikulum Merdeka (Sumatif)',
     schoolName,
     description:
-      'Format standar nilai rapor dengan grup Sumatif Akhir Lingkup Materi (kolom Sumatif + baris sub-judul nama Bab otomatis di bawahnya), Sumatif Akhir Semester (Non Tes, Tes, NA), dan Nilai Rapor.',
+      'Format standar nilai rapor dengan grup Sumatif Lingkup Materi (kolom Sumatif + baris sub-judul nama Bab otomatis di bawahnya), Sumatif Akhir Semester (Non Tes, Tes, NA), dan Nilai Rapor.',
     direction: 'horizontal',
     roundingMode: '1_decimal',
     kkmOverride: null,
@@ -2260,7 +2260,7 @@ export function createKurikulumMerdekaStarterFormat(
       { id: 'col_nama', label: 'Nama Siswa', kind: 'leaf', autoExpand: 'none', sourceType: 'student_name', align: 'left', widthPx: 210 },
       {
         id: 'grp_slm',
-        label: 'Sumatif Akhir Lingkup Materi (Wajib)',
+        label: 'Sumatif Lingkup Materi (Wajib)',
         kind: 'group',
         autoExpand: 'none',
         sourceType: 'manual_text',

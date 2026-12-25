@@ -1608,7 +1608,7 @@ export function resolveSumatifScope(
   if (isSemesterExamActivity(act)) {
     return 'akhir_semester';
   }
-  // Mid Semester (UTS) & aktivitas sumatif harian default ke Sumatif Akhir Lingkup Materi
+  // Mid Semester (UTS) & aktivitas sumatif harian default ke Sumatif Lingkup Materi
   return 'lingkup_materi';
 }
 
@@ -1646,7 +1646,7 @@ export function formatSumatifScopeLabel(
   short = false,
 ): string {
   if (scope === 'lingkup_materi') {
-    return short ? 'Sumatif LM' : 'Sumatif Akhir Lingkup Materi';
+    return short ? 'Sumatif LM' : 'Sumatif Lingkup Materi';
   }
   if (scope === 'akhir_semester') {
     return short ? 'Sumatif AS' : 'Sumatif Akhir Semester';

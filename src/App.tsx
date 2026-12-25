@@ -381,6 +381,7 @@ function AcademicWorkspace() {
   const [desktopNavShadow, setDesktopNavShadow] = useState({ top: false, bottom: false });
   const [mobileNavShadow, setMobileNavShadow] = useState({ top: false, bottom: false });
   const [mainHeaderShadow, setMainHeaderShadow] = useState(false);
+  const [mobileFooterShadow, setMobileFooterShadow] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPwaApp, setIsPwaApp] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1928,27 +1929,54 @@ function AcademicWorkspace() {
   useEffect(() => {
     if (authStatus !== 'authorized') {
       setMainHeaderShadow(false);
+      setMobileFooterShadow(false);
       return;
     }
 
-    const syncMainHeaderShadow = () => {
-      const scrollTop = isFullscreen
-        ? (appRootRef.current?.scrollTop ?? 0)
+    const syncMainScrollShadows = () => {
+      const scroller = isFullscreen && appRootRef.current ? appRootRef.current : null;
+      const scrollTop = scroller
+        ? scroller.scrollTop
         : window.scrollY || document.documentElement?.scrollTop || 0;
-      const next = scrollTop > 1;
-      setMainHeaderShadow((prev) => (prev === next ? prev : next));
+      const clientHeight = scroller
+        ? scroller.clientHeight
+        : window.innerHeight || document.documentElement?.clientHeight || 0;
+      const scrollHeight = scroller
+        ? scroller.scrollHeight
+        : document.documentElement?.scrollHeight || document.body?.scrollHeight || 0;
+
+      const nextTop = scrollTop > 1;
+      const nextBottom = scrollTop + clientHeight < scrollHeight - 1;
+      setMainHeaderShadow((prev) => (prev === nextTop ? prev : nextTop));
+      setMobileFooterShadow((prev) => (prev === nextBottom ? prev : nextBottom));
     };
 
-    const rafId = window.requestAnimationFrame(syncMainHeaderShadow);
+    const rafId = window.requestAnimationFrame(syncMainScrollShadows);
+    const settleTimerId = window.setTimeout(syncMainScrollShadows, 240);
     const scrollTarget: Window | HTMLDivElement =
       isFullscreen && appRootRef.current ? appRootRef.current : window;
-    scrollTarget.addEventListener('scroll', syncMainHeaderShadow, { passive: true });
-    window.addEventListener('resize', syncMainHeaderShadow);
+    scrollTarget.addEventListener('scroll', syncMainScrollShadows, { passive: true });
+    window.addEventListener('resize', syncMainScrollShadows);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncMainScrollShadows);
+      if (isFullscreen && appRootRef.current) {
+        ro.observe(appRootRef.current);
+        Array.from(appRootRef.current.children).forEach((child) => {
+          if (child instanceof HTMLElement) ro?.observe(child);
+        });
+      } else if (document.body) {
+        ro.observe(document.body);
+      }
+    }
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      scrollTarget.removeEventListener('scroll', syncMainHeaderShadow);
-      window.removeEventListener('resize', syncMainHeaderShadow);
+      window.clearTimeout(settleTimerId);
+      ro?.disconnect();
+      scrollTarget.removeEventListener('scroll', syncMainScrollShadows);
+      window.removeEventListener('resize', syncMainScrollShadows);
     };
   }, [authStatus, isFullscreen, activeTab]);
 
@@ -3087,9 +3115,16 @@ function AcademicWorkspace() {
         </div>
       </div>
 
-      {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, vertically centered with smooth sliding top bar) */}
+      {/* Mobile Bottom Thumb-Zone Navigation (fixed bottom, vertically centered with smooth sliding top bar & scroll shadow) */}
       <LayoutGroup id="mobile-footer-nav">
-        <nav data-app-mobile-nav="true" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe">
+        <nav
+          data-app-mobile-nav="true"
+          className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe transition-shadow duration-200 ${
+            mobileFooterShadow
+              ? 'shadow-[0_-6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_-8px_18px_-6px_rgba(0,0,0,0.55)]'
+              : 'shadow-none'
+          }`}
+        >
           <div className="flex items-stretch h-16">
             {mobileTabs.map((tab) => {
               const Icon = tab.icon;
