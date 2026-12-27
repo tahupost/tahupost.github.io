@@ -6,8 +6,25 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { motion } from 'motion/react';
+import {
+  animate,
+  motion,
+  useMotionValue,
+  type AnimationPlaybackControls,
+} from 'motion/react';
 import { INDICATOR_SPRING, MOTION_EASE_OUT } from './MotionPrimitives';
+
+/**
+ * Critically-damped spring (zeta = 1.0) for synchronized adaptive button
+ * width expansion/collapse and sliding active indicator glide — silky smooth
+ * with zero rubbery overshoot.
+ */
+const ADAPTIVE_EXPAND_SPRING = {
+  type: 'spring' as const,
+  stiffness: 340,
+  damping: 34,
+  mass: 0.85,
+};
 
 const LAYOUT_INDICATOR_SPRING = {
   type: 'spring' as const,
@@ -57,12 +74,11 @@ interface AdaptiveTabGroupProps<T extends string = string> {
   layoutGroupId?: string;
 }
 
-interface PillRect {
+interface PillGeometry {
   x: number;
   y: number;
   width: number;
   height: number;
-  animate: boolean;
 }
 
 const BREAKPOINT_PX: Record<'sm' | 'md' | 'lg', number> = {
@@ -94,6 +110,13 @@ function useMinWidth(breakpoint: 'sm' | 'md' | 'lg' | 'never'): boolean {
   }, [breakpoint]);
 
   return matches;
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /**
@@ -165,16 +188,26 @@ export function AdaptiveTabGroup<T extends string = string>({
 }: AdaptiveTabGroupProps<T>) {
   const isWideForFour = useMinWidth(singleRowForFourAt);
   const isSingleRowForced = useMinWidth(singleRowAt);
+
   const trackRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
   const prevValueRef = useRef<T>(value);
   const animatingUntilRef = useRef<number>(0);
-  const lastRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(
-    null,
-  );
-  const [pillRect, setPillRect] = useState<PillRect | null>(null);
-  const [pillTransitionMode, setPillTransitionMode] = useState<'default' | 'layout'>('default');
+  const animControlRef = useRef<AnimationPlaybackControls | null>(null);
+  const isWidthAnimatingRef = useRef<boolean>(false);
+  const animStartTrackWidthRef = useRef<number>(0);
+  const lastWidthsRef = useRef<Record<string, number>>({});
+  const lastPillTargetRef = useRef<PillGeometry | null>(null);
+  const hasPillRef = useRef<boolean>(false);
+
+  const pillX = useMotionValue(0);
+  const pillY = useMotionValue(0);
+  const pillW = useMotionValue(0);
+  const pillH = useMotionValue(0);
+
+  const [hasPill, setHasPill] = useState(false);
   const [trackHeight, setTrackHeight] = useState<number | null>(null);
 
   const rows = useMemo(
@@ -183,9 +216,66 @@ export function AdaptiveTabGroup<T extends string = string>({
   );
   const prevRowsLengthRef = useRef<number>(rows.length);
 
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
   const itemsSignature = useMemo(
     () => items.map((item) => `${item.id}:${item.label}`).join('|'),
     [items],
+  );
+
+  const clearButtonWidthLocks = useCallback(() => {
+    Object.values(buttonRefs.current).forEach((btn) => {
+      if (!btn) return;
+      btn.style.flex = '';
+      btn.style.width = '';
+      btn.style.minWidth = '';
+      btn.style.maxWidth = '';
+    });
+    trackRef.current?.removeAttribute('data-expanding');
+  }, []);
+
+  const snapshotButtonWidths = useCallback((): Record<string, number> => {
+    const widths: Record<string, number> = {};
+    for (const item of itemsRef.current) {
+      const btn = buttonRefs.current[item.id];
+      if (!btn) continue;
+      const w = btn.getBoundingClientRect().width;
+      if (w > 0) widths[item.id] = w;
+    }
+    return widths;
+  }, []);
+
+  const measureActiveButtonRect = useCallback((): PillGeometry | null => {
+    const trackEl = trackRef.current;
+    const btnEl = buttonRefs.current[value];
+    if (!trackEl || !btnEl) return null;
+
+    const trackRect = trackEl.getBoundingClientRect();
+    const btnRect = btnEl.getBoundingClientRect();
+    if (btnRect.width <= 0 || btnRect.height <= 0) return null;
+
+    return {
+      x: btnRect.left - trackRect.left - trackEl.clientLeft,
+      y: btnRect.top - trackRect.top - trackEl.clientTop,
+      width: btnRect.width,
+      height: btnRect.height,
+    };
+  }, [value]);
+
+  const setPillInstant = useCallback(
+    (rect: PillGeometry) => {
+      pillX.set(rect.x);
+      pillY.set(rect.y);
+      pillW.set(rect.width);
+      pillH.set(rect.height);
+      lastPillTargetRef.current = rect;
+      if (!hasPillRef.current) {
+        hasPillRef.current = true;
+        setHasPill(true);
+      }
+    },
+    [pillX, pillY, pillW, pillH],
   );
 
   const measureTrackHeight = useCallback(() => {
@@ -205,66 +295,228 @@ export function AdaptiveTabGroup<T extends string = string>({
     }
   }, [animateLayout]);
 
-  const measurePill = useCallback(
+  const syncPillOnLayoutShift = useCallback(
     (shouldAnimate: boolean) => {
-      const trackEl = trackRef.current;
-      const btnEl = buttonRefs.current[value];
-      if (!trackEl || !btnEl) return;
+      const targetPill = measureActiveButtonRect();
+      if (!targetPill) {
+        if (hasPillRef.current) {
+          hasPillRef.current = false;
+          setHasPill(false);
+        }
+        lastPillTargetRef.current = null;
+        return;
+      }
 
-      const trackRect = trackEl.getBoundingClientRect();
-      const btnRect = btnEl.getBoundingClientRect();
-      if (btnRect.width <= 0 || btnRect.height <= 0) return;
-
-      const nextX = btnRect.left - trackRect.left - trackEl.clientLeft;
-      const nextY = btnRect.top - trackRect.top - trackEl.clientTop;
-      const nextWidth = btnRect.width;
-      const nextHeight = btnRect.height;
-
-      const prev = lastRectRef.current;
+      const prev = lastPillTargetRef.current;
       if (
         prev &&
-        Math.abs(prev.x - nextX) < 0.25 &&
-        Math.abs(prev.y - nextY) < 0.25 &&
-        Math.abs(prev.width - nextWidth) < 0.25 &&
-        Math.abs(prev.height - nextHeight) < 0.25
+        Math.abs(prev.x - targetPill.x) < 0.25 &&
+        Math.abs(prev.y - targetPill.y) < 0.25 &&
+        Math.abs(prev.width - targetPill.width) < 0.25 &&
+        Math.abs(prev.height - targetPill.height) < 0.25
       ) {
         return;
       }
 
-      lastRectRef.current = {
-        x: nextX,
-        y: nextY,
-        width: nextWidth,
-        height: nextHeight,
+      if (!shouldAnimate || !hasPillRef.current || prefersReducedMotion()) {
+        animControlRef.current?.stop();
+        animControlRef.current = null;
+        setPillInstant(targetPill);
+        return;
+      }
+
+      const fromPill: PillGeometry = {
+        x: pillX.get(),
+        y: pillY.get(),
+        width: pillW.get(),
+        height: pillH.get(),
       };
-      setPillRect({
-        x: nextX,
-        y: nextY,
-        width: nextWidth,
-        height: nextHeight,
-        animate: shouldAnimate && prev !== null,
+      lastPillTargetRef.current = targetPill;
+      animControlRef.current?.stop();
+
+      const controls = animate(0, 1, {
+        ...LAYOUT_INDICATOR_SPRING,
+        onUpdate: (p) => {
+          pillX.set(fromPill.x + (targetPill.x - fromPill.x) * p);
+          pillY.set(fromPill.y + (targetPill.y - fromPill.y) * p);
+          pillW.set(fromPill.width + (targetPill.width - fromPill.width) * p);
+          pillH.set(fromPill.height + (targetPill.height - fromPill.height) * p);
+        },
+        onComplete: () => {
+          if (animControlRef.current !== controls) return;
+          animControlRef.current = null;
+          const settled = measureActiveButtonRect();
+          if (settled) setPillInstant(settled);
+          lastWidthsRef.current = snapshotButtonWidths();
+        },
       });
+      animControlRef.current = controls;
     },
-    [value],
+    [
+      measureActiveButtonRect,
+      pillH,
+      pillW,
+      pillX,
+      pillY,
+      setPillInstant,
+      snapshotButtonWidths,
+    ],
   );
 
+  // Stop any running imperative animation on unmount
+  useEffect(() => {
+    return () => {
+      animControlRef.current?.stop();
+      animControlRef.current = null;
+      isWidthAnimatingRef.current = false;
+    };
+  }, []);
+
   useLayoutEffect(() => {
+    const trackEl = trackRef.current;
     const valueChanged = prevValueRef.current !== value;
     const rowsChanged = prevRowsLengthRef.current !== rows.length;
     prevValueRef.current = value;
     prevRowsLengthRef.current = rows.length;
 
-    measureTrackHeight();
+    // 1) Snapshot live pre-transition geometry BEFORE clearing inline locks
+    const startPill: PillGeometry | null = hasPillRef.current
+      ? {
+          x: pillX.get(),
+          y: pillY.get(),
+          width: pillW.get(),
+          height: pillH.get(),
+        }
+      : null;
 
-    if (valueChanged) {
-      animatingUntilRef.current =
-        performance.now() + (rowsChanged || animateLayout ? 480 : 320);
-      setPillTransitionMode(rowsChanged && animateLayout ? 'layout' : 'default');
-      measurePill(true);
-    } else {
-      const stillAnimating = performance.now() < animatingUntilRef.current;
-      measurePill(stillAnimating);
+    const startWidths: Record<string, number> = isWidthAnimatingRef.current
+      ? snapshotButtonWidths()
+      : { ...lastWidthsRef.current };
+
+    // 2) Release any previous width locks so the DOM synchronously reflects the true target flex layout
+    animControlRef.current?.stop();
+    animControlRef.current = null;
+    isWidthAnimatingRef.current = false;
+    clearButtonWidthLocks();
+
+    // 3) Measure natural target track height, button widths, and active pill rect before paint
+    measureTrackHeight();
+    const targetWidths = snapshotButtonWidths();
+    const targetPill = measureActiveButtonRect();
+
+    if (!targetPill) {
+      if (hasPillRef.current) {
+        hasPillRef.current = false;
+        setHasPill(false);
+      }
+      lastPillTargetRef.current = null;
+      lastWidthsRef.current = targetWidths;
+      return;
     }
+
+    const reducedMotion = prefersReducedMotion();
+    const canAnimate =
+      !reducedMotion &&
+      startPill !== null &&
+      (valueChanged || performance.now() < animatingUntilRef.current);
+
+    const currentItems = itemsRef.current;
+
+    const hasAllWidths =
+      currentItems.length > 0 &&
+      currentItems.every(
+        (item) => (startWidths[item.id] ?? 0) > 0 && (targetWidths[item.id] ?? 0) > 0,
+      );
+    const hasMeaningfulWidthDelta =
+      hasAllWidths &&
+      currentItems.some(
+        (item) => Math.abs((targetWidths[item.id] ?? 0) - (startWidths[item.id] ?? 0)) > 1,
+      );
+
+    const shouldAnimateWidths =
+      canAnimate && valueChanged && !rowsChanged && Boolean(trackEl) && hasMeaningfulWidthDelta;
+
+    if (!canAnimate || !startPill) {
+      setPillInstant(targetPill);
+      lastWidthsRef.current = targetWidths;
+      return;
+    }
+
+    animatingUntilRef.current =
+      performance.now() +
+      (rowsChanged || animateLayout ? 480 : shouldAnimateWidths ? 420 : 320);
+
+    if (!hasPillRef.current) {
+      hasPillRef.current = true;
+      setHasPill(true);
+    }
+    lastPillTargetRef.current = targetPill;
+
+    // 4) If adaptive expanding changed button widths, lock buttons to startWidths BEFORE paint
+    //    and enable `data-expanding` so the newly active label smoothly unveils instead of jumping
+    if (shouldAnimateWidths && trackEl) {
+      trackEl.setAttribute('data-expanding', 'true');
+      for (const item of currentItems) {
+        const btn = buttonRefs.current[item.id];
+        const sw = startWidths[item.id];
+        if (!btn || !(sw > 0)) continue;
+        btn.style.flex = '0 0 auto';
+        btn.style.minWidth = '0px';
+        btn.style.width = `${sw}px`;
+        btn.style.maxWidth = `${sw}px`;
+      }
+      isWidthAnimatingRef.current = true;
+      animStartTrackWidthRef.current = trackEl.clientWidth;
+    }
+
+    const springConfig =
+      rowsChanged && animateLayout
+        ? LAYOUT_INDICATOR_SPRING
+        : shouldAnimateWidths
+          ? ADAPTIVE_EXPAND_SPRING
+          : INDICATOR_SPRING;
+
+    // 5) Drive BOTH button widths AND active pill from ONE single spring progress curve
+    //    so tab expansion/contraction and pill movement stay 100% phase-locked every frame
+    const controls = animate(0, 1, {
+      ...springConfig,
+      onUpdate: (rawProgress) => {
+        const p = shouldAnimateWidths ? Math.min(1, Math.max(0, rawProgress)) : rawProgress;
+
+        if (shouldAnimateWidths) {
+          for (const item of currentItems) {
+            const btn = buttonRefs.current[item.id];
+            if (!btn) continue;
+            const sw = startWidths[item.id];
+            const tw = targetWidths[item.id];
+            if (!(sw > 0) || !(tw > 0)) continue;
+            const curW = sw + (tw - sw) * p;
+            btn.style.width = `${curW}px`;
+            btn.style.maxWidth = `${curW}px`;
+          }
+        }
+
+        pillX.set(startPill.x + (targetPill.x - startPill.x) * p);
+        pillY.set(startPill.y + (targetPill.y - startPill.y) * p);
+        pillW.set(startPill.width + (targetPill.width - startPill.width) * p);
+        pillH.set(startPill.height + (targetPill.height - startPill.height) * p);
+      },
+      onComplete: () => {
+        if (animControlRef.current !== controls) return;
+        animControlRef.current = null;
+        if (shouldAnimateWidths) {
+          clearButtonWidthLocks();
+          isWidthAnimatingRef.current = false;
+        }
+        const settled = measureActiveButtonRect();
+        if (settled) {
+          setPillInstant(settled);
+        }
+        lastWidthsRef.current = snapshotButtonWidths();
+      },
+    });
+
+    animControlRef.current = controls;
   }, [
     value,
     rows.length,
@@ -274,8 +526,15 @@ export function AdaptiveTabGroup<T extends string = string>({
     fullWidth,
     size,
     animateLayout,
-    measurePill,
+    clearButtonWidthLocks,
+    measureActiveButtonRect,
     measureTrackHeight,
+    pillH,
+    pillW,
+    pillX,
+    pillY,
+    setPillInstant,
+    snapshotButtonWidths,
   ]);
 
   useEffect(() => {
@@ -283,9 +542,22 @@ export function AdaptiveTabGroup<T extends string = string>({
     if (!trackEl) return;
 
     const handleLayoutShift = () => {
+      // Ignore internal ResizeObserver ticks fired by our own synchronized width animation
+      // unless the outer track width itself actually resized (e.g. viewport resize or CSS grid transition)
+      if (isWidthAnimatingRef.current) {
+        if (Math.abs(trackEl.clientWidth - animStartTrackWidthRef.current) <= 1.5) {
+          return;
+        }
+        animControlRef.current?.stop();
+        animControlRef.current = null;
+        isWidthAnimatingRef.current = false;
+        clearButtonWidthLocks();
+      }
+
       measureTrackHeight();
+      lastWidthsRef.current = snapshotButtonWidths();
       const stillAnimating = performance.now() < animatingUntilRef.current;
-      measurePill(stillAnimating);
+      syncPillOnLayoutShift(stillAnimating);
     };
 
     let ro: ResizeObserver | null = null;
@@ -310,7 +582,16 @@ export function AdaptiveTabGroup<T extends string = string>({
       ro?.disconnect();
       window.removeEventListener('resize', handleLayoutShift);
     };
-  }, [measurePill, measureTrackHeight, value, rows.length, itemsSignature, animateLayout]);
+  }, [
+    animateLayout,
+    clearButtonWidthLocks,
+    itemsSignature,
+    measureTrackHeight,
+    rows.length,
+    snapshotButtonWidths,
+    syncPillOnLayoutShift,
+    value,
+  ]);
 
   if (items.length === 0) return null;
 
@@ -354,20 +635,15 @@ export function AdaptiveTabGroup<T extends string = string>({
       ? 'w-full max-w-full md:w-fit'
       : 'w-full max-w-full sm:w-fit';
 
-  const activeSpring =
-    pillTransitionMode === 'layout' ? LAYOUT_INDICATOR_SPRING : INDICATOR_SPRING;
-
-  const pillNode = pillRect && (
+  const pillNode = hasPill && (
     <motion.span
       aria-hidden="true"
-      initial={false}
-      animate={{
-        x: pillRect.x,
-        y: pillRect.y,
-        width: pillRect.width,
-        height: pillRect.height,
+      style={{
+        x: pillX,
+        y: pillY,
+        width: pillW,
+        height: pillH,
       }}
-      transition={pillRect.animate ? activeSpring : { duration: 0 }}
       className={`pointer-events-none absolute top-0 left-0 z-0 ${pillRadiusClass} ${
         activeItem?.activePillClass || defaultActivePillClass
       } transition-colors duration-200`}
@@ -380,26 +656,27 @@ export function AdaptiveTabGroup<T extends string = string>({
       const isActive = item.id === value;
 
       // Adaptive Expanding:
-      // - Active tab NEVER shrinks below its full icon + label width (shrink-0).
+      // - Active tab NEVER shrinks below its full icon + label width at rest (shrink-0).
       // - Inactive tabs use auto basis + shrink-1 + min-w-0 + overflow-hidden so:
       //   1) On wide containers (w-fit), every tab expands to its full natural label without collapsing.
       //   2) On narrow desktop or mobile viewports (max-w-full), ONLY inactive tabs shrink
       //      proportionally and truncate with '...' while the active tab stays 100% complete.
-      //   3) On multi-row groups (e.g. 3+2 or 2+2), grow-1 fills each row flush with zero empty gaps.
+      //   3) During tab transitions (`data-expanding="true"`), widths smoothly interpolate in
+      //      lockstep with the sliding pill so the active label unfurls instead of jumping.
       const sizingClass = isMultiRow
         ? isActive
-          ? 'flex-[1_0_auto] px-2.5 sm:px-3'
+          ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
           : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
         : fullWidth
           ? isActive
-            ? 'flex-[1_0_auto] px-2.5 sm:px-3'
+            ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
             : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
           : isActive
-            ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 px-2.5 sm:px-3'
+            ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
             : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3';
 
       const fallbackBgClass =
-        isActive && !pillRect
+        isActive && !hasPill
           ? item.activePillClass || defaultActivePillClass
           : '';
 
@@ -414,14 +691,20 @@ export function AdaptiveTabGroup<T extends string = string>({
           aria-selected={isActive}
           title={item.title || item.label}
           onClick={() => onChange(item.id)}
-          className={`relative z-10 ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} ${fallbackBgClass} transition-colors cursor-pointer whitespace-nowrap ${
+          className={`relative z-10 ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} ${fallbackBgClass} transition-[color,background-color,padding] duration-200 cursor-pointer whitespace-nowrap ${
             isActive
               ? item.activeTextClass || defaultActiveTextClass
               : inactiveTextClass
           }`}
         >
           <Icon className={`${iconSizeClass} shrink-0`} />
-          <span className={isActive ? 'whitespace-nowrap' : 'truncate'}>
+          <span
+            className={
+              isActive
+                ? 'whitespace-nowrap group-data-[expanding=true]/track:min-w-0 group-data-[expanding=true]/track:truncate'
+                : 'min-w-0 truncate'
+            }
+          >
             {item.label}
           </span>
           {item.badge !== undefined && item.badge !== null && (
@@ -460,7 +743,7 @@ export function AdaptiveTabGroup<T extends string = string>({
         initial={false}
         animate={trackHeight !== null ? { height: trackHeight } : undefined}
         transition={{ duration: 0.28, ease: MOTION_EASE_OUT }}
-        className={`relative ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
+        className={`group/track relative ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
       >
         {pillNode}
         <div
@@ -480,11 +763,11 @@ export function AdaptiveTabGroup<T extends string = string>({
       ref={trackRef}
       role="tablist"
       aria-label={ariaLabel}
-      className={`relative ${
+      className={`group/track relative ${
         isMultiRow ? 'flex flex-col gap-1' : 'flex flex-nowrap items-stretch gap-1'
       } ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
     >
-      {/* Single track-level active pill: glides cleanly horizontally, vertically, and diagonally without FLIP squashing or row-clipping */}
+      {/* Single track-level active pill: glides in phase-lockstep with adaptive button expansion/contraction */}
       {pillNode}
       {renderedRows}
     </div>

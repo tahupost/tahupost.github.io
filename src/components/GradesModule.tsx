@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -43,7 +43,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
+import { ModalOverlay } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
 import { LinkPreviewCard } from './LinkPreviewCard';
@@ -340,56 +340,12 @@ export const GradesModule: React.FC<Props> = ({
   const [gradeFilterObjectiveKey, setGradeFilterObjectiveKey] = useState<string>('all');
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
-  // Seamless sliding indicator for viewMode switch (strictly bounded, supports multi-line wrap)
-  const viewSwitchTrackRef = useRef<HTMLDivElement | null>(null);
-  const viewSwitchBtnRefs = useRef<
-    Record<'table' | 'missing' | 'special', HTMLButtonElement | null>
-  >({
-    table: null,
-    missing: null,
-    special: null,
-  });
-  const [viewPillRect, setViewPillRect] = useState<{
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  } | null>(null);
+  const viewModeSwitchGroupId = useId();
   const assessmentSwitchGroupId = useId();
   const sumatifScopeSwitchGroupId = useId();
   const missingFilterGroupId = useId();
   const tableFilterGroupId = useId();
   const tableSumatifSubFilterGroupId = useId();
-
-  useLayoutEffect(() => {
-    const track = viewSwitchTrackRef.current;
-    if (viewMode === 'policy') {
-      setViewPillRect(null);
-      return;
-    }
-    const btn = viewSwitchBtnRefs.current[viewMode];
-    if (!track || !btn) return;
-    const updateRect = () => {
-      setViewPillRect({
-        left: btn.offsetLeft,
-        top: btn.offsetTop,
-        width: btn.offsetWidth,
-        height: btn.offsetHeight,
-      });
-    };
-    updateRect();
-    const rafId = window.requestAnimationFrame(updateRect);
-    const ro = new ResizeObserver(updateRect);
-    ro.observe(track);
-    (['table', 'missing', 'special'] as const).forEach((key) => {
-      const el = viewSwitchBtnRefs.current[key];
-      if (el) ro.observe(el);
-    });
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-    };
-  }, [viewMode, scheduleEval.anyWindowActive, grades]);
 
   const selectedModalChapter = useMemo(
     () => chapters.find((ch) => ch.id === actChapterId) || null,
@@ -2397,105 +2353,46 @@ export const GradesModule: React.FC<Props> = ({
             )}
           </div>
 
-          <div
-            ref={viewSwitchTrackRef}
-            role="tablist"
-            aria-label="Mode tampilan penilaian"
-            className="relative flex flex-nowrap items-stretch gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full max-w-full md:w-fit overflow-hidden"
-          >
-            {viewPillRect && (
-              <motion.span
-                aria-hidden="true"
-                initial={false}
-                animate={{
-                  x: viewPillRect.left,
-                  y: viewPillRect.top,
-                  width: viewPillRect.width,
-                  height: viewPillRect.height,
-                }}
-                transition={INDICATOR_SPRING}
-                className="pointer-events-none absolute top-0 left-0 rounded-lg bg-white dark:bg-slate-900 shadow-xs"
-              />
-            )}
-            <button
-              ref={(el) => {
-                viewSwitchBtnRefs.current.table = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'table'}
-              title="Tabel Rekap Lengkap"
-              onClick={() => setViewMode('table')}
-              className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                viewMode === 'table'
-                  ? 'flex-[1_0_auto] md:flex-none md:shrink-0 px-2.5 sm:px-3 text-slate-900 dark:text-slate-100'
-                  : 'flex-[1_1_auto] md:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <Table2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className={viewMode === 'table' ? 'whitespace-nowrap' : 'truncate'}>
-                Tabel Rekap Lengkap
-              </span>
-            </button>
-            <button
-              ref={(el) => {
-                viewSwitchBtnRefs.current.missing = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'missing'}
-              title="Belum Setor & < KKM"
-              onClick={() => setViewMode('missing')}
-              className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                viewMode === 'missing'
-                  ? 'flex-[1_0_auto] md:flex-none md:shrink-0 px-2.5 sm:px-3 text-rose-700 dark:text-rose-400'
-                  : 'flex-[1_1_auto] md:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <ClipboardList className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className={viewMode === 'missing' ? 'whitespace-nowrap' : 'truncate'}>
-                Belum Setor &amp; &lt; KKM
-              </span>
-              {missingTrackerData.studentsWithAnyIssueCount > 0 && (
-                <span
-                  className={`${
-                    viewMode === 'missing' ? 'inline-flex' : 'hidden md:inline-flex'
-                  } shrink-0 items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums`}
-                >
-                  {missingTrackerData.studentsWithAnyIssueCount}
-                </span>
-              )}
-            </button>
-            <button
-              ref={(el) => {
-                viewSwitchBtnRefs.current.special = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'special'}
-              title="Susulan & Remedial"
-              onClick={() => setViewMode('special')}
-              className={`relative z-10 min-h-[34px] inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 py-1 text-[10.5px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                viewMode === 'special'
-                  ? 'flex-[1_0_auto] md:flex-none md:shrink-0 px-2.5 sm:px-3 text-teal-800 dark:text-teal-300'
-                  : 'flex-[1_1_auto] md:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <CalendarClock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className={viewMode === 'special' ? 'whitespace-nowrap' : 'truncate'}>
-                Susulan &amp; Remedial
-              </span>
-              {scheduleEval.anyWindowActive && (
-                <span
-                  className={`${
-                    viewMode === 'special' ? 'inline-flex' : 'hidden md:inline-flex'
-                  } shrink-0 items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300`}
-                >
-                  Aktif
-                </span>
-              )}
-            </button>
-          </div>
+          <AdaptiveTabGroup<'table' | 'missing' | 'special' | 'policy'>
+            layoutGroupId={`grades-view-mode-${viewModeSwitchGroupId}`}
+            ariaLabel="Mode tampilan penilaian"
+            variant="surface"
+            size="md"
+            value={viewMode}
+            onChange={setViewMode}
+            className="md:w-fit"
+            items={[
+              {
+                id: 'table',
+                label: 'Tabel Rekap Lengkap',
+                icon: Table2,
+                activeTextClass: 'text-slate-900 dark:text-slate-100',
+              },
+              {
+                id: 'missing',
+                label: 'Belum Setor & < KKM',
+                icon: ClipboardList,
+                activeTextClass: 'text-rose-700 dark:text-rose-400',
+                badge:
+                  missingTrackerData.studentsWithAnyIssueCount > 0 ? (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums">
+                      {missingTrackerData.studentsWithAnyIssueCount}
+                    </span>
+                  ) : undefined,
+              },
+              {
+                id: 'special',
+                label: 'Susulan & Remedial',
+                icon: CalendarClock,
+                activeTextClass: 'text-teal-800 dark:text-teal-300',
+                badge: scheduleEval.anyWindowActive ? (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
+                    Aktif
+                  </span>
+                ) : undefined,
+              },
+            ]}
+          />
         </div>
 
         {viewMode === 'special' && canManageExamSchedule && (
