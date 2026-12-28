@@ -15,6 +15,7 @@ import {
   Search,
   User,
 } from 'lucide-react';
+import { SeamlessSelect, SeamlessSelectOption } from './SeamlessSelect';
 import {
   ClassCreatorInfo,
   listAllClassesSubjectsMap,
@@ -142,6 +143,14 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
     });
     return Array.from(set);
   }, [sortedClasses]);
+
+  const periodSelectOptions = useMemo<SeamlessSelectOption[]>(
+    () => [
+      { value: 'all', label: 'Semua Tahun Ajaran & Semester' },
+      ...periodOptions.map((opt) => ({ value: opt, label: opt })),
+    ],
+    [periodOptions],
+  );
 
   const filteredClasses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -275,23 +284,19 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari kelas, jurusan, guru pembuat, atau nama mapel..."
-              className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+              className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/70"
             />
           </div>
 
-          <select
-            aria-label="Filter periode ajaran"
+          <SeamlessSelect
+            ariaLabel="Filter periode ajaran"
+            size="compact"
+            variant="subtle"
             value={periodFilter}
-            onChange={(e) => setPeriodFilter(e.target.value)}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200"
-          >
-            <option value="all">Semua Tahun Ajaran &amp; Semester</option>
-            {periodOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setPeriodFilter(val)}
+            options={periodSelectOptions}
+            className="w-full sm:w-[256px] shrink-0"
+          />
         </div>
 
         {error && (
