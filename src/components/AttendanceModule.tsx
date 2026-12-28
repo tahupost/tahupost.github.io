@@ -34,6 +34,7 @@ import {
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
+  AttendanceSummaryChartSkeleton,
   InlineLoadingIndicator,
   ListSkeleton,
   TableSkeleton,
@@ -584,9 +585,12 @@ export const AttendanceModule: React.FC<Props> = ({
       {/* Attendance Matrix Table */}
       {isInitialLoading ? (
         showAttendanceSkeleton ? (
-          <TableSkeleton variant="attendance" rows={7} columns={6} />
+          <div className="space-y-5">
+            <AttendanceSummaryChartSkeleton />
+            <TableSkeleton variant="attendance" rows={7} columns={6} />
+          </div>
         ) : (
-          <div className="min-h-[260px]" aria-hidden="true" />
+          <div className="min-h-[360px]" aria-hidden="true" />
         )
       ) : students.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">

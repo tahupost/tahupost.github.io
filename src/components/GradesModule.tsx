@@ -21,6 +21,7 @@ import {
   FolderPlus,
   GraduationCap,
   Info,
+  KeyRound,
   Layers,
   Link2,
   Loader2,
@@ -49,6 +50,7 @@ import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewM
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { SpecialAssessmentPanel } from './SpecialAssessmentPanel';
 import { AdminGradingPolicyPanel } from './AdminGradingPolicyPanel';
+import { GradingLockOverridePanel } from './GradingLockOverridePanel';
 import {
   DetailSkeleton,
   InlineLoadingIndicator,
@@ -73,6 +75,7 @@ import {
   getCachedStudentGradeMeta,
   getExamRemedialSettings,
   getGradingPolicySettings,
+  listGradingLockOverridesForTeacher,
   loadActivityPhotoDisplayUrl,
   removeActivityAttachment,
   saveActivity,
@@ -113,6 +116,7 @@ import {
   Chapter,
   ExamRemedialSettings,
   FIELD_LIMITS,
+  GradingLockOverride,
   GradingPolicySettings,
   LearningActivity,
   SUMATIF_CHAPTER_ACTIVITY_TYPES,
@@ -148,6 +152,9 @@ import {
 import {
   ActivityGradingPolicyStatus,
   evaluateActivityGradingPolicy,
+  formatOverrideExpiryId,
+  formatRemainingDurationId,
+  isGradingLockOverrideActive,
 } from '../utils/gradingPolicy';
 
 interface Props {
@@ -163,6 +170,9 @@ interface Props {
   isAdmin?: boolean;
   canManageExamSchedule?: boolean;
   canManageGradingPolicy?: boolean;
+  canManageGradingLockOverrides?: boolean;
+  currentUserEmail?: string;
+  currentUserName?: string;
   isInitialLoading?: boolean;
   isRefreshing?: boolean;
 }
@@ -180,16 +190,21 @@ export const GradesModule: React.FC<Props> = ({
   isAdmin = false,
   canManageExamSchedule = false,
   canManageGradingPolicy,
+  canManageGradingLockOverrides,
+  currentUserEmail = '',
+  currentUserName = '',
   isInitialLoading = false,
   isRefreshing = false,
 }) => {
   const showTableSkeleton = useDelayedLoading(isInitialLoading, 160);
   const effectiveCanManageGradingPolicy = canManageGradingPolicy ?? isAdmin;
+  const effectiveCanManageGradingLockOverrides =
+    canManageGradingLockOverrides ?? isAdmin;
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, setActiveCell, selectCell } = useTableCrosshair();
-  const [viewMode, setViewMode] = useState<'table' | 'missing' | 'special' | 'policy'>(() => {
+  const [viewMode, setViewMode] = useState<'table' | 'missing' | 'special'>(() => {
     try {
       const saved = window.sessionStorage.getItem('siakad_grades_viewmode');
       if (saved === 'table' || saved === 'missing' || saved === 'special') {
@@ -200,13 +215,22 @@ export const GradesModule: React.FC<Props> = ({
     }
     return 'table';
   });
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
   useEffect(() => {
-    if (!effectiveCanManageGradingPolicy && viewMode === 'policy') {
-      setViewMode('table');
+    if (!effectiveCanManageGradingPolicy && policyModalOpen) {
+      setPolicyModalOpen(false);
     }
-  }, [effectiveCanManageGradingPolicy, viewMode]);
+    if (!effectiveCanManageGradingLockOverrides && unlockModalOpen) {
+      setUnlockModalOpen(false);
+    }
+  }, [
+    effectiveCanManageGradingPolicy,
+    effectiveCanManageGradingLockOverrides,
+    policyModalOpen,
+    unlockModalOpen,
+  ]);
   useEffect(() => {
-    if (viewMode === 'policy') return;
     try {
       window.sessionStorage.setItem('siakad_grades_viewmode', viewMode);
     } catch {
@@ -278,16 +302,119 @@ export const GradesModule: React.FC<Props> = ({
     [examSettings],
   );
 
+  // Temporary unlock grants for locked assessments (granted by Admin / authorized Operator)
+  const [lockOverrides, setLockOverrides] = useState<GradingLockOverride[]>([]);
+  const [overridesReloadSeq, setOverridesReloadSeq] = useState(0);
+  const [overrideNowMs, setOverrideNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const targetEmail = (
+      effectiveCanManageGradingLockOverrides
+        ? subject.teacherEmail || currentUserEmail || ''
+        : currentUserEmail || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!targetEmail) {
+      setLockOverrides([]);
+      return;
+    }
+    let cancelled = false;
+    void listGradingLockOverridesForTeacher(targetEmail, overridesReloadSeq > 0)
+      .then((items) => {
+        if (!cancelled) {
+          setLockOverrides(items);
+          setOverrideNowMs(Date.now());
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLockOverrides([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    classId,
+    subject.id,
+    subject.teacherEmail,
+    currentUserEmail,
+    effectiveCanManageGradingLockOverrides,
+    overridesReloadSeq,
+  ]);
+
+  const subjectOverrideByActivityId = useMemo(() => {
+    const map: Record<string, GradingLockOverride> = {};
+    lockOverrides.forEach((ov) => {
+      if (
+        ov.classId === classId &&
+        ov.subjectId === subject.id &&
+        isGradingLockOverrideActive(ov, overrideNowMs)
+      ) {
+        const existing = map[ov.activityId];
+        if (!existing || ov.expiresAtMs > existing.expiresAtMs) {
+          map[ov.activityId] = ov;
+        }
+      }
+    });
+    return map;
+  }, [lockOverrides, classId, subject.id, overrideNowMs]);
+
+  useEffect(() => {
+    const now = Date.now();
+    let nearestExpiry: number | null = null;
+    lockOverrides.forEach((ov) => {
+      if (ov.classId === classId && ov.subjectId === subject.id && ov.expiresAtMs > now) {
+        if (nearestExpiry === null || ov.expiresAtMs < nearestExpiry) {
+          nearestExpiry = ov.expiresAtMs;
+        }
+      }
+    });
+    if (nearestExpiry === null) return;
+    const delay = Math.max(500, nearestExpiry - now + 500);
+    const timer = window.setTimeout(() => {
+      setOverrideNowMs(Date.now());
+    }, Math.min(delay, 2_147_000_000));
+    return () => window.clearTimeout(timer);
+  }, [lockOverrides, classId, subject.id, overrideNowMs]);
+
   const activityPolicyMap = useMemo(() => {
     const map: Record<string, ActivityGradingPolicyStatus> = {};
     activities.forEach((act) => {
-      map[act.id] = evaluateActivityGradingPolicy(act, gradingPolicy);
+      map[act.id] = evaluateActivityGradingPolicy(
+        act,
+        gradingPolicy,
+        undefined,
+        subjectOverrideByActivityId[act.id],
+        overrideNowMs,
+      );
     });
     return map;
-  }, [activities, gradingPolicy]);
+  }, [activities, gradingPolicy, subjectOverrideByActivityId, overrideNowMs]);
 
-  const getActivityPolicy = (act: LearningActivity): ActivityGradingPolicyStatus =>
-    activityPolicyMap[act.id] || evaluateActivityGradingPolicy(act, gradingPolicy);
+  const getActivityPolicy = (
+    act: LearningActivity,
+    nowOverrideMs?: number,
+  ): ActivityGradingPolicyStatus => {
+    if (typeof nowOverrideMs === 'number') {
+      return evaluateActivityGradingPolicy(
+        act,
+        gradingPolicy,
+        undefined,
+        subjectOverrideByActivityId[act.id],
+        nowOverrideMs,
+      );
+    }
+    return (
+      activityPolicyMap[act.id] ||
+      evaluateActivityGradingPolicy(
+        act,
+        gradingPolicy,
+        undefined,
+        subjectOverrideByActivityId[act.id],
+        overrideNowMs,
+      )
+    );
+  };
 
   const allActivitiesLocked = useMemo(
     () =>
@@ -1003,7 +1130,7 @@ export const GradesModule: React.FC<Props> = ({
 
   // Dedicated Activity Score Editor Modal handlers
   const openActivityScoreEditor = (act: LearningActivity) => {
-    const policyStatus = getActivityPolicy(act);
+    const policyStatus = getActivityPolicy(act, Date.now());
     if (policyStatus.isLockedForTeacher) {
       setScoreModalActivity(null);
       setScoreModalStudent(null);
@@ -1026,7 +1153,7 @@ export const GradesModule: React.FC<Props> = ({
     e.preventDefault();
     if (!scoreModalActivity) return;
 
-    const policyStatus = getActivityPolicy(scoreModalActivity);
+    const policyStatus = getActivityPolicy(scoreModalActivity, Date.now());
     if (policyStatus.isLockedForTeacher) {
       setScoreModalActivity(null);
       setLockedNoticeTarget({ activity: scoreModalActivity, policyStatus });
@@ -1117,8 +1244,9 @@ export const GradesModule: React.FC<Props> = ({
     };
     const violations: string[] = [];
 
+    const saveNowMs = Date.now();
     activities.forEach((act) => {
-      const actPolicy = getActivityPolicy(act);
+      const actPolicy = getActivityPolicy(act, saveNowMs);
       if (actPolicy.isLockedForTeacher) {
         // Hard guard: never mutate locked assessments while policy lock is active
         return;
@@ -2215,7 +2343,10 @@ export const GradesModule: React.FC<Props> = ({
             </p>
           </div>
 
-          {(canManageExamSchedule || effectiveCanManageGradingPolicy || onOpenShareModal) && (
+          {(canManageExamSchedule ||
+            effectiveCanManageGradingPolicy ||
+            effectiveCanManageGradingLockOverrides ||
+            onOpenShareModal) && (
             <div className="w-full xl:w-auto flex flex-wrap items-center gap-2 shrink-0">
               {canManageExamSchedule && (
                 <button
@@ -2235,11 +2366,9 @@ export const GradesModule: React.FC<Props> = ({
               {effectiveCanManageGradingPolicy && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setViewMode((prev) => (prev === 'policy' ? 'table' : 'policy'))
-                  }
+                  onClick={() => setPolicyModalOpen(true)}
                   className={`flex-auto xl:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'policy'
+                    policyModalOpen
                       ? 'bg-teal-700 border-teal-700 text-white hover:bg-teal-800'
                       : 'bg-white dark:bg-slate-900 border-indigo-300 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300'
                   }`}
@@ -2249,7 +2378,7 @@ export const GradesModule: React.FC<Props> = ({
                   <span>Dasbor Kebijakan Nilai</span>
                   <span
                     className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                      viewMode === 'policy'
+                      policyModalOpen
                         ? 'bg-white/20 text-white'
                         : gradingPolicy.lockEnabled
                           ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
@@ -2268,6 +2397,22 @@ export const GradesModule: React.FC<Props> = ({
                       </>
                     )}
                   </span>
+                </button>
+              )}
+
+              {effectiveCanManageGradingLockOverrides && (
+                <button
+                  type="button"
+                  onClick={() => setUnlockModalOpen(true)}
+                  className={`flex-auto xl:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer whitespace-nowrap ${
+                    unlockModalOpen
+                      ? 'bg-emerald-700 border-emerald-700 text-white hover:bg-emerald-800'
+                      : 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                  }`}
+                  title="Beri izin sementara bagi guru untuk menginput/mengedit nilai asesmen yang terkunci batas waktu"
+                >
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  <span>Buka Kunci Nilai</span>
                 </button>
               )}
 
@@ -2431,7 +2576,7 @@ export const GradesModule: React.FC<Props> = ({
             )}
           </div>
 
-          <AdaptiveTabGroup<'table' | 'missing' | 'special' | 'policy'>
+          <AdaptiveTabGroup<'table' | 'missing' | 'special'>
             layoutGroupId={`grades-view-mode-${viewModeSwitchGroupId}`}
             ariaLabel="Mode tampilan penilaian"
             variant="surface"
@@ -2796,21 +2941,7 @@ export const GradesModule: React.FC<Props> = ({
       })()}
 
       {/* Main Content */}
-      {viewMode === 'policy' && effectiveCanManageGradingPolicy ? (
-        <AdminGradingPolicyPanel
-          policy={gradingPolicy}
-          onPolicySaved={(next) => {
-            gradingPolicyVersionRef.current += 1;
-            setGradingPolicy(next);
-            setSaveMessage(
-              next.lockEnabled
-                ? 'Kebijakan penilaian & kunci asesmen diperbarui.'
-                : 'Kunci asesmen dinonaktifkan — guru dapat kembali mengedit seluruh asesmen.',
-            );
-          }}
-          onBackToTable={() => setViewMode('table')}
-        />
-      ) : viewMode === 'special' ? (
+      {viewMode === 'special' ? (
         <SpecialAssessmentPanel
           classId={classId}
           subjectId={subject.id}
@@ -5515,6 +5646,38 @@ export const GradesModule: React.FC<Props> = ({
                     </div>
                     {(() => {
                       const detailPolicy = getActivityPolicy(detailModalActivity);
+                      if (
+                        detailPolicy.hasTemporaryUnlock &&
+                        detailPolicy.temporaryUnlockExpiresAtMs
+                      ) {
+                        return (
+                          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/35 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
+                            <p className="font-bold flex items-center gap-1.5">
+                              <Unlock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                              Izin Edit Sementara Aktif (
+                              {formatRemainingDurationId(
+                                detailPolicy.temporaryUnlockExpiresAtMs,
+                                overrideNowMs,
+                              )}
+                              )
+                            </p>
+                            <p className="leading-relaxed text-emerald-800/95 dark:text-emerald-300/90">
+                              Kunci batas waktu asesmen dibuka sementara oleh{' '}
+                              <span className="font-semibold">
+                                {detailPolicy.temporaryUnlockGrantedByName || 'Pengelola SIAKAD'}
+                              </span>{' '}
+                              hingga{' '}
+                              <span className="font-mono font-semibold">
+                                {formatOverrideExpiryId(detailPolicy.temporaryUnlockExpiresAtMs)}
+                              </span>
+                              .
+                              {detailPolicy.temporaryUnlockNote
+                                ? ` Catatan: ${detailPolicy.temporaryUnlockNote}`
+                                : ''}
+                            </p>
+                          </div>
+                        );
+                      }
                       if (!detailPolicy.isLockedForTeacher) return null;
                       return (
                         <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/35 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
@@ -5651,6 +5814,36 @@ export const GradesModule: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
+
+                  {modalPolicy.hasTemporaryUnlock &&
+                    modalPolicy.temporaryUnlockExpiresAtMs && (
+                      <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
+                        <Unlock className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <p className="font-bold">
+                            Izin Edit Sementara Aktif ·{' '}
+                            {formatRemainingDurationId(
+                              modalPolicy.temporaryUnlockExpiresAtMs,
+                              overrideNowMs,
+                            )}
+                          </p>
+                          <p className="text-emerald-800/90 dark:text-emerald-300/90">
+                            Dibuka oleh{' '}
+                            <span className="font-semibold">
+                              {modalPolicy.temporaryUnlockGrantedByName || 'Pengelola SIAKAD'}
+                            </span>{' '}
+                            hingga{' '}
+                            <span className="font-mono font-semibold">
+                              {formatOverrideExpiryId(modalPolicy.temporaryUnlockExpiresAtMs)}
+                            </span>{' '}
+                            (batas nilai hingga 100).
+                            {modalPolicy.temporaryUnlockNote
+                              ? ` Catatan: ${modalPolicy.temporaryUnlockNote}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+                    )}
 
                   {!gradingPolicy.lockEnabled && modalPolicy.daysLate >= 1 && (
                     <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-2 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
@@ -5827,6 +6020,15 @@ export const GradesModule: React.FC<Props> = ({
                   {isLocked ? (
                     <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 mt-0.5">
                       Terkunci (H+{actPolicy.daysLate}) · Klik nilai untuk melihat keterangan
+                    </p>
+                  ) : actPolicy.hasTemporaryUnlock &&
+                    actPolicy.temporaryUnlockExpiresAtMs ? (
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                      Izin edit sementara aktif ·{' '}
+                      {formatRemainingDurationId(
+                        actPolicy.temporaryUnlockExpiresAtMs,
+                        overrideNowMs,
+                      )}
                     </p>
                   ) : effectiveCap < 100 ? (
                     <p
@@ -6288,14 +6490,21 @@ export const GradesModule: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
-              {isAdmin && (
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-end gap-2">
+              {effectiveCanManageGradingLockOverrides && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setLockedNoticeTarget(null);
-                    setViewMode('policy');
-                  }}
+                  onClick={() => setUnlockModalOpen(true)}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <KeyRound className="w-4 h-4 shrink-0" />
+                  Buka Kunci Nilai
+                </button>
+              )}
+              {effectiveCanManageGradingPolicy && (
+                <button
+                  type="button"
+                  onClick={() => setPolicyModalOpen(true)}
                   className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950/80 text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -6576,6 +6785,77 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Dasbor Kebijakan Penilaian */}
+      <AnimatePresence>
+        {policyModalOpen && effectiveCanManageGradingPolicy && (
+          <ModalOverlay
+            key="grade-policy-settings-modal"
+            onBackdropClick={() => setPolicyModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <AdminGradingPolicyPanel
+              asModal
+              policy={gradingPolicy}
+              onPolicySaved={(next) => {
+                gradingPolicyVersionRef.current += 1;
+                setGradingPolicy(next);
+                setSaveMessage(
+                  next.lockEnabled
+                    ? 'Kebijakan penilaian & kunci asesmen diperbarui.'
+                    : 'Kunci asesmen dinonaktifkan — guru dapat kembali mengedit seluruh asesmen.',
+                );
+              }}
+              onOpenUnlockPanel={
+                effectiveCanManageGradingLockOverrides
+                  ? () => {
+                      if (unlockModalOpen) {
+                        setPolicyModalOpen(false);
+                      } else {
+                        setUnlockModalOpen(true);
+                      }
+                    }
+                  : undefined
+              }
+              onBackToTable={() => setPolicyModalOpen(false)}
+            />
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Buka Kunci Nilai Asesmen Guru */}
+      <AnimatePresence>
+        {unlockModalOpen && effectiveCanManageGradingLockOverrides && (
+          <ModalOverlay
+            key="grade-unlock-override-modal"
+            onBackdropClick={() => setUnlockModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <GradingLockOverridePanel
+              asModal
+              policy={gradingPolicy}
+              grantedByName={currentUserName || 'Pengelola SIAKAD'}
+              grantedByEmail={currentUserEmail || ''}
+              onOverridesChanged={() => {
+                setOverrideNowMs(Date.now());
+                setOverridesReloadSeq((v) => v + 1);
+              }}
+              onOpenPolicyPanel={
+                effectiveCanManageGradingPolicy
+                  ? () => {
+                      if (policyModalOpen) {
+                        setUnlockModalOpen(false);
+                      } else {
+                        setPolicyModalOpen(true);
+                      }
+                    }
+                  : undefined
+              }
+              onBackToTable={() => setUnlockModalOpen(false)}
+            />
           </ModalOverlay>
         )}
       </AnimatePresence>

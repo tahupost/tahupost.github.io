@@ -64,7 +64,7 @@ import {
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
-import { ListSkeleton } from './SkeletonPrimitives';
+import { ListSkeleton, SkeletonBox, TableSkeleton } from './SkeletonPrimitives';
 
 interface Props {
   classes: SchoolClass[];
@@ -95,6 +95,7 @@ interface Props {
   ) => void;
   onOpenAllTeacherClasses?: () => void;
   onOpenShareSubject?: (schoolClass: SchoolClass, subject: Subject) => void;
+  isLoadingChildren?: boolean;
 }
 
 interface MergeCandidateGroup {
@@ -144,6 +145,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   onOpenMasterDashboard,
   onOpenAllTeacherClasses,
   onOpenShareSubject,
+  isLoadingChildren = false,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -950,7 +952,32 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       </button>
                     </div>
 
-                    {subjects.length === 0 ? (
+                    {isLoadingChildren ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="status" aria-busy="true" aria-label="Memuat mata pelajaran">
+                        {Array.from({ length: 4 }).map((_, idx) => (
+                          <div
+                            key={idx}
+                            className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-1.5 flex-1 min-w-0">
+                                <SkeletonBox className="h-4 w-36 rounded" />
+                                <SkeletonBox className="h-3 w-28 rounded" />
+                                <SkeletonBox className="h-3 w-20 rounded" />
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <SkeletonBox className="w-8 h-8 rounded-lg" />
+                                <SkeletonBox className="w-8 h-8 rounded-lg" />
+                              </div>
+                            </div>
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                              <SkeletonBox className="h-3 w-28 rounded" />
+                              <SkeletonBox className="h-5 w-5 rounded" />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : subjects.length === 0 ? (
                       <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
                         <BookOpen className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
                         <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -1124,7 +1151,9 @@ export const ClassSubjectManager: React.FC<Props> = ({
                       )}
                     </div>
 
-                    {students.length === 0 ? (
+                    {isLoadingChildren ? (
+                      <TableSkeleton rows={6} columns={5} />
+                    ) : students.length === 0 ? (
                       <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
                         <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
                         <p className="text-sm font-medium text-slate-700 dark:text-slate-300">

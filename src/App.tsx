@@ -10,6 +10,7 @@ import {
   FolderKanban,
   GraduationCap,
   History,
+  KeyRound,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -29,6 +30,7 @@ import {
 import { ActivityHistoryPanel } from './components/ActivityHistoryPanel';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
 import { AdminFirestoreMonitorPanel } from './components/AdminFirestoreMonitorPanel';
+import { AdminGradingPolicyPanel } from './components/AdminGradingPolicyPanel';
 import { AdminMasterDataPanel } from './components/AdminMasterDataPanel';
 import { AdminTeacherClassesPanel } from './components/AdminTeacherClassesPanel';
 import { AttendanceModule } from './components/AttendanceModule';
@@ -37,6 +39,7 @@ import { CombinedRecapModule } from './components/CombinedRecapModule';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
+import { GradingLockOverridePanel } from './components/GradingLockOverridePanel';
 import { LoginView } from './components/LoginView';
 import { ReportCardModule } from './components/ReportCardModule';
 import { SeamlessSelect } from './components/SeamlessSelect';
@@ -44,17 +47,27 @@ import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react
 import {
   INDICATOR_SPRING,
   MOTION_EASE_OUT,
+  ModalOverlay,
   PAGE_TRANSITION_VARIANTS,
 } from './components/MotionPrimitives';
 import { ShareReportModal } from './components/ShareReportModal';
 import { SharedStudentView } from './components/SharedStudentView';
 import { NotFoundView, useLockScrollAndZoom } from './components/NotFoundView';
 import {
+  AccountsPageSkeleton,
+  AttendancePageSkeleton,
+  ClassSubjectPageSkeleton,
   DashboardOverviewSkeleton,
+  DbMonitorPageSkeleton,
+  EvaluationPageSkeleton,
+  ExcelMapperPageSkeleton,
+  GradesPageSkeleton,
+  HistoryPageSkeleton,
   InlineLoadingIndicator,
-  ListSkeleton,
+  MasterDataPageSkeleton,
+  ReportCardPageSkeleton,
   SkeletonBox,
-  TableSkeleton,
+  TeacherClassesPageSkeleton,
 } from './components/SkeletonPrimitives';
 import { useDelayedLoading } from './hooks/useDelayedLoading';
 import {
@@ -67,7 +80,10 @@ import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
 import { isFirestoreOfflineError } from './lib/firebase';
 import {
   ClassCreatorInfo,
+  DEFAULT_GRADING_POLICY_SETTINGS,
   ensureSubjectTeacherDisplayName,
+  getCachedGradingPolicySettings,
+  getGradingPolicySettings,
   getSharedAcademicLink,
   getUserLastContext,
   listActivities,
@@ -96,6 +112,7 @@ import {
   Chapter,
   CombinedWeights,
   DEFAULT_COMBINED_WEIGHTS,
+  GradingPolicySettings,
   LearningActivity,
   MasterClass,
   MasterMajor,
@@ -355,6 +372,7 @@ function AcademicWorkspace() {
     canManageExcelFormats,
     canManageExamSchedules,
     canManageGradingPolicy,
+    canManageGradingLockOverrides,
     canViewGlobalHistory,
     canManageAccounts,
     canViewDbMonitor,
@@ -391,6 +409,11 @@ function AcademicWorkspace() {
   const showOperatorViewSwitcher = isActualOperator && canUseTeachingWorkspace;
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => readPersistedActiveTab());
+  const [standalonePolicyModalOpen, setStandalonePolicyModalOpen] = useState(false);
+  const [standaloneUnlockModalOpen, setStandaloneUnlockModalOpen] = useState(false);
+  const [standaloneGradingPolicy, setStandaloneGradingPolicy] = useState<GradingPolicySettings>(
+    () => getCachedGradingPolicySettings() || DEFAULT_GRADING_POLICY_SETTINGS,
+  );
   const [tabDirection, setTabDirection] = useState<number>(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -440,6 +463,7 @@ function AcademicWorkspace() {
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [hasLoadedClassesOnce, setHasLoadedClassesOnce] = useState(false);
   const [loadingClassChildren, setLoadingClassChildren] = useState(false);
+  const [loadedChildrenClassId, setLoadedChildrenClassId] = useState('');
   const [loadingSubjectData, setLoadingSubjectData] = useState(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
 
@@ -633,6 +657,9 @@ function AcademicWorkspace() {
       if (!isActualAdmin || mode === adminViewMode) return;
       selectedClassIdRef.current = '';
       activeClassLoadRef.current = '';
+      setHasLoadedClassesOnce(false);
+      setLoadingClasses(true);
+      setLoadedChildrenClassId('');
       setSelectedClassId('');
       setSelectedSubjectId('');
       setClasses([]);
@@ -661,6 +688,9 @@ function AcademicWorkspace() {
       if (!isActualOperator || mode === operatorViewMode) return;
       selectedClassIdRef.current = '';
       activeClassLoadRef.current = '';
+      setHasLoadedClassesOnce(false);
+      setLoadingClasses(true);
+      setLoadedChildrenClassId('');
       setSelectedClassId('');
       setSelectedSubjectId('');
       setClasses([]);
@@ -737,7 +767,40 @@ function AcademicWorkspace() {
   useEffect(() => {
     if (!authReady || authStatus !== 'authorized') return;
     persistActiveTab(activeTab);
+    if (activeTab !== 'grades') {
+      setStandalonePolicyModalOpen(false);
+      setStandaloneUnlockModalOpen(false);
+    }
   }, [authReady, authStatus, activeTab]);
+
+  useEffect(() => {
+    if (standalonePolicyModalOpen && !canManageGradingPolicy) {
+      setStandalonePolicyModalOpen(false);
+    }
+    if (standaloneUnlockModalOpen && !canManageGradingLockOverrides) {
+      setStandaloneUnlockModalOpen(false);
+    }
+  }, [
+    standalonePolicyModalOpen,
+    standaloneUnlockModalOpen,
+    canManageGradingPolicy,
+    canManageGradingLockOverrides,
+  ]);
+
+  useEffect(() => {
+    if (!standalonePolicyModalOpen && !standaloneUnlockModalOpen) return;
+    let cancelled = false;
+    void getGradingPolicySettings()
+      .then((loaded) => {
+        if (!cancelled) setStandaloneGradingPolicy(loaded);
+      })
+      .catch(() => {
+        // keep cached/default
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [standalonePolicyModalOpen, standaloneUnlockModalOpen]);
 
   // Theme sync
   useEffect(() => {
@@ -1004,6 +1067,8 @@ function AcademicWorkspace() {
         setSubjects([]);
         setLegacyStudents([]);
         setSelectedSubjectId('');
+        setLoadedChildrenClassId('');
+        setLoadingClassChildren(false);
         return;
       }
       setLoadingClassChildren(true);
@@ -1063,6 +1128,7 @@ function AcademicWorkspace() {
       } finally {
         if (activeClassLoadRef.current === targetClassId) {
           setLoadingClassChildren(false);
+          setLoadedChildrenClassId(targetClassId);
         }
       }
     },
@@ -2055,20 +2121,45 @@ function AcademicWorkspace() {
     };
   }, [authReady, authStatus]);
 
-  const isInitialClassesLoading =
-    loadingClasses && !hasLoadedClassesOnce && classes.length === 0;
-  const showInitialWorkspaceSkeleton = useDelayedLoading(isInitialClassesLoading, 160);
-  const isGradesInitialLoading = loadingSubjectData && !hasGradesLoaded;
+  const isInitialClassesPending =
+    authStatus === 'authorized' &&
+    !dataLoadError &&
+    (!hasLoadedClassesOnce || (loadingClasses && classes.length === 0));
+  const isClassChildrenPending =
+    Boolean(selectedClassId) &&
+    !dataLoadError &&
+    (loadingClassChildren || loadedChildrenClassId !== selectedClassId);
+  const isTeachingContextPending = isInitialClassesPending || isClassChildrenPending;
+  const isTabWaitingForClasses =
+    isInitialClassesPending &&
+    (activeTab === 'overview' ||
+      activeTab === 'classes' ||
+      activeTab === 'teacherClasses' ||
+      activeTab === 'grades' ||
+      activeTab === 'attendance' ||
+      activeTab === 'combined' ||
+      activeTab === 'reportCard' ||
+      activeTab === 'excel');
+  const isGradesInitialLoading =
+    !dataLoadError &&
+    Boolean(selectedClass && selectedSubject) &&
+    !hasGradesLoaded;
   const isGradesRefreshing = loadingSubjectData && hasGradesLoaded;
-  const isAttendanceInitialLoading = loadingSubjectData && !hasAttendanceLoaded;
-  const isAttendanceRefreshing = loadingSubjectData && hasAttendanceLoaded;
+  const isAttendanceInitialLoading =
+    !dataLoadError &&
+    (isClassChildrenPending ||
+      (Boolean(selectedClass && selectedSubject) && !hasAttendanceLoaded));
+  const isAttendanceRefreshing =
+    !isClassChildrenPending && loadingSubjectData && hasAttendanceLoaded;
   const isCombinedInitialLoading =
-    loadingSubjectData && (!hasGradesLoaded || !hasAttendanceLoaded);
+    !dataLoadError &&
+    Boolean(selectedClass && selectedSubject) &&
+    (!hasGradesLoaded || !hasAttendanceLoaded);
   const isCombinedRefreshing =
     loadingSubjectData && hasGradesLoaded && hasAttendanceLoaded;
   const showOverviewKpiSkeleton = useDelayedLoading(
-    Boolean(selectedClassId) && (loadingClassChildren || isCombinedInitialLoading),
-    160,
+    Boolean(selectedClassId) && (isClassChildrenPending || isCombinedInitialLoading),
+    150,
   );
 
   const isInitialAuthLoading = !authReady || authStatus === 'loading';
@@ -2153,6 +2244,78 @@ function AcademicWorkspace() {
     setActiveTab(nextTab);
     if (typeof window !== 'undefined' && window.scrollY > 120) {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  };
+
+  const overviewQuickCardCount =
+    (canUseTeachingWorkspace ? 3 : 0) +
+    (!canUseTeachingWorkspace && canManageMasterData ? 1 : 0) +
+    (!canUseTeachingWorkspace && canViewTeacherClasses ? 1 : 0) +
+    (canAccessExcelModule ? 1 : 0);
+
+  const renderActiveTabSkeleton = (tab: NavTab) => {
+    switch (tab) {
+      case 'overview':
+        return (
+          <DashboardOverviewSkeleton
+            canManageMasterData={canManageMasterData}
+            canUseTeachingWorkspace={canUseTeachingWorkspace}
+            quickCardCount={overviewQuickCardCount}
+          />
+        );
+      case 'master':
+        return <MasterDataPageSkeleton tabCount={allowedMasterTabs.length || 4} />;
+      case 'classes':
+        return (
+          <ClassSubjectPageSkeleton
+            isAdmin={isAdmin}
+            canManageMasterData={canManageMasterData}
+            canCreateClass={canCreateClass}
+            canViewTeacherClasses={canViewTeacherClasses}
+          />
+        );
+      case 'teacherClasses':
+        return <TeacherClassesPageSkeleton />;
+      case 'grades':
+        return (
+          <GradesPageSkeleton
+            canManageExamSchedule={canManageExamSchedules}
+            canManageGradingPolicy={canManageGradingPolicy}
+            canManageGradingLockOverrides={canManageGradingLockOverrides}
+            canShare={canUseTeachingShare}
+          />
+        );
+      case 'attendance':
+        return <AttendancePageSkeleton canShare={canUseTeachingShare} />;
+      case 'combined':
+        return <EvaluationPageSkeleton canShare={canUseTeachingShare} />;
+      case 'reportCard':
+        return (
+          <ReportCardPageSkeleton
+            canManageFormats={canManageReportCardFormats}
+            hasSubjectContext={
+              Boolean(selectedClass && selectedSubject) ||
+              canUseTeachingReportCard ||
+              !canManageReportCardFormats
+            }
+          />
+        );
+      case 'excel':
+        return <ExcelMapperPageSkeleton canManageFormats={canManageExcelFormats} />;
+      case 'history':
+        return <HistoryPageSkeleton />;
+      case 'accounts':
+        return <AccountsPageSkeleton />;
+      case 'dbMonitor':
+        return <DbMonitorPageSkeleton />;
+      default:
+        return (
+          <DashboardOverviewSkeleton
+            canManageMasterData={canManageMasterData}
+            canUseTeachingWorkspace={canUseTeachingWorkspace}
+            quickCardCount={overviewQuickCardCount}
+          />
+        );
     }
   };
 
@@ -2476,8 +2639,8 @@ function AcademicWorkspace() {
                   variant="subtle"
                   value={selectedClassId}
                   onChange={handleSelectClass}
-                  loading={loadingClasses && resolvedClasses.length === 0}
-                  placeholder="Belum ada kelas"
+                  loading={isInitialClassesPending}
+                  placeholder={isInitialClassesPending ? 'Memuat kelas...' : 'Belum ada kelas'}
                   className="min-w-[180px] max-w-[270px]"
                   options={resolvedClasses.map((c) => ({
                     value: c.id,
@@ -2495,9 +2658,9 @@ function AcademicWorkspace() {
                   variant="subtle"
                   value={selectedSubjectId}
                   onChange={handleSelectSubject}
-                  loading={loadingClassChildren}
+                  loading={isTeachingContextPending}
                   disabled={resolvedSubjects.length === 0}
-                  placeholder="Belum ada mapel"
+                  placeholder={isTeachingContextPending ? 'Memuat mapel...' : 'Belum ada mapel'}
                   className="min-w-[188px] max-w-[250px]"
                   options={resolvedSubjects.map((sub) => ({
                     value: sub.id,
@@ -2606,8 +2769,8 @@ function AcademicWorkspace() {
                 size="compact"
                 value={selectedClassId}
                 onChange={handleSelectClass}
-                loading={loadingClasses && resolvedClasses.length === 0}
-                placeholder="Belum ada kelas"
+                loading={isInitialClassesPending}
+                placeholder={isInitialClassesPending ? 'Memuat kelas...' : 'Belum ada kelas'}
                 className="min-w-0 [&>button]:min-h-[44px]"
                 options={resolvedClasses.map((c) => ({
                   value: c.id,
@@ -2619,9 +2782,9 @@ function AcademicWorkspace() {
                 size="compact"
                 value={selectedSubjectId}
                 onChange={handleSelectSubject}
-                loading={loadingClassChildren}
+                loading={isTeachingContextPending}
                 disabled={resolvedSubjects.length === 0}
-                placeholder="Belum ada mapel"
+                placeholder={isTeachingContextPending ? 'Memuat mapel...' : 'Belum ada mapel'}
                 className="min-w-0 [&>button]:min-h-[44px]"
                 options={resolvedSubjects.map((sub) => ({
                   value: sub.id,
@@ -2633,24 +2796,8 @@ function AcademicWorkspace() {
 
           {/* Workspace Viewport */}
           <main data-app-main="true" className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
-          {isInitialClassesLoading ? (
-            showInitialWorkspaceSkeleton ? (
-              activeTab === 'overview' ? (
-                <DashboardOverviewSkeleton />
-              ) : activeTab === 'history' ? (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                  <ListSkeleton variant="activityChanges" rows={6} />
-                </div>
-              ) : activeTab === 'accounts' ? (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                  <ListSkeleton variant="accounts" rows={5} />
-                </div>
-              ) : (
-                <TableSkeleton showToolbar showKpis rows={6} columns={5} />
-              )
-            ) : (
-              <div className="min-h-[60vh]" aria-hidden="true" />
-            )
+          {isTabWaitingForClasses ? (
+            renderActiveTabSkeleton(activeTab)
           ) : (
             <>
               {dataLoadError && (
@@ -2748,7 +2895,7 @@ function AcademicWorkspace() {
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Siswa Aktif</p>
-                      {showOverviewKpiSkeleton && loadingClassChildren ? (
+                      {showOverviewKpiSkeleton && isClassChildrenPending ? (
                         <SkeletonBox className="h-7 sm:h-8 w-16 rounded-lg mt-1.5" />
                       ) : (
                         <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
@@ -2797,7 +2944,7 @@ function AcademicWorkspace() {
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Mapel di Kelas Ini</p>
-                      {showOverviewKpiSkeleton && loadingClassChildren ? (
+                      {showOverviewKpiSkeleton && isClassChildrenPending ? (
                         <SkeletonBox className="h-7 sm:h-8 w-14 rounded-lg mt-1.5" />
                       ) : (
                         <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
@@ -2953,6 +3100,7 @@ function AcademicWorkspace() {
                       ? (cls, sub) => setShareModalTarget({ schoolClass: cls, subject: sub })
                       : undefined
                   }
+                  isLoadingChildren={isClassChildrenPending}
                 />
               )}
 
@@ -2993,6 +3141,9 @@ function AcademicWorkspace() {
                     isAdmin={isAdmin}
                     canManageExamSchedule={canManageExamSchedules}
                     canManageGradingPolicy={canManageGradingPolicy}
+                    canManageGradingLockOverrides={canManageGradingLockOverrides}
+                    currentUserEmail={staffProfile?.email || firebaseUser?.email || ''}
+                    currentUserName={staffProfile?.displayName || firebaseUser?.displayName || ''}
                     onOpenShareModal={
                       canUseTeachingShare
                         ? () =>
@@ -3003,8 +3154,107 @@ function AcademicWorkspace() {
                         : undefined
                     }
                   />
+                ) : isTeachingContextPending ? (
+                  <GradesPageSkeleton
+                    canManageExamSchedule={canManageExamSchedules}
+                    canManageGradingPolicy={canManageGradingPolicy}
+                    canManageGradingLockOverrides={canManageGradingLockOverrides}
+                    canShare={canUseTeachingShare}
+                  />
                 ) : (
-                  renderSubjectRequiredNotice('Penilaian Pembelajaran')
+                  <div className="space-y-4">
+                    {renderSubjectRequiredNotice('Penilaian Pembelajaran')}
+                    {(canManageGradingLockOverrides || canManageGradingPolicy) && (
+                      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 max-w-xl mx-auto text-center space-y-3">
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          Akses Pengelolaan Penilaian Tanpa Memilih Kelas
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          {canManageGradingLockOverrides && (
+                            <button
+                              type="button"
+                              onClick={() => setStandaloneUnlockModalOpen(true)}
+                              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              <KeyRound className="w-4 h-4" />
+                              Buka Kunci Nilai Guru
+                            </button>
+                          )}
+                          {canManageGradingPolicy && (
+                            <button
+                              type="button"
+                              onClick={() => setStandalonePolicyModalOpen(true)}
+                              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              Dasbor Kebijakan Nilai
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <AnimatePresence>
+                      {standalonePolicyModalOpen && canManageGradingPolicy && (
+                        <ModalOverlay
+                          key="standalone-grade-policy-modal"
+                          onBackdropClick={() => setStandalonePolicyModalOpen(false)}
+                          panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+                        >
+                          <AdminGradingPolicyPanel
+                            asModal
+                            policy={standaloneGradingPolicy}
+                            onPolicySaved={(next) => setStandaloneGradingPolicy(next)}
+                            onOpenUnlockPanel={
+                              canManageGradingLockOverrides
+                                ? () => {
+                                    if (standaloneUnlockModalOpen) {
+                                      setStandalonePolicyModalOpen(false);
+                                    } else {
+                                      setStandaloneUnlockModalOpen(true);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            onBackToTable={() => setStandalonePolicyModalOpen(false)}
+                          />
+                        </ModalOverlay>
+                      )}
+                    </AnimatePresence>
+
+                    <AnimatePresence>
+                      {standaloneUnlockModalOpen && canManageGradingLockOverrides && (
+                        <ModalOverlay
+                          key="standalone-grade-unlock-modal"
+                          onBackdropClick={() => setStandaloneUnlockModalOpen(false)}
+                          panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+                        >
+                          <GradingLockOverridePanel
+                            asModal
+                            policy={standaloneGradingPolicy}
+                            grantedByName={
+                              staffProfile?.displayName ||
+                              firebaseUser?.displayName ||
+                              'Pengelola SIAKAD'
+                            }
+                            grantedByEmail={staffProfile?.email || firebaseUser?.email || ''}
+                            onOpenPolicyPanel={
+                              canManageGradingPolicy
+                                ? () => {
+                                    if (standalonePolicyModalOpen) {
+                                      setStandaloneUnlockModalOpen(false);
+                                    } else {
+                                      setStandalonePolicyModalOpen(true);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            onBackToTable={() => setStandaloneUnlockModalOpen(false)}
+                          />
+                        </ModalOverlay>
+                      )}
+                    </AnimatePresence>
+                  </div>
                 ))}
 
               {activeTab === 'attendance' &&
@@ -3032,6 +3282,8 @@ function AcademicWorkspace() {
                         : undefined
                     }
                   />
+                ) : isInitialClassesPending ? (
+                  <AttendancePageSkeleton canShare={canUseTeachingShare} />
                 ) : (
                   renderSubjectRequiredNotice('Daftar Hadir')
                 ))}
@@ -3102,6 +3354,8 @@ function AcademicWorkspace() {
                         : undefined
                     }
                   />
+                ) : isTeachingContextPending ? (
+                  <EvaluationPageSkeleton canShare={canUseTeachingShare} />
                 ) : (
                   renderSubjectRequiredNotice('Evaluasi Belajar')
                 ))}
@@ -3144,6 +3398,11 @@ function AcademicWorkspace() {
                         ),
                       );
                     }}
+                  />
+                ) : isTeachingContextPending ? (
+                  <ReportCardPageSkeleton
+                    canManageFormats={canManageReportCardFormats}
+                    hasSubjectContext={canUseTeachingReportCard || !canManageReportCardFormats}
                   />
                 ) : canManageReportCardFormats ? (
                   <ReportCardModule
@@ -3191,6 +3450,8 @@ function AcademicWorkspace() {
                       );
                     }}
                   />
+                ) : isTeachingContextPending ? (
+                  <ExcelMapperPageSkeleton canManageFormats={canManageExcelFormats} />
                 ) : canManageExcelFormats ? (
                   <ExcelMapperModule
                     isAdmin={true}

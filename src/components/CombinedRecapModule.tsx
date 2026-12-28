@@ -57,8 +57,8 @@ import {
 } from '../utils/combinedRecapExport';
 import {
   ButtonSpinner,
+  EvaluationBodySkeleton,
   InlineLoadingIndicator,
-  TableSkeleton,
 } from './SkeletonPrimitives';
 import { useDelayedLoading } from '../hooks/useDelayedLoading';
 
@@ -1333,7 +1333,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
       {/* Main Content Area: Loading Skeleton, Empty State, or Evaluation Dashboard */}
       {isInitialLoading ? (
         showEvaluationSkeleton ? (
-          <TableSkeleton variant="evaluation" showKpis rows={5} columns={5} />
+          <EvaluationBodySkeleton />
         ) : (
           <div className="min-h-[300px]" aria-hidden="true" />
         )

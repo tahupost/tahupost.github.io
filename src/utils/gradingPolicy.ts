@@ -1,4 +1,5 @@
 import {
+  GradingLockOverride,
   GradingPolicySettings,
   LearningActivity,
   getTodayIsoDate,
@@ -38,6 +39,7 @@ export const DEFAULT_GRADING_POLICY: GradingPolicySettings = {
 
 export type ActivityPolicyTier =
   | 'unlocked_by_admin'
+  | 'temporary_unlock'
   | 'on_time'
   | 'late'
   | 'locked';
@@ -49,7 +51,12 @@ export interface ActivityGradingPolicyStatus {
   lockEnabled: boolean;
   isPastDeadline: boolean;
   isLockedForTeacher: boolean;
-  maxAllowedScore: number | null; // null when locked (> maxLateDays & lockEnabled)
+  hasTemporaryUnlock: boolean;
+  temporaryUnlockExpiresAtMs: number | null;
+  temporaryUnlockGrantedByName: string;
+  temporaryUnlockDurationLabel: string;
+  temporaryUnlockNote: string;
+  maxAllowedScore: number | null; // null when locked (> maxLateDays & lockEnabled & no active override)
   tier: ActivityPolicyTier;
   shortBadge: string;
   deadlineDateIso: string;
@@ -57,6 +64,46 @@ export interface ActivityGradingPolicyStatus {
   lockReasonSummary: string;
   lockReasonDetail: string;
   lockContactHint: string;
+}
+
+export function isGradingLockOverrideActive(
+  override?: Pick<GradingLockOverride, 'active' | 'expiresAtMs'> | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!override) return false;
+  return Boolean(override.active) && typeof override.expiresAtMs === 'number' && override.expiresAtMs > nowMs;
+}
+
+export function formatOverrideExpiryId(expiresAtMs: number): string {
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= 0) return '-';
+  const d = new Date(expiresAtMs);
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+export function formatRemainingDurationId(
+  expiresAtMs: number,
+  nowMs: number = Date.now(),
+): string {
+  const diffMs = expiresAtMs - nowMs;
+  if (diffMs <= 0) return 'Berakhir';
+  const totalMinutes = Math.ceil(diffMs / 60000);
+  if (totalMinutes < 60) {
+    return `${totalMinutes} menit lagi`;
+  }
+  const totalHours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  if (totalHours < 24) {
+    return remMinutes > 0 ? `${totalHours} jam ${remMinutes} menit lagi` : `${totalHours} jam lagi`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days} hari ${remHours} jam lagi` : `${days} hari lagi`;
 }
 
 export function clampScoreBound(value: unknown, fallback: number): number {
@@ -188,6 +235,8 @@ export function evaluateActivityGradingPolicy(
   activity: LearningActivity,
   policy: GradingPolicySettings,
   todayIso: string = getTodayIsoDate(),
+  activeOverride?: GradingLockOverride | null,
+  nowMs: number = Date.now(),
 ): ActivityGradingPolicyStatus {
   const normalized = normalizeGradingPolicy(policy);
   const { maxLateDays, lateDayMaxScores } = normalized;
@@ -212,6 +261,14 @@ export function evaluateActivityGradingPolicy(
   const lockReasonDetail = `Asesmen tanggal ${formattedActivityDate} memiliki batas akhir pengeditan hingga ${formattedDeadlineDate}.`;
   const lockContactHint = '';
 
+  const emptyOverrideMeta = {
+    hasTemporaryUnlock: false,
+    temporaryUnlockExpiresAtMs: null,
+    temporaryUnlockGrantedByName: '',
+    temporaryUnlockDurationLabel: '',
+    temporaryUnlockNote: '',
+  };
+
   if (!normalized.lockEnabled) {
     return {
       daysLate,
@@ -220,6 +277,7 @@ export function evaluateActivityGradingPolicy(
       lockEnabled: false,
       isPastDeadline,
       isLockedForTeacher: false,
+      ...emptyOverrideMeta,
       maxAllowedScore: 100,
       tier: 'unlocked_by_admin',
       shortBadge: 'Kunci Nonaktif · Maks 100',
@@ -239,6 +297,7 @@ export function evaluateActivityGradingPolicy(
       lockEnabled: true,
       isPastDeadline: false,
       isLockedForTeacher: false,
+      ...emptyOverrideMeta,
       maxAllowedScore: 100,
       tier: 'on_time',
       shortBadge: 'Tepat Waktu · Maks 100',
@@ -262,9 +321,34 @@ export function evaluateActivityGradingPolicy(
       lockEnabled: true,
       isPastDeadline: false,
       isLockedForTeacher: false,
+      ...emptyOverrideMeta,
       maxAllowedScore: dayMaxScore,
       tier: 'late',
       shortBadge: `H+${daysLate} · Maks ${dayMaxScore}`,
+      deadlineDateIso,
+      lockReasonTitle,
+      lockReasonSummary,
+      lockReasonDetail,
+      lockContactHint,
+    };
+  }
+
+  if (isGradingLockOverrideActive(activeOverride, nowMs) && activeOverride) {
+    return {
+      daysLate,
+      maxLateDays,
+      assessmentKindLabel,
+      lockEnabled: true,
+      isPastDeadline: true,
+      isLockedForTeacher: false,
+      hasTemporaryUnlock: true,
+      temporaryUnlockExpiresAtMs: activeOverride.expiresAtMs,
+      temporaryUnlockGrantedByName: activeOverride.grantedByName || 'Pengelola SIAKAD',
+      temporaryUnlockDurationLabel: activeOverride.durationLabel || '',
+      temporaryUnlockNote: activeOverride.note || '',
+      maxAllowedScore: 100,
+      tier: 'temporary_unlock',
+      shortBadge: `Akses Dibuka · s.d. ${formatOverrideExpiryId(activeOverride.expiresAtMs)}`,
       deadlineDateIso,
       lockReasonTitle,
       lockReasonSummary,
@@ -280,6 +364,7 @@ export function evaluateActivityGradingPolicy(
     lockEnabled: true,
     isPastDeadline: true,
     isLockedForTeacher: true,
+    ...emptyOverrideMeta,
     maxAllowedScore: null,
     tier: 'locked',
     shortBadge: `Terkunci (H+${daysLate})`,

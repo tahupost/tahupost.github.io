@@ -36,7 +36,7 @@
         },
         "operatorFeatures": {
           "type": "array",
-          "description": "Daftar kunci fitur SIAKAD yang diizinkan untuk akun Operator: master_classes, master_subjects, master_students, master_merge, teacher_classes, report_card_formats, excel_formats, exam_schedules, grading_policy, global_history, manage_accounts, db_monitor, teaching_classes, teaching_grades, teaching_attendance, teaching_combined, teaching_report_card, teaching_excel, teaching_share (dan kompatibilitas lama workspace_teaching)."
+          "description": "Daftar kunci fitur SIAKAD yang diizinkan untuk akun Operator: master_classes, master_subjects, master_students, master_merge, teacher_classes, report_card_formats, excel_formats, exam_schedules, grading_policy, grading_lock_overrides, global_history, manage_accounts, db_monitor, teaching_classes, teaching_grades, teaching_attendance, teaching_combined, teaching_report_card, teaching_excel, teaching_share (dan kompatibilitas lama workspace_teaching)."
         },
         "createdBy": {
           "type": "string",
@@ -1760,6 +1760,126 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GradingLockOverride": {
+      "title": "GradingLockOverride",
+      "description": "Izin sementara dari Admin atau Operator kepada guru terdaftar untuk menginput atau mengedit nilai asesmen yang terkunci oleh batas waktu kebijakan penilaian.",
+      "type": "object",
+      "properties": {
+        "teacherEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "activityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activityTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "activityDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "durationLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "expiresAtMs": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "grantedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "grantedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "grantedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "teacherEmail",
+        "teacherName",
+        "classId",
+        "className",
+        "subjectId",
+        "subjectName",
+        "activityId",
+        "activityTitle",
+        "activityDate",
+        "durationMinutes",
+        "durationLabel",
+        "expiresAtMs",
+        "active",
+        "grantedByUid",
+        "grantedByName",
+        "grantedByEmail",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1874,6 +1994,10 @@
     "/users/{userId}/excelExportFavorites/{formatId}": {
       "schema": { "$ref": "#/entities/ExcelExportFavorite" },
       "description": "Daftar format Excel patokan favorit milik masing-masing pengguna SIAKAD."
+    },
+    "/gradingLockOverrides/{overrideId}": {
+      "schema": { "$ref": "#/entities/GradingLockOverride" },
+      "description": "Izin buka kunci sementara nilai asesmen guru yang melewati batas waktu kebijakan penilaian."
     }
   }
 }

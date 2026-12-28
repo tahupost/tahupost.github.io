@@ -551,7 +551,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     activeSusulanStudentIndex >= 0 ? susulanStudentGroups[activeSusulanStudentIndex] : null;
 
   if (status === 'loading') {
-    return <SharedStudentPageSkeleton />;
+    return <SharedStudentPageSkeleton activeTab={activeTab} />;
   }
 
   if (status === 'not_found' || (!link && status !== 'error')) {

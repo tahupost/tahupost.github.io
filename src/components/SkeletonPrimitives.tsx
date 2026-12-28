@@ -32,64 +32,88 @@ export const ButtonSpinner: React.FC<{ className?: string }> = ({
   className = 'w-3.5 h-3.5',
 }) => <Loader2 aria-hidden="true" className={`${className} animate-spin shrink-0`} />;
 
-export const KpiCardSkeleton: React.FC<{ className?: string }> = ({ className = '' }) => (
+export const KpiCardSkeleton: React.FC<{ className?: string; compact?: boolean }> = ({
+  className = '',
+  compact = false,
+}) => (
   <div
     aria-hidden="true"
-    className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-2.5 ${className}`}
+    className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl ${
+      compact ? 'p-4 space-y-2' : 'p-4 sm:p-5 space-y-2.5'
+    } ${className}`}
   >
     <SkeletonBox className="h-3 w-24 rounded" />
-    <SkeletonBox className="h-7 sm:h-8 w-20 rounded-lg" />
-    <SkeletonBox className="h-3 w-28 rounded" />
+    <SkeletonBox className={compact ? 'h-7 w-16 rounded-lg' : 'h-7 sm:h-8 w-20 rounded-lg'} />
+    {!compact && <SkeletonBox className="h-3 w-28 rounded" />}
   </div>
 );
 
-export const DashboardOverviewSkeleton: React.FC = () => (
-  <div role="status" aria-busy="true" aria-label="Memuat ringkasan akademik" className="space-y-6">
-    {/* Hero Banner Skeleton */}
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5 min-w-0 flex-1">
-          <SkeletonBox className="w-11 h-11 rounded-2xl shrink-0" />
-          <div className="space-y-2 flex-1 max-w-md">
-            <SkeletonBox className="h-3 w-36 rounded" />
-            <SkeletonBox className="h-6 sm:h-7 w-64 max-w-full rounded-lg" />
-            <SkeletonBox className="h-3 w-52 max-w-full rounded" />
+interface DashboardOverviewSkeletonProps {
+  canManageMasterData?: boolean;
+  canUseTeachingWorkspace?: boolean;
+  quickCardCount?: number;
+}
+
+export const DashboardOverviewSkeleton: React.FC<DashboardOverviewSkeletonProps> = ({
+  canManageMasterData = false,
+  canUseTeachingWorkspace = true,
+  quickCardCount = 4,
+}) => {
+  const safeQuickCount = Math.max(1, Math.min(4, quickCardCount));
+  return (
+    <div role="status" aria-busy="true" aria-label="Memuat ringkasan akademik" className="space-y-6">
+      {/* Hero Banner Card matching App.tsx overview */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0 flex-1">
+            <SkeletonBox className="w-11 h-11 rounded-2xl shrink-0 mt-0.5" />
+            <div className="space-y-2 flex-1 max-w-md">
+              <SkeletonBox className="h-3 w-36 rounded" />
+              <SkeletonBox className="h-6 sm:h-7 w-64 max-w-full rounded-lg" />
+              <SkeletonBox className="h-3 w-52 max-w-full rounded" />
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <SkeletonBox className="h-10 w-40 rounded-xl" />
-          <SkeletonBox className="h-10 w-44 rounded-xl" />
+          {(canManageMasterData || canUseTeachingWorkspace) && (
+            <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
+              {canManageMasterData && (
+                <SkeletonBox className="flex-auto lg:flex-none h-10 w-40 rounded-xl" />
+              )}
+              {canUseTeachingWorkspace && (
+                <SkeletonBox className="flex-auto lg:flex-none h-10 w-44 rounded-xl" />
+              )}
+            </div>
+          )}
         </div>
       </div>
-    </div>
 
-    {/* 4-column KPI Row */}
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-      <KpiCardSkeleton />
-      <KpiCardSkeleton />
-      <KpiCardSkeleton />
-      <KpiCardSkeleton />
-    </div>
+      {/* 4-column KPI Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <KpiCardSkeleton />
+        <KpiCardSkeleton />
+        <KpiCardSkeleton />
+        <KpiCardSkeleton />
+      </div>
 
-    {/* 4-column Quick Module Cards */}
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {Array.from({ length: 4 }).map((_, idx) => (
-        <div
-          key={idx}
-          className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-3"
-        >
-          <SkeletonBox className="w-7 h-7 rounded-lg" />
-          <SkeletonBox className="h-4 w-36 rounded" />
-          <div className="space-y-1.5">
-            <SkeletonBox className="h-3 w-full rounded" />
-            <SkeletonBox className="h-3 w-11/12 rounded" />
-            <SkeletonBox className="h-3 w-3/4 rounded" />
+      {/* Quick Module Cards (role-aware count) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {Array.from({ length: safeQuickCount }).map((_, idx) => (
+          <div
+            key={idx}
+            className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl space-y-3"
+          >
+            <SkeletonBox className="w-6 h-6 rounded-lg" />
+            <SkeletonBox className="h-4 w-36 rounded" />
+            <div className="space-y-1.5">
+              <SkeletonBox className="h-3 w-full rounded" />
+              <SkeletonBox className="h-3 w-11/12 rounded" />
+              <SkeletonBox className="h-3 w-3/4 rounded" />
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 interface TableSkeletonProps {
   rows?: number;
@@ -234,6 +258,755 @@ export const TableSkeleton: React.FC<TableSkeletonProps> = ({
     </div>
   );
 };
+
+/* ==================== EXACT MODULE & PAGE SKELETONS ==================== */
+
+/** Matches AttendanceModule's Compact Attendance Summary Chart card (donut + 5 status boxes + bar trend) */
+export const AttendanceSummaryChartSkeleton: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4"
+  >
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+      {/* Left: Donut + 5 status counters */}
+      <div className="lg:col-span-5 flex items-center gap-4">
+        <SkeletonBox className="w-24 h-24 rounded-full shrink-0" />
+        <div className="flex-1 min-w-0 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <SkeletonBox className="h-3.5 w-32 rounded" />
+            <SkeletonBox className="h-3 w-16 rounded" />
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 px-1.5 py-2 flex flex-col items-center gap-1"
+              >
+                <SkeletonBox className="h-2.5 w-4 rounded" />
+                <SkeletonBox className="h-3.5 w-5 rounded" />
+                <SkeletonBox className="h-2 w-6 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Right: Bar trend */}
+      <div className="lg:col-span-7 lg:border-l lg:border-slate-200/80 dark:lg:border-slate-800 lg:pl-4 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <SkeletonBox className="h-3 w-44 rounded" />
+          <SkeletonBox className="h-3 w-28 rounded" />
+        </div>
+        <div className="h-[74px] flex items-end gap-1.5 pt-2 pb-1 px-2 rounded-xl bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200/60 dark:border-slate-800/80">
+          {[58, 72, 66, 80, 62, 76, 84, 70, 64, 78].map((pct, i) => (
+            <div key={i} className="flex-1 h-full flex items-end">
+              <div
+                style={{ height: `${pct}%` }}
+                className="w-full rounded-t-md siakad-skeleton"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+/** Matches CombinedRecapModule's Master-Detail Card Dashboard (Desktop Student Rail + Identity Card + Chart Card + Conclusion Card) */
+export const EvaluationBodySkeleton: React.FC = () => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label="Memuat evaluasi belajar siswa"
+    className="grid grid-cols-1 xl:grid-cols-[236px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)] gap-5 items-start"
+  >
+    {/* Desktop Student Rail */}
+    <aside className="hidden xl:flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+        <SkeletonBox className="h-3.5 w-24 rounded" />
+        <SkeletonBox className="h-3 w-14 rounded" />
+      </div>
+      <div className="p-2 space-y-1">
+        {Array.from({ length: 7 }).map((_, idx) => (
+          <div key={idx} className="px-3 py-2.5 rounded-xl flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <SkeletonBox className="h-3 w-4 rounded shrink-0" />
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <SkeletonBox className="h-3.5 w-28 max-w-full rounded" />
+                <SkeletonBox className="h-2.5 w-16 rounded" />
+              </div>
+            </div>
+            <SkeletonBox className="h-3 w-8 rounded shrink-0" />
+          </div>
+        ))}
+      </div>
+    </aside>
+
+    {/* Right Main Single-Student Evaluation Cards */}
+    <div className="min-w-0 space-y-5">
+      {/* Card 1: Identitas Siswa & Kehadiran */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center gap-3.5">
+          <SkeletonBox className="w-12 h-14 rounded-xl shrink-0" />
+          <div className="space-y-2 flex-1 min-w-0">
+            <SkeletonBox className="h-5 w-52 max-w-full rounded-lg" />
+            <SkeletonBox className="h-3.5 w-40 max-w-full rounded" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5"
+            >
+              <SkeletonBox className="h-2.5 w-20 rounded" />
+              <SkeletonBox className="h-5 w-14 rounded-md" />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Card 2: Grafik Perkembangan Nilai per Bab */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="space-y-1.5">
+            <SkeletonBox className="h-4 w-48 rounded" />
+            <SkeletonBox className="h-3 w-64 max-w-full rounded" />
+          </div>
+          <SkeletonBox className="h-9 w-36 rounded-xl shrink-0" />
+        </div>
+        <div className="h-52 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-4 flex items-end gap-4">
+          {[56, 74, 68, 86, 78, 64].map((pct, i) => (
+            <div key={i} className="flex-1 h-full flex flex-col justify-end items-center gap-2">
+              <div
+                style={{ height: `${pct}%` }}
+                className="w-full max-w-[44px] rounded-t-lg siakad-skeleton"
+              />
+              <SkeletonBox className="h-2.5 w-10 rounded" />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Card 3: Kesimpulan Evaluasi */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
+        <SkeletonBox className="h-4 w-44 rounded" />
+        <div className="space-y-2">
+          <SkeletonBox className="h-3.5 w-full rounded" />
+          <SkeletonBox className="h-3.5 w-11/12 rounded" />
+          <SkeletonBox className="h-3.5 w-3/4 rounded" />
+        </div>
+      </section>
+    </div>
+  </div>
+);
+
+interface GradesPageSkeletonProps {
+  canManageExamSchedule?: boolean;
+  canManageGradingPolicy?: boolean;
+  canManageGradingLockOverrides?: boolean;
+  canShare?: boolean;
+}
+
+/** Full-page skeleton matching GradesModule top-to-bottom (role-aware header action bar) */
+export const GradesPageSkeleton: React.FC<GradesPageSkeletonProps> = ({
+  canManageExamSchedule = false,
+  canManageGradingPolicy = false,
+  canManageGradingLockOverrides = false,
+  canShare = true,
+}) => {
+  const hasHeaderActions =
+    canManageExamSchedule ||
+    canManageGradingPolicy ||
+    canManageGradingLockOverrides ||
+    canShare;
+
+  return (
+    <div role="status" aria-busy="true" aria-label="Memuat modul penilaian" className="space-y-5">
+      {/* Header Card + 4-col Creation Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5">
+          <div className="space-y-2 flex-1 min-w-0">
+            <SkeletonBox className="h-6 w-64 max-w-full rounded-lg" />
+            <SkeletonBox className="h-3.5 w-80 max-w-full rounded" />
+          </div>
+          {hasHeaderActions && (
+            <div className="w-full xl:w-auto flex flex-wrap items-center gap-2 shrink-0">
+              {canManageExamSchedule && (
+                <SkeletonBox className="flex-auto xl:flex-none h-[38px] w-44 rounded-xl" />
+              )}
+              {canManageGradingPolicy && (
+                <SkeletonBox className="flex-auto xl:flex-none h-[38px] w-56 rounded-xl" />
+              )}
+              {canManageGradingLockOverrides && (
+                <SkeletonBox className="flex-auto xl:flex-none h-[38px] w-36 rounded-xl" />
+              )}
+              {canShare && (
+                <SkeletonBox className="flex-auto xl:flex-none h-[38px] w-24 rounded-xl" />
+              )}
+            </div>
+          )}
+        </div>
+        <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <SkeletonBox className="h-10 w-full rounded-xl" />
+          <SkeletonBox className="h-10 w-full rounded-xl" />
+          <SkeletonBox className="h-10 w-full rounded-xl" />
+          <SkeletonBox className="h-10 w-full rounded-xl" />
+        </div>
+      </div>
+
+      {/* Compact Bab & TP Summary Strip */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1.5 flex-1 min-w-0">
+          <SkeletonBox className="h-3.5 w-64 max-w-full rounded" />
+          <SkeletonBox className="h-3 w-80 max-w-full rounded" />
+        </div>
+        <SkeletonBox className="h-9 w-36 rounded-xl shrink-0" />
+      </div>
+
+      {/* Search + View Mode Switch Toolbar Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+          <SkeletonBox className="h-10 w-full sm:w-64 rounded-xl" />
+          <SkeletonBox className="h-10 w-full sm:w-80 rounded-xl" />
+        </div>
+      </div>
+
+      {/* Gradebook Table */}
+      <TableSkeleton variant="gradebook" rows={7} columns={6} />
+    </div>
+  );
+};
+
+interface AttendancePageSkeletonProps {
+  canShare?: boolean;
+}
+
+/** Full-page skeleton matching AttendanceModule top-to-bottom */
+export const AttendancePageSkeleton: React.FC<AttendancePageSkeletonProps> = ({
+  canShare = true,
+}) => (
+  <div role="status" aria-busy="true" aria-label="Memuat daftar hadir" className="space-y-5">
+    {/* Header Card */}
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-2 flex-1 min-w-0">
+          <SkeletonBox className="h-6 w-64 max-w-full rounded-lg" />
+          <SkeletonBox className="h-3.5 w-80 max-w-full rounded" />
+        </div>
+        <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
+          {canShare && <SkeletonBox className="flex-auto lg:flex-none h-10 w-24 rounded-xl" />}
+          <SkeletonBox className="flex-auto lg:flex-none h-10 w-44 rounded-xl" />
+        </div>
+      </div>
+    </div>
+
+    {/* Legend & Search Bar Card */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {Array.from({ length: 5 }).map((_, idx) => (
+          <div key={idx} className="inline-flex items-center gap-1.5">
+            <SkeletonBox className="w-6 h-6 rounded-md" />
+            <SkeletonBox className="h-3 w-10 rounded" />
+          </div>
+        ))}
+      </div>
+      <SkeletonBox className="h-10 w-full lg:w-64 rounded-xl" />
+    </div>
+
+    {/* Compact Attendance Summary Chart Card */}
+    <AttendanceSummaryChartSkeleton />
+
+    {/* Attendance Matrix Table */}
+    <TableSkeleton variant="attendance" rows={7} columns={6} />
+  </div>
+);
+
+interface EvaluationPageSkeletonProps {
+  canShare?: boolean;
+}
+
+/** Full-page skeleton matching CombinedRecapModule (Evaluasi Belajar) top-to-bottom */
+export const EvaluationPageSkeleton: React.FC<EvaluationPageSkeletonProps> = ({
+  canShare = true,
+}) => (
+  <div role="status" aria-busy="true" aria-label="Memuat evaluasi belajar" className="space-y-5">
+    {/* Header Card */}
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-2 flex-1 min-w-0">
+          <SkeletonBox className="h-6 w-44 rounded-lg" />
+          <SkeletonBox className="h-3.5 w-72 max-w-full rounded" />
+        </div>
+        <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
+          {canShare && <SkeletonBox className="flex-auto lg:flex-none h-10 w-24 rounded-xl" />}
+          <SkeletonBox className="flex-auto lg:flex-none h-10 w-24 rounded-xl" />
+          <SkeletonBox className="flex-auto lg:flex-none h-10 w-28 rounded-xl" />
+        </div>
+      </div>
+    </div>
+
+    {/* Search & Student Navigation Toolbar Card */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <SkeletonBox className="h-10 w-full sm:max-w-xs rounded-xl" />
+      <div className="flex items-center justify-between lg:justify-end gap-2">
+        <SkeletonBox className="xl:hidden h-10 flex-1 sm:w-48 rounded-xl" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <SkeletonBox className="h-4 w-12 rounded" />
+          <SkeletonBox className="h-9 w-9 rounded-xl" />
+          <SkeletonBox className="h-9 w-9 rounded-xl" />
+        </div>
+      </div>
+    </div>
+
+    {/* Master-Detail Evaluation Cards */}
+    <EvaluationBodySkeleton />
+  </div>
+);
+
+interface ReportCardPageSkeletonProps {
+  canManageFormats?: boolean;
+  hasSubjectContext?: boolean;
+}
+
+/** Full-page skeleton matching ReportCardModule (Nilai Rapor) top-to-bottom (role-aware) */
+export const ReportCardPageSkeleton: React.FC<ReportCardPageSkeletonProps> = ({
+  canManageFormats = false,
+  hasSubjectContext = true,
+}) => (
+  <div role="status" aria-busy="true" aria-label="Memuat nilai rapor" className="space-y-5">
+    {/* Header & Format Selector Card */}
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-2 flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBox className="h-6 w-32 rounded-lg" />
+            <SkeletonBox className="h-5 w-28 rounded-md" />
+            {!canManageFormats && <SkeletonBox className="h-5 w-36 rounded-md" />}
+          </div>
+          <SkeletonBox className="h-3.5 w-72 max-w-full rounded" />
+        </div>
+        <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
+          {canManageFormats && (
+            <>
+              <SkeletonBox className="flex-auto lg:flex-none h-[38px] w-28 rounded-xl" />
+              <SkeletonBox className="flex-auto lg:flex-none h-[38px] w-36 rounded-xl" />
+            </>
+          )}
+          {hasSubjectContext && (
+            <>
+              <SkeletonBox className="flex-auto lg:flex-none h-[38px] w-20 rounded-xl" />
+              <SkeletonBox className="flex-auto lg:flex-none h-[38px] w-16 rounded-xl" />
+              <SkeletonBox className="flex-auto lg:flex-none h-[38px] w-20 rounded-xl" />
+            </>
+          )}
+        </div>
+      </div>
+      <div
+        className={`pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 ${
+          hasSubjectContext ? 'md:grid-cols-2' : ''
+        } gap-3`}
+      >
+        <div className="space-y-1.5">
+          <SkeletonBox className="h-3 w-36 rounded" />
+          <SkeletonBox className="h-10 w-full rounded-xl" />
+        </div>
+        {hasSubjectContext && (
+          <div className="space-y-1.5">
+            <SkeletonBox className="h-3 w-56 max-w-full rounded" />
+            <SkeletonBox className="h-10 w-full rounded-xl" />
+          </div>
+        )}
+      </div>
+    </div>
+
+    {/* Report Card Table */}
+    <TableSkeleton variant="spreadsheet" rows={7} />
+  </div>
+);
+
+interface ExcelMapperPageSkeletonProps {
+  canManageFormats?: boolean;
+}
+
+/** Full-page skeleton matching ExcelMapperModule (Ekspor Excel) top-to-bottom (role-aware) */
+export const ExcelMapperPageSkeleton: React.FC<ExcelMapperPageSkeletonProps> = ({
+  canManageFormats = false,
+}) => (
+  <div role="status" aria-busy="true" aria-label="Memuat ekspor Excel" className="space-y-6">
+    {/* Header Card with 3 action buttons below divider */}
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-3.5">
+      <div className="space-y-2">
+        <SkeletonBox className="h-6 w-72 max-w-full rounded-lg" />
+        <SkeletonBox className="h-3.5 w-96 max-w-full rounded" />
+      </div>
+      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+        <SkeletonBox className="flex-1 sm:flex-none h-9 w-36 rounded-xl" />
+        <SkeletonBox className="flex-1 sm:flex-none h-9 w-28 rounded-xl" />
+        <SkeletonBox className="flex-1 sm:flex-none h-9 w-36 rounded-xl" />
+      </div>
+    </div>
+
+    {/* Format Patokan Card (Admin / Operator Format Manager includes top 12-col school format toolbar) */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
+      {canManageFormats && (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="md:col-span-5 space-y-1.5">
+            <SkeletonBox className="h-3 w-36 rounded" />
+            <SkeletonBox className="h-[42px] w-full rounded-xl" />
+          </div>
+          <div className="md:col-span-4 space-y-1.5">
+            <SkeletonBox className="h-3 w-32 rounded" />
+            <SkeletonBox className="h-[42px] w-full rounded-xl" />
+          </div>
+          <div className="md:col-span-3 flex items-center gap-2">
+            <SkeletonBox className="h-[42px] flex-1 rounded-xl" />
+            <SkeletonBox className="h-[42px] w-10 rounded-xl shrink-0" />
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <SkeletonBox className="w-11 h-11 rounded-xl shrink-0" />
+          <div className="space-y-1.5 flex-1 min-w-0">
+            <SkeletonBox className="h-4 w-52 max-w-full rounded" />
+            <SkeletonBox className="h-3 w-72 max-w-full rounded" />
+          </div>
+        </div>
+        <div className="w-full sm:w-auto flex flex-nowrap items-center gap-2 shrink-0">
+          <SkeletonBox className="h-[40px] sm:h-[42px] w-24 sm:w-28 rounded-xl shrink-0" />
+          <SkeletonBox className="h-[40px] sm:h-[42px] flex-1 sm:flex-none sm:w-48 rounded-xl" />
+        </div>
+      </div>
+    </div>
+
+    {/* 12-col Excel Workspace */}
+    <DetailSkeleton variant="excelWorkspace" canManageFormats={canManageFormats} />
+  </div>
+);
+
+interface ClassSubjectPageSkeletonProps {
+  isAdmin?: boolean;
+  canManageMasterData?: boolean;
+  canCreateClass?: boolean;
+  canViewTeacherClasses?: boolean;
+}
+
+/** Full-page skeleton matching ClassSubjectManager (Kelas & Mapel) 4/8 split card layout (role-aware) */
+export const ClassSubjectPageSkeleton: React.FC<ClassSubjectPageSkeletonProps> = ({
+  isAdmin = false,
+  canManageMasterData = false,
+  canCreateClass = true,
+  canViewTeacherClasses = false,
+}) => (
+  <div role="status" aria-busy="true" aria-label="Memuat kelas dan mata pelajaran" className="space-y-6">
+    {/* Header Card */}
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="space-y-2 flex-1 min-w-0">
+          <SkeletonBox className="h-6 w-60 max-w-full rounded-lg" />
+          <SkeletonBox className="h-3.5 w-96 max-w-full rounded" />
+        </div>
+        {(canManageMasterData || canCreateClass) && (
+          <div className="w-full xl:w-auto flex flex-wrap items-center gap-2 shrink-0">
+            {canManageMasterData && (
+              <SkeletonBox className="flex-auto xl:flex-none h-10 w-44 rounded-xl" />
+            )}
+            {canCreateClass && (
+              <SkeletonBox className="flex-auto xl:flex-none h-10 w-36 rounded-xl" />
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+
+    {/* 4 / 8 Split Card Directory */}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left: Class Directory Card */}
+      <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <SkeletonBox className="h-3.5 w-28 rounded" />
+          {isAdmin && canViewTeacherClasses && <SkeletonBox className="h-3 w-16 rounded" />}
+        </div>
+        <div className="space-y-2">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 space-y-1.5"
+            >
+              <SkeletonBox className="h-4 w-36 rounded" />
+              <SkeletonBox className="h-3 w-44 max-w-full rounded" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Right: Subjects & Students Tabbed Card */}
+      <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1.5">
+            <SkeletonBox className="h-5 w-44 rounded-md" />
+            <SkeletonBox className="h-3 w-56 max-w-full rounded" />
+          </div>
+          <SkeletonBox className="h-10 w-64 max-w-full rounded-xl" />
+        </div>
+        <div className="p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <SkeletonBox className="h-3.5 w-48 rounded" />
+            <SkeletonBox className="h-10 w-32 rounded-xl" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    <SkeletonBox className="h-4 w-36 rounded" />
+                    <SkeletonBox className="h-3 w-28 rounded" />
+                    <SkeletonBox className="h-3 w-20 rounded" />
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <SkeletonBox className="w-8 h-8 rounded-lg" />
+                    <SkeletonBox className="w-8 h-8 rounded-lg" />
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <SkeletonBox className="h-3 w-28 rounded" />
+                  <SkeletonBox className="h-5 w-5 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+/** Full-page skeleton matching AdminTeacherClassesPanel (Data Kelas Guru) */
+export const TeacherClassesPageSkeleton: React.FC = () => (
+  <div role="status" aria-busy="true" aria-label="Memuat data kelas guru" className="space-y-5">
+    {/* Unified Header Card with embedded 3-col KPIs & Search/Filter */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <SkeletonBox className="w-10 h-10 rounded-xl shrink-0" />
+          <div className="space-y-1.5 flex-1 min-w-0">
+            <SkeletonBox className="h-5 w-56 max-w-full rounded-md" />
+            <SkeletonBox className="h-3 w-80 max-w-full rounded" />
+          </div>
+        </div>
+        <SkeletonBox className="h-9 w-full sm:w-28 rounded-xl shrink-0" />
+      </div>
+
+      {/* 3-col KPIs inside the Header Card */}
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+        {Array.from({ length: 3 }).map((_, idx) => (
+          <div
+            key={idx}
+            className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-1.5"
+          >
+            <SkeletonBox className="h-2.5 w-20 rounded" />
+            <SkeletonBox className="h-6 w-12 rounded-md" />
+          </div>
+        ))}
+      </div>
+
+      {/* Search + Period dropdown */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <SkeletonBox className="h-9 flex-1 rounded-xl" />
+        <SkeletonBox className="h-9 w-full sm:w-[256px] rounded-xl shrink-0" />
+      </div>
+    </div>
+
+    {/* Directory Card with class blocks + 3-col subject cards */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+      {Array.from({ length: 3 }).map((_, idx) => (
+        <div key={idx} className="p-4 sm:p-5 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5 flex-1 min-w-0">
+              <SkeletonBox className="h-4 w-48 rounded" />
+              <SkeletonBox className="h-3 w-64 max-w-full rounded" />
+            </div>
+            <SkeletonBox className="h-8 w-24 rounded-lg shrink-0" />
+          </div>
+          <CardSkeleton variant="subjectCards" count={3} />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+interface MasterDataPageSkeletonProps {
+  tabCount?: number;
+}
+
+/** Full-page skeleton matching AdminMasterDataPanel (Data Induk Sekolah, permission-aware tab count) */
+export const MasterDataPageSkeleton: React.FC<MasterDataPageSkeletonProps> = ({ tabCount = 4 }) => {
+  const safeCount = Math.max(1, Math.min(4, tabCount));
+  const kpiGridClass =
+    safeCount === 1
+      ? 'grid-cols-1 max-w-xs'
+      : safeCount === 2
+        ? 'grid-cols-2'
+        : safeCount === 3
+          ? 'grid-cols-2 lg:grid-cols-3'
+          : 'grid-cols-2 lg:grid-cols-4';
+  const tabGridClass =
+    safeCount === 1
+      ? 'grid-cols-1 w-44'
+      : safeCount === 2
+        ? 'grid-cols-2 w-full sm:w-64'
+        : safeCount === 3
+          ? 'grid-cols-3 w-full sm:w-80'
+          : 'grid-cols-2 lg:grid-cols-4 w-full lg:w-[440px]';
+
+  return (
+    <div role="status" aria-busy="true" aria-label="Memuat data induk sekolah" className="space-y-6">
+      {/* Top Title Card (no action buttons on right) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-2">
+        <SkeletonBox className="h-6 w-56 max-w-full rounded-lg" />
+        <SkeletonBox className="h-3.5 w-96 max-w-full rounded" />
+      </div>
+
+      {/* Role-aware Compact Summary KPI Cards */}
+      <div className={`grid gap-3 ${kpiGridClass}`}>
+        {Array.from({ length: safeCount }).map((_, idx) => (
+          <KpiCardSkeleton key={idx} compact />
+        ))}
+      </div>
+
+      {/* Main Tabbed Table Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className={`grid gap-1.5 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 ${tabGridClass}`}>
+            {Array.from({ length: safeCount }).map((_, idx) => (
+              <SkeletonBox key={idx} className="h-8 w-full rounded-lg" />
+            ))}
+          </div>
+          <SkeletonBox className="h-9 w-36 rounded-xl" />
+        </div>
+        <div className="p-4">
+          <TableSkeleton rows={6} columns={5} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Full-page skeleton matching ActivityHistoryPanel (Riwayat) */
+export const HistoryPageSkeleton: React.FC = () => (
+  <div role="status" aria-busy="true" aria-label="Memuat riwayat aktivitas" className="space-y-4">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <SkeletonBox className="w-10 h-10 rounded-xl shrink-0" />
+          <div className="space-y-1.5 flex-1 min-w-0">
+            <SkeletonBox className="h-5 w-52 max-w-full rounded-md" />
+            <SkeletonBox className="h-3 w-72 max-w-full rounded" />
+          </div>
+        </div>
+        <SkeletonBox className="h-9 w-full sm:w-28 rounded-xl shrink-0" />
+      </div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <SkeletonBox className="h-10 w-full md:w-72 rounded-xl" />
+        <div className="flex flex-wrap items-center gap-2">
+          <SkeletonBox className="h-9 w-full sm:w-[196px] rounded-xl" />
+          <SkeletonBox className="h-9 flex-1 min-w-[200px] sm:w-64 rounded-xl" />
+        </div>
+      </div>
+    </div>
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      <ListSkeleton variant="activityChanges" rows={5} />
+    </div>
+  </div>
+);
+
+/** Full-page skeleton matching AdminAccountsPanel (Kelola Akun) */
+export const AccountsPageSkeleton: React.FC = () => (
+  <div role="status" aria-busy="true" aria-label="Memuat daftar akun" className="space-y-6">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="space-y-2 flex-1 min-w-0">
+        <SkeletonBox className="h-6 w-72 max-w-full rounded-lg" />
+        <SkeletonBox className="h-3.5 w-80 max-w-full rounded" />
+      </div>
+      <SkeletonBox className="h-10 w-full sm:w-40 rounded-xl shrink-0" />
+    </div>
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      <ListSkeleton variant="accounts" rows={5} />
+    </div>
+  </div>
+);
+
+/** Full-page skeleton matching AdminFirestoreMonitorPanel (Monitor & Efisiensi) */
+export const DbMonitorPageSkeleton: React.FC = () => (
+  <div role="status" aria-busy="true" aria-label="Memuat monitor database" className="space-y-6">
+    {/* Unified Header Card with badge, view switch, 2 action buttons & metadata strip */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <SkeletonBox className="w-10 h-10 rounded-xl shrink-0 mt-0.5" />
+          <div className="space-y-2 flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <SkeletonBox className="h-6 w-64 max-w-full rounded-lg" />
+              <SkeletonBox className="h-5 w-24 rounded-md" />
+            </div>
+            <SkeletonBox className="h-3 w-80 max-w-full rounded" />
+          </div>
+        </div>
+        <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0">
+          <SkeletonBox className="h-10 w-full sm:w-64 rounded-xl" />
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <SkeletonBox className="flex-1 sm:flex-none h-[38px] sm:w-28 rounded-xl" />
+            <SkeletonBox className="flex-1 sm:flex-none h-[38px] sm:w-20 rounded-xl" />
+          </div>
+        </div>
+      </div>
+
+      {/* Metadata Strip */}
+      <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <SkeletonBox className="h-3 w-48 rounded" />
+          <SkeletonBox className="h-3 w-40 rounded" />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <SkeletonBox className="h-3 w-28 rounded" />
+          <SkeletonBox className="h-3 w-36 rounded" />
+        </div>
+      </div>
+    </div>
+
+    {/* Section Heading Row + 4 Storage/DB KPI Cards */}
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <SkeletonBox className="h-4 w-72 max-w-full rounded" />
+        <SkeletonBox className="h-3 w-64 max-w-full rounded" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <KpiCardSkeleton />
+        <KpiCardSkeleton />
+        <KpiCardSkeleton />
+        <KpiCardSkeleton />
+      </div>
+    </div>
+
+    {/* 2-column Breakdown Cards */}
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {Array.from({ length: 2 }).map((_, idx) => (
+        <div
+          key={idx}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3"
+        >
+          <SkeletonBox className="h-4 w-44 rounded" />
+          <SkeletonBox className="h-32 w-full rounded-xl" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
 
 interface CardSkeletonProps {
   variant?: 'subjectCards' | 'exportHistory' | 'favorites' | 'kpiGrid';
@@ -424,49 +1197,66 @@ export const ListSkeleton: React.FC<ListSkeletonProps> = ({
   if (variant === 'accounts') {
     return (
       <div role="status" aria-busy="true" aria-label="Memuat daftar akun" className={className}>
-        {/* Mobile Account Cards */}
+        {/* Mobile Account Cards — matches exact 4-section AdminAccountsPanel mobile layout */}
         <div className="lg:hidden divide-y divide-slate-100 dark:divide-slate-800">
           {Array.from({ length: rows }).map((_, idx) => (
-            <div key={idx} className="p-4 space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-1.5 flex-1 min-w-0">
+            <div key={idx} className="p-4 space-y-3 bg-white dark:bg-slate-900">
+              {/* Row 1: Name + NIP on left, Edit + Delete square buttons on right */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <SkeletonBox className="h-4 w-40 max-w-full rounded" />
-                  <SkeletonBox className="h-3 w-48 max-w-full rounded" />
+                  <SkeletonBox className="h-3 w-32 max-w-full rounded" />
                 </div>
-                <SkeletonBox className="h-5 w-20 rounded-md shrink-0" />
+                <div className="inline-flex items-center gap-1 shrink-0">
+                  <SkeletonBox className="h-9 w-9 rounded-xl" />
+                  <SkeletonBox className="h-9 w-9 rounded-xl" />
+                </div>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <SkeletonBox className="h-5 w-24 rounded-md" />
-                <div className="flex items-center gap-1.5">
-                  <SkeletonBox className="h-8 w-16 rounded-lg" />
-                  <SkeletonBox className="h-8 w-8 rounded-lg" />
+
+              {/* Row 2: Full-width Email Google pill box */}
+              <SkeletonBox className="h-9 w-full rounded-xl" />
+
+              {/* Row 3: Role & Status badges */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SkeletonBox className="h-7 w-28 rounded-lg" />
+                <SkeletonBox className="h-7 w-16 rounded-lg" />
+              </div>
+
+              {/* Row 4: Divider + Akses Fitur label + 1-line summary */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800/90 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <SkeletonBox className="h-3 w-24 rounded" />
+                  <SkeletonBox className="h-3 w-16 rounded" />
                 </div>
+                <SkeletonBox className="h-8 w-full rounded-lg" />
               </div>
             </div>
           ))}
         </div>
 
-        {/* Desktop Accounts Table */}
+        {/* Desktop Accounts Table — matches exact 6-column AdminAccountsPanel desktop layout */}
         <div className="hidden lg:block">
           <div className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 px-4 py-3 grid grid-cols-12 gap-4">
-            <SkeletonBox className="h-3.5 w-32 rounded col-span-4" />
-            <SkeletonBox className="h-3.5 w-20 rounded col-span-2" />
+            <SkeletonBox className="h-3.5 w-24 rounded col-span-2" />
             <SkeletonBox className="h-3.5 w-28 rounded col-span-3" />
-            <SkeletonBox className="h-3.5 w-16 rounded col-span-1" />
-            <SkeletonBox className="h-3.5 w-16 rounded col-span-2 ml-auto" />
+            <SkeletonBox className="h-3.5 w-16 rounded col-span-2" />
+            <SkeletonBox className="h-3.5 w-24 rounded col-span-2" />
+            <SkeletonBox className="h-3.5 w-14 rounded col-span-1" />
+            <SkeletonBox className="h-3.5 w-12 rounded col-span-2 ml-auto" />
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {Array.from({ length: rows }).map((_, idx) => (
               <div key={idx} className="px-4 py-3.5 grid grid-cols-12 gap-4 items-center">
-                <div className="col-span-4 space-y-1.5">
-                  <SkeletonBox className="h-3.5 w-40 rounded" />
-                  <SkeletonBox className="h-3 w-48 rounded" />
+                <div className="col-span-2 space-y-1.5 min-w-0">
+                  <SkeletonBox className="h-3.5 w-28 max-w-full rounded" />
+                  <SkeletonBox className="h-3 w-20 rounded" />
                 </div>
-                <SkeletonBox className="h-5 w-24 rounded-md col-span-2" />
-                <SkeletonBox className="h-4 w-36 rounded col-span-3" />
-                <SkeletonBox className="h-5 w-14 rounded-md col-span-1" />
+                <SkeletonBox className="h-3.5 w-44 max-w-full rounded col-span-3" />
+                <SkeletonBox className="h-6 w-24 rounded-lg col-span-2" />
+                <SkeletonBox className="h-4 w-32 max-w-full rounded col-span-2" />
+                <SkeletonBox className="h-6 w-16 rounded-lg col-span-1" />
                 <div className="col-span-2 flex justify-end gap-1.5">
-                  <SkeletonBox className="h-8 w-14 rounded-lg" />
+                  <SkeletonBox className="h-8 w-8 rounded-lg" />
                   <SkeletonBox className="h-8 w-8 rounded-lg" />
                 </div>
               </div>
@@ -562,13 +1352,96 @@ export const ListSkeleton: React.FC<ListSkeletonProps> = ({
   );
 };
 
+interface TeacherLockChecklistSkeletonProps {
+  count?: number;
+  className?: string;
+}
+
+/** Exact structural skeleton for GradingLockOverridePanel Step 1 (search input + 2-col checkbox teacher cards) */
+export const TeacherLockChecklistSkeleton: React.FC<TeacherLockChecklistSkeletonProps> = ({
+  count = 4,
+  className = '',
+}) => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label="Memuat daftar guru terdaftar"
+    className={`p-4 sm:p-5 space-y-3 ${className}`}
+  >
+    {/* Search bar matching min-h-[40px] rounded-xl */}
+    <SkeletonBox className="h-10 w-full rounded-xl" />
+
+    {/* 2-column responsive checkbox teacher cards */}
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div
+          key={idx}
+          className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950/40"
+        >
+          <SkeletonBox className="mt-0.5 h-4 w-4 rounded shrink-0" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <SkeletonBox className="h-4 w-40 max-w-full rounded" />
+            <SkeletonBox className="h-3 w-48 max-w-full rounded" />
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <SkeletonBox className="h-5 w-32 rounded-md" />
+              {idx % 2 === 0 && <SkeletonBox className="h-5 w-28 rounded-md" />}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+interface ActiveLockGrantsSkeletonProps {
+  rows?: number;
+  className?: string;
+}
+
+/** Exact structural skeleton for GradingLockOverridePanel Tab 2 (active unlock grant rows + Cabut Akses button) */
+export const ActiveLockGrantsSkeleton: React.FC<ActiveLockGrantsSkeletonProps> = ({
+  rows = 3,
+  className = '',
+}) => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label="Memuat daftar izin buka kunci aktif"
+    className={`divide-y divide-slate-100 dark:divide-slate-800 ${className}`}
+  >
+    {Array.from({ length: rows }).map((_, idx) => (
+      <div
+        key={idx}
+        className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBox className="h-4 w-36 rounded" />
+            <SkeletonBox className="h-3 w-40 max-w-full rounded" />
+            <SkeletonBox className="h-5 w-24 rounded-md" />
+          </div>
+          <SkeletonBox className="h-3.5 w-80 max-w-full rounded" />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <SkeletonBox className="h-3 w-36 rounded" />
+            <SkeletonBox className="h-3 w-24 rounded" />
+            <SkeletonBox className="h-3 w-32 rounded" />
+          </div>
+        </div>
+        <SkeletonBox className="h-[38px] w-full sm:w-28 rounded-xl shrink-0" />
+      </div>
+    ))}
+  </div>
+);
+
 interface DetailSkeletonProps {
   variant?: 'shareConfig' | 'documentCanvas' | 'media' | 'excelWorkspace';
+  canManageFormats?: boolean;
   className?: string;
 }
 
 export const DetailSkeleton: React.FC<DetailSkeletonProps> = ({
   variant = 'media',
+  canManageFormats = true,
   className = '',
 }) => {
   if (variant === 'shareConfig') {
@@ -643,12 +1516,39 @@ export const DetailSkeleton: React.FC<DetailSkeletonProps> = ({
         className={`grid grid-cols-1 lg:grid-cols-12 gap-6 items-start ${className}`}
       >
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-          <SkeletonBox className="h-5 w-48 rounded" />
-          <div className="space-y-3">
-            <SkeletonBox className="h-10 w-full rounded-xl" />
-            <SkeletonBox className="h-10 w-full rounded-xl" />
-            <SkeletonBox className="h-24 w-full rounded-xl" />
-          </div>
+          <SkeletonBox className="h-5 w-52 max-w-full rounded" />
+          {canManageFormats ? (
+            <>
+              {/* Admin / Format Manager: Mode tabs + Sheet/Cell pickers + Mapping rows */}
+              <div className="space-y-1.5">
+                <SkeletonBox className="h-3 w-32 rounded" />
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+              </div>
+              <div className="space-y-3">
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+                <SkeletonBox className="h-24 w-full rounded-xl" />
+              </div>
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <SkeletonBox className="h-3 w-36 rounded" />
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Guru Pengampu: Compact School Format selector + Preset summary */}
+              <div className="space-y-1.5">
+                <SkeletonBox className="h-3 w-36 rounded" />
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+              </div>
+              <div className="space-y-1.5">
+                <SkeletonBox className="h-3 w-40 rounded" />
+                <SkeletonBox className="h-10 w-full rounded-xl" />
+              </div>
+              <SkeletonBox className="h-20 w-full rounded-xl" />
+            </>
+          )}
           <SkeletonBox className="h-11 w-full rounded-xl" />
         </div>
         <div className="lg:col-span-7">
@@ -675,7 +1575,14 @@ export const DetailSkeleton: React.FC<DetailSkeletonProps> = ({
   );
 };
 
-export const SharedStudentPageSkeleton: React.FC = () => (
+interface SharedStudentPageSkeletonProps {
+  activeTab?: 'susulan' | 'combined' | 'reportCard';
+}
+
+/** Exact 1-to-1 structural skeleton for SharedStudentView (matches max-w-7xl, Identity card + Search, standalone Tab bar, and active tab layout) */
+export const SharedStudentPageSkeleton: React.FC<SharedStudentPageSkeletonProps> = ({
+  activeTab = 'susulan',
+}) => (
   <div
     role="status"
     aria-live="polite"
@@ -683,59 +1590,150 @@ export const SharedStudentPageSkeleton: React.FC = () => (
     aria-label="Memuat Laporan Akademik Siswa"
     className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-10"
   >
-    {/* Top Bar Skeleton matching SharedStudentView fixed header */}
+    {/* Fixed Top Bar matching SharedStudentView (max-w-7xl, h-16) */}
     <header className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <SkeletonBox className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl shrink-0" />
+          <SkeletonBox className="w-9 h-9 rounded-xl shrink-0" />
           <div className="space-y-1.5 min-w-0">
-            <SkeletonBox className="h-3.5 w-28 sm:w-36 rounded" />
-            <SkeletonBox className="h-2.5 w-20 sm:w-28 rounded" />
+            <div className="flex items-center gap-2">
+              <SkeletonBox className="h-4 w-28 sm:w-32 rounded" />
+              <SkeletonBox className="hidden sm:block h-4 w-36 rounded-md" />
+            </div>
+            <SkeletonBox className="h-3 w-36 sm:w-44 rounded" />
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <SkeletonBox className="h-9 w-9 rounded-xl" />
-          <SkeletonBox className="h-9 w-9 rounded-xl" />
+          <SkeletonBox className="h-[38px] w-[38px] sm:w-32 rounded-xl" />
+          <SkeletonBox className="h-[38px] w-[38px] rounded-xl" />
         </div>
       </div>
     </header>
+    <div
+      aria-hidden="true"
+      className="h-[calc(4rem+env(safe-area-inset-top,0px)+1px)] shrink-0"
+    />
 
-    <main className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-[calc(4.5rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5.25rem+env(safe-area-inset-top,0px))] space-y-5">
-      {/* Hero Summary Card Skeleton */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div className="space-y-2 flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <SkeletonBox className="h-5 w-24 rounded-md" />
-              <SkeletonBox className="h-5 w-32 rounded-md" />
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+      {/* Subject Identity Header Card (Left identity + badges, Right search input) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-2 flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBox className="h-6 w-48 max-w-full rounded-lg" />
+            <SkeletonBox className="h-5 w-28 rounded-lg" />
+            <SkeletonBox className="h-5 w-16 rounded-lg" />
+          </div>
+          <SkeletonBox className="h-3.5 w-64 max-w-full rounded" />
+        </div>
+        <SkeletonBox className="h-10 w-full md:w-72 rounded-xl shrink-0" />
+      </div>
+
+      {/* Standalone Navigation Tab Bar Card matching AdaptiveTabGroup variant="accent-card" */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 grid grid-cols-3 gap-1.5">
+        <SkeletonBox className="h-9 sm:h-10 w-full rounded-xl" />
+        <SkeletonBox className="h-9 sm:h-10 w-full rounded-xl" />
+        <SkeletonBox className="h-9 sm:h-10 w-full rounded-xl" />
+      </div>
+
+      {/* Active Tab Content Skeleton */}
+      {activeTab === 'combined' ? (
+        <div className="space-y-5">
+          {/* Embedded Student Navigation Bar */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
+            <SkeletonBox className="xl:hidden h-10 flex-1 max-w-xs rounded-xl" />
+            <div className="hidden xl:block">
+              <SkeletonBox className="h-4 w-40 rounded" />
             </div>
-            <SkeletonBox className="h-6 sm:h-7 w-72 max-w-full rounded-lg" />
-            <SkeletonBox className="h-3.5 w-56 max-w-full rounded" />
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <SkeletonBox className="h-4 w-12 rounded" />
+              <SkeletonBox className="h-9 w-9 rounded-xl" />
+              <SkeletonBox className="h-9 w-9 rounded-xl" />
+            </div>
           </div>
-          <SkeletonBox className="h-9 w-32 rounded-xl shrink-0" />
+          <EvaluationBodySkeleton />
         </div>
-
-        {/* Tab Switcher + Search Strip */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5">
-            <SkeletonBox className="h-9 w-28 rounded-xl" />
-            <SkeletonBox className="h-9 w-28 rounded-xl" />
-            <SkeletonBox className="h-9 w-24 rounded-xl" />
+      ) : activeTab === 'reportCard' ? (
+        <TableSkeleton variant="spreadsheet" rows={7} />
+      ) : (
+        /* Default: Asesmen Susulan Card (Header + 4/8 split student list & detail cards) */
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <SkeletonBox className="h-5 w-44 rounded-md" />
+              <SkeletonBox className="h-5 w-28 rounded-lg" />
+            </div>
+            <SkeletonBox className="h-3.5 w-96 max-w-full rounded" />
           </div>
-          <SkeletonBox className="h-9 w-full sm:w-60 rounded-xl" />
+
+          <div className="p-4 sm:p-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Mobile Student Picker */}
+              <div className="lg:hidden space-y-2">
+                <div className="flex items-center justify-between">
+                  <SkeletonBox className="h-3.5 w-28 rounded" />
+                  <SkeletonBox className="h-3 w-12 rounded" />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <SkeletonBox className="h-10 w-10 rounded-xl shrink-0" />
+                  <SkeletonBox className="h-10 flex-1 rounded-xl" />
+                  <SkeletonBox className="h-10 w-10 rounded-xl shrink-0" />
+                </div>
+              </div>
+
+              {/* Desktop Left Student List Sidebar */}
+              <div className="hidden lg:block lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between">
+                  <SkeletonBox className="h-3.5 w-32 rounded" />
+                  <SkeletonBox className="h-3 w-12 rounded" />
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {Array.from({ length: 5 }).map((_, idx) => (
+                    <div key={idx} className="px-3.5 py-3 flex items-center justify-between gap-2">
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <SkeletonBox className="h-3.5 w-36 max-w-full rounded" />
+                        <SkeletonBox className="h-3 w-28 rounded" />
+                      </div>
+                      <SkeletonBox className="h-4 w-4 rounded shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Right Focused Student Assessments Card */}
+              <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex items-center justify-between gap-2">
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    <SkeletonBox className="h-4 w-44 max-w-full rounded" />
+                    <SkeletonBox className="h-3 w-36 rounded" />
+                  </div>
+                  <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+                    <SkeletonBox className="h-3.5 w-10 rounded" />
+                    <SkeletonBox className="h-8 w-8 rounded-lg" />
+                    <SkeletonBox className="h-8 w-8 rounded-lg" />
+                  </div>
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {Array.from({ length: 3 }).map((_, idx) => (
+                    <div key={idx} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-2 flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <SkeletonBox className="h-4 w-44 max-w-full rounded" />
+                          <SkeletonBox className="h-5 w-16 rounded-md" />
+                        </div>
+                        <SkeletonBox className="h-3 w-56 max-w-full rounded" />
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <SkeletonBox className="h-8 w-20 rounded-lg" />
+                        <SkeletonBox className="h-8 w-24 rounded-lg" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <KpiCardSkeleton />
-        <KpiCardSkeleton />
-        <KpiCardSkeleton />
-        <KpiCardSkeleton />
-      </div>
-
-      {/* Content Area Skeleton */}
-      <TableSkeleton rows={6} columns={5} />
+      )}
     </main>
   </div>
 );

@@ -10,6 +10,7 @@ export type OperatorFeatureKey =
   | 'excel_formats'
   | 'exam_schedules'
   | 'grading_policy'
+  | 'grading_lock_overrides'
   | 'global_history'
   | 'manage_accounts'
   | 'db_monitor';
@@ -32,6 +33,7 @@ export const ALL_OPERATOR_FEATURES: OperatorFeatureKey[] = [
   'excel_formats',
   'exam_schedules',
   'grading_policy',
+  'grading_lock_overrides',
   'global_history',
   'manage_accounts',
   'db_monitor',
@@ -106,6 +108,13 @@ export const OPERATOR_FEATURE_OPTIONS: OperatorFeatureOption[] = [
     label: 'Dasbor Kebijakan Penilaian',
     shortLabel: 'Kebijakan Nilai',
     description: 'Atur kunci asesmen, batas hari keterlambatan, dan rentang nilai susulan/remedial.',
+    group: 'admin_tools',
+  },
+  {
+    key: 'grading_lock_overrides',
+    label: 'Buka Kunci Nilai Asesmen Guru',
+    shortLabel: 'Buka Kunci Nilai',
+    description: 'Beri izin sementara kepada guru terdaftar untuk menginput atau mengedit nilai asesmen yang terkunci.',
     group: 'admin_tools',
   },
   {
@@ -445,6 +454,29 @@ export interface GradingPolicySettings {
   susulanMaxScore: number; // default 80 (0..100)
   remedialMaxScore: number; // default 75 (0..100)
   updatedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GradingLockOverride {
+  id: string;
+  teacherEmail: string;
+  teacherName: string;
+  classId: string;
+  className: string;
+  subjectId: string;
+  subjectName: string;
+  activityId: string;
+  activityTitle: string;
+  activityDate: string; // YYYY-MM-DD
+  durationMinutes: number;
+  durationLabel: string;
+  expiresAtMs: number;
+  active: boolean;
+  grantedByUid: string;
+  grantedByName: string;
+  grantedByEmail: string;
+  note: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

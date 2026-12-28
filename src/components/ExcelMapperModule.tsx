@@ -2014,7 +2014,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
 
       {loadingTemplate && !rawBuffer && (
         showExcelWorkspaceSkeleton ? (
-          <DetailSkeleton variant="excelWorkspace" />
+          <DetailSkeleton variant="excelWorkspace" canManageFormats={isAdmin} />
         ) : (
           <div className="min-h-[300px]" aria-hidden="true" />
         )

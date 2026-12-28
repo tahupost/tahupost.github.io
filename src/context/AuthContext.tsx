@@ -62,6 +62,7 @@ interface AuthContextValue {
   canManageExcelFormats: boolean;
   canManageExamSchedules: boolean;
   canManageGradingPolicy: boolean;
+  canManageGradingLockOverrides: boolean;
   canViewGlobalHistory: boolean;
   canManageAccounts: boolean;
   canViewDbMonitor: boolean;
@@ -417,6 +418,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAdmin || (isOperator && operatorFeatures.includes('exam_schedules'));
   const canManageGradingPolicy =
     isAdmin || (isOperator && operatorFeatures.includes('grading_policy'));
+  const canManageGradingLockOverrides =
+    isAdmin || (isOperator && operatorFeatures.includes('grading_lock_overrides'));
   const canViewGlobalHistory =
     isAdmin || (isOperator && operatorFeatures.includes('global_history'));
   const canManageAccounts =
@@ -452,6 +455,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canManageExcelFormats,
         canManageExamSchedules,
         canManageGradingPolicy,
+        canManageGradingLockOverrides,
         canViewGlobalHistory,
         canManageAccounts,
         canViewDbMonitor,

@@ -54,6 +54,7 @@ import {
   computeSusulanWindow,
   formatCompactDateId,
   formatLongDateWithDayId,
+  isValidIsoDate,
 } from '../utils/remedialSchedule';
 import { DEFAULT_GRADING_POLICY } from '../utils/gradingPolicy';
 
@@ -685,30 +686,102 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
     }
   };
 
-  // ==================== SETTINGS MODAL PREVIEW & SAVE ====================
+  // ==================== SETTINGS MODAL PREVIEW, VALIDATION & SAVE ====================
   const previewSusulan = useMemo(() => computeSusulanWindow(formSemStart), [formSemStart]);
   const previewRemedialMid = useMemo(() => computeRemedialWindow(formMidEnd), [formMidEnd]);
   const previewRemedialSem = useMemo(() => computeRemedialWindow(formSemEnd), [formSemEnd]);
 
+  const settingsValidation = useMemo(() => {
+    const midStart = formMidStart.trim();
+    const midEnd = formMidEnd.trim();
+    const semStart = formSemStart.trim();
+    const semEnd = formSemEnd.trim();
+
+    const midHasStart = midStart.length > 0;
+    const midHasEnd = midEnd.length > 0;
+    const midComplete = isValidIsoDate(midStart) && isValidIsoDate(midEnd);
+    const midIncomplete = (midHasStart && !midHasEnd) || (!midHasStart && midHasEnd);
+    const midInverted = midComplete && midEnd < midStart;
+    const midValidComplete = midComplete && !midInverted;
+
+    const semHasStart = semStart.length > 0;
+    const semHasEnd = semEnd.length > 0;
+    const semComplete = isValidIsoDate(semStart) && isValidIsoDate(semEnd);
+    const semIncomplete = (semHasStart && !semHasEnd) || (!semHasStart && semHasEnd);
+    const semInverted = semComplete && semEnd < semStart;
+    const semValidComplete = semComplete && !semInverted;
+
+    const midError = midInverted
+      ? 'Tanggal selesai UTS tidak boleh lebih awal dari tanggal mulai UTS.'
+      : midIncomplete
+        ? 'Lengkapi tanggal mulai dan tanggal selesai UTS, atau kosongkan keduanya.'
+        : null;
+
+    const semError = semInverted
+      ? 'Tanggal selesai UAS tidak boleh lebih awal dari tanggal mulai UAS.'
+      : semIncomplete
+        ? 'Lengkapi tanggal mulai dan tanggal selesai UAS, atau kosongkan keduanya.'
+        : null;
+
+    const hasAtLeastOneValidRange = midValidComplete || semValidComplete;
+    const hasAnyInvalidRange = Boolean(midError || semError);
+
+    const hasChanges =
+      formEnabled !== Boolean(settings.enabled) ||
+      midStart !== (settings.midExamStartDate || '').trim() ||
+      midEnd !== (settings.midExamEndDate || '').trim() ||
+      semStart !== (settings.semExamStartDate || '').trim() ||
+      semEnd !== (settings.semExamEndDate || '').trim();
+
+    const isValidToSave =
+      !hasAnyInvalidRange && (!formEnabled || hasAtLeastOneValidRange);
+
+    return {
+      midValidComplete,
+      semValidComplete,
+      midError,
+      semError,
+      hasAtLeastOneValidRange,
+      hasAnyInvalidRange,
+      hasChanges,
+      canSave: hasChanges && isValidToSave,
+    };
+  }, [formEnabled, formMidStart, formMidEnd, formSemStart, formSemEnd, settings]);
+
+  useEffect(() => {
+    if (settingsModalOpen && formEnabled && !settingsValidation.hasAtLeastOneValidRange) {
+      setFormEnabled(false);
+    }
+  }, [settingsModalOpen, formEnabled, settingsValidation.hasAtLeastOneValidRange]);
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSettingsError(null);
-    if (formMidStart && formMidEnd && formMidEnd < formMidStart) {
-      setSettingsError('Tanggal selesai UTS tidak boleh lebih awal dari tanggal mulai UTS.');
+    if (settingsValidation.midError) {
+      setSettingsError(settingsValidation.midError);
       return;
     }
-    if (formSemStart && formSemEnd && formSemEnd < formSemStart) {
-      setSettingsError('Tanggal selesai UAS tidak boleh lebih awal dari tanggal mulai UAS.');
+    if (settingsValidation.semError) {
+      setSettingsError(settingsValidation.semError);
+      return;
+    }
+    if (formEnabled && !settingsValidation.hasAtLeastOneValidRange) {
+      setSettingsError(
+        'Paket hanya dapat diaktifkan jika minimal satu rentang tanggal valid (UTS atau UAS) telah diisi secara lengkap.',
+      );
+      return;
+    }
+    if (!settingsValidation.hasChanges) {
       return;
     }
     setSavingSettings(true);
     try {
       const saved = await saveExamRemedialSettings({
         enabled: formEnabled,
-        midExamStartDate: formMidStart,
-        midExamEndDate: formMidEnd,
-        semExamStartDate: formSemStart,
-        semExamEndDate: formSemEnd,
+        midExamStartDate: formMidStart.trim(),
+        midExamEndDate: formMidEnd.trim(),
+        semExamStartDate: formSemStart.trim(),
+        semExamEndDate: formSemEnd.trim(),
       });
       onSettingsSaved(saved);
       onCloseSettingsModal();
@@ -1886,39 +1959,71 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                 className="p-5 max-h-[70vh] overflow-y-auto overscroll-contain academic-scroll space-y-5"
               >
                 {/* Master Package Switch */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 flex items-center justify-between gap-4">
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Aktifkan Paket Asesmen Susulan &amp; Remedial
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Satu pengaktifan untuk Asesmen Susulan, Remedial UTS, dan Remedial UAS. Waktu aktif masing-masing tetap mengikuti ketentuan tanggal otomatis.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={formEnabled}
-                    onClick={() => setFormEnabled((v) => !v)}
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                      formEnabled ? 'bg-teal-700' : 'bg-slate-300 dark:bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                        formEnabled ? 'translate-x-6' : 'translate-x-1'
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        Aktifkan Paket Asesmen Susulan &amp; Remedial
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Satu pengaktifan untuk Asesmen Susulan, Remedial UTS, dan Remedial UAS. Waktu aktif masing-masing tetap mengikuti ketentuan tanggal otomatis.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={formEnabled}
+                      disabled={savingSettings || !settingsValidation.hasAtLeastOneValidRange}
+                      onClick={() => {
+                        if (!settingsValidation.hasAtLeastOneValidRange) return;
+                        setFormEnabled((v) => !v);
+                        setSettingsError(null);
+                      }}
+                      title={
+                        settingsValidation.hasAtLeastOneValidRange
+                          ? 'Aktifkan atau nonaktifkan paket Asesmen Susulan & Remedial'
+                          : 'Isi lengkap minimal satu rentang tanggal valid (UTS atau UAS) terlebih dahulu'
+                      }
+                      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                        !settingsValidation.hasAtLeastOneValidRange
+                          ? 'bg-slate-200 dark:bg-slate-800 opacity-60 cursor-not-allowed'
+                          : formEnabled
+                            ? 'bg-teal-700 cursor-pointer'
+                            : 'bg-slate-300 dark:bg-slate-700 cursor-pointer'
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                          formEnabled ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  {!settingsValidation.hasAtLeastOneValidRange && (
+                    <div className="rounded-lg border border-amber-200/80 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/35 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Isi minimal satu rentang tanggal valid (UTS atau UAS) secara lengkap (tanggal mulai dan selesai) untuk dapat mengaktifkan paket.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* UTS Schedule Inputs */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                      Jadwal Ujian Tengah Semester (UTS / STS)
-                    </h4>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        Jadwal Ujian Tengah Semester (UTS / STS)
+                      </h4>
+                    </div>
+                    {settingsValidation.midValidComplete && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Valid
+                      </span>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
@@ -1928,7 +2033,10 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       <input
                         type="date"
                         value={formMidStart}
-                        onChange={(e) => setFormMidStart(e.target.value)}
+                        onChange={(e) => {
+                          setFormMidStart(e.target.value);
+                          setSettingsError(null);
+                        }}
                         className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                       />
                     </div>
@@ -1939,16 +2047,26 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       <input
                         type="date"
                         value={formMidEnd}
-                        onChange={(e) => setFormMidEnd(e.target.value)}
+                        min={formMidStart || undefined}
+                        onChange={(e) => {
+                          setFormMidEnd(e.target.value);
+                          setSettingsError(null);
+                        }}
                         className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                       />
                     </div>
                   </div>
+                  {settingsValidation.midError && (
+                    <div className="rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/80 dark:bg-rose-950/35 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{settingsValidation.midError}</span>
+                    </div>
+                  )}
                   <div className="rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
                     <span className="font-semibold text-teal-700 dark:text-teal-400">
                       Jadwal Remedial UTS (3 hari aktif Sen–Jum):{' '}
                     </span>
-                    {previewRemedialMid ? (
+                    {previewRemedialMid && settingsValidation.midValidComplete ? (
                       <span>
                         {previewRemedialMid.activeDays
                           .map((d) => formatLongDateWithDayId(d, true))
@@ -1956,7 +2074,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       </span>
                     ) : (
                       <span className="italic text-slate-400">
-                        Isi tanggal selesai UTS untuk menghitung 3 hari aktif remedial
+                        Isi rentang tanggal UTS secara lengkap untuk menghitung 3 hari aktif remedial
                       </span>
                     )}
                   </div>
@@ -1964,11 +2082,19 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
 
                 {/* UAS Schedule Inputs */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <ClipboardCheck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                      Jadwal Ujian Akhir Semester (UAS / SAS)
-                    </h4>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ClipboardCheck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        Jadwal Ujian Akhir Semester (UAS / SAS)
+                      </h4>
+                    </div>
+                    {settingsValidation.semValidComplete && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Valid
+                      </span>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
@@ -1978,7 +2104,10 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       <input
                         type="date"
                         value={formSemStart}
-                        onChange={(e) => setFormSemStart(e.target.value)}
+                        onChange={(e) => {
+                          setFormSemStart(e.target.value);
+                          setSettingsError(null);
+                        }}
                         className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                       />
                     </div>
@@ -1989,24 +2118,34 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       <input
                         type="date"
                         value={formSemEnd}
-                        onChange={(e) => setFormSemEnd(e.target.value)}
+                        min={formSemStart || undefined}
+                        onChange={(e) => {
+                          setFormSemEnd(e.target.value);
+                          setSettingsError(null);
+                        }}
                         className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                       />
                     </div>
                   </div>
+                  {settingsValidation.semError && (
+                    <div className="rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50/80 dark:bg-rose-950/35 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{settingsValidation.semError}</span>
+                    </div>
+                  )}
                   <div className="space-y-2">
                     <div className="rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 px-3 py-2 text-xs text-slate-600 dark:text-slate-300">
                       <span className="font-semibold text-teal-700 dark:text-teal-400">
                         Jadwal Asesmen Susulan (Senin 1 pekan sblm UAS s.d. H-1 UAS):{' '}
                       </span>
-                      {previewSusulan ? (
+                      {previewSusulan && settingsValidation.semValidComplete ? (
                         <span>
                           {formatLongDateWithDayId(previewSusulan.startDate)} s.d.{' '}
                           {formatLongDateWithDayId(previewSusulan.endDate)}
                         </span>
                       ) : (
                         <span className="italic text-slate-400">
-                          Isi tanggal mulai UAS untuk menghitung jadwal susulan
+                          Isi rentang tanggal UAS secara lengkap untuk menghitung jadwal susulan
                         </span>
                       )}
                     </div>
@@ -2014,7 +2153,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                       <span className="font-semibold text-teal-700 dark:text-teal-400">
                         Jadwal Remedial UAS (3 hari aktif Sen–Jum):{' '}
                       </span>
-                      {previewRemedialSem ? (
+                      {previewRemedialSem && settingsValidation.semValidComplete ? (
                         <span>
                           {previewRemedialSem.activeDays
                             .map((d) => formatLongDateWithDayId(d, true))
@@ -2022,7 +2161,7 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                         </span>
                       ) : (
                         <span className="italic text-slate-400">
-                          Isi tanggal selesai UAS untuk menghitung 3 hari aktif remedial
+                          Isi rentang tanggal UAS secara lengkap untuk menghitung 3 hari aktif remedial
                         </span>
                       )}
                     </div>
@@ -2046,8 +2185,8 @@ export const SpecialAssessmentPanel: React.FC<Props> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingSettings}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  disabled={savingSettings || !settingsValidation.canSave}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Save className="w-4 h-4 shrink-0" />
                   {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}

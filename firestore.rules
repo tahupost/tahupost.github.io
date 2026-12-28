@@ -105,6 +105,10 @@ service cloud.firestore {
       return isAdmin() || operatorHasFeature('grading_policy');
     }
 
+    function canManageGradingLockOverrides() {
+      return isAdmin() || operatorHasFeature('grading_lock_overrides');
+    }
+
     function canViewGlobalHistory() {
       return isAdmin() || operatorHasFeature('global_history');
     }
@@ -170,7 +174,7 @@ service cloud.firestore {
         data.operatorFeatures.hasOnly([
           'master_classes', 'master_subjects', 'master_students', 'master_merge',
           'teacher_classes', 'report_card_formats', 'excel_formats', 'exam_schedules',
-          'grading_policy', 'global_history', 'manage_accounts', 'db_monitor',
+          'grading_policy', 'grading_lock_overrides', 'global_history', 'manage_accounts', 'db_monitor',
           'teaching_classes', 'teaching_grades', 'teaching_attendance', 'teaching_combined',
           'teaching_report_card', 'teaching_excel', 'teaching_share',
           'workspace_teaching'
@@ -384,6 +388,19 @@ service cloud.firestore {
       );
     }
 
+    function isCompleteValidDateRange(startDate, endDate) {
+      return startDate is string && endDate is string &&
+        startDate.size() == 10 && endDate.size() == 10 &&
+        startDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        endDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        startDate <= endDate;
+    }
+
+    function isValidOptionalDateRange(startDate, endDate) {
+      return (startDate is string && endDate is string && startDate.size() == 0 && endDate.size() == 0) ||
+        isCompleteValidDateRange(startDate, endDate);
+    }
+
     function isValidExamRemedialSetting(data) {
       return data.keys().hasAll([
         'enabled', 'midExamStartDate', 'midExamEndDate',
@@ -397,6 +414,9 @@ service cloud.firestore {
       isOptionalIsoDate(data.midExamEndDate) &&
       isOptionalIsoDate(data.semExamStartDate) &&
       isOptionalIsoDate(data.semExamEndDate) &&
+      isValidOptionalDateRange(data.midExamStartDate, data.midExamEndDate) &&
+      isValidOptionalDateRange(data.semExamStartDate, data.semExamEndDate) &&
+      (!data.enabled || isCompleteValidDateRange(data.midExamStartDate, data.midExamEndDate) || isCompleteValidDateRange(data.semExamStartDate, data.semExamEndDate)) &&
       data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -840,11 +860,46 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidGradingLockOverride(data) {
+      return data.keys().hasAll([
+        'teacherEmail', 'teacherName', 'classId', 'className',
+        'subjectId', 'subjectName', 'activityId', 'activityTitle', 'activityDate',
+        'durationMinutes', 'durationLabel', 'expiresAtMs', 'active',
+        'grantedByUid', 'grantedByName', 'grantedByEmail', 'note',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'teacherEmail', 'teacherName', 'classId', 'className',
+        'subjectId', 'subjectName', 'activityId', 'activityTitle', 'activityDate',
+        'durationMinutes', 'durationLabel', 'expiresAtMs', 'active',
+        'grantedByUid', 'grantedByName', 'grantedByEmail', 'note',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidEmailId(data.teacherEmail) &&
+      data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 100 &&
+      isValidId(data.classId) &&
+      data.className is string && data.className.size() >= 1 && data.className.size() <= 80 &&
+      isValidId(data.subjectId) &&
+      data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 100 &&
+      isValidId(data.activityId) &&
+      data.activityTitle is string && data.activityTitle.size() >= 1 && data.activityTitle.size() <= 120 &&
+      data.activityDate is string && data.activityDate.size() == 10 && data.activityDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      data.durationMinutes is number && data.durationMinutes >= 15 && data.durationMinutes <= 43200 &&
+      data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 60 &&
+      data.expiresAtMs is number && data.expiresAtMs > 0 &&
+      data.active is bool &&
+      data.grantedByUid is string && data.grantedByUid.size() >= 1 && data.grantedByUid.size() <= 128 &&
+      data.grantedByName is string && data.grantedByName.size() >= 1 && data.grantedByName.size() <= 100 &&
+      isValidEmailId(data.grantedByEmail) &&
+      data.note is string && data.note.size() <= 240 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /staffAccounts/{emailId} {
       allow get: if isValidEmailId(emailId) && (
-        canManageAccounts() || (isSignedIn() && request.auth.token.email == emailId)
+        canManageAccounts() || canManageGradingLockOverrides() || (isSignedIn() && request.auth.token.email == emailId)
       );
-      allow list: if canManageAccounts();
+      allow list: if canManageAccounts() || canManageGradingLockOverrides();
       allow create: if isSignedIn() &&
         isValidEmailId(emailId) &&
         isValidStaffAccount(incoming()) &&
@@ -905,8 +960,8 @@ service cloud.firestore {
     }
 
     match /classes/{classId} {
-      allow get: if isValidId(classId) && (canViewAllTeacherClasses() || (isActiveStaff() && existing().createdBy == request.auth.uid));
-      allow list: if canViewAllTeacherClasses() || (isActiveStaff() && resource.data.createdBy == request.auth.uid);
+      allow get: if isValidId(classId) && (canViewAllTeacherClasses() || canManageGradingLockOverrides() || (isActiveStaff() && existing().createdBy == request.auth.uid));
+      allow list: if canViewAllTeacherClasses() || canManageGradingLockOverrides() || (isActiveStaff() && resource.data.createdBy == request.auth.uid);
       allow create: if isSignedIn() &&
         isValidId(classId) &&
         isValidSchoolClass(incoming()) &&
@@ -953,9 +1008,9 @@ service cloud.firestore {
 
       match /subjects/{subjectId} {
         allow get: if isValidId(classId) && isValidId(subjectId) && (
-          canViewAllTeacherClasses() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
+          canViewAllTeacherClasses() || canManageGradingLockOverrides() || (isClassOwner(classId) && existing().createdBy == request.auth.uid)
         );
-        allow list: if canViewAllTeacherClasses() || (
+        allow list: if canViewAllTeacherClasses() || canManageGradingLockOverrides() || (
           isClassOwner(classId) && resource.data.createdBy == request.auth.uid
         );
         allow create: if isSignedIn() &&
@@ -1008,8 +1063,11 @@ service cloud.firestore {
         }
 
         match /activities/{activityId} {
-          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && canAccessSubject(classId, subjectId);
-          allow list: if canAccessSubject(classId, subjectId) && resource.data.classId == classId && resource.data.subjectId == subjectId;
+          allow get: if isValidId(classId) && isValidId(subjectId) && isValidId(activityId) && (
+            canAccessSubject(classId, subjectId) || canManageGradingLockOverrides()
+          );
+          allow list: if (canAccessSubject(classId, subjectId) || canManageGradingLockOverrides()) &&
+            resource.data.classId == classId && resource.data.subjectId == subjectId;
           allow create: if isSignedIn() &&
             isValidId(classId) && isValidId(subjectId) && isValidId(activityId) &&
             isValidLearningActivity(incoming(), classId, subjectId) &&
@@ -1577,6 +1635,41 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['formatName', 'fileName', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(formatId) && isSignedIn() && request.auth.uid == userId && isActiveStaff();
       }
+    }
+
+    match /gradingLockOverrides/{overrideId} {
+      allow get: if isValidId(overrideId) && (
+        canManageGradingLockOverrides() ||
+        (isActiveStaff() && existing().teacherEmail == request.auth.token.email)
+      );
+      allow list: if canManageGradingLockOverrides() ||
+        (isActiveStaff() && resource.data.teacherEmail == request.auth.token.email);
+      allow create: if isSignedIn() &&
+        isValidId(overrideId) &&
+        isValidGradingLockOverride(incoming()) &&
+        canManageGradingLockOverrides() &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/staffAccounts/$(incoming().teacherEmail)) &&
+        exists(/databases/$(database)/documents/classes/$(incoming().classId)/subjects/$(incoming().subjectId)/activities/$(incoming().activityId));
+      allow update: if isSignedIn() &&
+        isValidId(overrideId) &&
+        isValidGradingLockOverride(incoming()) &&
+        canManageGradingLockOverrides() &&
+        incoming().teacherEmail == existing().teacherEmail &&
+        incoming().classId == existing().classId &&
+        incoming().subjectId == existing().subjectId &&
+        incoming().activityId == existing().activityId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'teacherName', 'className', 'subjectName', 'activityTitle', 'activityDate',
+          'durationMinutes', 'durationLabel', 'expiresAtMs', 'active',
+          'grantedByUid', 'grantedByName', 'grantedByEmail', 'note', 'updatedAt'
+        ]);
+      allow delete: if isValidId(overrideId) && canManageGradingLockOverrides();
     }
   }
 }

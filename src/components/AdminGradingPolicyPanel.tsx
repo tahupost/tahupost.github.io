@@ -6,6 +6,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  KeyRound,
   Lock,
   Minus,
   Plus,
@@ -13,9 +14,11 @@ import {
   Save,
   ShieldCheck,
   Unlock,
+  X,
 } from 'lucide-react';
 import { GradingPolicySettings, getTodayIsoDate } from '../types/academic';
 import { saveGradingPolicySettings } from '../services/academicService';
+import { ButtonSpinner } from './SkeletonPrimitives';
 import {
   DEFAULT_GRADING_POLICY,
   MAX_CONFIGURABLE_LATE_DAYS,
@@ -29,7 +32,9 @@ import { addCalendarDays, formatLongDateWithDayId } from '../utils/remedialSched
 interface Props {
   policy: GradingPolicySettings;
   onPolicySaved: (next: GradingPolicySettings) => void;
+  onOpenUnlockPanel?: () => void;
   onBackToTable: () => void;
+  asModal?: boolean;
 }
 
 function parseDraftNumber(raw: string): number {
@@ -61,7 +66,9 @@ function formatPolicySaveError(err: unknown): string {
 export const AdminGradingPolicyPanel: React.FC<Props> = ({
   policy,
   onPolicySaved,
+  onOpenUnlockPanel,
   onBackToTable,
+  asModal = false,
 }) => {
   const normalizedPolicy = useMemo(() => normalizeGradingPolicy(policy), [policy]);
 
@@ -393,51 +400,8 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
     }
   };
 
-  return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-      {/* Header Banner */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0" />
-              Dasbor Kebijakan Penilaian (Khusus Admin SIAKAD)
-            </h3>
-            <span
-              className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                lockEnabled
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                  : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
-              }`}
-            >
-              {lockEnabled ? (
-                <>
-                  <Lock className="w-3 h-3" />
-                  Kunci Asesmen Aktif · Maks {activeDayCount} Hari
-                </>
-              ) : (
-                <>
-                  <Unlock className="w-3 h-3" />
-                  Kunci Asesmen Nonaktif
-                </>
-              )}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Atur jumlah hari maksimal keterlambatan, batas nilai maksimal tiap hari keterlambatan (H+1 hingga H+{activeDayCount}), rentang nilai asesmen susulan, serta nilai maksimal remedial UTS &amp; UAS dalam satu panel terpusat.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onBackToTable}
-          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Kembali ke Tabel Nilai
-        </button>
-      </div>
-
+  const sectionsContent = (
+    <>
       {/* Feedback Banner */}
       {feedback && (
         <div
@@ -780,13 +744,202 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Inline Validation Error & Sticky Save Footer */}
+      {/* Inline Validation Error */}
       {validationError && (
         <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{validationError}</span>
         </div>
       )}
+    </>
+  );
+
+  if (asModal) {
+    return (
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        className="flex flex-col min-h-0 flex-1 overflow-hidden"
+      >
+        {/* Sticky Modal Header */}
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0 bg-white dark:bg-slate-900">
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-700 dark:text-indigo-400 flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-[15px] sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-snug">
+                  Dasbor Kebijakan Penilaian
+                </h3>
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                    lockEnabled
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+                  }`}
+                >
+                  {lockEnabled ? (
+                    <>
+                      <Lock className="w-3 h-3" />
+                      Kunci Aktif · Maks {activeDayCount} Hari
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3 h-3" />
+                      Kunci Nonaktif
+                    </>
+                  )}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Atur batas hari keterlambatan (H+1–H+{activeDayCount}), nilai susulan, serta nilai maksimal remedial UTS &amp; UAS.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenUnlockPanel && (
+              <button
+                type="button"
+                onClick={onOpenUnlockPanel}
+                className="min-h-[38px] hidden sm:inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Buka Kunci Nilai
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onBackToTable}
+              disabled={saving || savingToggle}
+              aria-label="Tutup Dasbor Kebijakan Penilaian"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Modal Body */}
+        <div
+          data-popup-scroll="true"
+          className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 min-h-0 bg-slate-50/50 dark:bg-slate-950/30"
+        >
+          {onOpenUnlockPanel && (
+            <button
+              type="button"
+              onClick={onOpenUnlockPanel}
+              className="w-full sm:hidden min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4" />
+              Buka Kunci Nilai Asesmen Guru
+            </button>
+          )}
+          {sectionsContent}
+        </div>
+
+        {/* Sticky Modal Footer (Uniform Height & Bordered) */}
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={handleResetDefaults}
+            disabled={saving || savingToggle}
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span>Reset Bawaan</span>
+          </button>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={onBackToTable}
+              disabled={saving || savingToggle}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Tutup
+            </button>
+            <button
+              type="submit"
+              disabled={saving || savingToggle || Boolean(validationError) || !isDirty}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {saving ? (
+                <>
+                  <ButtonSpinner />
+                  <span>Menyimpan...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span>Simpan Kebijakan</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      {/* Header Banner */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0" />
+              Dasbor Kebijakan Penilaian (Khusus Admin SIAKAD)
+            </h3>
+            <span
+              className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                lockEnabled
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+              }`}
+            >
+              {lockEnabled ? (
+                <>
+                  <Lock className="w-3 h-3" />
+                  Kunci Asesmen Aktif · Maks {activeDayCount} Hari
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3 h-3" />
+                  Kunci Asesmen Nonaktif
+                </>
+              )}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Atur jumlah hari maksimal keterlambatan, batas nilai maksimal tiap hari keterlambatan (H+1 hingga H+{activeDayCount}), rentang nilai asesmen susulan, serta nilai maksimal remedial UTS &amp; UAS dalam satu panel terpusat.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenUnlockPanel && (
+            <button
+              type="button"
+              onClick={onOpenUnlockPanel}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <KeyRound className="w-4 h-4" />
+              Buka Kunci Nilai Guru
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onBackToTable}
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Kembali ke Tabel Nilai
+          </button>
+        </div>
+      </div>
+
+      {sectionsContent}
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
         <button
@@ -802,7 +955,7 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
         <button
           type="submit"
           disabled={saving || savingToggle || Boolean(validationError) || !isDirty}
-          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
         >
           <Save className="w-4 h-4" />
           {saving ? 'Menyimpan Kebijakan...' : 'Simpan Kebijakan Penilaian'}

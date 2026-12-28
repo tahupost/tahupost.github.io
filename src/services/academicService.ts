@@ -66,6 +66,7 @@ import {
   ExcelTemplateConfig,
   FIELD_LIMITS,
   GradeLevel,
+  GradingLockOverride,
   GradingPolicySettings,
   LearningActivity,
   MasterClass,
@@ -103,6 +104,7 @@ import {
   findSameMajorNextGradeClass,
   formatBabText,
   getStudentOtoTrack,
+  getTodayIsoDate,
   isGradeXOtoClass,
   normalizeCombinedWeights,
   parseLearningObjectives,
@@ -110,6 +112,7 @@ import {
   sanitizeOperatorFeatures,
   stripBabPrefix,
 } from '../types/academic';
+import { evaluateActivityGradingPolicy } from '../utils/gradingPolicy';
 
 function requireUid(): string {
   const uid = auth?.currentUser?.uid;
@@ -7139,12 +7142,40 @@ export async function saveExamRemedialSettings(payload: {
   const path = `academicSettings/${EXAM_REMEDIAL_SETTING_DOC_ID}`;
   const ref = doc(db, 'academicSettings', EXAM_REMEDIAL_SETTING_DOC_ID);
 
+  const midStart = sanitizeOptionalIsoDateStr(payload.midExamStartDate);
+  const midEnd = sanitizeOptionalIsoDateStr(payload.midExamEndDate);
+  const semStart = sanitizeOptionalIsoDateStr(payload.semExamStartDate);
+  const semEnd = sanitizeOptionalIsoDateStr(payload.semExamEndDate);
+
+  const midComplete = Boolean(midStart && midEnd);
+  const midIncomplete = Boolean(midStart) !== Boolean(midEnd);
+  const semComplete = Boolean(semStart && semEnd);
+  const semIncomplete = Boolean(semStart) !== Boolean(semEnd);
+
+  if (midIncomplete) {
+    throw new Error('Lengkapi kedua tanggal UTS (mulai dan selesai) atau kosongkan keduanya.');
+  }
+  if (midComplete && midEnd < midStart) {
+    throw new Error('Tanggal selesai UTS tidak boleh lebih awal dari tanggal mulai UTS.');
+  }
+  if (semIncomplete) {
+    throw new Error('Lengkapi kedua tanggal UAS (mulai dan selesai) atau kosongkan keduanya.');
+  }
+  if (semComplete && semEnd < semStart) {
+    throw new Error('Tanggal selesai UAS tidak boleh lebih awal dari tanggal mulai UAS.');
+  }
+  if (Boolean(payload.enabled) && !midComplete && !semComplete) {
+    throw new Error(
+      'Paket Asesmen Susulan & Remedial hanya dapat diaktifkan jika minimal satu rentang tanggal valid (UTS atau UAS) telah diisi lengkap.',
+    );
+  }
+
   const cleanData = {
     enabled: Boolean(payload.enabled),
-    midExamStartDate: sanitizeOptionalIsoDateStr(payload.midExamStartDate),
-    midExamEndDate: sanitizeOptionalIsoDateStr(payload.midExamEndDate),
-    semExamStartDate: sanitizeOptionalIsoDateStr(payload.semExamStartDate),
-    semExamEndDate: sanitizeOptionalIsoDateStr(payload.semExamEndDate),
+    midExamStartDate: midStart,
+    midExamEndDate: midEnd,
+    semExamStartDate: semStart,
+    semExamEndDate: semEnd,
     updatedBy: uid,
   };
 
@@ -7636,4 +7667,344 @@ export async function toggleExcelExportFavorite(input: {
     handleFirestoreError(err, input.currentlyFavorited ? OperationType.DELETE : OperationType.CREATE, path);
   }
 }
+
+// ==================== GRADING LOCK OVERRIDES (TEMPORARY TEACHER UNLOCK) ====================
+
+const GRADING_LOCK_OVERRIDES_COLLECTION = 'gradingLockOverrides';
+const GRADING_LOCK_OVERRIDES_CACHE_TTL_MS = 60_000;
+
+export interface LockedAssessmentItem {
+  key: string; // `${classId}::${subjectId}::${activityId}`
+  teacherEmail: string;
+  teacherName: string;
+  classId: string;
+  className: string;
+  academicYear: string;
+  semester?: AcademicSemester;
+  subjectId: string;
+  subjectName: string;
+  activity: LearningActivity;
+  daysLate: number;
+  maxLateDays: number;
+  assessmentKindLabel: string;
+  deadlineDateIso: string;
+}
+
+export interface LockedTeacherAssessmentsGroup {
+  teacherEmail: string;
+  teacherName: string;
+  teacherRole: StaffRole;
+  nip: string;
+  assessments: LockedAssessmentItem[];
+}
+
+export async function listGradingLockOverridesForTeacher(
+  teacherEmail: string,
+  forceRefresh = false,
+): Promise<GradingLockOverride[]> {
+  const emailNorm = (teacherEmail || '').trim().toLowerCase();
+  if (!emailNorm) return [];
+  const path = GRADING_LOCK_OVERRIDES_COLLECTION;
+
+  return getOrFetchCached({
+    key: `gradingLockOverrides:teacher:${emailNorm}`,
+    ttlMs: GRADING_LOCK_OVERRIDES_CACHE_TTL_MS,
+    feature: 'Penilaian',
+    operation: 'listGradingLockOverridesForTeacher',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, path),
+          where('teacherEmail', '==', emailNorm),
+          limit(100),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Penilaian', 'listGradingLockOverridesForTeacher', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<GradingLockOverride, 'id'>) }))
+          .sort((a, b) => b.expiresAtMs - a.expiresAtMs);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function listAllGradingLockOverrides(
+  forceRefresh = false,
+): Promise<GradingLockOverride[]> {
+  const path = GRADING_LOCK_OVERRIDES_COLLECTION;
+  return getOrFetchCached({
+    key: 'gradingLockOverrides:all',
+    ttlMs: GRADING_LOCK_OVERRIDES_CACHE_TTL_MS,
+    feature: 'Penilaian',
+    operation: 'listAllGradingLockOverrides',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(collection(db, path), limit(250));
+        const snap = await getDocs(q);
+        trackFirestoreRead('Penilaian', 'listAllGradingLockOverrides', snap.size, path);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<GradingLockOverride, 'id'>) }))
+          .sort((a, b) => b.expiresAtMs - a.expiresAtMs);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+async function runInBatches<T, R>(
+  items: T[],
+  batchSize: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const chunk = items.slice(i, i + batchSize);
+    const chunkResults = await Promise.all(chunk.map(worker));
+    results.push(...chunkResults);
+  }
+  return results;
+}
+
+export async function listLockedTeacherAssessments(
+  policy: GradingPolicySettings,
+  forceRefresh = false,
+): Promise<LockedTeacherAssessmentsGroup[]> {
+  if (!policy.lockEnabled) {
+    return [];
+  }
+
+  const [staffAccounts, allClasses] = await Promise.all([
+    listStaffAccounts(forceRefresh),
+    listClasses(null, true, forceRefresh),
+  ]);
+
+  const activeStaffByEmail = new Map<string, StaffAccount>();
+  const activeStaffByName = new Map<string, StaffAccount[]>();
+  staffAccounts.forEach((acc) => {
+    if (!acc.active) return;
+    const normEmail = (acc.email || '').trim().toLowerCase();
+    if (normEmail) {
+      activeStaffByEmail.set(normEmail, acc);
+    }
+    const normName = (acc.displayName || '').trim().toLowerCase();
+    if (normName) {
+      const arr = activeStaffByName.get(normName) || [];
+      arr.push(acc);
+      activeStaffByName.set(normName, arr);
+    }
+  });
+
+  if (activeStaffByEmail.size === 0 || allClasses.length === 0) {
+    return [];
+  }
+
+  const classSubjectsPairs = await runInBatches(allClasses, 8, async (cls) => {
+    try {
+      const subs = await listSubjects(cls.id, true, forceRefresh);
+      return { cls, subs };
+    } catch {
+      return { cls, subs: [] as Subject[] };
+    }
+  });
+
+  const matchedTargets: {
+    staff: StaffAccount;
+    cls: SchoolClass;
+    sub: Subject;
+  }[] = [];
+
+  classSubjectsPairs.forEach(({ cls, subs }) => {
+    subs.forEach((sub) => {
+      const subEmail = (sub.teacherEmail || '').trim().toLowerCase();
+      let matchedStaff = subEmail ? activeStaffByEmail.get(subEmail) : undefined;
+      if (!matchedStaff && sub.teacherName) {
+        const byName = activeStaffByName.get(sub.teacherName.trim().toLowerCase());
+        if (byName && byName.length === 1) {
+          matchedStaff = byName[0];
+        }
+      }
+      if (matchedStaff) {
+        matchedTargets.push({ staff: matchedStaff, cls, sub });
+      }
+    });
+  });
+
+  if (matchedTargets.length === 0) {
+    return [];
+  }
+
+  const todayIso = getTodayIsoDate();
+  const groupMap = new Map<string, LockedTeacherAssessmentsGroup>();
+
+  await runInBatches(matchedTargets, 8, async ({ staff, cls, sub }) => {
+    try {
+      const acts = await listActivities(cls.id, sub.id, forceRefresh);
+      acts.forEach((act) => {
+        // Evaluate strictly against the base grading policy (ignore existing overrides)
+        // so locked assessments remain visible for granting/extending duration.
+        const st = evaluateActivityGradingPolicy(act, policy, todayIso, null);
+        if (!st.isLockedForTeacher) return;
+
+        const normEmail = staff.email.trim().toLowerCase();
+        let group = groupMap.get(normEmail);
+        if (!group) {
+          group = {
+            teacherEmail: normEmail,
+            teacherName: staff.displayName,
+            teacherRole: staff.role,
+            nip: staff.nip || '',
+            assessments: [],
+          };
+          groupMap.set(normEmail, group);
+        }
+
+        group.assessments.push({
+          key: `${cls.id}::${sub.id}::${act.id}`,
+          teacherEmail: normEmail,
+          teacherName: staff.displayName,
+          classId: cls.id,
+          className: cls.name,
+          academicYear: cls.academicYear || '',
+          semester: cls.semester,
+          subjectId: sub.id,
+          subjectName: sub.name,
+          activity: act,
+          daysLate: st.daysLate,
+          maxLateDays: st.maxLateDays,
+          assessmentKindLabel: st.assessmentKindLabel,
+          deadlineDateIso: st.deadlineDateIso,
+        });
+      });
+    } catch {
+      // Skip inaccessible subject silently
+    }
+  });
+
+  const groups = Array.from(groupMap.values());
+  groups.forEach((g) => {
+    g.assessments.sort(
+      (a, b) =>
+        b.activity.date.localeCompare(a.activity.date) ||
+        a.className.localeCompare(b.className, 'id') ||
+        a.subjectName.localeCompare(b.subjectName, 'id'),
+    );
+  });
+  groups.sort((a, b) => a.teacherName.localeCompare(b.teacherName, 'id'));
+  return groups;
+}
+
+export async function grantGradingLockOverridesBatch(input: {
+  items: LockedAssessmentItem[];
+  durationMinutes: number;
+  durationLabel: string;
+  note?: string;
+  grantedByName: string;
+  grantedByEmail: string;
+}): Promise<GradingLockOverride[]> {
+  const uid = requireUid();
+  if (!input.items || input.items.length === 0) {
+    throw new Error('Pilih minimal satu asesmen terkunci terlebih dahulu.');
+  }
+  const durationMinutes = Math.round(Number(input.durationMinutes));
+  if (!Number.isFinite(durationMinutes) || durationMinutes < 15 || durationMinutes > 43200) {
+    throw new Error('Durasi izin edit harus antara 15 menit hingga 30 hari.');
+  }
+
+  const durationLabel = (input.durationLabel || `${durationMinutes} Menit`).trim().slice(0, 60);
+  const note = (input.note || '').trim().slice(0, 240);
+  const grantedByName = (input.grantedByName || 'Pengelola SIAKAD').trim().slice(0, 100);
+  const grantedByEmail = (input.grantedByEmail || auth?.currentUser?.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, FIELD_LIMITS.emailMax);
+  const expiresAtMs = Date.now() + durationMinutes * 60_000;
+
+  const savedList: GradingLockOverride[] = [];
+
+  for (const item of input.items) {
+    const teacherEmail = item.teacherEmail.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax);
+    const overrideId = buildDeterministicDocId('glo', [
+      teacherEmail,
+      item.classId,
+      item.subjectId,
+      item.activity.id,
+    ]);
+    const path = `${GRADING_LOCK_OVERRIDES_COLLECTION}/${overrideId}`;
+    const ref = doc(db, GRADING_LOCK_OVERRIDES_COLLECTION, overrideId);
+
+    const payload = {
+      teacherEmail,
+      teacherName: (item.teacherName || teacherEmail).trim().slice(0, FIELD_LIMITS.displayNameMax),
+      classId: item.classId,
+      className: (item.className || 'Kelas').trim().slice(0, FIELD_LIMITS.classNameMax),
+      subjectId: item.subjectId,
+      subjectName: (item.subjectName || 'Mata Pelajaran').trim().slice(0, FIELD_LIMITS.subjectNameMax),
+      activityId: item.activity.id,
+      activityTitle: (item.activity.title || 'Asesmen').trim().slice(0, FIELD_LIMITS.activityTitleMax),
+      activityDate: item.activity.date,
+      durationMinutes,
+      durationLabel,
+      expiresAtMs,
+      active: true,
+      grantedByUid: uid,
+      grantedByName,
+      grantedByEmail,
+      note,
+    };
+
+    try {
+      const existingSnap = await getDoc(ref);
+      trackFirestoreRead('Penilaian', 'checkGradingLockOverride', 1, path);
+      if (existingSnap.exists()) {
+        await updateDoc(ref, {
+          teacherName: payload.teacherName,
+          className: payload.className,
+          subjectName: payload.subjectName,
+          activityTitle: payload.activityTitle,
+          activityDate: payload.activityDate,
+          durationMinutes: payload.durationMinutes,
+          durationLabel: payload.durationLabel,
+          expiresAtMs: payload.expiresAtMs,
+          active: true,
+          grantedByUid: payload.grantedByUid,
+          grantedByName: payload.grantedByName,
+          grantedByEmail: payload.grantedByEmail,
+          note: payload.note,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      trackFirestoreWrite('Penilaian', 'grantGradingLockOverride', 1, path);
+      savedList.push({ id: overrideId, ...payload });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
+  invalidateCachePrefix('gradingLockOverrides:');
+  return savedList;
+}
+
+export async function revokeGradingLockOverride(overrideId: string): Promise<void> {
+  requireUid();
+  const path = `${GRADING_LOCK_OVERRIDES_COLLECTION}/${overrideId}`;
+  try {
+    await deleteDoc(doc(db, GRADING_LOCK_OVERRIDES_COLLECTION, overrideId));
+    trackFirestoreDelete('Penilaian', 'revokeGradingLockOverride', 1, path);
+    invalidateCachePrefix('gradingLockOverrides:');
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 
