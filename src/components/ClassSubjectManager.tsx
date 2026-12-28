@@ -64,6 +64,7 @@ import {
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
+import { ListSkeleton } from './SkeletonPrimitives';
 
 interface Props {
   classes: SchoolClass[];
@@ -1830,9 +1831,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                   data-popup-scroll="true"
                   className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
                 >
-                  <div className="py-10 text-center text-xs text-slate-500">
-                    Memeriksa kelas jurusan Kelas X yang memiliki mapel &amp; guru pengampu sama...
-                  </div>
+                  <ListSkeleton variant="mergeCandidates" rows={3} />
                 </div>
                 <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                   <button

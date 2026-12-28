@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
+import { DetailSkeleton } from './SkeletonPrimitives';
 import {
   DocTextRun,
   ParsedPreviewContent,
@@ -376,12 +377,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
             className="flex-1 min-h-0 overflow-auto overscroll-contain bg-slate-100/90 dark:bg-slate-950"
           >
             {loading || !parsed ? (
-              <div className="p-8 sm:p-12 flex flex-col items-center justify-center gap-3 text-center">
-                <div className="w-10 h-10 rounded-full border-2 border-teal-600/30 border-t-teal-600 animate-spin" />
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Menyiapkan pratinjau langsung di aplikasi...
-                </p>
-              </div>
+              <DetailSkeleton variant="documentCanvas" />
             ) : parsed.kind === 'image' ? (
               <div className="min-h-[55dvh] p-4 sm:p-6 flex items-center justify-center overflow-auto">
                 <motion.img

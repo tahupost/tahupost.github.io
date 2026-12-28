@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Eye, Info, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
+import { TableSkeleton } from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import {
   AttendanceSession,
   SchoolExcelFormat,
@@ -339,14 +341,14 @@ export const StudentReportCardPreview: React.FC<Props> = ({
     previewFormulaValues,
   ]);
 
-  if (loadingFormats || parsingWorkbook) {
-    return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 flex flex-col items-center justify-center gap-3 text-center">
-        <Loader2 className="w-6 h-6 text-teal-700 dark:text-teal-400 animate-spin" />
-        <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">
-          Menyiapkan pratinjau Nilai Rapor...
-        </p>
-      </div>
+  const isInitialPreviewLoading = loadingFormats || parsingWorkbook;
+  const showPreviewSkeleton = useDelayedLoading(isInitialPreviewLoading, 160);
+
+  if (isInitialPreviewLoading) {
+    return showPreviewSkeleton ? (
+      <TableSkeleton variant="spreadsheet" rows={8} />
+    ) : (
+      <div className="min-h-[320px]" aria-hidden="true" />
     );
   }
 

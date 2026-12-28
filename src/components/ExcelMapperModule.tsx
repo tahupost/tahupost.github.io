@@ -48,6 +48,12 @@ import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import {
+  CardSkeleton,
+  DetailSkeleton,
+  InlineLoadingIndicator,
+} from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
+import {
   WorkbookFormulaSnapshot,
   evaluateWorkbookFormulas,
   extractWorkbookSnapshot,
@@ -556,6 +562,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [savingPreset, setSavingPreset] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [loadingTemplate, setLoadingTemplate] = useState(true);
+  const showExcelWorkspaceSkeleton = useDelayedLoading(loadingTemplate && !rawBuffer, 160);
   const [exporting, setExporting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -1908,12 +1915,17 @@ export const ExcelMapperModule: React.FC<Props> = ({
               <FileSpreadsheet className="w-6 h-6" />
             </div>
             <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                {loadingTemplate
-                  ? 'Memuat format Excel sekolah...'
-                  : fileName
-                    ? schoolNameInput || 'Format Sekolah'
-                    : 'Belum ada file Excel patokan'}
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <span>
+                  {loadingTemplate && !fileName
+                    ? 'Memuat format Excel sekolah...'
+                    : fileName
+                      ? schoolNameInput || 'Format Sekolah'
+                      : 'Belum ada file Excel patokan'}
+                </span>
+                {loadingTemplate && fileName && (
+                  <InlineLoadingIndicator label="Memperbarui..." />
+                )}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {sheetNames.length > 0
@@ -1998,6 +2010,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
           <Check className="w-4 h-4 shrink-0" />
           {statusMessage}
         </div>
+      )}
+
+      {loadingTemplate && !rawBuffer && (
+        showExcelWorkspaceSkeleton ? (
+          <DetailSkeleton variant="excelWorkspace" />
+        ) : (
+          <div className="min-h-[300px]" aria-hidden="true" />
+        )
       )}
 
       {!loadingTemplate && (!rawBuffer || !publishedForTeachers) && !isAdmin && (
@@ -3384,11 +3404,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
             </div>
 
             <div data-popup-scroll="true" className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3">
-              {loadingHistory ? (
-                <div className="space-y-2.5">
-                  <div className="h-16 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
-                  <div className="h-16 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
-                </div>
+              {loadingHistory && exportHistory.length === 0 ? (
+                <CardSkeleton variant="exportHistory" count={3} />
               ) : exportHistory.length === 0 ? (
                 <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
                   <History className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto mb-2.5" />
@@ -3523,8 +3540,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
             </div>
 
             <div data-popup-scroll="true" className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
-              {loadingFavorites ? (
-                <div className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+              {loadingFavorites && exportFavorites.length === 0 ? (
+                <CardSkeleton variant="favorites" count={2} />
               ) : exportFavorites.length === 0 ? (
                 <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
                   <Star className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />

@@ -55,6 +55,12 @@ import {
   exportCombinedRecapPdf,
   triggerDirectBrowserPrint,
 } from '../utils/combinedRecapExport';
+import {
+  ButtonSpinner,
+  InlineLoadingIndicator,
+  TableSkeleton,
+} from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
 
 interface Props {
   schoolClass?: SchoolClass | null;
@@ -69,6 +75,8 @@ interface Props {
   onOpenShareModal?: () => void;
   embedded?: boolean;
   externalSearchQuery?: string;
+  isInitialLoading?: boolean;
+  isRefreshing?: boolean;
 }
 
 type ChartMode = 'bar' | 'line';
@@ -741,7 +749,10 @@ export const CombinedRecapModule: React.FC<Props> = ({
   onOpenShareModal,
   embedded = false,
   externalSearchQuery = '',
+  isInitialLoading = false,
+  isRefreshing = false,
 }) => {
+  const showEvaluationSkeleton = useDelayedLoading(isInitialLoading, 160);
   const chartTabsGroupId = useId();
   const originClassTabsGroupId = useId();
   const [searchQuery, setSearchQuery] = useState('');
@@ -1057,6 +1068,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     <span>Guru: {teacherName}</span>
                   </>
                 )}
+                {isRefreshing && <InlineLoadingIndicator label="Menyegarkan..." />}
               </p>
             </div>
 
@@ -1088,7 +1100,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                 title="Unduh file PDF evaluasi belajar siswa ini"
                 className="flex-auto lg:flex-none min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                <Download className="w-3.5 h-3.5 shrink-0" />
+                {exportingPdf ? (
+                  <ButtonSpinner className="w-3.5 h-3.5" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                )}
                 {exportingPdf ? 'Mengekspor...' : 'Ekspor PDF'}
               </button>
             </div>
@@ -1314,8 +1330,14 @@ export const CombinedRecapModule: React.FC<Props> = ({
         );
       })()}
 
-      {/* Main Content Area: Empty State or Evaluation Dashboard */}
-      {!activeEval || !activeConclusion ? (
+      {/* Main Content Area: Loading Skeleton, Empty State, or Evaluation Dashboard */}
+      {isInitialLoading ? (
+        showEvaluationSkeleton ? (
+          <TableSkeleton variant="evaluation" showKpis rows={5} columns={5} />
+        ) : (
+          <div className="min-h-[300px]" aria-hidden="true" />
+        )
+      ) : !activeEval || !activeConclusion ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center space-y-3">
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
             {students.length === 0

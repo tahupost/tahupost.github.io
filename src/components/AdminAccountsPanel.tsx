@@ -37,6 +37,8 @@ import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import { DegreePicker } from './DegreePicker';
+import { InlineLoadingIndicator, ListSkeleton } from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import {
   formatIndonesianNameWithDegrees,
   parseIndonesianNameAndDegrees,
@@ -62,6 +64,10 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
   useStickyTableScroll(tableScrollRef);
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const isInitialLoading = loading && accounts.length === 0;
+  const isRefreshing = loading && accounts.length > 0;
+  const showAccountsSkeleton = useDelayedLoading(isInitialLoading, 160);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<StaffAccount | null>(null);
   const [saving, setSaving] = useState(false);
@@ -89,9 +95,14 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
 
   const loadAccounts = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const list = await listStaffAccounts();
       setAccounts(list);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Gagal memuat daftar akun pengguna.',
+      );
     } finally {
       setLoading(false);
     }
@@ -248,8 +259,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
             <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
               Manajemen Akun Admin, Operator &amp; Guru Pengampu
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Hanya akun Google yang didaftarkan di sini yang dapat masuk ke sistem penilaian dan daftar hadir.
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                Hanya akun Google yang didaftarkan di sini yang dapat masuk ke sistem penilaian dan daftar hadir.
+              </span>
+              {isRefreshing && <InlineLoadingIndicator label="Menyegarkan..." />}
             </p>
           </div>
           <button
@@ -264,10 +278,27 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="p-8 space-y-3">
-            <div className="h-10 bg-slate-100 dark:bg-slate-800 rounded-lg animate-pulse" />
-            <div className="h-10 bg-slate-100 dark:bg-slate-800 rounded-lg animate-pulse" />
+        {isInitialLoading ? (
+          showAccountsSkeleton ? (
+            <ListSkeleton variant="accounts" rows={5} />
+          ) : (
+            <div className="min-h-[240px]" aria-hidden="true" />
+          )
+        ) : loadError && accounts.length === 0 ? (
+          <div className="p-8 text-center space-y-3">
+            <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+              Gagal Memuat Daftar Akun
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadAccounts()}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+            >
+              Coba Lagi
+            </button>
           </div>
         ) : accounts.length === 0 ? (
           <div className="p-10 text-center">

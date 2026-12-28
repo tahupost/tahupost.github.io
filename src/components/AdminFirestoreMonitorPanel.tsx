@@ -24,6 +24,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { User } from 'firebase/auth';
 import { SUBTAB_TRANSITION } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { InlineLoadingIndicator } from './SkeletonPrimitives';
 import {
   CompressionSummarySnapshot,
   DailyTelemetryBucket,
@@ -818,6 +819,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {loading && <InlineLoadingIndicator label="Menyinkronkan metrik..." />}
             <span>
               Entri cache aktif:{' '}
               <strong className="font-mono text-slate-700 dark:text-slate-200">

@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react';
 import { SeamlessSelect, SeamlessSelectOption } from './SeamlessSelect';
+import { CardSkeleton, SkeletonBox } from './SkeletonPrimitives';
 import {
   ClassCreatorInfo,
   listAllClassesSubjectsMap,
@@ -263,9 +264,13 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
                 ? `Mapel (${stats.loadedClassCount}/${stats.totalClasses} kelas dimuat)`
                 : 'Total Mapel'}
             </p>
-            <p className="text-lg sm:text-xl font-bold font-mono text-teal-700 dark:text-teal-400">
-              {loadingSubjects && stats.loadedClassCount === 0 ? '...' : stats.totalSubjects}
-            </p>
+            {loadingSubjects && stats.loadedClassCount === 0 ? (
+              <SkeletonBox className="h-6 sm:h-7 w-12 rounded-md mt-1" />
+            ) : (
+              <p className="text-lg sm:text-xl font-bold font-mono text-teal-700 dark:text-teal-400">
+                {stats.totalSubjects}
+              </p>
+            )}
           </div>
           <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
             <p className="text-[11px] text-slate-500 dark:text-slate-400">Guru / Pembuat</p>
@@ -375,7 +380,7 @@ export const AdminTeacherClassesPanel: React.FC<Props> = ({
                     {/* Subjects List */}
                     <div className="pl-0 sm:pl-3 border-l-0 sm:border-l-2 border-slate-200 dark:border-slate-800">
                       {loadingSubjects && !(cls.id in subjectsByClass) ? (
-                        <p className="text-xs text-slate-400 italic">Memuat daftar mata pelajaran...</p>
+                        <CardSkeleton variant="subjectCards" count={3} />
                       ) : subs.length === 0 ? (
                         <p className="text-xs text-slate-400 italic">
                           Belum ada mata pelajaran pada kelas ini.

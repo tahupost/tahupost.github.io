@@ -38,7 +38,8 @@ import {
 import { fetchSharedActivityAssetBlob } from '../lib/cloudinaryClient';
 import { formatBytesId } from '../lib/fileCompression';
 import { syncStatusBarWithHeader } from '../utils/statusBarSync';
-import { NotFoundView, useLockScrollAndZoom } from './NotFoundView';
+import { NotFoundView } from './NotFoundView';
+import { DetailSkeleton, SharedStudentPageSkeleton } from './SkeletonPrimitives';
 import {
   AcademicSemester,
   AttendanceSession,
@@ -549,36 +550,8 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
   const activeSusulanGroup =
     activeSusulanStudentIndex >= 0 ? susulanStudentGroups[activeSusulanStudentIndex] : null;
 
-  useLockScrollAndZoom(status === 'loading');
-
   if (status === 'loading') {
-    const blockInteraction = (e: React.SyntheticEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-        onClick={blockInteraction}
-        onMouseDown={blockInteraction}
-        onPointerDown={blockInteraction}
-        onTouchStart={blockInteraction}
-        onDoubleClick={blockInteraction}
-        onContextMenu={blockInteraction}
-        className="fixed inset-0 z-[100] w-screen h-[100dvh] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6 text-center overflow-hidden overscroll-none touch-none select-none cursor-default"
-      >
-        <div className="pointer-events-none select-none flex flex-col items-center justify-center">
-          <div className="w-12 h-12 rounded-2xl bg-teal-700 text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
-            <GraduationCap className="w-6 h-6" />
-          </div>
-          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-            Memuat Laporan Akademik Siswa...
-          </p>
-        </div>
-      </div>
-    );
+    return <SharedStudentPageSkeleton />;
   }
 
   if (status === 'not_found' || (!link && status !== 'error')) {
@@ -1234,7 +1207,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                   </div>
                 )}
                 {loadingSharedPhoto ? (
-                  <div className="h-44 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                  <DetailSkeleton variant="media" />
                 ) : sharedPhotoUrl ? (
                   <div className="space-y-1.5">
                     <div className="relative group">

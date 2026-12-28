@@ -50,6 +50,14 @@ import { ShareReportModal } from './components/ShareReportModal';
 import { SharedStudentView } from './components/SharedStudentView';
 import { NotFoundView, useLockScrollAndZoom } from './components/NotFoundView';
 import {
+  DashboardOverviewSkeleton,
+  InlineLoadingIndicator,
+  ListSkeleton,
+  SkeletonBox,
+  TableSkeleton,
+} from './components/SkeletonPrimitives';
+import { useDelayedLoading } from './hooks/useDelayedLoading';
+import {
   AdminViewMode,
   AuthProvider,
   OperatorViewMode,
@@ -429,7 +437,10 @@ function AcademicWorkspace() {
     grades: boolean;
     attendance: boolean;
   }>({ subjectKey: '', grades: false, attendance: false });
-  const [loadingData, setLoadingData] = useState(false);
+  const [loadingClasses, setLoadingClasses] = useState(false);
+  const [hasLoadedClassesOnce, setHasLoadedClassesOnce] = useState(false);
+  const [loadingClassChildren, setLoadingClassChildren] = useState(false);
+  const [loadingSubjectData, setLoadingSubjectData] = useState(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
 
   // Admin Master Data Catalogs
@@ -874,7 +885,7 @@ function AcademicWorkspace() {
   const loadClasses = useCallback(
     async (forceRefresh = false) => {
       if (authStatus !== 'authorized') return;
-      setLoadingData(true);
+      setLoadingClasses(true);
       setDataLoadError(null);
       try {
         const isTestingGuruMode =
@@ -937,7 +948,8 @@ function AcademicWorkspace() {
             : 'Gagal memuat daftar kelas dari database.',
         );
       } finally {
-        setLoadingData(false);
+        setLoadingClasses(false);
+        setHasLoadedClassesOnce(true);
       }
     },
     [
@@ -994,7 +1006,7 @@ function AcademicWorkspace() {
         setSelectedSubjectId('');
         return;
       }
-      setLoadingData(true);
+      setLoadingClassChildren(true);
       try {
         const targetClass = classesRef.current.find((c) => c.id === targetClassId);
         const needsLegacyStudents = !targetClass?.masterClassId;
@@ -1050,7 +1062,7 @@ function AcademicWorkspace() {
         }
       } finally {
         if (activeClassLoadRef.current === targetClassId) {
-          setLoadingData(false);
+          setLoadingClassChildren(false);
         }
       }
     },
@@ -1099,7 +1111,7 @@ function AcademicWorkspace() {
         return;
       }
 
-      setLoadingData(true);
+      setLoadingSubjectData(true);
       try {
         const [chList, actList, gradeMap, sessList] = await Promise.all([
           needGradesSlice || forceRefresh
@@ -1139,7 +1151,7 @@ function AcademicWorkspace() {
         }
       } finally {
         if (activeSubjectLoadKeyRef.current === subjectKey) {
-          setLoadingData(false);
+          setLoadingSubjectData(false);
         }
       }
     },
@@ -2043,6 +2055,22 @@ function AcademicWorkspace() {
     };
   }, [authReady, authStatus]);
 
+  const isInitialClassesLoading =
+    loadingClasses && !hasLoadedClassesOnce && classes.length === 0;
+  const showInitialWorkspaceSkeleton = useDelayedLoading(isInitialClassesLoading, 160);
+  const isGradesInitialLoading = loadingSubjectData && !hasGradesLoaded;
+  const isGradesRefreshing = loadingSubjectData && hasGradesLoaded;
+  const isAttendanceInitialLoading = loadingSubjectData && !hasAttendanceLoaded;
+  const isAttendanceRefreshing = loadingSubjectData && hasAttendanceLoaded;
+  const isCombinedInitialLoading =
+    loadingSubjectData && (!hasGradesLoaded || !hasAttendanceLoaded);
+  const isCombinedRefreshing =
+    loadingSubjectData && hasGradesLoaded && hasAttendanceLoaded;
+  const showOverviewKpiSkeleton = useDelayedLoading(
+    Boolean(selectedClassId) && (loadingClassChildren || isCombinedInitialLoading),
+    160,
+  );
+
   const isInitialAuthLoading = !authReady || authStatus === 'loading';
   useLockScrollAndZoom(isInitialAuthLoading);
 
@@ -2448,6 +2476,7 @@ function AcademicWorkspace() {
                   variant="subtle"
                   value={selectedClassId}
                   onChange={handleSelectClass}
+                  loading={loadingClasses && resolvedClasses.length === 0}
                   placeholder="Belum ada kelas"
                   className="min-w-[180px] max-w-[270px]"
                   options={resolvedClasses.map((c) => ({
@@ -2466,6 +2495,7 @@ function AcademicWorkspace() {
                   variant="subtle"
                   value={selectedSubjectId}
                   onChange={handleSelectSubject}
+                  loading={loadingClassChildren}
                   disabled={resolvedSubjects.length === 0}
                   placeholder="Belum ada mapel"
                   className="min-w-[188px] max-w-[250px]"
@@ -2576,6 +2606,7 @@ function AcademicWorkspace() {
                 size="compact"
                 value={selectedClassId}
                 onChange={handleSelectClass}
+                loading={loadingClasses && resolvedClasses.length === 0}
                 placeholder="Belum ada kelas"
                 className="min-w-0 [&>button]:min-h-[44px]"
                 options={resolvedClasses.map((c) => ({
@@ -2588,6 +2619,7 @@ function AcademicWorkspace() {
                 size="compact"
                 value={selectedSubjectId}
                 onChange={handleSelectSubject}
+                loading={loadingClassChildren}
                 disabled={resolvedSubjects.length === 0}
                 placeholder="Belum ada mapel"
                 className="min-w-0 [&>button]:min-h-[44px]"
@@ -2601,11 +2633,24 @@ function AcademicWorkspace() {
 
           {/* Workspace Viewport */}
           <main data-app-main="true" className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
-          {loadingData && classes.length === 0 ? (
-            <div className="space-y-4">
-              <div className="h-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
-              <div className="h-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
-            </div>
+          {isInitialClassesLoading ? (
+            showInitialWorkspaceSkeleton ? (
+              activeTab === 'overview' ? (
+                <DashboardOverviewSkeleton />
+              ) : activeTab === 'history' ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                  <ListSkeleton variant="activityChanges" rows={6} />
+                </div>
+              ) : activeTab === 'accounts' ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+                  <ListSkeleton variant="accounts" rows={5} />
+                </div>
+              ) : (
+                <TableSkeleton showToolbar showKpis rows={6} columns={5} />
+              )
+            ) : (
+              <div className="min-h-[60vh]" aria-hidden="true" />
+            )
           ) : (
             <>
               {dataLoadError && (
@@ -2659,10 +2704,15 @@ function AcademicWorkspace() {
                               : 'Ringkasan Akademik'}
                           </h1>
                           {selectedClass && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                              {formatAcademicYearWithSemester(selectedClass.academicYear, selectedClass.semester)}
-                              {selectedClass.majorName ? ` · Jurusan ${selectedClass.majorName}` : ''}
-                              {studentRosterInfo.source === 'master' ? ` · ${studentRosterInfo.label}` : ''}
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span>
+                                {formatAcademicYearWithSemester(selectedClass.academicYear, selectedClass.semester)}
+                                {selectedClass.majorName ? ` · Jurusan ${selectedClass.majorName}` : ''}
+                                {studentRosterInfo.source === 'master' ? ` · ${studentRosterInfo.label}` : ''}
+                              </span>
+                              {isCombinedRefreshing && (
+                                <InlineLoadingIndicator label="Menyegarkan data..." />
+                              )}
                             </p>
                           )}
                         </div>
@@ -2698,9 +2748,13 @@ function AcademicWorkspace() {
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Siswa Aktif</p>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
-                        {overviewStats.studentCount}
-                      </p>
+                      {showOverviewKpiSkeleton && loadingClassChildren ? (
+                        <SkeletonBox className="h-7 sm:h-8 w-16 rounded-lg mt-1.5" />
+                      ) : (
+                        <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                          {overviewStats.studentCount}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-500 mt-1 truncate">
                         {selectedClass
                           ? `${selectedClass.name}${selectedClass.semester ? ` (${selectedClass.semester})` : ''}`
@@ -2709,27 +2763,47 @@ function AcademicWorkspace() {
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Bab & Aktivitas</p>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
-                        {overviewStats.chapterCount} / {overviewStats.activityCount}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Rata harian: {overviewStats.avgDaily ?? '-'}
-                      </p>
+                      {showOverviewKpiSkeleton ? (
+                        <SkeletonBox className="h-7 sm:h-8 w-20 rounded-lg mt-1.5" />
+                      ) : (
+                        <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                          {overviewStats.chapterCount} / {overviewStats.activityCount}
+                        </p>
+                      )}
+                      {showOverviewKpiSkeleton ? (
+                        <SkeletonBox className="h-3.5 w-24 rounded mt-2" />
+                      ) : (
+                        <p className="text-xs text-slate-500 mt-1">
+                          Rata harian: {overviewStats.avgDaily ?? '-'}
+                        </p>
+                      )}
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Pertemuan Hadir</p>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
-                        {overviewStats.sessionCount}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Skor hadir: {overviewStats.avgAtt !== null ? `${overviewStats.avgAtt}%` : '-'}
-                      </p>
+                      {showOverviewKpiSkeleton ? (
+                        <SkeletonBox className="h-7 sm:h-8 w-14 rounded-lg mt-1.5" />
+                      ) : (
+                        <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                          {overviewStats.sessionCount}
+                        </p>
+                      )}
+                      {showOverviewKpiSkeleton ? (
+                        <SkeletonBox className="h-3.5 w-24 rounded mt-2" />
+                      ) : (
+                        <p className="text-xs text-slate-500 mt-1">
+                          Skor hadir: {overviewStats.avgAtt !== null ? `${overviewStats.avgAtt}%` : '-'}
+                        </p>
+                      )}
                     </div>
                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
                       <p className="text-xs text-slate-500 dark:text-slate-400">Mapel di Kelas Ini</p>
-                      <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
-                        {resolvedSubjects.length}
-                      </p>
+                      {showOverviewKpiSkeleton && loadingClassChildren ? (
+                        <SkeletonBox className="h-7 sm:h-8 w-14 rounded-lg mt-1.5" />
+                      ) : (
+                        <p className="text-2xl sm:text-3xl font-bold font-mono mt-1">
+                          {resolvedSubjects.length}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-500 mt-1">
                         {resolvedClasses.length} kelas dikelola
                       </p>
@@ -2913,6 +2987,8 @@ function AcademicWorkspace() {
                     activities={activities}
                     grades={grades}
                     sessions={sessions}
+                    isInitialLoading={isGradesInitialLoading}
+                    isRefreshing={isGradesRefreshing}
                     onReload={reloadSubjectDataAndSyncShare}
                     isAdmin={isAdmin}
                     canManageExamSchedule={canManageExamSchedules}
@@ -2943,6 +3019,8 @@ function AcademicWorkspace() {
                     sessions={sessions}
                     students={students}
                     subjects={resolvedSubjects}
+                    isInitialLoading={isAttendanceInitialLoading}
+                    isRefreshing={isAttendanceRefreshing}
                     onReload={reloadSubjectDataAndSyncShare}
                     onOpenShareModal={
                       selectedSubject && canUseTeachingShare
@@ -2969,6 +3047,8 @@ function AcademicWorkspace() {
                     activities={effectiveCombinedRecap.activities}
                     grades={effectiveCombinedRecap.grades}
                     sessions={effectiveCombinedRecap.sessions}
+                    isInitialLoading={isCombinedInitialLoading}
+                    isRefreshing={isCombinedRefreshing}
                     weights={weights}
                     onChangeWeights={async (nextWeights) => {
                       const savedWeights = await updateSubjectCombinedWeights(

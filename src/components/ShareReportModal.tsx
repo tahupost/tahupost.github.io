@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import { ModalOverlay } from './MotionPrimitives';
+import { DetailSkeleton } from './SkeletonPrimitives';
 import {
   getSharedAcademicLink,
   saveSharedAcademicLink,
@@ -315,10 +316,7 @@ export const ShareReportModal: React.FC<Props> = ({
           </div>
 
           {loading ? (
-            <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
-              <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
-              Memuat konfigurasi tautan...
-            </div>
+            <DetailSkeleton variant="shareConfig" />
           ) : (
             <>
               {/* Link Activation Switch */}

@@ -34,6 +34,12 @@ import {
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
 import {
+  InlineLoadingIndicator,
+  ListSkeleton,
+  TableSkeleton,
+} from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
+import {
   AttendanceLabel,
   AttendanceSession,
   AttendanceStatus,
@@ -57,6 +63,8 @@ interface Props {
   sessions: AttendanceSession[];
   students: Student[];
   subjects: Subject[];
+  isInitialLoading?: boolean;
+  isRefreshing?: boolean;
   onReload: () => Promise<void>;
   onOpenShareModal?: () => void;
 }
@@ -131,9 +139,12 @@ export const AttendanceModule: React.FC<Props> = ({
   sessions,
   students,
   subjects,
+  isInitialLoading = false,
+  isRefreshing = false,
   onReload,
   onOpenShareModal,
 }) => {
+  const showAttendanceSkeleton = useDelayedLoading(isInitialLoading, 160);
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   useStickyTableScroll(tableScrollRef, `${students.length > 0}:${sessions.length > 0}`);
@@ -512,8 +523,9 @@ export const AttendanceModule: React.FC<Props> = ({
             <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
               Rekap &amp; Input Daftar Hadir {currentSubject ? `· ${currentSubject.name}` : ''}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              Bobot skor: Hadir (1), Sakit (0.8), Izin (0.7), Alpa (0), Bolos (0)
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>Bobot skor: Hadir (1), Sakit (0.8), Izin (0.7), Alpa (0), Bolos (0)</span>
+              {isRefreshing && <InlineLoadingIndicator label="Menyegarkan..." />}
             </p>
           </div>
           <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
@@ -570,7 +582,13 @@ export const AttendanceModule: React.FC<Props> = ({
       </div>
 
       {/* Attendance Matrix Table */}
-      {students.length === 0 ? (
+      {isInitialLoading ? (
+        showAttendanceSkeleton ? (
+          <TableSkeleton variant="attendance" rows={7} columns={6} />
+        ) : (
+          <div className="min-h-[260px]" aria-hidden="true" />
+        )
+      ) : students.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
           <UserCheck className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
@@ -1032,6 +1050,7 @@ export const AttendanceModule: React.FC<Props> = ({
                       </label>
                       <SeamlessSelect
                         ariaLabel="Mata Pelajaran"
+                        loading={loadingFormData}
                         disabled={loadingFormData || formSubjects.length === 0}
                         value={formSubjectId}
                         onChange={(val) => void handleFormSubjectChange(val)}
@@ -1145,7 +1164,7 @@ export const AttendanceModule: React.FC<Props> = ({
                     </div>
 
                     {loadingFormData ? (
-                      <div className="h-32 bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
+                      <ListSkeleton variant="attendanceChecklist" rows={5} />
                     ) : formStudents.length === 0 ? (
                       <p className="text-xs text-amber-600 py-4 text-center">
                         Kelas yang dipilih belum memiliki daftar siswa.

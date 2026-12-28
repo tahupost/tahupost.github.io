@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DROPDOWN_MOTION } from './MotionPrimitives';
 import { getRectZoomScale, getRootCssZoom } from '../utils/pwaViewportGuard';
@@ -19,6 +19,7 @@ interface SeamlessSelectProps {
   options: SeamlessSelectOption[];
   placeholder?: string;
   disabled?: boolean;
+  loading?: boolean;
   ariaLabel?: string;
   size?: 'compact' | 'default';
   variant?: 'surface' | 'subtle';
@@ -38,6 +39,7 @@ export function SeamlessSelect({
   options,
   placeholder = 'Pilih opsi',
   disabled = false,
+  loading = false,
   ariaLabel,
   size = 'default',
   variant = 'surface',
@@ -232,9 +234,19 @@ export function SeamlessSelect({
         }`}
       >
         <span className="flex-1 min-w-0 truncate text-left">
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption
+            ? selectedOption.label
+            : loading
+              ? 'Memuat...'
+              : placeholder}
         </span>
-        <span className="shrink-0 flex items-center justify-center pl-1 text-slate-400 dark:text-slate-500">
+        <span className="shrink-0 flex items-center justify-center gap-1 pl-1 text-slate-400 dark:text-slate-500">
+          {loading && (
+            <Loader2
+              aria-hidden="true"
+              className="w-3.5 h-3.5 animate-spin text-teal-600 dark:text-teal-400"
+            />
+          )}
           <ChevronDown
             className={`w-4 h-4 transition-transform duration-150 ${
               open ? 'rotate-180 text-teal-700 dark:text-teal-400' : ''

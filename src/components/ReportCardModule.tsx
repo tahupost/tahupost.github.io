@@ -46,6 +46,8 @@ import {
   updateSubjectReportFormatId,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
+import { TableSkeleton } from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import {
   CrosshairKind,
   getBodyCellCrosshairClass,
@@ -1075,6 +1077,8 @@ export const ReportCardModule: React.FC<Props> = ({
   const formats = preloadedFormats ?? fetchedFormats;
   const loadingFormats =
     loadingPreloadedFormats !== undefined ? loadingPreloadedFormats : loadingFetchedFormats;
+  const isInitialFormatsLoading = loadingFormats && formats.length === 0;
+  const showFormatSkeleton = useDelayedLoading(isInitialFormatsLoading, 160);
 
   // Teacher Non-Tes source selection (synchronized with subject.nonTestSource, nonTestActivityIds & Firestore)
   const { sumatifLmPracticeActs, formatifPracticeActs, manualEligibleActs } = useMemo(
@@ -3608,10 +3612,12 @@ export const ReportCardModule: React.FC<Props> = ({
       )}
 
       {/* Loading / Empty Format States */}
-      {loadingFormats ? (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-10 text-center text-sm text-slate-500">
-          Memuat format penilaian rapor resmi sekolah...
-        </div>
+      {isInitialFormatsLoading ? (
+        showFormatSkeleton ? (
+          <TableSkeleton variant="spreadsheet" rows={7} />
+        ) : (
+          <div className="min-h-[260px]" aria-hidden="true" />
+        )
       ) : formats.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 sm:p-10 text-center space-y-4">
           <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center">

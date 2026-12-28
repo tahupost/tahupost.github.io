@@ -50,6 +50,12 @@ import { LinkPreviewCard } from './LinkPreviewCard';
 import { SpecialAssessmentPanel } from './SpecialAssessmentPanel';
 import { AdminGradingPolicyPanel } from './AdminGradingPolicyPanel';
 import {
+  DetailSkeleton,
+  InlineLoadingIndicator,
+  TableSkeleton,
+} from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
+import {
   ActivityLinkPreview,
   buildFallbackLinkPreview,
   fetchLinkPreview,
@@ -157,6 +163,8 @@ interface Props {
   isAdmin?: boolean;
   canManageExamSchedule?: boolean;
   canManageGradingPolicy?: boolean;
+  isInitialLoading?: boolean;
+  isRefreshing?: boolean;
 }
 
 export const GradesModule: React.FC<Props> = ({
@@ -172,7 +180,10 @@ export const GradesModule: React.FC<Props> = ({
   isAdmin = false,
   canManageExamSchedule = false,
   canManageGradingPolicy,
+  isInitialLoading = false,
+  isRefreshing = false,
 }) => {
+  const showTableSkeleton = useDelayedLoading(isInitialLoading, 160);
   const effectiveCanManageGradingPolicy = canManageGradingPolicy ?? isAdmin;
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -2196,8 +2207,11 @@ export const GradesModule: React.FC<Props> = ({
             <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
               Penilaian Pembelajaran · {subject.name}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              Ketuntasan otomatis KKM {kkm} (≥ {kkm} Tuntas, &lt; {kkm} Tidak Tuntas)
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                Ketuntasan otomatis KKM {kkm} (≥ {kkm} Tuntas, &lt; {kkm} Tidak Tuntas)
+              </span>
+              {isRefreshing && <InlineLoadingIndicator label="Menyegarkan..." />}
             </p>
           </div>
 
@@ -2821,6 +2835,12 @@ export const GradesModule: React.FC<Props> = ({
           onQuickAddExamActivity={(category) => openAddActivity(category)}
           onOpenActivityDetail={(act) => void openDetailModal(act)}
         />
+      ) : isInitialLoading ? (
+        showTableSkeleton ? (
+          <TableSkeleton variant="gradebook" rows={7} columns={6} />
+        ) : (
+          <div className="min-h-[260px]" aria-hidden="true" />
+        )
       ) : students.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
           <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
@@ -4984,7 +5004,7 @@ export const GradesModule: React.FC<Props> = ({
               className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5"
             >
               {loadingDoc ? (
-                <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                <DetailSkeleton variant="media" />
               ) : (
                 <div className="space-y-4">
                   {docPhotoUrl && (
@@ -5317,7 +5337,7 @@ export const GradesModule: React.FC<Props> = ({
                 })()}
 
                 {loadingDetailDoc ? (
-                  <div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                  <DetailSkeleton variant="media" />
                 ) : (
                   <div className="space-y-3">
                     {detailPhotoUrl && (

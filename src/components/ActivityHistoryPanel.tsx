@@ -22,6 +22,8 @@ import {
   OsBrandIcon,
 } from './DeviceBrandIcons';
 import { SeamlessSelect, SeamlessSelectOption } from './SeamlessSelect';
+import { InlineLoadingIndicator, ListSkeleton } from './SkeletonPrimitives';
+import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import { parseLoginDeviceInfo } from '../utils/deviceInfo';
 import {
   listChangeLogs,
@@ -134,7 +136,8 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
   }, [activeSubTab]);
   const [changeLogs, setChangeLogs] = useState<DataChangeLog[]>([]);
   const [loginLogs, setLoginLogs] = useState<UserLoginLog[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadingChanges, setLoadingChanges] = useState(false);
+  const [loadingLogins, setLoadingLogins] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -146,9 +149,15 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
 
   const [loginLogsLoaded, setLoginLogsLoaded] = useState(false);
 
+  const isActiveTabLoading = activeSubTab === 'logins' ? loadingLogins : loadingChanges;
+  const isInitialChangesLoading = loadingChanges && changeLogs.length === 0;
+  const isInitialLoginsLoading = loadingLogins && loginLogs.length === 0;
+  const showChangesSkeleton = useDelayedLoading(isInitialChangesLoading, 160);
+  const showLoginsSkeleton = useDelayedLoading(isInitialLoginsLoading, 160);
+
   const loadChangeLogsOnly = useCallback(
     async (forceRefresh = false) => {
-      setLoading(true);
+      setLoadingChanges(true);
       setError('');
       try {
         const changes = await listChangeLogs(isAdmin, MAX_CHANGE_LOGS, forceRefresh);
@@ -158,7 +167,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
           err instanceof Error ? err.message : 'Gagal memuat riwayat perubahan data.',
         );
       } finally {
-        setLoading(false);
+        setLoadingChanges(false);
       }
     },
     [isAdmin],
@@ -166,7 +175,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
 
   const loadLoginLogsOnly = useCallback(
     async (forceRefresh = false) => {
-      setLoading(true);
+      setLoadingLogins(true);
       setError('');
       try {
         const logins = await listLoginLogs(isAdmin, MAX_LOGIN_LOGS, forceRefresh);
@@ -177,7 +186,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
           err instanceof Error ? err.message : 'Gagal memuat riwayat login.',
         );
       } finally {
-        setLoading(false);
+        setLoadingLogins(false);
       }
     },
     [isAdmin],
@@ -308,11 +317,11 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => void handleManualRefresh()}
-            disabled={loading}
+            disabled={isActiveTabLoading}
             className="w-full sm:w-auto min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Muat Ulang
+            <RefreshCw className={`w-3.5 h-3.5 ${isActiveTabLoading ? 'animate-spin' : ''}`} />
+            {isActiveTabLoading ? 'Memuat...' : 'Muat Ulang'}
           </button>
         </div>
 
@@ -388,10 +397,12 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
           exit={SUBTAB_TRANSITION.exit}
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
         >
-          {loading && changeLogs.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
-              Memuat riwayat perubahan data...
-            </div>
+          {isInitialChangesLoading ? (
+            showChangesSkeleton ? (
+              <ListSkeleton variant="activityChanges" rows={5} />
+            ) : (
+              <div className="min-h-[220px]" aria-hidden="true" />
+            )
           ) : filteredChangeLogs.length === 0 ? (
             <div className="p-10 text-center">
               <History className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
@@ -484,13 +495,18 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </div>
 
               <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                  {(safeChangePage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
-                  {Math.min(safeChangePage * HISTORY_ITEMS_PER_PAGE, filteredChangeLogs.length)} dari{' '}
-                  <strong className="text-slate-700 dark:text-slate-200">
-                    {filteredChangeLogs.length}
-                  </strong>{' '}
-                  riwayat (maks. {MAX_CHANGE_LOGS})
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums inline-flex items-center gap-2">
+                  <span>
+                    {(safeChangePage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
+                    {Math.min(safeChangePage * HISTORY_ITEMS_PER_PAGE, filteredChangeLogs.length)} dari{' '}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {filteredChangeLogs.length}
+                    </strong>{' '}
+                    riwayat (maks. {MAX_CHANGE_LOGS})
+                  </span>
+                  {loadingChanges && changeLogs.length > 0 && (
+                    <InlineLoadingIndicator label="Menyegarkan..." />
+                  )}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
@@ -538,10 +554,12 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
           exit={SUBTAB_TRANSITION.exit}
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
         >
-          {loading && loginLogs.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
-              Memuat riwayat login...
-            </div>
+          {isInitialLoginsLoading ? (
+            showLoginsSkeleton ? (
+              <ListSkeleton variant="loginHistory" rows={5} />
+            ) : (
+              <div className="min-h-[220px]" aria-hidden="true" />
+            )
           ) : filteredLoginLogs.length === 0 ? (
             <div className="p-10 text-center">
               <LogIn className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
@@ -753,14 +771,19 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </div>
 
               <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-                  {(safeLoginPage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
-                  {Math.min(safeLoginPage * HISTORY_ITEMS_PER_PAGE, filteredLoginLogs.length)} dari{' '}
-                  <strong className="text-slate-700 dark:text-slate-200">
-                    {filteredLoginLogs.length}
-                  </strong>{' '}
-                  login terbaru (maks. {MAX_LOGIN_LOGS})
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                    {(safeLoginPage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
+                    {Math.min(safeLoginPage * HISTORY_ITEMS_PER_PAGE, filteredLoginLogs.length)} dari{' '}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {filteredLoginLogs.length}
+                    </strong>{' '}
+                    login terbaru (maks. {MAX_LOGIN_LOGS})
+                  </span>
+                  {loadingLogins && loginLogs.length > 0 && (
+                    <InlineLoadingIndicator label="Menyegarkan..." />
+                  )}
+                </div>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
