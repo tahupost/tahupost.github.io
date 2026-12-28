@@ -3,31 +3,44 @@ import ExcelJS from 'exceljs';
 import {
   ArrowDown,
   ArrowRight,
+  BookOpen,
   BookmarkCheck,
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   CloudUpload,
   Download,
   FileSpreadsheet,
   Grid,
+  History,
   Layers,
   Lock,
   Plus,
   Send,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
+import { ModalOverlay } from './MotionPrimitives';
 import {
+  addExcelExportHistoryEntry,
+  clearExcelExportHistory,
+  deleteExcelExportHistoryEntry,
   deleteExcelPreset,
   deleteSchoolExcelFormat,
   getExcelTemplate,
+  listExcelExportFavorites,
+  listExcelExportHistory,
   listExcelPresets,
   listSchoolExcelFormats,
   saveExcelPreset,
   saveSchoolExcelFormat,
+  toggleExcelExportFavorite,
   updateSubjectNonTestSource,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
@@ -62,6 +75,8 @@ import {
   Chapter,
   CombinedWeights,
   ExcelColumnMapping,
+  ExcelExportFavorite,
+  ExcelExportHistoryEntry,
   ExcelMappingKind,
   ExcelMappingPreset,
   FIELD_LIMITS,
@@ -410,6 +425,125 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [teacherNonTestActivityIds, setTeacherNonTestActivityIds] = useState<string[] | undefined>(
     () => subject.nonTestActivityIds,
   );
+
+  // Export History, Favorites, & Guide modals
+  const [exportHistory, setExportHistory] = useState<ExcelExportHistoryEntry[]>([]);
+  const [exportFavorites, setExportFavorites] = useState<ExcelExportFavorite[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [loadingFavorites, setLoadingFavorites] = useState<boolean>(false);
+  const [togglingFavoriteId, setTogglingFavoriteId] = useState<string | null>(null);
+  const [historyModalOpen, setHistoryModalOpen] = useState<boolean>(false);
+  const [favoritesModalOpen, setFavoritesModalOpen] = useState<boolean>(false);
+  const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
+
+  const favoriteFormatIds = useMemo(
+    () => new Set(exportFavorites.map((f) => f.formatId)),
+    [exportFavorites],
+  );
+  const isCurrentFormatFavorited = Boolean(
+    selectedFormatId && favoriteFormatIds.has(selectedFormatId),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadUserExcelExtras = async () => {
+      setLoadingHistory(true);
+      setLoadingFavorites(true);
+      try {
+        const [hist, favs] = await Promise.all([
+          listExcelExportHistory().catch(() => [] as ExcelExportHistoryEntry[]),
+          listExcelExportFavorites().catch(() => [] as ExcelExportFavorite[]),
+        ]);
+        if (cancelled) return;
+        setExportHistory(hist);
+        setExportFavorites(favs);
+      } finally {
+        if (!cancelled) {
+          setLoadingHistory(false);
+          setLoadingFavorites(false);
+        }
+      }
+    };
+    void loadUserExcelExtras();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleToggleFavoriteFormat = async (fmt: {
+    id: string;
+    schoolName: string;
+    fileName: string;
+  }) => {
+    if (!fmt.id || togglingFavoriteId) return;
+    const currentlyFavorited = favoriteFormatIds.has(fmt.id);
+    setTogglingFavoriteId(fmt.id);
+    try {
+      const nextFav = await toggleExcelExportFavorite({
+        formatId: fmt.id,
+        formatName: fmt.schoolName || 'Format Excel Sekolah',
+        fileName: fmt.fileName || '',
+        currentlyFavorited,
+      });
+      setExportFavorites((prev) => {
+        if (!nextFav) return prev.filter((item) => item.formatId !== fmt.id);
+        const nextEntry: ExcelExportFavorite = {
+          id: fmt.id,
+          userId: '',
+          formatId: fmt.id,
+          formatName: fmt.schoolName || 'Format Excel Sekolah',
+          fileName: fmt.fileName || '',
+        };
+        return [...prev.filter((item) => item.formatId !== fmt.id), nextEntry].sort((a, b) =>
+          a.formatName.localeCompare(b.formatName, 'id'),
+        );
+      });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal memperbarui daftar favorit format Excel.',
+      );
+    } finally {
+      setTogglingFavoriteId(null);
+    }
+  };
+
+  const handleDeleteHistoryItem = async (entryId: string) => {
+    try {
+      await deleteExcelExportHistoryEntry(entryId);
+      setExportHistory((prev) => prev.filter((item) => item.id !== entryId));
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Gagal menghapus riwayat ekspor.',
+      );
+    }
+  };
+
+  const handleClearAllHistory = () => {
+    if (exportHistory.length === 0) return;
+    requestDelete({
+      key: 'excel-export-history-clear-all',
+      title: 'Hapus Semua Riwayat Ekspor',
+      targetLabel: `${exportHistory.length} catatan riwayat ekspor`,
+      description: 'Seluruh catatan riwayat ekspor Excel milik akun Anda akan dihapus.',
+      onConfirm: async () => {
+        await clearExcelExportHistory(exportHistory.map((item) => item.id));
+        setExportHistory([]);
+      },
+    });
+  };
+
+  const formatExportTimestamp = (iso: string): string => {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
 
   useStickyTableScroll(
     gridScrollRef,
@@ -1549,6 +1683,29 @@ export const ExcelMapperModule: React.FC<Props> = ({
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 2500);
 
+      const nonTestLabel =
+        NON_TEST_SOURCE_OPTIONS.find((opt) => opt.value === teacherNonTestSource)?.label ||
+        'Standar';
+      void addExcelExportHistoryEntry({
+        formatId: selectedFormatId || '',
+        formatName: schoolNameInput || fileName || 'Format Standar Sekolah',
+        outputFileName: `${formattedName}.xlsx`,
+        className: schoolClass.name || '',
+        subjectName: subject.name || '',
+        sheetNames: touchedSheets.length > 0 ? touchedSheets : [selectedSheet],
+        writtenCells,
+        studentCount: students.length,
+        nonTestSourceLabel: nonTestLabel,
+      })
+        .then((savedEntry) => {
+          setExportHistory((prev) =>
+            [savedEntry, ...prev.filter((item) => item.id !== savedEntry.id)].slice(0, 50),
+          );
+        })
+        .catch(() => {
+          // Non-blocking: download already succeeded
+        });
+
       setStatusMessage(
         writtenCells > 0
           ? `Berhasil mengisi ${writtenCells} sel pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')}, memperbarui rumus Excel, dan mengunduh "${formattedName}.xlsx".`
@@ -1623,7 +1780,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col gap-3.5">
           <div className="min-w-0">
             <h2 className="text-xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100">
               Input Nilai ke File Excel Patokan (.xlsx)
@@ -1633,6 +1790,51 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 ? 'Unggah file Excel patokan (otomatis tersimpan), periksa tata letak sel, dan tentukan pemetaan sel tunggal, deret kolom, deret baris, atau gabungan.'
                 : 'Gunakan file Excel patokan resmi yang telah diatur oleh Admin untuk mengisi nilai dan daftar hadir ke sel yang ditentukan.'}
             </p>
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHistoryModalOpen(true)}
+              className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/70 hover:bg-teal-50 dark:hover:bg-teal-950/40 hover:border-teal-300 dark:hover:border-teal-800 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <History className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Riwayat Ekspor</span>
+              {exportHistory.length > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-100 dark:bg-teal-900/70 text-teal-800 dark:text-teal-200 text-[10px] font-bold font-mono">
+                  {exportHistory.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFavoritesModalOpen(true)}
+              className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/70 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:border-amber-300 dark:hover:border-amber-800 text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Star
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  exportFavorites.length > 0
+                    ? 'text-amber-500 fill-amber-400'
+                    : 'text-amber-500'
+                }`}
+              />
+              <span>Favorit</span>
+              {exportFavorites.length > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 text-[10px] font-bold font-mono">
+                  {exportFavorites.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setGuideModalOpen(true)}
+              className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/70 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:border-sky-300 dark:hover:border-sky-800 text-slate-700 dark:text-slate-200 hover:text-sky-800 dark:hover:text-sky-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <span>Panduan Ekspor</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1723,27 +1925,65 @@ export const ExcelMapperModule: React.FC<Props> = ({
             </div>
           </div>
 
-          {isAdmin ? (
-            <label className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0 whitespace-nowrap">
-              <Upload className="w-4 h-4" />
-              {savingTemplate
-                ? 'Menyimpan File...'
-                : fileName
-                  ? 'Ganti File Excel Patokan'
-                  : 'Unggah File Excel (.xlsx)'}
-              <input
-                type="file"
-                accept=".xlsx"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </label>
-          ) : (
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
-              <Lock className="w-3.5 h-3.5" />
-              Format & Preset Resmi Sekolah
-            </div>
-          )}
+          <div className="w-full sm:w-auto flex flex-nowrap items-center gap-2 shrink-0">
+            {selectedFormatId && (
+              <button
+                type="button"
+                disabled={togglingFavoriteId === selectedFormatId}
+                onClick={() =>
+                  void handleToggleFavoriteFormat({
+                    id: selectedFormatId,
+                    schoolName: schoolNameInput || 'Format Standar Sekolah',
+                    fileName: fileName || '',
+                  })
+                }
+                className={`h-[40px] sm:h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  isCurrentFormatFavorited
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/70'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-amber-50/70 dark:hover:bg-amber-950/30 hover:border-amber-300 dark:hover:border-amber-800'
+                }`}
+                title={
+                  isCurrentFormatFavorited
+                    ? 'Hapus format ini dari Favorit'
+                    : 'Tandai format ini sebagai Favorit'
+                }
+              >
+                <Star
+                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                    isCurrentFormatFavorited ? 'text-amber-500 fill-amber-400' : 'text-amber-500'
+                  }`}
+                />
+                <span className="sm:hidden">Favorit</span>
+                <span className="hidden sm:inline">
+                  {isCurrentFormatFavorited ? 'Difavoritkan' : 'Favorit'}
+                </span>
+              </button>
+            )}
+
+            {isAdmin ? (
+              <label className="h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap">
+                <Upload className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {savingTemplate
+                    ? 'Menyimpan File...'
+                    : fileName
+                      ? 'Ganti File Excel Patokan'
+                      : 'Unggah File Excel (.xlsx)'}
+                </span>
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
+            ) : (
+              <div className="h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Format &amp; Preset Resmi Sekolah</span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -3110,6 +3350,461 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Riwayat Ekspor */}
+      <AnimatePresence>
+        {historyModalOpen && (
+          <ModalOverlay
+            key="excel-export-history-modal"
+            onBackdropClick={() => setHistoryModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                    Riwayat Ekspor Excel
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    Catatan 50 ekspor file .xlsx terakhir dari akun Anda.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModalOpen(false)}
+                aria-label="Tutup riwayat ekspor"
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div data-popup-scroll="true" className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3">
+              {loadingHistory ? (
+                <div className="space-y-2.5">
+                  <div className="h-16 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                  <div className="h-16 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+                </div>
+              ) : exportHistory.length === 0 ? (
+                <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+                  <History className="w-9 h-9 text-slate-300 dark:text-slate-600 mx-auto mb-2.5" />
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    Belum ada riwayat ekspor
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Setiap kali Anda mengunduh file Excel hasil ekspor, riwayatnya akan tersimpan otomatis di sini.
+                  </p>
+                </div>
+              ) : (
+                exportHistory.map((item) => {
+                  const matchingFormat = schoolFormats.find((f) => f.id === item.formatId);
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 break-all leading-snug">
+                            {item.outputFileName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {formatExportTimestamp(item.exportedAtIso)}
+                            </span>
+                            {item.className && <span>· {item.className}</span>}
+                            {item.subjectName && <span>· {item.subjectName}</span>}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteHistoryItem(item.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
+                          title="Hapus catatan ini"
+                          aria-label={`Hapus riwayat ${item.outputFileName}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                          <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium">
+                            {item.formatName}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800/70 text-teal-800 dark:text-teal-300 font-medium">
+                            {item.writtenCells} sel · {item.studentCount} siswa
+                          </span>
+                          {item.nonTestSourceLabel && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              Non Tes: {item.nonTestSourceLabel}
+                            </span>
+                          )}
+                        </div>
+                        {matchingFormat && matchingFormat.id !== selectedFormatId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void handleSelectSchoolFormat(matchingFormat.id);
+                              setHistoryModalOpen(false);
+                            }}
+                            className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
+                          >
+                            Pakai Format Ini
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2">
+              {exportHistory.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleClearAllHistory}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Bersihkan Semua</span>
+                </button>
+              ) : (
+                <div />
+              )}
+              <button
+                type="button"
+                onClick={() => setHistoryModalOpen(false)}
+                className="min-h-[40px] px-4 py-2 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                Tutup
+              </button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Favorit Format Ekspor */}
+      <AnimatePresence>
+        {favoritesModalOpen && (
+          <ModalOverlay
+            key="excel-export-favorites-modal"
+            onBackdropClick={() => setFavoritesModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-xl max-h-[88dvh] flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <Star className="w-5 h-5 fill-amber-400 text-amber-500" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                    Format Ekspor Favorit
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    Akses cepat ke format Excel sekolah yang paling sering Anda gunakan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFavoritesModalOpen(false)}
+                aria-label="Tutup daftar favorit"
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div data-popup-scroll="true" className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+              {loadingFavorites ? (
+                <div className="h-20 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
+              ) : exportFavorites.length === 0 ? (
+                <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+                  <Star className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    Belum ada format favorit
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Klik tombol bintang pada format di bawah atau pada kartu format aktif untuk menandai favorit.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Daftar Favorit Anda ({exportFavorites.length})
+                  </p>
+                  {exportFavorites.map((fav) => {
+                    const liveFmt = schoolFormats.find((f) => f.id === fav.formatId);
+                    const isActive = selectedFormatId === fav.formatId;
+                    return (
+                      <div
+                        key={fav.formatId}
+                        className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${
+                          isActive
+                            ? 'bg-teal-50/70 dark:bg-teal-950/35 border-teal-300 dark:border-teal-800'
+                            : 'bg-slate-50/70 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {liveFmt?.schoolName || fav.formatName}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {liveFmt
+                              ? `${liveFmt.fileName} · ${liveFmt.mappings.length} aturan pemetaan`
+                              : `${fav.fileName || 'Format tidak lagi tersedia'}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {liveFmt && (
+                            <button
+                              type="button"
+                              disabled={isActive}
+                              onClick={() => {
+                                void handleSelectSchoolFormat(liveFmt.id);
+                                setFavoritesModalOpen(false);
+                              }}
+                              className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                isActive
+                                  ? 'bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200 cursor-default'
+                                  : 'bg-teal-700 hover:bg-teal-800 text-white'
+                              }`}
+                            >
+                              {isActive ? 'Sedang Aktif' : 'Gunakan'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={togglingFavoriteId === fav.formatId}
+                            onClick={() =>
+                              void handleToggleFavoriteFormat({
+                                id: fav.formatId,
+                                schoolName: liveFmt?.schoolName || fav.formatName,
+                                fileName: liveFmt?.fileName || fav.fileName,
+                              })
+                            }
+                            className="p-2 rounded-lg text-amber-500 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 transition-colors cursor-pointer"
+                            title="Hapus dari favorit"
+                          >
+                            <Star className="w-4 h-4 fill-amber-400" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {schoolFormats.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Semua Format Sekolah Tersedia ({schoolFormats.length})
+                  </p>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    {schoolFormats.map((fmt) => {
+                      const isFav = favoriteFormatIds.has(fmt.id);
+                      const isActive = selectedFormatId === fmt.id;
+                      return (
+                        <div
+                          key={fmt.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {fmt.schoolName}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {fmt.fileName}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isActive && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleSelectSchoolFormat(fmt.id);
+                                  setFavoritesModalOpen(false);
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Buka
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={togglingFavoriteId === fmt.id}
+                              onClick={() => void handleToggleFavoriteFormat(fmt)}
+                              className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-500 transition-colors cursor-pointer"
+                              title={isFav ? 'Hapus dari favorit' : 'Tambahkan ke favorit'}
+                            >
+                              <Star className={`w-4 h-4 ${isFav ? 'fill-amber-400' : ''}`} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setFavoritesModalOpen(false)}
+                className="min-h-[40px] px-4 py-2 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                Tutup
+              </button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Panduan Ekspor Excel */}
+      <AnimatePresence>
+        {guideModalOpen && (
+          <ModalOverlay
+            key="excel-export-guide-modal"
+            onBackdropClick={() => setGuideModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                    Panduan Ekspor Excel Patokan (.xlsx)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    Langkah praktis menyiapkan, memeriksa pratinjau, dan mengunduh file Excel resmi.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuideModalOpen(false)}
+                aria-label="Tutup panduan ekspor"
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div data-popup-scroll="true" className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+              <div className="space-y-2.5">
+                <p className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                  Langkah Ekspor untuk Guru Pengampu
+                </p>
+                <ol className="space-y-2.5 list-none">
+                  {[
+                    {
+                      step: '1',
+                      title: 'Pilih Kelas, Mata Pelajaran & Format Sekolah',
+                      desc: 'Pastikan kelas dan mata pelajaran yang ingin diekspor sudah aktif di pemilih bagian atas. Pada panel "Ekspor Excel (Guru Pengampu)", pilih format resmi melalui dropdown "Pilih Format Sekolah", atau buka cepat format tersimpan dari tombol "Favorit". Label "Format & Preset Resmi Sekolah" menandakan file dan pemetaan sel telah dikunci oleh Admin.',
+                    },
+                    {
+                      step: '2',
+                      title: 'Atur Sumber Data Nilai Sumatif Akhir Semester Non Tes',
+                      desc: 'Pilih sumber nilai yang tersedia: "Rata-Rata Nilai Sumatif Praktik Lingkup Materi", "Rata-Rata Nilai Formatif Praktik", "Pilih Asesmen Secara Manual" (khusus aktivitas Tugas Praktik dan Lain-lain), atau "Kosongkan Nilai". Opsi yang datanya belum tersedia otomatis nonaktif disertai alasannya, dan pilihan ini tersinkronisasi dengan menu Nilai Rapor.',
+                    },
+                    {
+                      step: '3',
+                      title: 'Periksa Pratinjau Presisi Sheet & Rumus',
+                      desc: 'Cek panel "Pratinjau Presisi Sheet" di sebelah kanan. Gunakan tab "Sheet" di bagian bawah untuk berpindah lembar kerja, tombol zoom (85%, 100%, 120%) di kanan atas, dan klik sel mana saja untuk melihat isi atau rumusnya di bilah fx. Sel hijau menandakan data yang akan diisi sistem, sedangkan sel biru muda menandakan hasil hitung ulang rumus Excel.',
+                    },
+                    {
+                      step: '4',
+                      title: 'Unduh File Excel (.xlsx)',
+                      desc: isAdmin
+                        ? 'Untuk guru pengampu, unduh dilakukan lewat tombol "Unduh File Hasil Submit (.xlsx)". Pada tampilan Admin/Operator pengelola format, Anda dapat langsung menguji unduhan lewat tombol "Isi [jumlah] Sel & Unduh .xlsx". File diisi tanpa merusak warna, garis tepi, merge cell, maupun rumus asli template, lalu tercatat otomatis di "Riwayat Ekspor".'
+                        : 'Klik tombol "Unduh File Hasil Submit (.xlsx)" di bagian bawah panel kiri. File .xlsx akan diisi secara presisi tanpa merusak warna, garis tepi, merge cell, maupun rumus asli template sekolah, dan catatan ekspornya otomatis tersimpan di "Riwayat Ekspor".',
+                    },
+                  ].map((item) => (
+                    <li
+                      key={item.step}
+                      className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800"
+                    >
+                      <span className="w-6 h-6 rounded-lg bg-teal-700 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        {item.step}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                          {item.desc}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                  Fitur Pendukung di Bagian Atas
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">Riwayat Ekspor</p>
+                    <p className="text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      Menyimpan hingga 50 catatan unduhan terakhir lengkap dengan nama file, kelas, mapel, jumlah sel terisi, sumber nilai Non Tes, serta tombol &ldquo;Pakai Format Ini&rdquo;.
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">Favorit</p>
+                    <p className="text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      Tandai format yang sering dipakai lewat tombol bintang &ldquo;Favorit&rdquo; agar mudah dipilih kembali melalui pop-up &ldquo;Format Ekspor Favorit&rdquo;.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <p className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+                    Panduan Pengaturan Format untuk Admin / Operator
+                  </p>
+                  <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    <p>
+                      • <strong>Unggah &amp; Kelola Format:</strong> Klik <strong>Format Baru</strong> untuk menambah format sekolah baru, isi <strong>Nama Sekolah / Format Patokan</strong>, lalu klik <strong>Unggah File Excel (.xlsx)</strong> (maks. 600 KB) atau <strong>Ganti File Excel Patokan</strong>. File langsung tersimpan sebagai draft di cloud.
+                    </p>
+                    <p>
+                      • <strong>Atur Pemetaan Sel:</strong> Pilih mode pada <strong>Mode Penentuan Sel</strong> (<em>Sel Tunggal (Mapel)</em>, <em>Deret Kolom (Atas → Bawah)</em>, <em>Deret Baris (Kiri → Kanan)</em>, atau <em>Gabungan (Bab/Aktivitas)</em>), klik sel pada <strong>Pratinjau Presisi Sheet</strong> untuk mengisi alamat koordinat otomatis, lalu klik <strong>Petakan</strong> / <strong>Petakan Deret Baris</strong> / <strong>Petakan Gabungan</strong>.
+                    </p>
+                    <p>
+                      • <strong>Format Desimal &amp; Preset:</strong> Pada <strong>Daftar Pemetaan Aktif</strong>, klik tombol desimal (<em>Auto</em> / <em>0–3 des</em>) untuk menyesuaikan pembulatan angka. Anda juga bisa menyimpan kombinasi pemetaan ke <strong>Preset Tersimpan</strong>.
+                    </p>
+                    <p>
+                      • <strong>Simpan &amp; Tetapkan ke Guru:</strong> Klik <strong>Simpan Patokan &amp; Pengaturan Sel</strong> untuk menyimpan perubahan, lalu klik <strong>Tetapkan File &amp; Pemetaan untuk Guru Pengampu</strong> (atau <strong>Perbarui &amp; Tetapkan File untuk Guru Pengampu</strong>) agar tersedia bagi semua guru. Gunakan <strong>Tarik Akses</strong> bila ingin menonaktifkan sementara, dan klik <strong>Isi [jumlah] Sel &amp; Unduh .xlsx</strong> untuk menguji file hasil ekspor.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setGuideModalOpen(false)}
+                className="min-h-[40px] px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                Mengerti
+              </button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

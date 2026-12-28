@@ -34,6 +34,7 @@ import { recordUserLogin, setAuditActorContext } from '../services/academicServi
 import {
   OperatorFeatureKey,
   StaffAccount,
+  TEACHING_OPERATOR_FEATURES,
   resolveOperatorFeatures,
 } from '../types/academic';
 
@@ -58,9 +59,21 @@ interface AuthContextValue {
   operatorFeatures: OperatorFeatureKey[];
   canManageMasterData: boolean;
   canViewTeacherClasses: boolean;
+  canManageReportCardFormats: boolean;
   canManageExcelFormats: boolean;
+  canManageExamSchedules: boolean;
+  canManageGradingPolicy: boolean;
   canViewGlobalHistory: boolean;
+  canManageAccounts: boolean;
+  canViewDbMonitor: boolean;
   canUseTeachingWorkspace: boolean;
+  canUseTeachingClasses: boolean;
+  canUseTeachingGrades: boolean;
+  canUseTeachingAttendance: boolean;
+  canUseTeachingCombined: boolean;
+  canUseTeachingReportCard: boolean;
+  canUseTeachingExcel: boolean;
+  canUseTeachingShare: boolean;
   adminViewMode: AdminViewMode;
   setAdminViewMode: (mode: AdminViewMode) => void;
   operatorViewMode: OperatorViewMode;
@@ -357,8 +370,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     firebaseUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
   const isActualOperator = !isActualAdmin && staffProfile?.role === 'operator';
   const actualOperatorFeatures = isActualOperator ? resolveOperatorFeatures(staffProfile) : [];
-  const operatorCanSwitchToGuru =
-    isActualOperator && actualOperatorFeatures.includes('workspace_teaching');
+  const hasAnyOperatorTeachingFeature =
+    isActualOperator &&
+    TEACHING_OPERATOR_FEATURES.some((key) => actualOperatorFeatures.includes(key));
+  const operatorCanSwitchToGuru = hasAnyOperatorTeachingFeature;
   const effectiveOperatorViewMode: OperatorViewMode =
     isActualOperator && operatorCanSwitchToGuru ? operatorViewMode : 'operator';
 
@@ -398,12 +413,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canManageMasterData = isAdmin || (isOperator && hasOperatorMasterAccess);
   const canViewTeacherClasses =
     isAdmin || (isOperator && operatorFeatures.includes('teacher_classes'));
+  const canManageReportCardFormats =
+    isAdmin || (isOperator && operatorFeatures.includes('report_card_formats'));
   const canManageExcelFormats =
     isAdmin || (isOperator && operatorFeatures.includes('excel_formats'));
+  const canManageExamSchedules =
+    isAdmin || (isOperator && operatorFeatures.includes('exam_schedules'));
+  const canManageGradingPolicy =
+    isAdmin || (isOperator && operatorFeatures.includes('grading_policy'));
   const canViewGlobalHistory =
     isAdmin || (isOperator && operatorFeatures.includes('global_history'));
+  const canManageAccounts =
+    isAdmin || (isOperator && operatorFeatures.includes('manage_accounts'));
+  const canViewDbMonitor =
+    isAdmin || (isOperator && operatorFeatures.includes('db_monitor'));
+
+  const canUseTeachingClasses =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_classes');
+  const canUseTeachingGrades =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_grades');
+  const canUseTeachingAttendance =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_attendance');
+  const canUseTeachingCombined =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_combined');
+  const canUseTeachingReportCard =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_report_card');
+  const canUseTeachingExcel =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_excel');
+  const canUseTeachingShare =
+    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_share');
   const canUseTeachingWorkspace =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('workspace_teaching');
+    isAdmin || !isActualOperator || hasAnyOperatorTeachingFeature;
 
   return (
     <AuthContext.Provider
@@ -419,9 +459,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         operatorFeatures,
         canManageMasterData,
         canViewTeacherClasses,
+        canManageReportCardFormats,
         canManageExcelFormats,
+        canManageExamSchedules,
+        canManageGradingPolicy,
         canViewGlobalHistory,
+        canManageAccounts,
+        canViewDbMonitor,
         canUseTeachingWorkspace,
+        canUseTeachingClasses,
+        canUseTeachingGrades,
+        canUseTeachingAttendance,
+        canUseTeachingCombined,
+        canUseTeachingReportCard,
+        canUseTeachingExcel,
+        canUseTeachingShare,
         adminViewMode,
         setAdminViewMode,
         operatorViewMode: effectiveOperatorViewMode,

@@ -156,6 +156,7 @@ interface Props {
   onOpenShareModal?: () => void;
   isAdmin?: boolean;
   canManageExamSchedule?: boolean;
+  canManageGradingPolicy?: boolean;
 }
 
 export const GradesModule: React.FC<Props> = ({
@@ -170,7 +171,9 @@ export const GradesModule: React.FC<Props> = ({
   onOpenShareModal,
   isAdmin = false,
   canManageExamSchedule = false,
+  canManageGradingPolicy,
 }) => {
+  const effectiveCanManageGradingPolicy = canManageGradingPolicy ?? isAdmin;
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const adaptiveNameTier = useAdaptiveNameTier();
@@ -187,10 +190,10 @@ export const GradesModule: React.FC<Props> = ({
     return 'table';
   });
   useEffect(() => {
-    if (!isAdmin && viewMode === 'policy') {
+    if (!effectiveCanManageGradingPolicy && viewMode === 'policy') {
       setViewMode('table');
     }
-  }, [isAdmin, viewMode]);
+  }, [effectiveCanManageGradingPolicy, viewMode]);
   useEffect(() => {
     if (viewMode === 'policy') return;
     try {
@@ -2137,7 +2140,7 @@ export const GradesModule: React.FC<Props> = ({
             </p>
           </div>
 
-          {(canManageExamSchedule || isAdmin || onOpenShareModal) && (
+          {(canManageExamSchedule || effectiveCanManageGradingPolicy || onOpenShareModal) && (
             <div className="w-full xl:w-auto flex flex-wrap items-center gap-2 shrink-0">
               {canManageExamSchedule && (
                 <button
@@ -2154,7 +2157,7 @@ export const GradesModule: React.FC<Props> = ({
                 </button>
               )}
 
-              {isAdmin && (
+              {effectiveCanManageGradingPolicy && (
                 <button
                   type="button"
                   onClick={() =>
@@ -2718,7 +2721,7 @@ export const GradesModule: React.FC<Props> = ({
       })()}
 
       {/* Main Content */}
-      {viewMode === 'policy' && isAdmin ? (
+      {viewMode === 'policy' && effectiveCanManageGradingPolicy ? (
         <AdminGradingPolicyPanel
           policy={gradingPolicy}
           onPolicySaved={(next) => {

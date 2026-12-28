@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  CalendarDays,
   CalendarPlus,
   CheckCheck,
   Edit3,
+  FileText,
   Search,
   Share2,
   Trash2,
@@ -139,8 +141,11 @@ export const AttendanceModule: React.FC<Props> = ({
   const { activeCell, selectCell } = useTableCrosshair();
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Modal / Form state for Input & Edit Kehadiran
+  // Modal / Form state for Detail, Input, Edit Info & Edit Kehadiran
+  const [detailSession, setDetailSession] = useState<AttendanceSession | null>(null);
+  const [detailStatusFilter, setDetailStatusFilter] = useState<'ALL' | AttendanceStatus>('ALL');
   const [formOpen, setFormOpen] = useState(false);
+  const [formMode, setFormMode] = useState<'create' | 'edit_info' | 'edit_attendance'>('create');
   const [editingSession, setEditingSession] = useState<AttendanceSession | null>(null);
   const [formClassId, setFormClassId] = useState(selectedClassId);
   const [formSubjectId, setFormSubjectId] = useState(selectedSubjectId);
@@ -153,6 +158,44 @@ export const AttendanceModule: React.FC<Props> = ({
   const [formRecords, setFormRecords] = useState<Record<string, AttendanceStatus>>({});
   const [loadingFormData, setLoadingFormData] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
+
+  const openAttendanceDetail = (sess: AttendanceSession) => {
+    setDetailStatusFilter('ALL');
+    setDetailSession(sess);
+  };
+
+  const activeClassName = useMemo(
+    () => classes.find((c) => c.id === selectedClassId)?.name || '',
+    [classes, selectedClassId],
+  );
+  const activeSubjectName = useMemo(
+    () => subjects.find((s) => s.id === selectedSubjectId)?.name || '',
+    [subjects, selectedSubjectId],
+  );
+
+  const detailStats = useMemo(() => {
+    if (!detailSession) {
+      return { H: 0, I: 0, S: 0, A: 0, B: 0, unset: 0, total: 0, rate: 0 };
+    }
+    const counts = { H: 0, I: 0, S: 0, A: 0, B: 0, unset: 0 };
+    students.forEach((st) => {
+      const code = detailSession.records?.[st.id];
+      if (code && code in counts) {
+        counts[code] += 1;
+      } else {
+        counts.unset += 1;
+      }
+    });
+    const total = students.length;
+    const rate = total > 0 ? Math.round((counts.H / total) * 100) : 0;
+    return { ...counts, total, rate };
+  }, [detailSession, students]);
+
+  const detailFilteredStudents = useMemo(() => {
+    if (!detailSession) return [];
+    if (detailStatusFilter === 'ALL') return students;
+    return students.filter((st) => detailSession.records?.[st.id] === detailStatusFilter);
+  }, [detailSession, detailStatusFilter, students]);
 
   const sortedSessions = useMemo(
     () =>
@@ -272,6 +315,7 @@ export const AttendanceModule: React.FC<Props> = ({
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || null;
 
   const openNewAttendanceForm = () => {
+    setFormMode('create');
     setEditingSession(null);
     setFormClassId(selectedClassId);
     setFormSubjectId(selectedSubjectId);
@@ -290,7 +334,23 @@ export const AttendanceModule: React.FC<Props> = ({
     setFormOpen(true);
   };
 
+  const openEditInfoForm = (session: AttendanceSession) => {
+    setFormMode('edit_info');
+    setEditingSession(session);
+    setFormClassId(selectedClassId);
+    setFormSubjectId(selectedSubjectId);
+    setFormSubjects(subjects);
+    setFormStudents(students);
+    setFormSessions(sortedSessions);
+    setFormDate(session.date);
+    setFormMeetingNumber(session.meetingNumber);
+    setFormTopic(session.topic || '');
+    setFormRecords(session.records ? { ...session.records } : {});
+    setFormOpen(true);
+  };
+
   const openEditAttendanceForm = (session: AttendanceSession) => {
+    setFormMode('edit_attendance');
     setEditingSession(session);
     setFormClassId(selectedClassId);
     setFormSubjectId(selectedSubjectId);
@@ -384,14 +444,34 @@ export const AttendanceModule: React.FC<Props> = ({
     if (!formClassId || !formSubjectId) return;
     setSavingSession(true);
     try {
-      await saveAttendanceSession(formClassId, formSubjectId, {
-        id: editingSession?.id,
-        meetingNumber: Math.max(1, Number(formMeetingNumber) || 1),
-        date: formDate,
-        dayName: getIndonesianDayName(formDate),
-        topic: formTopic,
-        records: formRecords,
-      });
+      if (formMode === 'edit_info' && editingSession) {
+        await saveAttendanceSession(formClassId, formSubjectId, {
+          id: editingSession.id,
+          meetingNumber: Math.max(1, Number(formMeetingNumber) || 1),
+          date: formDate,
+          dayName: getIndonesianDayName(formDate),
+          topic: formTopic,
+          records: editingSession.records || {},
+        });
+      } else if (formMode === 'edit_attendance' && editingSession) {
+        await saveAttendanceSession(formClassId, formSubjectId, {
+          id: editingSession.id,
+          meetingNumber: editingSession.meetingNumber,
+          date: editingSession.date,
+          dayName: editingSession.dayName,
+          topic: editingSession.topic || '',
+          records: formRecords,
+        });
+      } else {
+        await saveAttendanceSession(formClassId, formSubjectId, {
+          id: editingSession?.id,
+          meetingNumber: Math.max(1, Number(formMeetingNumber) || 1),
+          date: formDate,
+          dayName: getIndonesianDayName(formDate),
+          topic: formTopic,
+          records: formRecords,
+        });
+      }
       setFormOpen(false);
       if (formClassId !== selectedClassId || formSubjectId !== selectedSubjectId) {
         onSelectClassAndSubject(formClassId, formSubjectId);
@@ -687,14 +767,14 @@ export const AttendanceModule: React.FC<Props> = ({
                         key={sess.id}
                         role="button"
                         tabIndex={0}
-                        onClick={() => openEditAttendanceForm(sess)}
+                        onClick={() => openAttendanceDetail(sess)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            openEditAttendanceForm(sess);
+                            openAttendanceDetail(sess);
                           }
                         }}
-                        title={`Klik untuk mengedit atau menghapus Pertemuan ${sess.meetingNumber} (${sess.dayName}, ${formatShortDateId(sess.date)})`}
+                        title={`Klik untuk melihat detail Pertemuan ${sess.meetingNumber} (${sess.dayName}, ${formatShortDateId(sess.date)})`}
                         className={`group/th py-1.5 px-2 min-w-[82px] border-r border-slate-200 dark:border-slate-700 text-center align-middle cursor-pointer select-none transition-colors hover:bg-teal-50/75 dark:hover:bg-teal-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colIdx))}`}
                       >
                         <div className="flex flex-col items-center gap-0.5 leading-tight">
@@ -868,34 +948,42 @@ export const AttendanceModule: React.FC<Props> = ({
         </>
       )}
 
-      {/* Modal Input / Edit Kehadiran */}
+      {/* Modal Input Kehadiran Baru / Edit Info Pertemuan / Edit Kehadiran Siswa */}
       <AnimatePresence>
         {formOpen && (
           <ModalOverlay
-            key="attendance-form-modal"
+            key={`attendance-form-modal-${formMode}`}
             onBackdropClick={savingSession ? undefined : () => setFormOpen(false)}
             overlayClassName="bg-slate-950/50 p-3 sm:p-4"
-            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
+            panelClassName={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden ${
+              formMode === 'edit_info' ? 'max-w-lg' : 'max-w-2xl'
+            }`}
           >
             <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
-                  {editingSession ? (
-                    <Edit3 className="w-4 h-4" />
+                  {formMode === 'edit_info' ? (
+                    <CalendarDays className="w-4 h-4" />
+                  ) : formMode === 'edit_attendance' ? (
+                    <UserCheck className="w-4 h-4" />
                   ) : (
                     <CalendarPlus className="w-4 h-4" />
                   )}
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
-                    {editingSession
-                      ? `Edit Kehadiran · Pertemuan ${editingSession.meetingNumber}`
-                      : 'Input Daftar Hadir Pertemuan'}
+                    {formMode === 'edit_info' && editingSession
+                      ? `Edit Info · Pertemuan ${editingSession.meetingNumber}`
+                      : formMode === 'edit_attendance' && editingSession
+                        ? `Edit Kehadiran · Pertemuan ${editingSession.meetingNumber}`
+                        : 'Input Daftar Hadir Pertemuan'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                    {editingSession
-                      ? 'Perbarui data pertemuan atau hapus pertemuan ini dari daftar hadir.'
-                      : 'Pilih kelas, mapel muncul otomatis, dan pertemuan mengikuti urutan tanggal.'}
+                    {formMode === 'edit_info'
+                      ? 'Perbarui tanggal, nomor pertemuan, atau materi/topik pertemuan.'
+                      : formMode === 'edit_attendance'
+                        ? 'Perbarui status kehadiran siswa (H/I/S/A/B) pada pertemuan ini.'
+                        : 'Pilih kelas, mapel muncul otomatis, dan pertemuan mengikuti urutan tanggal.'}
                   </p>
                 </div>
               </div>
@@ -917,191 +1005,442 @@ export const AttendanceModule: React.FC<Props> = ({
                 data-popup-scroll="true"
                 className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4"
               >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Kelas</label>
-                  <SeamlessSelect
-                    ariaLabel="Kelas"
-                    disabled={Boolean(editingSession)}
-                    value={formClassId}
-                    onChange={(val) => void handleFormClassChange(val)}
-                    placeholder="Belum ada kelas"
-                    options={classes.map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                    }))}
-                  />
-                </div>
+                {formMode === 'create' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">Kelas</label>
+                      <SeamlessSelect
+                        ariaLabel="Kelas"
+                        value={formClassId}
+                        onChange={(val) => void handleFormClassChange(val)}
+                        placeholder="Belum ada kelas"
+                        options={classes.map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                        }))}
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Mata Pelajaran (Otomatis sesuai Kelas)
-                  </label>
-                  <SeamlessSelect
-                    ariaLabel="Mata Pelajaran"
-                    disabled={Boolean(editingSession) || loadingFormData || formSubjects.length === 0}
-                    value={formSubjectId}
-                    onChange={(val) => void handleFormSubjectChange(val)}
-                    placeholder="Belum ada mapel"
-                    options={formSubjects.map((sub) => ({
-                      value: sub.id,
-                      label: sub.name,
-                    }))}
-                  />
-                </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">
+                        Mata Pelajaran (Otomatis sesuai Kelas)
+                      </label>
+                      <SeamlessSelect
+                        ariaLabel="Mata Pelajaran"
+                        disabled={loadingFormData || formSubjects.length === 0}
+                        value={formSubjectId}
+                        onChange={(val) => void handleFormSubjectChange(val)}
+                        placeholder="Belum ada mapel"
+                        options={formSubjects.map((sub) => ({
+                          value: sub.id,
+                          label: sub.name,
+                        }))}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {formMode === 'edit_info' && (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
+                      {activeClassName || 'Kelas'}
+                    </span>
+                    <span>·</span>
+                    <span>{activeSubjectName || 'Mata Pelajaran'}</span>
+                  </div>
+                )}
+
+                {(formMode === 'create' || formMode === 'edit_info') && (
+                  <div
+                    className={`grid grid-cols-1 gap-3 ${
+                      formMode === 'edit_info' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+                    }`}
+                  >
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">
+                        Tanggal ({getIndonesianDayName(formDate)})
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={formDate}
+                        onChange={(e) => handleFormDateChange(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">
+                        Pertemuan Ke-{formMode === 'create' ? ' (Otomatis)' : ''}
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={500}
+                        value={formMeetingNumber}
+                        onChange={(e) => setFormMeetingNumber(Number(e.target.value))}
+                        className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono font-bold"
+                      />
+                    </div>
+                    <div className={formMode === 'edit_info' ? 'sm:col-span-2' : ''}>
+                      <label className="block text-xs font-semibold mb-1">
+                        Materi / Topik (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={FIELD_LIMITS.topicMax}
+                        value={formTopic}
+                        onChange={(e) => setFormTopic(e.target.value)}
+                        placeholder="Pokok bahasan..."
+                        className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {formMode === 'edit_attendance' && editingSession && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        Pertemuan {editingSession.meetingNumber} · {editingSession.dayName},{' '}
+                        {formatShortDateId(editingSession.date)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        {editingSession.topic?.trim()
+                          ? `Materi: ${editingSession.topic}`
+                          : 'Tidak ada catatan materi.'}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border border-teal-200/80 dark:border-teal-800/70 px-2.5 py-1 rounded-lg shrink-0 self-start sm:self-auto">
+                      Mode Edit Kehadiran
+                    </span>
+                  </div>
+                )}
+
+                {(formMode === 'create' || formMode === 'edit_attendance') && (
+                  <>
+                    <div
+                      className={`flex items-center justify-between ${
+                        formMode === 'create'
+                          ? 'pt-2 border-t border-slate-100 dark:border-slate-800'
+                          : ''
+                      }`}
+                    >
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Daftar Siswa ({formStudents.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={markAllPresent}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl hover:bg-emerald-100 cursor-pointer"
+                      >
+                        <CheckCheck className="w-4 h-4" />
+                        Tandai Semua Hadir
+                      </button>
+                    </div>
+
+                    {loadingFormData ? (
+                      <div className="h-32 bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
+                    ) : formStudents.length === 0 ? (
+                      <p className="text-xs text-amber-600 py-4 text-center">
+                        Kelas yang dipilih belum memiliki daftar siswa.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {formStudents.map((stu, idx) => {
+                          const currentStatus = formRecords[stu.id] || 'H';
+                          return (
+                            <div
+                              key={stu.id}
+                              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {idx + 1}. {stu.name}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500">
+                                  {stu.nis || 'Tanpa NIS'}
+                                </p>
+                              </div>
+
+                              <div className="grid grid-cols-5 gap-1.5 shrink-0">
+                                {(Object.keys(STATUS_CONFIG) as AttendanceStatus[]).map((code) => {
+                                  const active = currentStatus === code;
+                                  return (
+                                    <button
+                                      key={code}
+                                      type="button"
+                                      onClick={() =>
+                                        setFormRecords((prev) => ({ ...prev, [stu.id]: code }))
+                                      }
+                                      className={`min-h-[42px] min-w-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                        active
+                                          ? STATUS_CONFIG[code].btnActive
+                                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                      }`}
+                                      title={STATUS_CONFIG[code].label}
+                                    >
+                                      {code}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Tanggal ({getIndonesianDayName(formDate)})
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formDate}
-                    onChange={(e) => handleFormDateChange(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Pertemuan Ke- (Otomatis)
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={500}
-                    value={formMeetingNumber}
-                    onChange={(e) => setFormMeetingNumber(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Materi / Topik (Opsional)</label>
-                  <input
-                    type="text"
-                    maxLength={FIELD_LIMITS.topicMax}
-                    value={formTopic}
-                    onChange={(e) => setFormTopic(e.target.value)}
-                    placeholder="Pokok bahasan..."
-                    className="w-full min-h-[44px] px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Daftar Siswa ({formStudents.length})
-                </span>
+              <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={markAllPresent}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl hover:bg-emerald-100 cursor-pointer"
+                  onClick={() => setFormOpen(false)}
+                  className="min-h-[42px] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <CheckCheck className="w-4 h-4" />
-                  Tandai Semua Hadir
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    savingSession ||
+                    !formSubjectId ||
+                    (formMode === 'edit_info'
+                      ? !formDate || !formMeetingNumber || formMeetingNumber < 1
+                      : formStudents.length === 0)
+                  }
+                  className="min-h-[42px] px-4 sm:px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {savingSession
+                    ? 'Menyimpan...'
+                    : formMode === 'edit_info'
+                      ? 'Simpan Info'
+                      : 'Simpan Kehadiran'}
                 </button>
               </div>
+            </form>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
 
-              {loadingFormData ? (
-                <div className="h-32 bg-slate-100 dark:bg-slate-800 rounded-xl animate-pulse" />
-              ) : formStudents.length === 0 ? (
-                <p className="text-xs text-amber-600 py-4 text-center">
-                  Kelas yang dipilih belum memiliki daftar siswa.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {formStudents.map((stu, idx) => {
-                    const currentStatus = formRecords[stu.id] || 'H';
+      {/* Modal Detail Pertemuan Daftar Hadir (Read-Only dengan tombol Edit di footer) */}
+      <AnimatePresence>
+        {detailSession && (
+          <ModalOverlay
+            key="attendance-detail-modal"
+            onBackdropClick={() => setDetailSession(null)}
+            panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                  <CalendarDays className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                    Detail Pertemuan {detailSession.meetingNumber}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {detailSession.dayName}, {formatShortDateId(detailSession.date)}
+                    {activeClassName ? ` · ${activeClassName}` : ''}
+                    {activeSubjectName ? ` · ${activeSubjectName}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailSession(null)}
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer shrink-0"
+                aria-label="Tutup detail pertemuan"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div data-popup-scroll="true" className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+              {/* Topik & Tingkat Kehadiran */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-8 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">
+                    <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    <span>Materi / Topik Pertemuan</span>
+                  </div>
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-100 break-words">
+                    {detailSession.topic?.trim() ? detailSession.topic : 'Tidak ada catatan materi.'}
+                  </p>
+                </div>
+                <div className="sm:col-span-4 p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-800/70 flex flex-col justify-center">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                    Tingkat Kehadiran
+                  </span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-2xl font-bold font-display text-teal-800 dark:text-teal-200">
+                      {detailStats.rate}%
+                    </span>
+                    <span className="text-xs text-teal-700/80 dark:text-teal-300/80">
+                      ({detailStats.H}/{detailStats.total} siswa)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Ringkasan Status & Filter Cepat */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Ringkasan Status Kehadiran
+                  </span>
+                  {detailStatusFilter !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailStatusFilter('ALL')}
+                      className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                    >
+                      Tampilkan Semua ({detailStats.total})
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                  {(['H', 'I', 'S', 'A', 'B'] as AttendanceStatus[]).map((code) => {
+                    const active = detailStatusFilter === code;
+                    const count = detailStats[code];
                     return (
-                      <div
-                        key={stu.id}
-                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() =>
+                          setDetailStatusFilter((prev) => (prev === code ? 'ALL' : code))
+                        }
+                        className={`p-2 sm:p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                          active
+                            ? `${STATUS_CONFIG[code].btnActive} shadow-sm ring-2 ring-offset-1 ring-teal-500/40 dark:ring-offset-slate-900`
+                            : `${STATUS_CONFIG[code].cellClass} hover:brightness-95 dark:hover:brightness-110`
+                        }`}
+                        title={`Filter status ${STATUS_CONFIG[code].label}`}
                       >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {idx + 1}. {stu.name}
-                          </p>
-                          <p className="text-[11px] font-mono text-slate-500">
-                            {stu.nis || 'Tanpa NIS'}
-                          </p>
+                        <div className="text-base sm:text-lg font-bold font-mono leading-tight">
+                          {count}
                         </div>
-
-                        <div className="grid grid-cols-5 gap-1.5 shrink-0">
-                          {(Object.keys(STATUS_CONFIG) as AttendanceStatus[]).map((code) => {
-                            const active = currentStatus === code;
-                            return (
-                              <button
-                                key={code}
-                                type="button"
-                                onClick={() =>
-                                  setFormRecords((prev) => ({ ...prev, [stu.id]: code }))
-                                }
-                                className={`min-h-[42px] min-w-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                                  active
-                                    ? STATUS_CONFIG[code].btnActive
-                                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                }`}
-                                title={STATUS_CONFIG[code].label}
-                              >
-                                {code}
-                              </button>
-                            );
-                          })}
+                        <div className="text-[10px] sm:text-[11px] font-semibold leading-tight mt-0.5 truncate">
+                          {STATUS_CONFIG[code].label}
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
-              )}
-
               </div>
 
-              <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2">
-                {editingSession ? (
-                  <button
-                    type="button"
-                    disabled={savingSession}
-                    onClick={() => {
-                      const target = editingSession;
-                      setFormOpen(false);
-                      void handleDeleteSession(target);
-                    }}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 rounded-xl transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4 shrink-0" />
-                    <span>Hapus</span>
-                  </button>
-                ) : (
-                  <div />
-                )}
-                <div className="flex flex-nowrap items-center justify-end gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setFormOpen(false)}
-                    className="min-h-[42px] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingSession || !formSubjectId || formStudents.length === 0}
-                    className="min-h-[42px] px-4 sm:px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {savingSession ? (
-                      'Menyimpan...'
-                    ) : (
-                      <>
-                        <span className="sm:hidden">Simpan</span>
-                        <span className="hidden sm:inline">Simpan Kehadiran</span>
-                      </>
-                    )}
-                  </button>
+              {/* Daftar Siswa Read-Only */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    Daftar Kehadiran Siswa
+                    {detailStatusFilter !== 'ALL'
+                      ? ` · Status ${STATUS_CONFIG[detailStatusFilter].label}`
+                      : ''}
+                  </span>
+                  <span>{detailFilteredStudents.length} siswa</span>
                 </div>
+
+                {detailFilteredStudents.length === 0 ? (
+                  <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                    Tidak ada siswa dengan status{' '}
+                    {detailStatusFilter === 'ALL'
+                      ? 'kehadiran ini'
+                      : STATUS_CONFIG[detailStatusFilter].label}
+                    .
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                    {detailFilteredStudents.map((student) => {
+                      const originalIndex = students.findIndex((s) => s.id === student.id);
+                      const status = detailSession.records?.[student.id];
+                      return (
+                        <div
+                          key={student.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-white dark:bg-slate-900/70"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                              {originalIndex + 1}. {student.name}
+                            </p>
+                            {student.nis && (
+                              <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                NIS: {student.nis}
+                              </p>
+                            )}
+                          </div>
+                          {status ? (
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold shrink-0 ${STATUS_CONFIG[status].cellClass}`}
+                            >
+                              <span className="font-mono font-bold">{status}</span>
+                              <span>· {STATUS_CONFIG[status].label}</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-400 shrink-0">
+                              Belum diisi
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </form>
+            </div>
+
+            {/* Footer 1 Baris: Hapus (kiri) · Edit Info & Edit Kehadiran terpisah (kanan) */}
+            <div className="shrink-0 p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2 shadow-[0_-4px_14px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.45)]">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailSession;
+                  setDetailSession(null);
+                  void handleDeleteSession(target);
+                }}
+                className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span>Hapus</span>
+              </button>
+
+              <div className="flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setDetailSession(null)}
+                  className="hidden sm:inline-flex min-h-[42px] items-center justify-center px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailSession;
+                    setDetailSession(null);
+                    openEditInfoForm(target);
+                  }}
+                  className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span>Edit Info</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailSession;
+                    setDetailSession(null);
+                    openEditAttendanceForm(target);
+                  }}
+                  className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span>Edit Kehadiran</span>
+                </button>
+              </div>
+            </div>
           </ModalOverlay>
         )}
       </AnimatePresence>

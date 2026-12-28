@@ -289,6 +289,7 @@ async function verifyFirebaseIdToken(token: string): Promise<VerifiedFirebaseUse
 
 interface AdminCheckCacheEntry {
   isAdmin: boolean;
+  canMonitorDb: boolean;
   expiresAt: number;
 }
 
@@ -300,6 +301,9 @@ interface FirestoreRestValue {
   booleanValue?: boolean;
   integerValue?: string;
   doubleValue?: number;
+  arrayValue?: {
+    values?: FirestoreRestValue[];
+  };
   mapValue?: {
     fields?: Record<string, FirestoreRestValue>;
   };
@@ -349,18 +353,21 @@ async function fetchFirestoreDocWithUserToken(
   return (await res.json()) as FirestoreRestDoc;
 }
 
-async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<boolean> {
+async function verifyServerPrivileges(
+  user: VerifiedFirebaseUser,
+): Promise<{ isAdmin: boolean; canMonitorDb: boolean }> {
   if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
-    return true;
+    return { isAdmin: true, canMonitorDb: true };
   }
 
   const cacheKey = `${user.uid}|${user.email}|${user.authTime}`;
   const cached = adminVerificationCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.isAdmin;
+    return { isAdmin: cached.isAdmin, canMonitorDb: cached.canMonitorDb };
   }
 
   let isAdmin = false;
+  let canMonitorDb = false;
   try {
     const staffDoc = await fetchFirestoreDocWithUserToken(
       `staffAccounts/${encodeURIComponent(user.email)}`,
@@ -370,21 +377,32 @@ async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<bool
     const activeVal = staffDoc?.fields?.active?.booleanValue;
     if (roleVal === 'admin' && activeVal !== false) {
       isAdmin = true;
-    } else {
+      canMonitorDb = true;
+    } else if (roleVal === 'operator' && activeVal !== false) {
+      const featureValues = staffDoc?.fields?.operatorFeatures?.arrayValue?.values || [];
+      if (featureValues.some((v) => v.stringValue === 'db_monitor')) {
+        canMonitorDb = true;
+      }
+    }
+
+    if (!isAdmin) {
       const adminDoc = await fetchFirestoreDocWithUserToken(
         `admins/${encodeURIComponent(user.uid)}`,
         user.rawToken,
       );
       if (adminDoc && adminDoc.fields) {
         isAdmin = true;
+        canMonitorDb = true;
       }
     }
   } catch {
     isAdmin = false;
+    canMonitorDb = false;
   }
 
   adminVerificationCache.set(cacheKey, {
     isAdmin,
+    canMonitorDb,
     expiresAt: Date.now() + ADMIN_CACHE_TTL_MS,
   });
 
@@ -393,7 +411,17 @@ async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<bool
     if (firstKey) adminVerificationCache.delete(firstKey);
   }
 
-  return isAdmin;
+  return { isAdmin, canMonitorDb };
+}
+
+async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<boolean> {
+  const priv = await verifyServerPrivileges(user);
+  return priv.isAdmin;
+}
+
+async function verifyServerDbMonitorAccess(user: VerifiedFirebaseUser): Promise<boolean> {
+  const priv = await verifyServerPrivileges(user);
+  return priv.isAdmin || priv.canMonitorDb;
 }
 
 // ==================== CUMULATIVE JSON TELEMETRY STORE ====================
@@ -1600,17 +1628,17 @@ async function startServer() {
     res.status(200).json({ ok: true, updatedAt: metricsStore.updatedAt });
   });
 
-  // Admin-only cumulative usage + compression efficiency read endpoint
+  // Admin & authorized Operator (db_monitor) cumulative usage + compression efficiency read endpoint
   app.get('/api/admin/usage-metrics', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const verifiedUser = await authenticateBearerUser(req, res);
     if (!verifiedUser) return;
 
-    const isAdmin = await verifyServerAdminAccess(verifiedUser);
-    if (!isAdmin) {
+    const canMonitorDb = await verifyServerDbMonitorAccess(verifiedUser);
+    if (!canMonitorDb) {
       res.status(403).json({
         error:
-          'Akses ditolak. Halaman Monitor & Efisiensi hanya dapat diakses oleh Administrator terverifikasi.',
+          'Akses ditolak. Halaman Monitor & Efisiensi hanya dapat diakses oleh Administrator atau Operator berizin.',
       });
       return;
     }
@@ -1620,16 +1648,16 @@ async function startServer() {
     res.status(200).json(buildAdminMetricsResponse(liveUsage));
   });
 
-  // Admin-only explicit reset endpoint for cumulative JSON metrics
+  // Admin & authorized Operator (db_monitor) explicit reset endpoint for cumulative JSON metrics
   app.post('/api/admin/usage-metrics/reset', apiJsonParser, async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const verifiedUser = await authenticateBearerUser(req, res);
     if (!verifiedUser) return;
 
-    const isAdmin = await verifyServerAdminAccess(verifiedUser);
-    if (!isAdmin) {
+    const canMonitorDb = await verifyServerDbMonitorAccess(verifiedUser);
+    if (!canMonitorDb) {
       res.status(403).json({
-        error: 'Akses ditolak. Hanya Administrator terverifikasi yang dapat mereset data metrik.',
+        error: 'Akses ditolak. Hanya Administrator atau Operator berizin yang dapat mereset data metrik.',
       });
       return;
     }

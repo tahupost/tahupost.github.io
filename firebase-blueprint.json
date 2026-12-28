@@ -36,7 +36,7 @@
         },
         "operatorFeatures": {
           "type": "array",
-          "description": "Daftar kunci fitur yang diizinkan Admin untuk akun Operator (master_classes, master_subjects, master_students, master_merge, teacher_classes, excel_formats, global_history, workspace_teaching)."
+          "description": "Daftar kunci fitur SIAKAD yang diizinkan untuk akun Operator: master_classes, master_subjects, master_students, master_merge, teacher_classes, report_card_formats, excel_formats, exam_schedules, grading_policy, global_history, manage_accounts, db_monitor, teaching_classes, teaching_grades, teaching_attendance, teaching_combined, teaching_report_card, teaching_excel, teaching_share (dan kompatibilitas lama workspace_teaching)."
         },
         "createdBy": {
           "type": "string",
@@ -1644,6 +1644,122 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ExcelExportHistoryEntry": {
+      "title": "ExcelExportHistoryEntry",
+      "description": "Catatan riwayat ekspor file Excel (.xlsx) milik masing-masing pengguna.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "formatId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "formatName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "outputFileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "className": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sheetNames": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "writtenCells": {
+          "type": "number"
+        },
+        "studentCount": {
+          "type": "number"
+        },
+        "nonTestSourceLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "exportedAtIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "formatId",
+        "formatName",
+        "outputFileName",
+        "className",
+        "subjectName",
+        "sheetNames",
+        "writtenCells",
+        "studentCount",
+        "nonTestSourceLabel",
+        "exportedAtIso",
+        "createdAt"
+      ]
+    },
+    "ExcelExportFavorite": {
+      "title": "ExcelExportFavorite",
+      "description": "Format Excel patokan sekolah yang ditandai sebagai favorit oleh masing-masing pengguna.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "formatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "formatName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "formatId",
+        "formatName",
+        "fileName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1745,11 +1861,19 @@
     },
     "/academicSettings/{settingId}": {
       "schema": { "$ref": "#/entities/ExamRemedialSetting" },
-      "description": "Pengaturan jadwal ujian dan aktivasi satu paket Asesmen Susulan & Remedial UTS/UAS (exam_remedial_schedule, Admin/Operator) serta kebijakan penilaian batas keterlambatan & rentang susulan/remedial (grading_policy, khusus Admin)."
+      "description": "Pengaturan jadwal ujian dan aktivasi satu paket Asesmen Susulan & Remedial UTS/UAS (exam_remedial_schedule, Admin/Operator dengan hak exam_schedules) serta kebijakan penilaian batas keterlambatan & rentang susulan/remedial (grading_policy, Admin/Operator dengan hak grading_policy)."
     },
     "/academicSettings/grading_policy": {
       "schema": { "$ref": "#/entities/GradingPolicySetting" },
-      "description": "Pengaturan kebijakan penilaian khusus Admin: toggle kunci asesmen, batas nilai keterlambatan hari 1-3, rentang asesmen susulan, dan nilai maksimal remedial."
+      "description": "Pengaturan kebijakan penilaian: toggle kunci asesmen, batas nilai keterlambatan hari dinamis, rentang asesmen susulan, dan nilai maksimal remedial."
+    },
+    "/users/{userId}/excelExportHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/ExcelExportHistoryEntry" },
+      "description": "Riwayat ekspor Excel (.xlsx) milik masing-masing pengguna SIAKAD."
+    },
+    "/users/{userId}/excelExportFavorites/{formatId}": {
+      "schema": { "$ref": "#/entities/ExcelExportFavorite" },
+      "description": "Daftar format Excel patokan favorit milik masing-masing pengguna SIAKAD."
     }
   }
 }

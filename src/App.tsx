@@ -343,9 +343,21 @@ function AcademicWorkspace() {
     operatorFeatures,
     canManageMasterData,
     canViewTeacherClasses,
+    canManageReportCardFormats,
     canManageExcelFormats,
+    canManageExamSchedules,
+    canManageGradingPolicy,
     canViewGlobalHistory,
+    canManageAccounts,
+    canViewDbMonitor,
     canUseTeachingWorkspace,
+    canUseTeachingClasses,
+    canUseTeachingGrades,
+    canUseTeachingAttendance,
+    canUseTeachingCombined,
+    canUseTeachingReportCard,
+    canUseTeachingExcel,
+    canUseTeachingShare,
     adminViewMode,
     setAdminViewMode,
     operatorViewMode,
@@ -366,8 +378,8 @@ function AcademicWorkspace() {
     if (canManageMasterMerge) tabs.push('merge');
     return tabs;
   }, [canManageMasterClasses, canManageMasterSubjects, canManageMasterStudents, canManageMasterMerge]);
-  const canAccessExcelModule = canUseTeachingWorkspace || canManageExcelFormats;
-  const canAccessReportCardModule = canUseTeachingWorkspace || isAdmin;
+  const canAccessExcelModule = canUseTeachingExcel || canManageExcelFormats;
+  const canAccessReportCardModule = canUseTeachingReportCard || canManageReportCardFormats;
   const showOperatorViewSwitcher = isActualOperator && canUseTeachingWorkspace;
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => readPersistedActiveTab());
@@ -649,7 +661,10 @@ function AcademicWorkspace() {
       setSessions([]);
       if (
         mode === 'guru' &&
-        (activeTab === 'master' || activeTab === 'teacherClasses')
+        (activeTab === 'master' ||
+          activeTab === 'teacherClasses' ||
+          activeTab === 'accounts' ||
+          activeTab === 'dbMonitor')
       ) {
         setActiveTab('overview');
       }
@@ -665,19 +680,25 @@ function AcademicWorkspace() {
     if (!canManageMasterData && activeTab === 'master') {
       setActiveTab('overview');
     }
-    if (!isAdmin && (activeTab === 'accounts' || activeTab === 'dbMonitor')) {
+    if (!canManageAccounts && activeTab === 'accounts') {
+      setActiveTab('overview');
+    }
+    if (!canViewDbMonitor && activeTab === 'dbMonitor') {
       setActiveTab('overview');
     }
     if (!canViewTeacherClasses && activeTab === 'teacherClasses') {
       setActiveTab('overview');
     }
-    if (
-      !canUseTeachingWorkspace &&
-      (activeTab === 'classes' ||
-        activeTab === 'grades' ||
-        activeTab === 'attendance' ||
-        activeTab === 'combined')
-    ) {
+    if (!canUseTeachingClasses && activeTab === 'classes') {
+      setActiveTab(canManageMasterData ? 'master' : 'overview');
+    }
+    if (!canUseTeachingGrades && activeTab === 'grades') {
+      setActiveTab(canManageMasterData ? 'master' : 'overview');
+    }
+    if (!canUseTeachingAttendance && activeTab === 'attendance') {
+      setActiveTab(canManageMasterData ? 'master' : 'overview');
+    }
+    if (!canUseTeachingCombined && activeTab === 'combined') {
       setActiveTab(canManageMasterData ? 'master' : 'overview');
     }
     if (!canAccessExcelModule && activeTab === 'excel') {
@@ -690,9 +711,13 @@ function AcademicWorkspace() {
     authReady,
     authStatus,
     canManageMasterData,
-    isAdmin,
+    canManageAccounts,
+    canViewDbMonitor,
     canViewTeacherClasses,
-    canUseTeachingWorkspace,
+    canUseTeachingClasses,
+    canUseTeachingGrades,
+    canUseTeachingAttendance,
+    canUseTeachingCombined,
     canAccessExcelModule,
     canAccessReportCardModule,
     activeTab,
@@ -2058,24 +2083,24 @@ function AcademicWorkspace() {
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     ...(canManageMasterData ? [{ id: 'master' as NavTab, label: 'Data Induk', icon: Database }] : []),
-    ...(canUseTeachingWorkspace ? [{ id: 'classes' as NavTab, label: 'Kelas & Mapel', icon: Layers }] : []),
+    ...(canUseTeachingClasses ? [{ id: 'classes' as NavTab, label: 'Kelas & Mapel', icon: Layers }] : []),
     ...(canViewTeacherClasses ? [{ id: 'teacherClasses' as NavTab, label: 'Data Kelas Guru', icon: FolderKanban }] : []),
-    ...(canUseTeachingWorkspace ? [{ id: 'grades' as NavTab, label: 'Penilaian', icon: ClipboardList }] : []),
-    ...(canUseTeachingWorkspace ? [{ id: 'attendance' as NavTab, label: 'Daftar Hadir', icon: CalendarCheck2 }] : []),
-    ...(canUseTeachingWorkspace ? [{ id: 'combined' as NavTab, label: 'Evaluasi Belajar', icon: BookOpen }] : []),
+    ...(canUseTeachingGrades ? [{ id: 'grades' as NavTab, label: 'Penilaian', icon: ClipboardList }] : []),
+    ...(canUseTeachingAttendance ? [{ id: 'attendance' as NavTab, label: 'Daftar Hadir', icon: CalendarCheck2 }] : []),
+    ...(canUseTeachingCombined ? [{ id: 'combined' as NavTab, label: 'Evaluasi Belajar', icon: BookOpen }] : []),
     ...(canAccessReportCardModule ? [{ id: 'reportCard' as NavTab, label: 'Nilai Rapor', icon: Award }] : []),
     ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Ekspor Excel', icon: FileSpreadsheet }] : []),
     { id: 'history', label: 'Riwayat', icon: History },
-    ...(isAdmin ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
-    ...(isAdmin ? [{ id: 'dbMonitor' as NavTab, label: 'Monitor & Efisiensi', icon: Activity }] : []),
+    ...(canManageAccounts ? [{ id: 'accounts' as NavTab, label: 'Kelola Akun', icon: ShieldCheck }] : []),
+    ...(canViewDbMonitor ? [{ id: 'dbMonitor' as NavTab, label: 'Monitor & Efisiensi', icon: Activity }] : []),
   ];
 
   const mobileTabs: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = canUseTeachingWorkspace
     ? [
-        { id: 'classes', label: 'Kelas', icon: Layers },
-        { id: 'grades', label: 'Nilai', icon: ClipboardList },
-        { id: 'attendance', label: 'Hadir', icon: CalendarCheck2 },
-        { id: 'combined', label: 'Evaluasi', icon: BookOpen },
+        ...(canUseTeachingClasses ? [{ id: 'classes' as NavTab, label: 'Kelas', icon: Layers }] : []),
+        ...(canUseTeachingGrades ? [{ id: 'grades' as NavTab, label: 'Nilai', icon: ClipboardList }] : []),
+        ...(canUseTeachingAttendance ? [{ id: 'attendance' as NavTab, label: 'Hadir', icon: CalendarCheck2 }] : []),
+        ...(canUseTeachingCombined ? [{ id: 'combined' as NavTab, label: 'Evaluasi', icon: BookOpen }] : []),
         ...(canAccessReportCardModule ? [{ id: 'reportCard' as NavTab, label: 'Rapor', icon: Award }] : []),
         ...(canAccessExcelModule ? [{ id: 'excel' as NavTab, label: 'Excel', icon: FileSpreadsheet }] : []),
       ]
@@ -2813,7 +2838,7 @@ function AcademicWorkspace() {
                 />
               )}
 
-              {activeTab === 'classes' && canUseTeachingWorkspace && (
+              {activeTab === 'classes' && canUseTeachingClasses && (
                 <ClassSubjectManager
                   classes={resolvedClasses}
                   selectedClassId={selectedClassId}
@@ -2849,8 +2874,10 @@ function AcademicWorkspace() {
                   onOpenAllTeacherClasses={
                     canViewTeacherClasses ? () => navigateToTab('teacherClasses') : undefined
                   }
-                  onOpenShareSubject={(cls, sub) =>
-                    setShareModalTarget({ schoolClass: cls, subject: sub })
+                  onOpenShareSubject={
+                    canUseTeachingShare
+                      ? (cls, sub) => setShareModalTarget({ schoolClass: cls, subject: sub })
+                      : undefined
                   }
                 />
               )}
@@ -2876,6 +2903,7 @@ function AcademicWorkspace() {
               )}
 
               {activeTab === 'grades' &&
+                canUseTeachingGrades &&
                 (selectedClass && selectedSubject ? (
                   <GradesModule
                     classId={selectedClass.id}
@@ -2887,12 +2915,16 @@ function AcademicWorkspace() {
                     sessions={sessions}
                     onReload={reloadSubjectDataAndSyncShare}
                     isAdmin={isAdmin}
-                    canManageExamSchedule={isAdmin || isOperator}
-                    onOpenShareModal={() =>
-                      setShareModalTarget({
-                        schoolClass: selectedClass,
-                        subject: selectedSubject,
-                      })
+                    canManageExamSchedule={canManageExamSchedules}
+                    canManageGradingPolicy={canManageGradingPolicy}
+                    onOpenShareModal={
+                      canUseTeachingShare
+                        ? () =>
+                            setShareModalTarget({
+                              schoolClass: selectedClass,
+                              subject: selectedSubject,
+                            })
+                        : undefined
                     }
                   />
                 ) : (
@@ -2900,6 +2932,7 @@ function AcademicWorkspace() {
                 ))}
 
               {activeTab === 'attendance' &&
+                canUseTeachingAttendance &&
                 (selectedClass ? (
                   <AttendanceModule
                     isAdmin={isAdmin}
@@ -2912,7 +2945,7 @@ function AcademicWorkspace() {
                     subjects={resolvedSubjects}
                     onReload={reloadSubjectDataAndSyncShare}
                     onOpenShareModal={
-                      selectedSubject
+                      selectedSubject && canUseTeachingShare
                         ? () =>
                             setShareModalTarget({
                               schoolClass: selectedClass,
@@ -2926,6 +2959,7 @@ function AcademicWorkspace() {
                 ))}
 
               {activeTab === 'combined' &&
+                canUseTeachingCombined &&
                 (selectedClass && selectedSubject ? (
                   <CombinedRecapModule
                     schoolClass={selectedClass}
@@ -2978,11 +3012,14 @@ function AcademicWorkspace() {
                           hasCombinedScope && !canIncludeCombinedSnapshot,
                       });
                     }}
-                    onOpenShareModal={() =>
-                      setShareModalTarget({
-                        schoolClass: selectedClass,
-                        subject: selectedSubject,
-                      })
+                    onOpenShareModal={
+                      canUseTeachingShare
+                        ? () =>
+                            setShareModalTarget({
+                              schoolClass: selectedClass,
+                              subject: selectedSubject,
+                            })
+                        : undefined
                     }
                   />
                 ) : (
@@ -2993,7 +3030,7 @@ function AcademicWorkspace() {
                 canAccessReportCardModule &&
                 (selectedClass && selectedSubject ? (
                   <ReportCardModule
-                    isAdmin={isAdmin}
+                    isAdmin={canManageReportCardFormats}
                     schoolClass={selectedClass}
                     subject={selectedSubject}
                     students={combinedScope.combinedStudents}
@@ -3028,7 +3065,7 @@ function AcademicWorkspace() {
                       );
                     }}
                   />
-                ) : isAdmin ? (
+                ) : canManageReportCardFormats ? (
                   <ReportCardModule
                     isAdmin={true}
                     schoolClass={selectedClass}
@@ -3122,11 +3159,11 @@ function AcademicWorkspace() {
                 />
               )}
 
-              {activeTab === 'accounts' && isAdmin && (
+              {activeTab === 'accounts' && canManageAccounts && (
                 <AdminAccountsPanel classes={resolvedClasses} onRefreshAuth={refreshProfile} />
               )}
 
-              {activeTab === 'dbMonitor' && isAdmin && (
+              {activeTab === 'dbMonitor' && canViewDbMonitor && (
                 <AdminFirestoreMonitorPanel firebaseUser={firebaseUser} />
               )}
                 </motion.div>

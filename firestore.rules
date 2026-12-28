@@ -61,7 +61,10 @@ service cloud.firestore {
       return isOperator() && (
         ('operatorFeatures' in staffData() && feature in staffData().operatorFeatures) ||
         (!('operatorFeatures' in staffData()) && feature in [
-          'master_classes', 'master_subjects', 'master_students', 'master_merge', 'workspace_teaching'
+          'master_classes', 'master_subjects', 'master_students', 'master_merge',
+          'workspace_teaching',
+          'teaching_classes', 'teaching_grades', 'teaching_attendance',
+          'teaching_combined', 'teaching_report_card', 'teaching_excel', 'teaching_share'
         ])
       );
     }
@@ -86,12 +89,32 @@ service cloud.firestore {
       return isAdmin() || operatorHasFeature('teacher_classes');
     }
 
+    function canManageReportCardFormats() {
+      return isAdmin() || operatorHasFeature('report_card_formats');
+    }
+
     function canManageExcelFormats() {
       return isAdmin() || operatorHasFeature('excel_formats');
     }
 
+    function canManageExamSchedules() {
+      return isAdmin() || operatorHasFeature('exam_schedules');
+    }
+
+    function canManageGradingPolicy() {
+      return isAdmin() || operatorHasFeature('grading_policy');
+    }
+
     function canViewGlobalHistory() {
       return isAdmin() || operatorHasFeature('global_history');
+    }
+
+    function canManageAccounts() {
+      return isAdmin() || operatorHasFeature('manage_accounts');
+    }
+
+    function canViewDbMonitor() {
+      return isAdmin() || operatorHasFeature('db_monitor');
     }
 
     function isActiveStaff() {
@@ -143,10 +166,14 @@ service cloud.firestore {
       (data.allowedClassIds.size() == 0 || (data.allowedClassIds[0] is string && data.allowedClassIds[0].size() <= 128)) &&
       (!('operatorFeatures' in data) || (
         data.operatorFeatures is list &&
-        data.operatorFeatures.size() <= 12 &&
+        data.operatorFeatures.size() <= 25 &&
         data.operatorFeatures.hasOnly([
           'master_classes', 'master_subjects', 'master_students', 'master_merge',
-          'teacher_classes', 'excel_formats', 'global_history', 'workspace_teaching'
+          'teacher_classes', 'report_card_formats', 'excel_formats', 'exam_schedules',
+          'grading_policy', 'global_history', 'manage_accounts', 'db_monitor',
+          'teaching_classes', 'teaching_grades', 'teaching_attendance', 'teaching_combined',
+          'teaching_report_card', 'teaching_excel', 'teaching_share',
+          'workspace_teaching'
         ])
       )) &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
@@ -771,11 +798,53 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidExcelExportHistoryEntry(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'formatId', 'formatName', 'outputFileName',
+        'className', 'subjectName', 'sheetNames', 'writtenCells',
+        'studentCount', 'nonTestSourceLabel', 'exportedAtIso', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'formatId', 'formatName', 'outputFileName',
+        'className', 'subjectName', 'sheetNames', 'writtenCells',
+        'studentCount', 'nonTestSourceLabel', 'exportedAtIso', 'createdAt'
+      ]) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.formatId is string && data.formatId.size() <= 128 &&
+      data.formatName is string && data.formatName.size() >= 1 && data.formatName.size() <= 140 &&
+      data.outputFileName is string && data.outputFileName.size() >= 1 && data.outputFileName.size() <= 200 &&
+      data.className is string && data.className.size() <= 100 &&
+      data.subjectName is string && data.subjectName.size() <= 120 &&
+      data.sheetNames is list && data.sheetNames.size() <= 30 &&
+      (data.sheetNames.size() == 0 || (data.sheetNames[0] is string && data.sheetNames[0].size() <= 100)) &&
+      data.writtenCells is number && data.writtenCells >= 0 && data.writtenCells <= 1000000 &&
+      data.studentCount is number && data.studentCount >= 0 && data.studentCount <= 1000 &&
+      data.nonTestSourceLabel is string && data.nonTestSourceLabel.size() <= 120 &&
+      data.exportedAtIso is string && data.exportedAtIso.size() >= 1 && data.exportedAtIso.size() <= 40 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidExcelExportFavorite(data, userId, formatId) {
+      return data.keys().hasAll([
+        'userId', 'formatId', 'formatName', 'fileName', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'formatId', 'formatName', 'fileName', 'createdAt', 'updatedAt'
+      ]) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.formatId == formatId &&
+      data.formatId is string && data.formatId.size() >= 1 && data.formatId.size() <= 128 &&
+      data.formatName is string && data.formatName.size() >= 1 && data.formatName.size() <= 140 &&
+      data.fileName is string && data.fileName.size() <= 160 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /staffAccounts/{emailId} {
       allow get: if isValidEmailId(emailId) && (
-        isAdmin() || (isSignedIn() && request.auth.token.email == emailId)
+        canManageAccounts() || (isSignedIn() && request.auth.token.email == emailId)
       );
-      allow list: if isAdmin();
+      allow list: if canManageAccounts();
       allow create: if isSignedIn() &&
         isValidEmailId(emailId) &&
         isValidStaffAccount(incoming()) &&
@@ -783,11 +852,24 @@ service cloud.firestore {
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        (
+          isAdmin() || (
+            canManageAccounts() &&
+            incoming().role in ['guru', 'operator'] &&
+            incoming().canAccessAllClasses == false
+          )
+        );
       allow update: if isSignedIn() &&
         isValidEmailId(emailId) &&
         isValidStaffAccount(incoming()) &&
-        isAdmin() &&
+        (
+          isAdmin() || (
+            canManageAccounts() &&
+            existing().role in ['guru', 'operator'] &&
+            incoming().role in ['guru', 'operator'] &&
+            incoming().canAccessAllClasses == false
+          )
+        ) &&
         incoming().email == existing().email &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
@@ -796,7 +878,9 @@ service cloud.firestore {
           'displayName', 'nip', 'role', 'active',
           'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures', 'updatedAt'
         ]);
-      allow delete: if isValidEmailId(emailId) && isAdmin();
+      allow delete: if isValidEmailId(emailId) && (
+        isAdmin() || (canManageAccounts() && existing().role in ['guru', 'operator'])
+      );
     }
 
     match /admins/{userId} {
@@ -1140,19 +1224,19 @@ service cloud.firestore {
 
     match /schoolReportCardFormats/{formatId} {
       allow get: if isValidId(formatId) && (
-        isAdmin() || (resource != null && existing().publishedForTeachers == true)
+        canManageReportCardFormats() || (resource != null && existing().publishedForTeachers == true)
       );
-      allow list: if isAdmin() || resource.data.publishedForTeachers == true;
+      allow list: if canManageReportCardFormats() || resource.data.publishedForTeachers == true;
       allow create: if isSignedIn() &&
         isValidId(formatId) &&
-        isAdmin() &&
+        canManageReportCardFormats() &&
         isValidSchoolReportCardFormat(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isSignedIn() &&
         isValidId(formatId) &&
-        isAdmin() &&
+        canManageReportCardFormats() &&
         isValidSchoolReportCardFormat(incoming()) &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
@@ -1162,7 +1246,7 @@ service cloud.firestore {
           'kkmOverride', 'primaryScoreColumnKey', 'publishedForTeachers',
           'columns', 'footerRows', 'tableOptions', 'updatedAt'
         ]);
-      allow delete: if isValidId(formatId) && isAdmin();
+      allow delete: if isValidId(formatId) && canManageReportCardFormats();
     }
 
     match /masterMajors/{majorId} {
@@ -1414,21 +1498,21 @@ service cloud.firestore {
           incoming().updatedBy == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || isOperator())
+          canManageExamSchedules()
         ) || (
           settingId == 'grading_policy' &&
           isValidGradingPolicySetting(incoming()) &&
           incoming().updatedBy == request.auth.uid &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          isAdmin()
+          canManageGradingPolicy()
         )
       );
       allow update: if isSignedIn() && isValidId(settingId) && (
         (
           settingId == 'exam_remedial_schedule' &&
           isValidExamRemedialSetting(incoming()) &&
-          (isAdmin() || isOperator()) &&
+          canManageExamSchedules() &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedBy == request.auth.uid &&
           incoming().updatedAt == request.time &&
@@ -1439,7 +1523,7 @@ service cloud.firestore {
         ) || (
           settingId == 'grading_policy' &&
           isValidGradingPolicySetting(incoming()) &&
-          isAdmin() &&
+          canManageGradingPolicy() &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedBy == request.auth.uid &&
           incoming().updatedAt == request.time &&
@@ -1452,6 +1536,47 @@ service cloud.firestore {
         )
       );
       allow delete: if false;
+    }
+
+    match /users/{userId} {
+      match /excelExportHistory/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isSignedIn() && request.auth.uid == userId && isActiveStaff();
+        allow list: if isValidId(userId) && isSignedIn() && request.auth.uid == userId && isActiveStaff() && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(entryId) &&
+          request.auth.uid == userId &&
+          isActiveStaff() &&
+          isValidExcelExportHistoryEntry(incoming(), userId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(entryId) && isSignedIn() && request.auth.uid == userId && isActiveStaff();
+      }
+
+      match /excelExportFavorites/{formatId} {
+        allow get: if isValidId(userId) && isValidId(formatId) && isSignedIn() && request.auth.uid == userId && isActiveStaff();
+        allow list: if isValidId(userId) && isSignedIn() && request.auth.uid == userId && isActiveStaff() && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(formatId) &&
+          request.auth.uid == userId &&
+          isActiveStaff() &&
+          isValidExcelExportFavorite(incoming(), userId, formatId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(formatId) &&
+          request.auth.uid == userId &&
+          isActiveStaff() &&
+          isValidExcelExportFavorite(incoming(), userId, formatId) &&
+          incoming().userId == existing().userId &&
+          incoming().formatId == existing().formatId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['formatName', 'fileName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(formatId) && isSignedIn() && request.auth.uid == userId && isActiveStaff();
+      }
     }
   }
 }

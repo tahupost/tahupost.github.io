@@ -59,6 +59,8 @@ import {
   DataChangeEntityType,
   DataChangeLog,
   ExamRemedialSettings,
+  ExcelExportFavorite,
+  ExcelExportHistoryEntry,
   ExcelMappingPreset,
   ExcelTemplateConfig,
   FIELD_LIMITS,
@@ -7455,3 +7457,207 @@ export async function saveGradingPolicySettings(payload: {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+// ==================== EXCEL EXPORT HISTORY & FAVORITES (PER USER) ====================
+
+export async function listExcelExportHistory(
+  forceRefresh = false,
+): Promise<ExcelExportHistoryEntry[]> {
+  const uid = requireUid();
+  const path = `users/${uid}/excelExportHistory`;
+  return getOrFetchCached({
+    key: `excelExportHistory:${uid}`,
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'listExcelExportHistory',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'users', uid, 'excelExportHistory'),
+          where('userId', '==', uid),
+          limit(50),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Ekspor Excel', 'listExcelExportHistory', snap.size, path);
+        return snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ExcelExportHistoryEntry, 'id'>),
+          }))
+          .sort((a, b) => (b.exportedAtIso || '').localeCompare(a.exportedAtIso || ''));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function addExcelExportHistoryEntry(input: {
+  formatId: string;
+  formatName: string;
+  outputFileName: string;
+  className: string;
+  subjectName: string;
+  sheetNames: string[];
+  writtenCells: number;
+  studentCount: number;
+  nonTestSourceLabel: string;
+}): Promise<ExcelExportHistoryEntry> {
+  const uid = requireUid();
+  const id = createClientId('xlh');
+  const path = `users/${uid}/excelExportHistory/${id}`;
+  const ref = doc(db, 'users', uid, 'excelExportHistory', id);
+  const exportedAtIso = new Date().toISOString().slice(0, 40);
+
+  const cleanSheetNames = (input.sheetNames || [])
+    .map((s) => String(s || '').trim().slice(0, 100))
+    .filter(Boolean)
+    .slice(0, 30);
+
+  const payload = {
+    userId: uid,
+    formatId: String(input.formatId || '').trim().slice(0, 128),
+    formatName: (String(input.formatName || 'Format Excel Sekolah').trim() || 'Format Excel Sekolah').slice(0, 140),
+    outputFileName: (String(input.outputFileName || 'ekspor.xlsx').trim() || 'ekspor.xlsx').slice(0, 200),
+    className: String(input.className || '').trim().slice(0, 100),
+    subjectName: String(input.subjectName || '').trim().slice(0, 120),
+    sheetNames: cleanSheetNames,
+    writtenCells: Math.max(0, Math.min(1000000, Math.round(Number(input.writtenCells) || 0))),
+    studentCount: Math.max(0, Math.min(1000, Math.round(Number(input.studentCount) || 0))),
+    nonTestSourceLabel: String(input.nonTestSourceLabel || '').trim().slice(0, 120),
+    exportedAtIso,
+  };
+
+  try {
+    await setDoc(ref, {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Ekspor Excel', 'addExcelExportHistoryEntry', 1, path);
+
+    const entry: ExcelExportHistoryEntry = { id, ...payload };
+    patchCachedValue<ExcelExportHistoryEntry[]>(`excelExportHistory:${uid}`, (prev) =>
+      [entry, ...prev.filter((item) => item.id !== id)].slice(0, 50),
+    );
+    return entry;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteExcelExportHistoryEntry(entryId: string): Promise<void> {
+  const uid = requireUid();
+  const path = `users/${uid}/excelExportHistory/${entryId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'excelExportHistory', entryId));
+    trackFirestoreDelete('Ekspor Excel', 'deleteExcelExportHistoryEntry', 1, path);
+    patchCachedValue<ExcelExportHistoryEntry[]>(`excelExportHistory:${uid}`, (prev) =>
+      prev.filter((item) => item.id !== entryId),
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function clearExcelExportHistory(entryIds: string[]): Promise<void> {
+  if (entryIds.length === 0) return;
+  const uid = requireUid();
+  const path = `users/${uid}/excelExportHistory`;
+  try {
+    const batch = writeBatch(db);
+    entryIds.slice(0, 100).forEach((entryId) => {
+      batch.delete(doc(db, 'users', uid, 'excelExportHistory', entryId));
+    });
+    await batch.commit();
+    trackFirestoreDelete('Ekspor Excel', 'clearExcelExportHistory', Math.min(entryIds.length, 100), path);
+    setCachedValue<ExcelExportHistoryEntry[]>(
+      `excelExportHistory:${uid}`,
+      [],
+      CACHE_TTL.EXCEL_FORMATS,
+      0,
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function listExcelExportFavorites(
+  forceRefresh = false,
+): Promise<ExcelExportFavorite[]> {
+  const uid = requireUid();
+  const path = `users/${uid}/excelExportFavorites`;
+  return getOrFetchCached({
+    key: `excelExportFavorites:${uid}`,
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'listExcelExportFavorites',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, 'users', uid, 'excelExportFavorites'),
+          where('userId', '==', uid),
+          limit(50),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Ekspor Excel', 'listExcelExportFavorites', snap.size, path);
+        return snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ExcelExportFavorite, 'id'>),
+          }))
+          .sort((a, b) => a.formatName.localeCompare(b.formatName, 'id'));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function toggleExcelExportFavorite(input: {
+  formatId: string;
+  formatName: string;
+  fileName: string;
+  currentlyFavorited: boolean;
+}): Promise<boolean> {
+  const uid = requireUid();
+  const formatId = String(input.formatId || '').trim().slice(0, 128);
+  if (!formatId) return false;
+  const path = `users/${uid}/excelExportFavorites/${formatId}`;
+  const ref = doc(db, 'users', uid, 'excelExportFavorites', formatId);
+
+  try {
+    if (input.currentlyFavorited) {
+      await deleteDoc(ref);
+      trackFirestoreDelete('Ekspor Excel', 'removeExcelExportFavorite', 1, path);
+      patchCachedValue<ExcelExportFavorite[]>(`excelExportFavorites:${uid}`, (prev) =>
+        prev.filter((item) => item.formatId !== formatId),
+      );
+      return false;
+    }
+
+    const payload = {
+      userId: uid,
+      formatId,
+      formatName: (String(input.formatName || 'Format Excel Sekolah').trim() || 'Format Excel Sekolah').slice(0, 140),
+      fileName: String(input.fileName || '').trim().slice(0, 160),
+    };
+    await setDoc(ref, {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Ekspor Excel', 'addExcelExportFavorite', 1, path);
+    const saved: ExcelExportFavorite = { id: formatId, ...payload };
+    patchCachedValue<ExcelExportFavorite[]>(`excelExportFavorites:${uid}`, (prev) =>
+      [...prev.filter((item) => item.formatId !== formatId), saved].sort((a, b) =>
+        a.formatName.localeCompare(b.formatName, 'id'),
+      ),
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, input.currentlyFavorited ? OperationType.DELETE : OperationType.CREATE, path);
+  }
+}
+
