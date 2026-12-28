@@ -1398,7 +1398,7 @@ export const AttendanceModule: React.FC<Props> = ({
             </div>
 
             {/* Footer 1 Baris: Hapus (kiri) · Edit Info & Edit Kehadiran terpisah (kanan) */}
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2 shadow-[0_-4px_14px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.45)]">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {
