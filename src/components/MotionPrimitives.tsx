@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion, useIsPresent } from 'motion/react';
 
 /**
  * Shared restrained motion language for SIAKAD Presisi.
@@ -126,6 +126,38 @@ function clearModalShadowAttrs(el: HTMLElement | null): void {
   el.removeAttribute('data-modal-shadow-active');
 }
 
+// Global Modal Stack Manager so multi-level pop-ups (Popup 1 -> Popup 2 -> Popup 3)
+// always stack strictly in open order, avoid double-dimmed backdrops, and cleanly
+// return focus & visibility to the parent pop-up whenever a child pop-up closes.
+let modalStackOrder: string[] = [];
+let modalStackSeq = 0;
+const modalStackListeners = new Set<() => void>();
+
+function notifyModalStackListeners(): void {
+  modalStackListeners.forEach((listener) => listener());
+}
+
+function registerModalInStack(id: string): void {
+  if (!modalStackOrder.includes(id)) {
+    modalStackOrder = [...modalStackOrder, id];
+    notifyModalStackListeners();
+  }
+}
+
+function unregisterModalFromStack(id: string): void {
+  if (modalStackOrder.includes(id)) {
+    modalStackOrder = modalStackOrder.filter((item) => item !== id);
+    notifyModalStackListeners();
+  }
+}
+
+function stripOverlayBackdropClasses(className: string): string {
+  return className
+    .split(/\s+/)
+    .filter((token) => token && !/^(?:[a-z0-9:-]+:)?(?:bg-|backdrop-blur)/.test(token))
+    .join(' ');
+}
+
 interface ModalOverlayProps {
   children: React.ReactNode;
   onBackdropClick?: () => void;
@@ -135,8 +167,9 @@ interface ModalOverlayProps {
 
 /**
  * Direct child of <AnimatePresence> that renders a smooth backdrop fade,
- * restrained dialog scale/lift on open/close, and automatic natural scroll
- * shadows on modal headers & footers matching the sidebar sticky shadow behavior.
+ * restrained dialog scale/lift on open/close, hierarchical pop-up stacking,
+ * topmost-only Escape closing, and automatic natural scroll shadows on modal
+ * headers & footers matching the sidebar sticky shadow behavior.
  */
 export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   children,
@@ -145,6 +178,78 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   panelClassName,
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const modalIdRef = useRef<string>('');
+  if (!modalIdRef.current) {
+    modalStackSeq += 1;
+    modalIdRef.current = `siakad-modal-${modalStackSeq}`;
+  }
+  const modalId = modalIdRef.current;
+
+  const isPresent = useIsPresent();
+  const [stackSnapshot, setStackSnapshot] = useState<string[]>(() => modalStackOrder);
+  const lastActiveIndexRef = useRef<number>(modalStackOrder.length);
+  const onBackdropClickRef = useRef(onBackdropClick);
+  onBackdropClickRef.current = onBackdropClick;
+
+  useLayoutEffect(() => {
+    const syncSnapshot = () => {
+      setStackSnapshot(modalStackOrder);
+    };
+    modalStackListeners.add(syncSnapshot);
+    syncSnapshot();
+    return () => {
+      modalStackListeners.delete(syncSnapshot);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!isPresent) {
+      unregisterModalFromStack(modalId);
+      return;
+    }
+    registerModalInStack(modalId);
+    return () => {
+      unregisterModalFromStack(modalId);
+    };
+  }, [modalId, isPresent]);
+
+  const rawStackIndex = stackSnapshot.indexOf(modalId);
+  let effectiveStackIndex: number;
+  let isTopMost: boolean;
+
+  if (isPresent) {
+    effectiveStackIndex = rawStackIndex >= 0 ? rawStackIndex : stackSnapshot.length;
+    isTopMost = rawStackIndex >= 0 ? rawStackIndex === stackSnapshot.length - 1 : true;
+    lastActiveIndexRef.current = effectiveStackIndex;
+  } else {
+    effectiveStackIndex = lastActiveIndexRef.current;
+    isTopMost = false;
+  }
+
+  const isBaseLayer = effectiveStackIndex === 0;
+  const computedZIndex = 50 + effectiveStackIndex * 10;
+
+  // Handle Escape key strictly for the topmost active modal in the stack
+  useEffect(() => {
+    if (!isPresent || !isTopMost) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (!onBackdropClickRef.current) return;
+      event.preventDefault();
+      onBackdropClickRef.current();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPresent, isTopMost]);
+
+  // Re-sync scroll shadows when a stacked parent modal returns to the top
+  useEffect(() => {
+    if (!isPresent || !isTopMost) return;
+    const rafId = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPresent, isTopMost]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -270,20 +375,34 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
     };
   }, []);
 
+  const resolvedOverlayClasses = isBaseLayer
+    ? `backdrop-blur-xs ${overlayClassName}`
+    : stripOverlayBackdropClasses(overlayClassName);
+
   return (
     <motion.div
       data-popup-overlay="true"
+      data-popup-layer={effectiveStackIndex}
+      data-popup-topmost={isTopMost ? 'true' : 'false'}
+      aria-hidden={!isTopMost || undefined}
+      style={{ zIndex: computedZIndex }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18, ease: MOTION_EASE_OUT }}
-      onClick={onBackdropClick}
-      className={`fixed inset-0 z-50 flex items-center justify-center backdrop-blur-xs ${overlayClassName}`}
+      onClick={isTopMost ? onBackdropClick : undefined}
+      className={`fixed inset-0 flex items-center justify-center ${
+        isTopMost ? 'pointer-events-auto' : 'pointer-events-none'
+      } ${resolvedOverlayClasses}`}
     >
       <motion.div
         ref={panelRef}
         initial={{ opacity: 0, scale: 0.965, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
+        animate={
+          isTopMost
+            ? { opacity: 1, scale: 1, y: 0 }
+            : { opacity: 0, scale: 0.965, y: 4 }
+        }
         exit={{ opacity: 0, scale: 0.975, y: 6 }}
         transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
         onClick={(e) => e.stopPropagation()}

@@ -2531,7 +2531,6 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setPromoteModalOpen(false);
                                     openOtoTrackModal();
                                   }}
                                   className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
@@ -2953,7 +2952,6 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setTransferModalOpen(false);
                         openOtoTrackModal();
                       }}
                       className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer shrink-0"

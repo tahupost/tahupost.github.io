@@ -456,6 +456,25 @@ export const GradesModule: React.FC<Props> = ({
     };
   }, []);
 
+  // Keep stacked detail/doc/objective modals synchronized with live data after child edits
+  useEffect(() => {
+    setDetailModalActivity((prev) => {
+      if (!prev) return null;
+      return activities.find((a) => a.id === prev.id) || null;
+    });
+    setDocModalActivity((prev) => {
+      if (!prev) return null;
+      return activities.find((a) => a.id === prev.id) || null;
+    });
+  }, [activities]);
+
+  useEffect(() => {
+    setObjectiveViewerChapter((prev) => {
+      if (!prev) return null;
+      return chapters.find((ch) => ch.id === prev.id) || null;
+    });
+  }, [chapters]);
+
   // Dedicated Score Editor Modals (outside read-only table)
   const [scoreModalActivity, setScoreModalActivity] = useState<LearningActivity | null>(null);
   const [scoreModalStudent, setScoreModalStudent] = useState<Student | null>(null);
@@ -1225,7 +1244,6 @@ export const GradesModule: React.FC<Props> = ({
     } else {
       setPendingPromoteActivity(null);
     }
-    setChapterSlmWarning(null);
     openAddChapterForm();
   };
 
@@ -1275,6 +1293,7 @@ export const GradesModule: React.FC<Props> = ({
         setPendingPromoteActivity(null);
       }
       setChapterModalOpen(false);
+      setChapterSlmWarning(null);
       await onReload();
     } finally {
       setSavingChapter(false);
@@ -1865,11 +1884,51 @@ export const GradesModule: React.FC<Props> = ({
         });
       }
 
+      const editedActivityId = editingActivity?.id || null;
       actExistingPhotoRevokeRef.current?.();
       actExistingPhotoRevokeRef.current = null;
       setActExistingPhotoUrl('');
       setActivityModalOpen(false);
       await onReload();
+      if (editedActivityId && detailModalActivity?.id === editedActivityId) {
+        setDetailDoc(null);
+        detailPhotoRevokeRef.current?.();
+        detailPhotoRevokeRef.current = null;
+        setDetailPhotoUrl('');
+        setDocActionError(null);
+        if (hasPhotoNow || hasDocFileNow || hasLinkNow || actDocText.trim()) {
+          setLoadingDetailDoc(true);
+          try {
+            const refreshedDoc = await getActivityDocumentation(
+              classId,
+              subject.id,
+              editedActivityId,
+            );
+            setDetailDoc(refreshedDoc);
+            if (
+              refreshedDoc &&
+              (refreshedDoc.docPhotoCloudinaryPublicId || refreshedDoc.docPhotoDataUrl)
+            ) {
+              const loaded = await loadActivityPhotoDisplayUrl(
+                classId,
+                subject.id,
+                editedActivityId,
+                refreshedDoc,
+              );
+              if (loaded) {
+                detailPhotoRevokeRef.current = loaded.revoke;
+                setDetailPhotoUrl(loaded.url);
+              }
+            }
+          } catch {
+            // Non-fatal if preview photo refresh fails
+          } finally {
+            setLoadingDetailDoc(false);
+          }
+        } else {
+          setLoadingDetailDoc(false);
+        }
+      }
     } catch (err) {
       setActSaveError(
         err instanceof Error ? err.message : 'Gagal menyimpan kolom penilaian dan lampiran.',
@@ -1893,6 +1952,8 @@ export const GradesModule: React.FC<Props> = ({
       description: `${typeLabel} · ${act.dayName}, ${formatShortDateId(act.date)} (${subject.name}).`,
       onConfirm: async () => {
         await deleteActivity(targetClassId, targetSubjectId, act.id);
+        setDetailModalActivity((prev) => (prev?.id === act.id ? null : prev));
+        setDocModalActivity((prev) => (prev?.id === act.id ? null : prev));
         await onReload();
       },
     });
@@ -3987,6 +4048,15 @@ export const GradesModule: React.FC<Props> = ({
         {chapterModalOpen && (
           <ModalOverlay
             key="grade-chapter-modal"
+            onBackdropClick={
+              savingChapter
+                ? undefined
+                : () => {
+                    setChapterModalOpen(false);
+                    setPendingPromoteActivity(null);
+                    setChapterSaveError(null);
+                  }
+            }
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -4134,6 +4204,7 @@ export const GradesModule: React.FC<Props> = ({
         {activityModalOpen && (
           <ModalOverlay
             key="grade-activity-modal"
+            onBackdropClick={savingActivity ? undefined : () => setActivityModalOpen(false)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -4802,6 +4873,7 @@ export const GradesModule: React.FC<Props> = ({
         {objectiveViewerChapter && (
           <ModalOverlay
             key="grade-objective-modal"
+            onBackdropClick={() => setObjectiveViewerChapter(null)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -4877,6 +4949,7 @@ export const GradesModule: React.FC<Props> = ({
         {docModalActivity && (
           <ModalOverlay
             key="grade-doc-modal"
+            onBackdropClick={() => setDocModalActivity(null)}
             panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
           >
             <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -5134,6 +5207,7 @@ export const GradesModule: React.FC<Props> = ({
           return (
             <ModalOverlay
               key="grade-detail-modal"
+              onBackdropClick={() => setDetailModalActivity(null)}
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
               <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -5444,9 +5518,7 @@ export const GradesModule: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const target = detailModalActivity;
-                      setDetailModalActivity(null);
-                      void openEditActivity(target);
+                      void openEditActivity(detailModalActivity);
                     }}
                     className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -5457,9 +5529,7 @@ export const GradesModule: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const target = detailModalActivity;
-                      setDetailModalActivity(null);
-                      handleDeleteActivity(target);
+                      handleDeleteActivity(detailModalActivity);
                     }}
                     className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -5475,9 +5545,7 @@ export const GradesModule: React.FC<Props> = ({
                       disabled={detailLocked}
                       onClick={() => {
                         if (detailLocked) return;
-                        const target = detailModalActivity;
-                        setDetailModalActivity(null);
-                        openActivityScoreEditor(target);
+                        openActivityScoreEditor(detailModalActivity);
                       }}
                       title={
                         detailLocked
@@ -5520,6 +5588,7 @@ export const GradesModule: React.FC<Props> = ({
           return (
             <ModalOverlay
               key="grade-score-activity-modal"
+              onBackdropClick={savingModalScores ? undefined : () => setScoreModalActivity(null)}
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
               <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -5793,6 +5862,7 @@ export const GradesModule: React.FC<Props> = ({
           return (
             <ModalOverlay
               key="grade-score-student-modal"
+              onBackdropClick={savingModalScores ? undefined : () => setScoreModalStudent(null)}
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
               <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -6074,9 +6144,7 @@ export const GradesModule: React.FC<Props> = ({
                     disabled={cellActLocked}
                     onClick={() => {
                       if (cellActLocked) return;
-                      const targetAct = selectedTableContext.activity!;
-                      closeCellActionPopup();
-                      openActivityScoreEditor(targetAct);
+                      openActivityScoreEditor(selectedTableContext.activity!);
                     }}
                     title={
                       cellActLocked
@@ -6103,9 +6171,7 @@ export const GradesModule: React.FC<Props> = ({
                   disabled={allActivitiesLocked}
                   onClick={() => {
                     if (allActivitiesLocked) return;
-                    const targetStudent = selectedTableContext.student;
-                    closeCellActionPopup();
-                    openStudentScoreEditor(targetStudent);
+                    openStudentScoreEditor(selectedTableContext.student);
                   }}
                   title={
                     allActivitiesLocked
@@ -6301,7 +6367,6 @@ export const GradesModule: React.FC<Props> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setAllChaptersModalOpen(false);
                                     openEditChapter(ch);
                                   }}
                                   className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
@@ -6312,7 +6377,6 @@ export const GradesModule: React.FC<Props> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setAllChaptersModalOpen(false);
                                     handleDeleteChapter(ch);
                                   }}
                                   className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
@@ -6346,7 +6410,6 @@ export const GradesModule: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                setAllChaptersModalOpen(false);
                                 openAddActivity('chapter_activity', ch.id);
                               }}
                               className="font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
@@ -6375,7 +6438,6 @@ export const GradesModule: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setAllChaptersModalOpen(false);
                       openAddChapter();
                     }}
                     className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"

@@ -167,18 +167,6 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
     };
   }, [preview]);
 
-  // Escape key to close cleanly
-  useEffect(() => {
-    if (!preview) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [preview, onClose]);
-
   const handleDownload = () => {
     if (!preview) return;
     if (preview.blob) {

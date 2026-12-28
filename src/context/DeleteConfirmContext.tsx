@@ -114,7 +114,7 @@ export function DeleteConfirmProvider({ children }: { children: React.ReactNode 
 
       <div
         aria-live="assertive"
-        className="fixed z-[95] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0 w-[calc(100%-1.5rem)] max-w-md space-y-2.5 pointer-events-none"
+        className="fixed z-[120] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 left-1/2 -translate-x-1/2 lg:left-auto lg:right-6 lg:translate-x-0 w-[calc(100%-1.5rem)] max-w-md space-y-2.5 pointer-events-none"
       >
         <AnimatePresence initial={false}>
           {pendingItems.map((item) => {

@@ -3340,7 +3340,6 @@ function AcademicWorkspace() {
                         value={adminViewMode}
                         onChange={(mode) => {
                           handleSwitchAdminViewMode(mode);
-                          setMobileMenuOpen(false);
                         }}
                         options={[
                           {
@@ -3365,7 +3364,6 @@ function AcademicWorkspace() {
                         value={operatorViewMode}
                         onChange={(mode) => {
                           handleSwitchOperatorViewMode(mode);
-                          setMobileMenuOpen(false);
                         }}
                         options={[
                           {
