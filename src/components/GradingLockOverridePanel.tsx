@@ -1075,66 +1075,42 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
   if (asModal) {
     return (
       <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
-        {/* Sticky Modal Header + Tab Switch */}
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0 bg-white dark:bg-slate-900 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
-                <KeyRound className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-[15px] sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-snug">
-                    Buka Kunci Nilai Asesmen Guru
-                  </h3>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800">
-                    <Unlock className="w-3 h-3" />
-                    {activeOverrides.length} Izin Aktif
-                  </span>
-                  {isRefreshing && <InlineLoadingIndicator label="Menyegarkan..." />}
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Centang guru terdaftar yang memiliki asesmen terkunci, pilih asesmen terkait, lalu atur batas waktu akses sementaranya.
-                </p>
-              </div>
+        {/* Sticky Modal Header (Compact 2-line: Title + Subtitle) */}
+        <div className="shrink-0 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-white dark:bg-slate-900">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" />
             </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => void loadData(true)}
-                title="Segarkan daftar asesmen terkunci"
-                aria-label="Segarkan daftar asesmen terkunci"
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer shrink-0"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-              {onOpenPolicyPanel && (
-                <button
-                  type="button"
-                  onClick={onOpenPolicyPanel}
-                  className="min-h-[38px] hidden sm:inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Kebijakan Nilai
-                </button>
-              )}
-              {onBackToTable && (
-                <button
-                  type="button"
-                  onClick={onBackToTable}
-                  disabled={saving}
-                  aria-label="Tutup Buka Kunci Nilai Asesmen Guru"
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer shrink-0"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              )}
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 leading-tight truncate">
+                Buka Kunci Nilai Guru
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                {activeOverrides.length} izin aktif · Akses edit sementara asesmen terkunci
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {onBackToTable && (
+            <button
+              type="button"
+              onClick={onBackToTable}
+              disabled={saving}
+              aria-label="Tutup Buka Kunci Nilai Asesmen Guru"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+
+        {/* Scrollable Modal Body */}
+        <div
+          data-popup-scroll="true"
+          className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 min-h-0 bg-slate-50/50 dark:bg-slate-950/30"
+        >
+          {/* Compact Top Controls inside Scrollable Area */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <AdaptiveTabGroup
               layoutGroupId={`grading-lock-override-tabs-${tabGroupId}`}
               ariaLabel="Tab buka kunci nilai asesmen guru"
@@ -1151,29 +1127,40 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
                 },
                 {
                   id: 'active',
-                  label: `Daftar Izin Aktif (${activeOverrides.length})`,
+                  label: `Izin Aktif (${activeOverrides.length})`,
                   icon: Clock,
                 },
               ]}
             />
-            {onOpenPolicyPanel && (
-              <button
-                type="button"
-                onClick={onOpenPolicyPanel}
-                className="sm:hidden min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Kebijakan Nilai
-              </button>
-            )}
-          </div>
-        </div>
 
-        {/* Scrollable Modal Body */}
-        <div
-          data-popup-scroll="true"
-          className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 min-h-0 bg-slate-50/50 dark:bg-slate-950/30"
-        >
+            <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+              {isRefreshing && <InlineLoadingIndicator label="Menyegarkan..." />}
+              <div className="flex items-center gap-1.5 ml-auto">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void loadData(true)}
+                  title="Segarkan daftar asesmen terkunci"
+                  aria-label="Segarkan daftar asesmen terkunci"
+                  className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Segarkan</span>
+                </button>
+                {onOpenPolicyPanel && (
+                  <button
+                    type="button"
+                    onClick={onOpenPolicyPanel}
+                    className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Kebijakan Nilai</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           {mainBodyContent}
         </div>
 
