@@ -16,7 +16,13 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import {
+  BrowserBrandIcon,
+  DeviceCategoryIcon,
+  OsBrandIcon,
+} from './DeviceBrandIcons';
 import { SeamlessSelect, SeamlessSelectOption } from './SeamlessSelect';
+import { parseLoginDeviceInfo } from '../utils/deviceInfo';
 import {
   listChangeLogs,
   listLoginLogs,
@@ -214,13 +220,24 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
   const filteredLoginLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return loginLogs;
-    return loginLogs.filter(
-      (log) =>
+    return loginLogs.filter((log) => {
+      const parsed = parseLoginDeviceInfo(log.deviceInfo);
+      const roleLabel =
+        log.role === 'admin'
+          ? 'admin'
+          : log.role === 'operator'
+            ? 'operator'
+            : 'guru pengampu';
+      return (
         log.displayName.toLowerCase().includes(q) ||
         log.email.toLowerCase().includes(q) ||
         log.deviceInfo.toLowerCase().includes(q) ||
-        log.role.toLowerCase().includes(q),
-    );
+        parsed.osLabel.toLowerCase().includes(q) ||
+        parsed.browserLabel.toLowerCase().includes(q) ||
+        log.role.toLowerCase().includes(q) ||
+        roleLabel.includes(q)
+      );
+    });
   }, [loginLogs, searchQuery]);
 
   useEffect(() => {
@@ -342,7 +359,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                 placeholder={
                   activeSubTab === 'changes'
                     ? 'Cari data, keterangan, aktor...'
-                    : 'Cari nama, email, perangkat...'
+                    : 'Cari nama, email, OS, browser...'
                 }
                 className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/70"
               />
@@ -534,52 +551,203 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {paginatedLoginLogs.map((log) => {
+                  const parsed = parseLoginDeviceInfo(log.deviceInfo);
+                  const roleBadgeClass =
+                    log.role === 'admin'
+                      ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                      : log.role === 'operator'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+                  const roleLabel =
+                    log.role === 'admin'
+                      ? 'Admin'
+                      : log.role === 'operator'
+                        ? 'Operator'
+                        : 'Guru Pengampu';
+                  const avatarToneClass =
+                    log.role === 'admin'
+                      ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/80'
+                      : log.role === 'operator'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/80'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/80';
+
+                  return (
+                    <div
+                      key={log.id}
+                      className="p-3.5 sm:p-4 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${avatarToneClass}`}
+                          >
+                            {log.role === 'admin' ? (
+                              <Shield className="w-4 h-4" />
+                            ) : (
+                              <User className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate leading-tight">
+                              {log.displayName}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {log.email}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 whitespace-nowrap ${roleBadgeClass}`}
+                        >
+                          {roleLabel}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/40 min-w-0">
+                          <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center shrink-0">
+                            <OsBrandIcon
+                              brand={parsed.osBrand}
+                              deviceCategory={parsed.deviceCategory}
+                              className="w-4 h-4"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 leading-none">
+                              OS
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5">
+                              {parsed.osLabel}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/40 min-w-0">
+                          <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center shrink-0">
+                            <BrowserBrandIcon
+                              brand={parsed.browserBrand}
+                              className="w-4 h-4"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 leading-none">
+                              Browser
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5">
+                              {parsed.browserLabel}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Clock className="w-3 h-3 shrink-0 text-slate-400 dark:text-slate-500" />
+                          {formatTimestampId(log.createdAt)}
+                        </span>
+                        {parsed.resolution && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                            <DeviceCategoryIcon
+                              category={parsed.deviceCategory}
+                              className="w-3 h-3"
+                            />
+                            {parsed.resolution}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                     <tr>
                       <th className="py-3 px-4 font-semibold">Waktu Login</th>
                       <th className="py-3 px-4 font-semibold">Pengguna</th>
                       <th className="py-3 px-4 font-semibold">Peran</th>
-                      <th className="py-3 px-4 font-semibold">Perangkat / Browser</th>
+                      <th className="py-3 px-4 font-semibold">OS &amp; Browser</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {paginatedLoginLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                        <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
-                          {formatTimestampId(log.createdAt)}
-                        </td>
-                        <td className="py-3 px-4">
-                          <p className="font-semibold text-slate-900 dark:text-slate-100">
-                            {log.displayName}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {log.email}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                              log.role === 'admin'
-                                ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                    {paginatedLoginLogs.map((log) => {
+                      const parsed = parseLoginDeviceInfo(log.deviceInfo);
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
+                            {formatTimestampId(log.createdAt)}
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-900 dark:text-slate-100">
+                              {log.displayName}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {log.email}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                log.role === 'admin'
+                                  ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                                  : log.role === 'operator'
+                                    ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {log.role === 'admin'
+                                ? 'Admin'
                                 : log.role === 'operator'
-                                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            {log.role === 'admin'
-                              ? 'Admin'
-                              : log.role === 'operator'
-                                ? 'Operator'
-                                : 'Guru Pengampu'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                          {log.deviceInfo || '-'}
-                        </td>
-                      </tr>
-                    ))}
+                                  ? 'Operator'
+                                  : 'Guru Pengampu'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                title={`Sistem Operasi: ${parsed.osLabel}`}
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                              >
+                                <OsBrandIcon
+                                  brand={parsed.osBrand}
+                                  deviceCategory={parsed.deviceCategory}
+                                  className="w-3.5 h-3.5 shrink-0"
+                                />
+                                {parsed.osLabel}
+                              </span>
+                              <span
+                                title={`Browser: ${parsed.browserLabel}`}
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                              >
+                                <BrowserBrandIcon
+                                  brand={parsed.browserBrand}
+                                  className="w-3.5 h-3.5 shrink-0"
+                                />
+                                {parsed.browserLabel}
+                              </span>
+                              {parsed.resolution && (
+                                <span
+                                  title={`Resolusi Layar: ${parsed.resolution}`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                                >
+                                  <DeviceCategoryIcon
+                                    category={parsed.deviceCategory}
+                                    className="w-3 h-3 shrink-0"
+                                  />
+                                  {parsed.resolution}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

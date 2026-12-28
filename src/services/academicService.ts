@@ -41,6 +41,7 @@ import {
   trackFirestoreWrite,
 } from '../lib/firestoreUsageTracker';
 import { decodeActivityDocumentChunks } from '../lib/fileCompression';
+import { detectCurrentDeviceInfoAsync } from '../utils/deviceInfo';
 import {
   deletePrivateFileFromCloudinary,
   fetchPrivateActivityAssetBlob,
@@ -259,32 +260,7 @@ export async function recordUserLogin(input: {
   if (!input.userId || !input.email) return;
   try {
     const id = createClientId('lgn');
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-    const platform =
-      /Android/i.test(ua)
-        ? 'Android'
-        : /iPhone|iPad|iPod/i.test(ua)
-          ? 'iOS'
-          : /Windows/i.test(ua)
-            ? 'Windows'
-            : /Mac/i.test(ua)
-              ? 'macOS'
-              : /Linux/i.test(ua)
-                ? 'Linux'
-                : 'Browser';
-    const browser =
-      /Edg/i.test(ua)
-        ? 'Edge'
-        : /Chrome/i.test(ua)
-          ? 'Chrome'
-          : /Safari/i.test(ua)
-            ? 'Safari'
-            : /Firefox/i.test(ua)
-              ? 'Firefox'
-              : 'Web';
-    const screenInfo =
-      typeof window !== 'undefined' ? ` (${window.innerWidth}x${window.innerHeight})` : '';
-    const deviceInfo = `${platform} · ${browser}${screenInfo}`.slice(0, FIELD_LIMITS.deviceInfoMax);
+    const deviceInfo = await detectCurrentDeviceInfoAsync(FIELD_LIMITS.deviceInfoMax);
 
     await setDoc(doc(db, 'loginLogs', id), {
       userId: input.userId.slice(0, 128),
