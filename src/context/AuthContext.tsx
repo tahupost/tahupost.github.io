@@ -34,7 +34,6 @@ import { recordUserLogin, setAuditActorContext } from '../services/academicServi
 import {
   OperatorFeatureKey,
   StaffAccount,
-  TEACHING_OPERATOR_FEATURES,
   resolveOperatorFeatures,
 } from '../types/academic';
 
@@ -370,10 +369,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     firebaseUser?.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
   const isActualOperator = !isActualAdmin && staffProfile?.role === 'operator';
   const actualOperatorFeatures = isActualOperator ? resolveOperatorFeatures(staffProfile) : [];
-  const hasAnyOperatorTeachingFeature =
-    isActualOperator &&
-    TEACHING_OPERATOR_FEATURES.some((key) => actualOperatorFeatures.includes(key));
-  const operatorCanSwitchToGuru = hasAnyOperatorTeachingFeature;
+  const operatorCanSwitchToGuru = isActualOperator;
   const effectiveOperatorViewMode: OperatorViewMode =
     isActualOperator && operatorCanSwitchToGuru ? operatorViewMode : 'operator';
 
@@ -428,22 +424,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canViewDbMonitor =
     isAdmin || (isOperator && operatorFeatures.includes('db_monitor'));
 
-  const canUseTeachingClasses =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_classes');
-  const canUseTeachingGrades =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_grades');
-  const canUseTeachingAttendance =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_attendance');
-  const canUseTeachingCombined =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_combined');
-  const canUseTeachingReportCard =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_report_card');
-  const canUseTeachingExcel =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_excel');
-  const canUseTeachingShare =
-    isAdmin || !isActualOperator || actualOperatorFeatures.includes('teaching_share');
-  const canUseTeachingWorkspace =
-    isAdmin || !isActualOperator || hasAnyOperatorTeachingFeature;
+  // Ruang Kerja Mengajar (modul akademik dasar) tersedia untuk seluruh pengguna terdaftar (Admin, Operator, Guru)
+  const canUseTeachingClasses = true;
+  const canUseTeachingGrades = true;
+  const canUseTeachingAttendance = true;
+  const canUseTeachingCombined = true;
+  const canUseTeachingReportCard = true;
+  const canUseTeachingExcel = true;
+  const canUseTeachingShare = true;
+  const canUseTeachingWorkspace = true;
 
   return (
     <AuthContext.Provider

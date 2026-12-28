@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Edit3,
   Mail,
   Plus,
@@ -47,12 +48,11 @@ interface Props {
 }
 
 const OPERATOR_FEATURE_GROUPS: {
-  id: 'master' | 'admin_tools' | 'teaching';
+  id: 'master' | 'admin_tools';
   title: string;
 }[] = [
   { id: 'master', title: 'Data Induk Sekolah' },
   { id: 'admin_tools', title: 'Pengelolaan & Pemantauan Sistem' },
-  { id: 'teaching', title: 'Ruang Kerja Mengajar (Modul Akademik)' },
 ];
 
 export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
@@ -66,6 +66,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
   const [editingAccount, setEditingAccount] = useState<StaffAccount | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [expandedOperatorIds, setExpandedOperatorIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpandedOperator = (accountId: string) => {
+    setExpandedOperatorIds((prev) => ({ ...prev, [accountId]: !prev[accountId] }));
+  };
 
   const [email, setEmail] = useState('');
   const [baseName, setBaseName] = useState('');
@@ -135,7 +140,7 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
     );
   };
 
-  const toggleOperatorFeatureGroup = (groupId: 'master' | 'admin_tools' | 'teaching') => {
+  const toggleOperatorFeatureGroup = (groupId: 'master' | 'admin_tools') => {
     const groupKeys = OPERATOR_FEATURE_OPTIONS.filter((opt) => opt.group === groupId).map(
       (opt) => opt.key,
     );
@@ -159,9 +164,9 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
 
   const summarizeOperatorFeatures = (acc: StaffAccount): string => {
     const features = resolveOperatorFeatures(acc);
-    if (features.length === 0) return 'Belum ada fitur aktif';
+    if (features.length === 0) return 'Belum ada fitur operator aktif';
     if (features.length === ALL_OPERATOR_FEATURES.length) {
-      return `Semua fitur SIAKAD aktif (${features.length})`;
+      return `Semua fitur operator aktif (${features.length})`;
     }
     const labels = getOperatorFeatureLabels(acc);
     if (labels.length <= 4) return labels.join(', ');
@@ -374,28 +379,47 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                       )}
                     </div>
 
-                    {/* Rincian Lengkap Akses Fitur */}
+                    {/* Rincian Akses Fitur */}
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800/90 space-y-1.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                        Akses Fitur
-                        {acc.role === 'operator'
-                          ? ` (${operatorLabels.length}/${ALL_OPERATOR_FEATURES.length})`
-                          : ''}
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                          Akses Fitur
+                          {acc.role === 'operator'
+                            ? ` (${operatorLabels.length}/${ALL_OPERATOR_FEATURES.length})`
+                            : ''}
+                        </p>
+                        {acc.role === 'operator' && operatorLabels.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpandedOperator(acc.id)}
+                            aria-expanded={Boolean(expandedOperatorIds[acc.id])}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
+                          >
+                            <span>
+                              {expandedOperatorIds[acc.id] ? 'Ringkas' : 'Lihat Semua'}
+                            </span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                expandedOperatorIds[acc.id] ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
                       {acc.role === 'admin' ? (
                         <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
                           Akses Penuh Seluruh Sistem SIAKAD
                         </p>
                       ) : acc.role === 'guru' ? (
                         <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                          Kelas &amp; Mapel Sendiri (Penilaian, Daftar Hadir, Evaluasi, Nilai Rapor, Ekspor Excel, Berbagi Laporan)
+                          Ruang Kerja Mengajar (Kelas &amp; Mapel Sendiri)
                         </p>
                       ) : operatorLabels.length === 0 ? (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Belum ada fitur aktif
+                          Belum ada fitur operator aktif
                         </p>
-                      ) : (
-                        <div className="flex flex-wrap gap-1.5">
+                      ) : expandedOperatorIds[acc.id] ? (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
                           {operatorLabels.map((label) => (
                             <span
                               key={label}
@@ -405,6 +429,17 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                             </span>
                           ))}
                         </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandedOperator(acc.id)}
+                          className="w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-800 transition-colors cursor-pointer"
+                          title="Ketuk untuk melihat semua akses fitur operator"
+                        >
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                            {operatorLabels.join(' · ')}
+                          </span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -805,23 +840,26 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                         );
                       })}
                     </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Ruang Kerja Mengajar (modul akademik dasar) otomatis tersedia bagi seluruh pengguna terdaftar (Admin, Operator, dan Guru).
+                    </p>
                   </motion.div>
                 )}
                 </AnimatePresence>
               </div>
 
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2.5">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {saving ? 'Menyimpan...' : 'Simpan Akun'}
                 </button>

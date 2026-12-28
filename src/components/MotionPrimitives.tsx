@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { motion, useIsPresent } from 'motion/react';
 
 /**
@@ -137,6 +137,17 @@ function notifyModalStackListeners(): void {
   modalStackListeners.forEach((listener) => listener());
 }
 
+function subscribeModalStack(listener: () => void): () => void {
+  modalStackListeners.add(listener);
+  return () => {
+    modalStackListeners.delete(listener);
+  };
+}
+
+function getModalStackSnapshot(): string[] {
+  return modalStackOrder;
+}
+
 function registerModalInStack(id: string): void {
   if (!modalStackOrder.includes(id)) {
     modalStackOrder = [...modalStackOrder, id];
@@ -167,9 +178,9 @@ interface ModalOverlayProps {
 
 /**
  * Direct child of <AnimatePresence> that renders a smooth backdrop fade,
- * restrained dialog scale/lift on open/close, hierarchical pop-up stacking,
- * topmost-only Escape closing, and automatic natural scroll shadows on modal
- * headers & footers matching the sidebar sticky shadow behavior.
+ * restrained dialog scale/lift on open/close, flicker-free hierarchical pop-up
+ * stacking, topmost-only Escape closing, and automatic natural scroll shadows
+ * on modal headers & footers matching the sidebar sticky shadow behavior.
  */
 export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   children,
@@ -178,6 +189,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   panelClassName,
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const rebindShadowsRef = useRef<(() => void) | null>(null);
   const modalIdRef = useRef<string>('');
   if (!modalIdRef.current) {
     modalStackSeq += 1;
@@ -186,21 +198,16 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   const modalId = modalIdRef.current;
 
   const isPresent = useIsPresent();
-  const [stackSnapshot, setStackSnapshot] = useState<string[]>(() => modalStackOrder);
+  const stackSnapshot = useSyncExternalStore(
+    subscribeModalStack,
+    getModalStackSnapshot,
+    getModalStackSnapshot,
+  );
   const lastActiveIndexRef = useRef<number>(modalStackOrder.length);
+  const wasTopMostRef = useRef<boolean>(true);
+  const prevTopMostRef = useRef<boolean>(true);
   const onBackdropClickRef = useRef(onBackdropClick);
   onBackdropClickRef.current = onBackdropClick;
-
-  useLayoutEffect(() => {
-    const syncSnapshot = () => {
-      setStackSnapshot(modalStackOrder);
-    };
-    modalStackListeners.add(syncSnapshot);
-    syncSnapshot();
-    return () => {
-      modalStackListeners.delete(syncSnapshot);
-    };
-  }, []);
 
   useLayoutEffect(() => {
     if (!isPresent) {
@@ -221,10 +228,18 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
     effectiveStackIndex = rawStackIndex >= 0 ? rawStackIndex : stackSnapshot.length;
     isTopMost = rawStackIndex >= 0 ? rawStackIndex === stackSnapshot.length - 1 : true;
     lastActiveIndexRef.current = effectiveStackIndex;
+    wasTopMostRef.current = isTopMost;
   } else {
     effectiveStackIndex = lastActiveIndexRef.current;
     isTopMost = false;
   }
+
+  // Keep panel target frozen during exit so Motion never fights between `animate` and `exit`
+  const visualTopMost = isPresent ? isTopMost : wasTopMostRef.current;
+  const returningToTop = isPresent && isTopMost && !prevTopMostRef.current;
+  useEffect(() => {
+    prevTopMostRef.current = isTopMost;
+  }, [isTopMost]);
 
   const isBaseLayer = effectiveStackIndex === 0;
   const computedZIndex = 50 + effectiveStackIndex * 10;
@@ -242,11 +257,11 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPresent, isTopMost]);
 
-  // Re-sync scroll shadows when a stacked parent modal returns to the top
+  // Re-sync ONLY this modal's scroll shadows locally when returning to the top
   useEffect(() => {
     if (!isPresent || !isTopMost) return;
     const rafId = window.requestAnimationFrame(() => {
-      window.dispatchEvent(new Event('resize'));
+      rebindShadowsRef.current?.();
     });
     return () => window.cancelAnimationFrame(rafId);
   }, [isPresent, isTopMost]);
@@ -348,6 +363,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
       });
     };
 
+    rebindShadowsRef.current = scheduleRebind;
     scheduleRebind();
     const settleTimerId = window.setTimeout(rebindAndSync, 220);
 
@@ -363,6 +379,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
     window.addEventListener('resize', scheduleRebind);
 
     return () => {
+      rebindShadowsRef.current = null;
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.clearTimeout(settleTimerId);
       mutationObserver.disconnect();
@@ -379,6 +396,16 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
     ? `backdrop-blur-xs ${overlayClassName}`
     : stripOverlayBackdropClasses(overlayClassName);
 
+  const panelTransition = !isPresent
+    ? { duration: 0.13, ease: MOTION_EASE_OUT }
+    : !visualTopMost
+      ? { duration: 0.11, ease: MOTION_EASE_OUT }
+      : returningToTop
+        ? { duration: 0.17, delay: 0.045, ease: MOTION_EASE_OUT }
+        : !isBaseLayer
+          ? { duration: 0.17, delay: 0.035, ease: MOTION_EASE_OUT }
+          : { duration: 0.18, ease: MOTION_EASE_OUT };
+
   return (
     <motion.div
       data-popup-overlay="true"
@@ -386,10 +413,10 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
       data-popup-topmost={isTopMost ? 'true' : 'false'}
       aria-hidden={!isTopMost || undefined}
       style={{ zIndex: computedZIndex }}
-      initial={{ opacity: 0 }}
+      initial={isBaseLayer ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.18, ease: MOTION_EASE_OUT }}
+      exit={isBaseLayer ? { opacity: 0 } : { opacity: 1 }}
+      transition={isBaseLayer ? { duration: 0.16, ease: MOTION_EASE_OUT } : { duration: 0.13 }}
       onClick={isTopMost ? onBackdropClick : undefined}
       className={`fixed inset-0 flex items-center justify-center ${
         isTopMost ? 'pointer-events-auto' : 'pointer-events-none'
@@ -397,14 +424,14 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
     >
       <motion.div
         ref={panelRef}
-        initial={{ opacity: 0, scale: 0.965, y: 10 }}
+        initial={{ opacity: 0, scale: 0.975, y: 8 }}
         animate={
-          isTopMost
+          visualTopMost
             ? { opacity: 1, scale: 1, y: 0 }
-            : { opacity: 0, scale: 0.965, y: 4 }
+            : { opacity: 0, scale: 0.982, y: 0 }
         }
-        exit={{ opacity: 0, scale: 0.975, y: 6 }}
-        transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
+        exit={{ opacity: 0, scale: 0.98, y: 4 }}
+        transition={panelTransition}
         onClick={(e) => e.stopPropagation()}
         className={panelClassName}
       >

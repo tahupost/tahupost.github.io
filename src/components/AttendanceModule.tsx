@@ -1199,11 +1199,11 @@ export const AttendanceModule: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="shrink-0 p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
-                  className="min-h-[42px] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
@@ -1216,7 +1216,7 @@ export const AttendanceModule: React.FC<Props> = ({
                       ? !formDate || !formMeetingNumber || formMeetingNumber < 1
                       : formStudents.length === 0)
                   }
-                  className="min-h-[42px] px-4 sm:px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {savingSession
                     ? 'Menyimpan...'
@@ -1398,13 +1398,13 @@ export const AttendanceModule: React.FC<Props> = ({
             </div>
 
             {/* Footer 1 Baris: Hapus (kiri) · Edit Info & Edit Kehadiran terpisah (kanan) */}
-            <div className="shrink-0 p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2 shadow-[0_-4px_14px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.45)]">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-between gap-2 shadow-[0_-4px_14px_-6px_rgba(15,23,42,0.12)] dark:shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.45)]">
               <button
                 type="button"
                 onClick={() => {
                   void handleDeleteSession(detailSession);
                 }}
-                className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-900/70 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-200 dark:border-rose-800/70 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Trash2 className="w-4 h-4 shrink-0" />
                 <span>Hapus</span>
@@ -1414,7 +1414,7 @@ export const AttendanceModule: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setDetailSessionId(null)}
-                  className="hidden sm:inline-flex min-h-[42px] items-center justify-center px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="hidden sm:inline-flex min-h-[40px] items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Tutup
                 </button>
@@ -1423,7 +1423,7 @@ export const AttendanceModule: React.FC<Props> = ({
                   onClick={() => {
                     openEditInfoForm(detailSession);
                   }}
-                  className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Edit Info</span>
@@ -1433,7 +1433,7 @@ export const AttendanceModule: React.FC<Props> = ({
                   onClick={() => {
                     openEditAttendanceForm(detailSession);
                   }}
-                  className="min-h-[40px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                   <span>Edit Kehadiran</span>

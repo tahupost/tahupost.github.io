@@ -676,12 +676,12 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
               </p>
             </div>
 
-            <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={Boolean(undoingId)}
                 onClick={() => setConfirmUndoLog(null)}
-                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Batal
               </button>
@@ -689,7 +689,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                 type="button"
                 disabled={Boolean(undoingId)}
                 onClick={() => void handleConfirmUndo()}
-                className="min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-amber-600 dark:border-amber-500 bg-amber-600 hover:bg-amber-700 hover:border-amber-700 text-white disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {undoingId ? 'Mengembalikan...' : 'Ya, Kembalikan (Undo)'}
               </button>

@@ -1868,18 +1868,18 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 />
               </div>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMClassModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingMClass}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {savingMClass ? 'Menyimpan...' : 'Simpan Kelas Induk'}
                 </button>
@@ -1968,18 +1968,18 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 </span>
               </label>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMSubModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingMSub}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {savingMSub ? 'Menyimpan...' : 'Simpan Mapel Induk'}
                 </button>
@@ -2120,18 +2120,18 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 />
               </div>
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMStudentModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingMStudent || !mStuClassId}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {savingMStudent ? 'Menyimpan...' : 'Simpan Siswa'}
                 </button>
@@ -2213,18 +2213,18 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 className="w-full p-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono"
               />
               </div>
-              <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setMBulkOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={importingMBulk || !mBulkClassId}
-                  className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {importingMBulk ? 'Mengimpor...' : 'Impor ke Data Induk'}
                 </button>
@@ -2383,11 +2383,11 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               </label>
             </div>
 
-            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <div className="shrink-0 flex flex-nowrap items-center justify-end gap-2 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
               <button
                 type="button"
                 onClick={() => setMergeModalOpen(false)}
-                className="min-h-[42px] px-4 py-2 text-sm rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Batal
               </button>
@@ -2399,7 +2399,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   !mergeSubjectId ||
                   mergeSourceClassIds.length === 0
                 }
-                className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {savingMergeRule ? 'Menyimpan...' : 'Simpan Aturan'}
               </button>
@@ -2571,12 +2571,12 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={promotingStudents}
                 onClick={() => setPromoteModalOpen(false)}
-                className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Batal
               </button>
@@ -2607,7 +2607,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     setPromotingStudents(false);
                   }
                 }}
-                className="min-h-[42px] px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {promotingStudents ? 'Memproses...' : 'Jalankan Kenaikan Kelas'}
               </button>
@@ -2800,7 +2800,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end sm:justify-between gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end sm:justify-between gap-2">
                 <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400 truncate">
                   {changedCount > 0 ? (
                     <strong className="text-teal-700 dark:text-teal-400">
@@ -2820,7 +2820,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     type="button"
                     disabled={savingOtoTracks}
                     onClick={() => setOtoTrackModalOpen(false)}
-                    className="min-h-[40px] px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Batal
                   </button>
@@ -2828,7 +2828,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     type="button"
                     disabled={savingOtoTracks || changedCount === 0}
                     onClick={handleSaveOtoTracks}
-                    className="min-h-[40px] px-4 sm:px-5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {savingOtoTracks ? 'Menyimpan...' : 'Simpan Penjurusan'}
                   </button>
@@ -3103,12 +3103,12 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
                 <button
                   type="button"
                   disabled={transferringStudents}
                   onClick={() => setTransferModalOpen(false)}
-                  className="min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Batal
                 </button>
@@ -3121,7 +3121,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     (targetIsXOto && !transferTargetOtoTrack)
                   }
                   onClick={handleConfirmMajorTransfer}
-                  className="min-h-[42px] px-5 py-2 bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-sky-700 dark:border-sky-600 bg-sky-700 hover:bg-sky-800 hover:border-sky-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {transferringStudents ? 'Memindahkan...' : 'Pindahkan Jurusan'}
                 </button>

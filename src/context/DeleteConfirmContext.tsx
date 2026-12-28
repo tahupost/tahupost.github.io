@@ -195,7 +195,7 @@ export function DeleteConfirmProvider({ children }: { children: React.ReactNode 
                       type="button"
                       disabled={item.executing}
                       onClick={() => cancelItem(item.id)}
-                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
+                      className="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {item.error ? 'Tutup' : 'Batalkan'}
                     </button>
@@ -204,7 +204,7 @@ export function DeleteConfirmProvider({ children }: { children: React.ReactNode 
                         type="button"
                         disabled={item.executing}
                         onClick={() => void executeItem(item)}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                        className="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 rounded-xl border border-rose-600 dark:border-rose-500 bg-rose-600 hover:bg-rose-700 hover:border-rose-700 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
                       >
                         {item.executing ? 'Menghapus...' : 'Hapus Sekarang'}
                       </button>

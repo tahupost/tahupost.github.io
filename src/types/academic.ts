@@ -12,31 +12,14 @@ export type OperatorFeatureKey =
   | 'grading_policy'
   | 'global_history'
   | 'manage_accounts'
-  | 'db_monitor'
-  | 'teaching_classes'
-  | 'teaching_grades'
-  | 'teaching_attendance'
-  | 'teaching_combined'
-  | 'teaching_report_card'
-  | 'teaching_excel'
-  | 'teaching_share';
-
-export const TEACHING_OPERATOR_FEATURES: OperatorFeatureKey[] = [
-  'teaching_classes',
-  'teaching_grades',
-  'teaching_attendance',
-  'teaching_combined',
-  'teaching_report_card',
-  'teaching_excel',
-  'teaching_share',
-];
+  | 'db_monitor';
 
 export interface OperatorFeatureOption {
   key: OperatorFeatureKey;
   label: string;
   shortLabel: string;
   description: string;
-  group: 'master' | 'admin_tools' | 'teaching';
+  group: 'master' | 'admin_tools';
 }
 
 export const ALL_OPERATOR_FEATURES: OperatorFeatureKey[] = [
@@ -52,7 +35,6 @@ export const ALL_OPERATOR_FEATURES: OperatorFeatureKey[] = [
   'global_history',
   'manage_accounts',
   'db_monitor',
-  ...TEACHING_OPERATOR_FEATURES,
 ];
 
 export const DEFAULT_OPERATOR_FEATURES: OperatorFeatureKey[] = [
@@ -60,7 +42,6 @@ export const DEFAULT_OPERATOR_FEATURES: OperatorFeatureKey[] = [
   'master_subjects',
   'master_students',
   'master_merge',
-  ...TEACHING_OPERATOR_FEATURES,
 ];
 
 export const OPERATOR_FEATURE_OPTIONS: OperatorFeatureOption[] = [
@@ -148,55 +129,6 @@ export const OPERATOR_FEATURE_OPTIONS: OperatorFeatureOption[] = [
     description: 'Pantau statistik pembacaan, penulisan, dan efisiensi penggunaan database.',
     group: 'admin_tools',
   },
-  {
-    key: 'teaching_classes',
-    label: 'Kelas & Mata Pelajaran',
-    shortLabel: 'Kelas & Mapel',
-    description: 'Kelola daftar kelas kerja dan mata pelajaran yang diampu sendiri.',
-    group: 'teaching',
-  },
-  {
-    key: 'teaching_grades',
-    label: 'Penilaian Pembelajaran',
-    shortLabel: 'Penilaian',
-    description: 'Kelola bab, aktivitas pembelajaran, dokumentasi, dan input nilai siswa.',
-    group: 'teaching',
-  },
-  {
-    key: 'teaching_attendance',
-    label: 'Daftar Hadir Siswa',
-    shortLabel: 'Daftar Hadir',
-    description: 'Catat sesi pertemuan, status kehadiran H/I/S/A/B, dan rekap presensi.',
-    group: 'teaching',
-  },
-  {
-    key: 'teaching_combined',
-    label: 'Evaluasi Belajar',
-    shortLabel: 'Evaluasi Belajar',
-    description: 'Lihat rekap evaluasi gabungan kehadiran, harian, UTS, dan UAS.',
-    group: 'teaching',
-  },
-  {
-    key: 'teaching_report_card',
-    label: 'Nilai Rapor (Mode Guru)',
-    shortLabel: 'Nilai Rapor',
-    description: 'Lihat dan kelola sumber data nilai rapor untuk kelas & mapel yang diampu.',
-    group: 'teaching',
-  },
-  {
-    key: 'teaching_excel',
-    label: 'Ekspor ke File Excel (Mode Guru)',
-    shortLabel: 'Ekspor Excel',
-    description: 'Isi dan unduh file Excel patokan resmi sekolah untuk kelas yang diampu.',
-    group: 'teaching',
-  },
-  {
-    key: 'teaching_share',
-    label: 'Berbagi Tautan Laporan Siswa',
-    shortLabel: 'Berbagi Laporan',
-    description: 'Buat dan sinkronkan tautan publik laporan belajar untuk dibagikan ke siswa.',
-    group: 'teaching',
-  },
 ];
 
 export function sanitizeOperatorFeatures(raw?: unknown): OperatorFeatureKey[] {
@@ -204,20 +136,13 @@ export function sanitizeOperatorFeatures(raw?: unknown): OperatorFeatureKey[] {
   const validSet = new Set<string>(ALL_OPERATOR_FEATURES);
   const seen = new Set<OperatorFeatureKey>();
   const result: OperatorFeatureKey[] = [];
-  const pushUnique = (key: OperatorFeatureKey) => {
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(key);
-    }
-  };
   for (const item of raw) {
-    if (item === 'workspace_teaching') {
-      // Backward compatibility for legacy Operator records saved before granular teaching keys
-      TEACHING_OPERATOR_FEATURES.forEach(pushUnique);
-      continue;
-    }
     if (typeof item === 'string' && validSet.has(item)) {
-      pushUnique(item as OperatorFeatureKey);
+      const key = item as OperatorFeatureKey;
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(key);
+      }
     }
   }
   return result;

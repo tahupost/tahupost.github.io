@@ -666,14 +666,14 @@ export function AdaptiveTabGroup<T extends string = string>({
       const sizingClass = isMultiRow
         ? isActive
           ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-          : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
+          : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3'
         : fullWidth
           ? isActive
             ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-            : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2 sm:px-3'
+            : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3'
           : isActive
             ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-            : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2 sm:px-3';
+            : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3';
 
       const fallbackBgClass =
         isActive && !hasPill
@@ -691,7 +691,7 @@ export function AdaptiveTabGroup<T extends string = string>({
           aria-selected={isActive}
           title={item.title || item.label}
           onClick={() => onChange(item.id)}
-          className={`relative z-10 ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} ${fallbackBgClass} transition-[color,background-color,padding] duration-200 cursor-pointer whitespace-nowrap ${
+          className={`relative z-10 ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} ${fallbackBgClass} transition-[color,background-color] duration-200 cursor-pointer whitespace-nowrap ${
             isActive
               ? item.activeTextClass || defaultActiveTextClass
               : inactiveTextClass
@@ -708,13 +708,7 @@ export function AdaptiveTabGroup<T extends string = string>({
             {item.label}
           </span>
           {item.badge !== undefined && item.badge !== null && (
-            <span
-              className={`shrink-0 ${
-                isActive ? 'inline-flex' : 'hidden md:inline-flex'
-              }`}
-            >
-              {item.badge}
-            </span>
+            <span className="shrink-0 inline-flex">{item.badge}</span>
           )}
         </button>
       );
