@@ -332,16 +332,27 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
   }, [link]);
 
   const availableTabs = useMemo(() => {
-    if (!link) return [] as { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[];
-    const tabs: { id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [];
+    if (!link)
+      return [] as {
+        id: StudentTab;
+        label: string;
+        icon: React.ComponentType<{ className?: string }>;
+        tone: 'amber' | 'indigo' | 'teal';
+      }[];
+    const tabs: {
+      id: StudentTab;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      tone: 'amber' | 'indigo' | 'teal';
+    }[] = [];
     if (showSusulanTab) {
-      tabs.push({ id: 'susulan', label: 'Asesmen Susulan', icon: CalendarClock });
+      tabs.push({ id: 'susulan', label: 'Asesmen Susulan', icon: CalendarClock, tone: 'amber' });
     }
     if (showCombinedTab) {
-      tabs.push({ id: 'combined', label: 'Evaluasi', icon: Layers });
+      tabs.push({ id: 'combined', label: 'Evaluasi', icon: Layers, tone: 'indigo' });
     }
     if (showReportCardTab) {
-      tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award });
+      tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award, tone: 'teal' });
     }
     return tabs;
   }, [link, showSusulanTab, showCombinedTab, showReportCardTab]);
@@ -704,8 +715,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
           <AdaptiveTabGroup
             layoutGroupId="shared-student-tabs"
             ariaLabel="Navigasi laporan siswa"
-            variant="accent-card"
-            singleRowForFourAt="sm"
+            variant="surface"
             value={activeTab}
             onChange={(next) => setActiveTab(next)}
             items={availableTabs}
@@ -786,7 +796,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                           if (prev) setSelectedSusulanStudentId(prev.student.id);
                         }}
                         aria-label="Siswa sebelumnya"
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                        className="h-[44px] w-[44px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -809,7 +819,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                           if (next) setSelectedSusulanStudentId(next.student.id);
                         }}
                         aria-label="Siswa berikutnya"
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                        className="h-[44px] w-[44px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>

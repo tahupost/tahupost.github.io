@@ -2562,7 +2562,7 @@ export const GradesModule: React.FC<Props> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama atau NIS siswa..."
-              className="w-full min-h-[40px] pl-9 pr-8 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
+              className="w-full h-[44px] pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
             />
             {searchQuery && (
               <button
@@ -2589,13 +2589,13 @@ export const GradesModule: React.FC<Props> = ({
                 id: 'table',
                 label: 'Tabel Rekap Lengkap',
                 icon: Table2,
-                activeTextClass: 'text-slate-900 dark:text-slate-100',
+                tone: 'teal',
               },
               {
                 id: 'missing',
                 label: 'Belum Setor & < KKM',
                 icon: ClipboardList,
-                activeTextClass: 'text-rose-700 dark:text-rose-400',
+                tone: 'rose',
                 badge:
                   missingTrackerData.studentsWithAnyIssueCount > 0 ? (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums">
@@ -2607,7 +2607,7 @@ export const GradesModule: React.FC<Props> = ({
                 id: 'special',
                 label: 'Susulan & Remedial',
                 icon: CalendarClock,
-                activeTextClass: 'text-teal-800 dark:text-teal-300',
+                tone: 'amber',
                 badge: scheduleEval.anyWindowActive ? (
                   <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300">
                     Aktif
@@ -2617,19 +2617,6 @@ export const GradesModule: React.FC<Props> = ({
             ]}
           />
         </div>
-
-        {viewMode === 'special' && canManageExamSchedule && (
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setExamScheduleModalOpen(true)}
-              className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Settings2 className="w-4 h-4" />
-              Atur Jadwal Paket
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Standalone Dismissible Status Notice (outside toolbar card so search & tab group layout stays clean) */}
@@ -2781,8 +2768,8 @@ export const GradesModule: React.FC<Props> = ({
                   <div
                     className={`px-3.5 pb-3.5 pt-3 sm:px-4 sm:pb-4 border-t border-slate-100 dark:border-slate-800 grid transition-[grid-template-columns,grid-template-rows,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       hasSubFilter
-                        ? 'grid-cols-1 grid-rows-[auto_1fr] gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[auto] md:gap-x-4 md:gap-y-0 md:items-start'
-                        : 'grid-cols-1 grid-rows-[auto_0fr] gap-y-0 md:grid-cols-[minmax(0,1fr)_minmax(0,0fr)] md:grid-rows-[auto] md:gap-x-0 md:gap-y-0 md:items-start'
+                        ? 'grid-cols-1 grid-rows-[auto_1fr] gap-y-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-rows-[auto] xl:gap-x-4 xl:gap-y-0 xl:items-start'
+                        : 'grid-cols-1 grid-rows-[auto_0fr] gap-y-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,0fr)] xl:grid-rows-[auto] xl:gap-x-0 xl:gap-y-0 xl:items-start'
                     }`}
                   >
                     <div className="min-w-0 space-y-1.5">
@@ -2795,9 +2782,6 @@ export const GradesModule: React.FC<Props> = ({
                         variant="surface"
                         size="md"
                         fullWidth
-                        bordered
-                        animateLayout
-                        singleRowAt={hasSubFilter ? 'never' : 'md'}
                         value={gradeFilterMode}
                         onChange={(next) => {
                           setGradeFilterMode(next);
@@ -2809,12 +2793,12 @@ export const GradesModule: React.FC<Props> = ({
                           }
                         }}
                         items={[
-                          { id: 'all', label: 'Semua', icon: Layers },
-                          { id: 'formatif', label: 'Formatif', icon: ClipboardList },
-                          { id: 'sumatif', label: 'Sumatif', icon: Award },
-                          { id: 'chapter', label: 'Bab', icon: BookOpen },
-                          { id: 'exams', label: 'UTS & UAS', icon: GraduationCap },
-                          { id: 'objective', label: 'Tujuan Pembelajaran', icon: Target },
+                          { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
+                          { id: 'formatif', label: 'Formatif', icon: ClipboardList, tone: 'sky' },
+                          { id: 'sumatif', label: 'Sumatif', icon: Award, tone: 'amber' },
+                          { id: 'chapter', label: 'Bab', icon: BookOpen, tone: 'teal' },
+                          { id: 'exams', label: 'UTS & UAS', icon: GraduationCap, tone: 'indigo' },
+                          { id: 'objective', label: 'Tujuan Pembelajaran', icon: Target, tone: 'violet' },
                         ]}
                       />
                     </div>
@@ -2826,10 +2810,10 @@ export const GradesModule: React.FC<Props> = ({
                       }`}
                     >
                       <div
-                        className={`pt-3 border-t border-slate-100 dark:border-slate-800 md:pt-0 md:border-t-0 md:border-l md:pl-4 transition-[opacity,transform,border-color] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        className={`pt-3 border-t border-slate-100 dark:border-slate-800 xl:pt-0 xl:border-t-0 xl:border-l xl:pl-4 transition-[opacity,transform,border-color] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                           hasSubFilter
-                            ? 'opacity-100 translate-y-0 md:translate-x-0 md:border-slate-100 dark:md:border-slate-800 duration-250 delay-75'
-                            : 'opacity-0 -translate-y-1 md:translate-y-0 md:translate-x-3 md:border-transparent duration-150 delay-0'
+                            ? 'opacity-100 translate-y-0 xl:translate-x-0 xl:border-slate-100 dark:xl:border-slate-800 duration-250 delay-75'
+                            : 'opacity-0 -translate-y-1 xl:translate-y-0 xl:translate-x-3 xl:border-transparent duration-150 delay-0'
                         }`}
                       >
                         <AnimatePresence mode="wait" initial={false}>
@@ -2851,13 +2835,12 @@ export const GradesModule: React.FC<Props> = ({
                                 variant="surface"
                                 size="md"
                                 fullWidth
-                                bordered
                                 value={gradeSumatifScopeFilter}
                                 onChange={setGradeSumatifScopeFilter}
                                 items={[
-                                  { id: 'all', label: 'Semua Sumatif', icon: Award },
-                                  { id: 'lingkup_materi', label: 'Sumatif Lingkup Materi', icon: BookOpen },
-                                  { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap },
+                                  { id: 'all', label: 'Semua Sumatif', icon: Award, tone: 'amber' },
+                                  { id: 'lingkup_materi', label: 'Sumatif Lingkup Materi', icon: BookOpen, tone: 'teal' },
+                                  { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap, tone: 'indigo' },
                                 ]}
                               />
                             </motion.div>
@@ -3046,9 +3029,9 @@ export const GradesModule: React.FC<Props> = ({
                 value={missingStatusFilter}
                 onChange={(next) => setMissingStatusFilter(next)}
                 items={[
-                  { id: 'all', label: 'Semua Kendala', icon: ClipboardList },
-                  { id: 'unsubmitted', label: 'Belum Setor (Kosong / 0)', icon: AlertTriangle },
-                  { id: 'below_kkm', label: `Nilai < KKM (${kkm})`, icon: AlertCircle },
+                  { id: 'all', label: 'Semua Kendala', icon: ClipboardList, tone: 'slate' },
+                  { id: 'unsubmitted', label: 'Belum Setor (Kosong / 0)', icon: AlertTriangle, tone: 'amber' },
+                  { id: 'below_kkm', label: `Nilai < KKM (${kkm})`, icon: AlertCircle, tone: 'rose' },
                 ]}
               />
 
@@ -3082,10 +3065,10 @@ export const GradesModule: React.FC<Props> = ({
               </p>
             </div>
           ) : (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+              <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
                 {/* Mobile & Tablet Student Picker + Stepper */}
-                <div className="lg:hidden space-y-2">
+                <div className="lg:hidden p-4 border-b border-slate-200 dark:border-slate-800 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1.5">
                       <Users className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
@@ -3104,7 +3087,7 @@ export const GradesModule: React.FC<Props> = ({
                         if (prev) setSelectedMissingStudentId(prev.student.id);
                       }}
                       aria-label="Siswa sebelumnya"
-                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                      className="h-[44px] w-[44px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -3129,7 +3112,7 @@ export const GradesModule: React.FC<Props> = ({
                         if (next) setSelectedMissingStudentId(next.student.id);
                       }}
                       aria-label="Siswa berikutnya"
-                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                      className="h-[44px] w-[44px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -3137,7 +3120,7 @@ export const GradesModule: React.FC<Props> = ({
                 </div>
 
                 {/* Desktop Student List Sidebar */}
-                <div className="hidden lg:block lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/40 dark:bg-slate-950/30">
+                <div className="hidden lg:block lg:col-span-4 lg:border-r border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30">
                   <div
                     className={`relative z-10 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 flex items-center justify-between gap-2 transition-shadow duration-200 ${
                       missingSidebarScrolled
@@ -3228,7 +3211,7 @@ export const GradesModule: React.FC<Props> = ({
                       (i) => i.kind === 'below_kkm',
                     ).length;
                     return (
-                      <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
+                      <div className="lg:col-span-8 bg-white dark:bg-slate-900">
                         <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -3368,7 +3351,7 @@ export const GradesModule: React.FC<Props> = ({
                                     </div>
 
                                     {/* Detail Dokumentasi Asesmen */}
-                                    <div className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2 space-y-1">
+                                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70 space-y-1">
                                       <div className="flex items-center justify-between gap-1.5">
                                         <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
                                           <FileText className="w-3 h-3 text-teal-700 dark:text-teal-400 shrink-0" />
@@ -4417,7 +4400,6 @@ export const GradesModule: React.FC<Props> = ({
                           ariaLabel="Kategori Penilaian"
                           variant="surface"
                           fullWidth
-                          bordered
                           value={actAssessmentCategory}
                           onChange={(next) => {
                             setActAssessmentCategory(next);
@@ -4445,8 +4427,8 @@ export const GradesModule: React.FC<Props> = ({
                             }
                           }}
                           items={[
-                            { id: 'formatif', label: 'Formatif', icon: ClipboardList },
-                            { id: 'sumatif', label: 'Sumatif', icon: Award },
+                            { id: 'formatif', label: 'Formatif', icon: ClipboardList, tone: 'sky' },
+                            { id: 'sumatif', label: 'Sumatif', icon: Award, tone: 'amber' },
                           ]}
                         />
                         {actAssessmentCategory === 'formatif' && (
@@ -4466,7 +4448,6 @@ export const GradesModule: React.FC<Props> = ({
                             ariaLabel="Opsi Penilaian Sumatif"
                             variant="surface"
                             fullWidth
-                            bordered
                             value={actSumatifScope}
                             onChange={(nextScope) => {
                               setActSumatifScope(nextScope);
@@ -4499,11 +4480,13 @@ export const GradesModule: React.FC<Props> = ({
                                 id: 'lingkup_materi',
                                 label: 'Sumatif Lingkup Materi',
                                 icon: BookOpen,
+                                tone: 'teal',
                               },
                               {
                                 id: 'akhir_semester',
                                 label: 'Sumatif Akhir Semester',
                                 icon: GraduationCap,
+                                tone: 'indigo',
                               },
                             ]}
                           />
@@ -6736,7 +6719,7 @@ export const GradesModule: React.FC<Props> = ({
                     akan <strong>otomatis diubah menjadi Sumatif Lingkup Materi</strong> saat Bab baru
                     disimpan:
                   </p>
-                  <div className="rounded-lg bg-white/90 dark:bg-slate-900/90 border border-amber-200/80 dark:border-amber-800/70 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="pt-2.5 border-t border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                         {chapterSlmWarning.lastActivity.title}

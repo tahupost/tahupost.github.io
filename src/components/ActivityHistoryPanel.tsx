@@ -337,11 +337,13 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                 id: 'changes',
                 label: `Perubahan Data (${changeLogs.length})`,
                 icon: ArrowRightLeft,
+                tone: 'indigo',
               },
               {
                 id: 'logins',
                 label: `Riwayat Login${loginLogsLoaded ? ` (${loginLogs.length})` : ''}`,
                 icon: LogIn,
+                tone: 'emerald',
               },
             ]}
           />
@@ -350,7 +352,6 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
             {activeSubTab === 'changes' && (
               <SeamlessSelect
                 ariaLabel="Filter aksi perubahan"
-                size="compact"
                 variant="subtle"
                 value={actionFilter}
                 onChange={(val) => setActionFilter(val as 'all' | DataChangeAction)}
@@ -370,7 +371,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                     ? 'Cari data, keterangan, aktor...'
                     : 'Cari nama, email, OS, browser...'
                 }
-                className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/70"
+                className="w-full h-[44px] pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/70"
               />
             </div>
           </div>

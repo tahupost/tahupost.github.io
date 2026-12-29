@@ -487,7 +487,7 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
             <label
               htmlFor="policy-max-late-days"
               className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap"
@@ -530,7 +530,7 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-4">
           {lateDayScoresDraft.map((scoreVal, idx) => {
             const dayNum = idx + 1;
             const isLastDay = dayNum === lateDayScoresDraft.length;
@@ -547,7 +547,7 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
             return (
               <div
                 key={`late-day-${dayNum}`}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2"
+                className="space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <label
@@ -568,9 +568,9 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
                   step="0.5"
                   value={scoreVal}
                   onChange={(e) => handleLateDayScoreChange(idx, e.target.value)}
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/50 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                   {isLastDay
                     ? `Hari terakhir guru dapat mengedit sebelum terkunci (> ${lateDayScoresDraft.length} hari).`
                     : `Nilai maksimal saat diinput/diedit ${dayNum} hari setelah tanggal asesmen.`}
@@ -581,8 +581,8 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
         </div>
 
         {nonDescendingHint && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
             <span>{nonDescendingHint}</span>
           </div>
         )}
@@ -590,7 +590,7 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
 
       {/* Section 3: Susulan Range & Remedial Max Score */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="space-y-1">
+        <div className="space-y-1 pb-3 border-b border-slate-200/80 dark:border-slate-800">
           <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <CalendarClock className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
             Rentang Nilai Asesmen Susulan &amp; Nilai Maksimal Remedial UTS/UAS
@@ -600,8 +600,8 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-4">
+          <div className="space-y-1.5">
             <label
               htmlFor="policy-susulan-min"
               className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
@@ -619,14 +619,14 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
                 setSusulanMin(e.target.value);
                 setFeedback(null);
               }}
-              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/50 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
               Batas bawah input nilai susulan harian (Sakit/Izin).
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2">
+          <div className="space-y-1.5">
             <label
               htmlFor="policy-susulan-max"
               className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
@@ -644,14 +644,14 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
                 setSusulanMax(e.target.value);
                 setFeedback(null);
               }}
-              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/50 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
               Batas atas input nilai susulan (harus ≥ nilai minimal).
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2">
+          <div className="space-y-1.5">
             <label
               htmlFor="policy-remedial-max"
               className="text-xs font-bold text-slate-800 dark:text-slate-200 block"
@@ -669,9 +669,9 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
                 setRemedialMax(e.target.value);
                 setFeedback(null);
               }}
-              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/50 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
               Nilai otomatis yang diberikan saat guru mencentang siswa sudah remedial UTS/UAS.
             </p>
           </div>

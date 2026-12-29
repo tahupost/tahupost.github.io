@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActivityHistoryPanel } from './components/ActivityHistoryPanel';
+import { AdaptiveTabGroup, type AdaptiveTabTone } from './components/AdaptiveTabGroup';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
 import { AdminFirestoreMonitorPanel } from './components/AdminFirestoreMonitorPanel';
 import { AdminGradingPolicyPanel } from './components/AdminGradingPolicyPanel';
@@ -231,8 +232,8 @@ interface ModeSwitchOption<T extends string> {
   value: T;
   label: string;
   title?: string;
-  icon?: React.ReactNode;
-  activeBgClass: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: AdaptiveTabTone;
 }
 
 interface ModeSegmentedSwitchProps<T extends string> {
@@ -250,108 +251,25 @@ function ModeSegmentedSwitch<T extends string>({
   ariaLabel,
   variant,
 }: ModeSegmentedSwitchProps<T>) {
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const btnRefs = useRef<[HTMLButtonElement | null, HTMLButtonElement | null]>([null, null]);
-  const prevValueRef = useRef<T>(value);
-  const activeValueRef = useRef<T>(value);
-  const lastWidthRef = useRef<number>(0);
-  const [indicator, setIndicator] = useState<{
-    left: number;
-    width: number;
-    animate: boolean;
-  }>({ left: 0, width: 0, animate: false });
-
-  const activeIdx = value === options[1].value ? 1 : 0;
-  const activeOption = options[activeIdx];
-  activeValueRef.current = value;
-
-  useLayoutEffect(() => {
-    const idx = value === options[1].value ? 1 : 0;
-    const btn = btnRefs.current[idx];
-    if (!btn) return;
-    const nextWidth = btn.offsetWidth;
-    const nextLeft = btn.offsetLeft;
-    const shouldAnimate =
-      prevValueRef.current !== value && lastWidthRef.current > 0 && nextWidth > 0;
-    prevValueRef.current = value;
-    lastWidthRef.current = nextWidth;
-    setIndicator({
-      left: nextLeft,
-      width: nextWidth,
-      animate: shouldAnimate,
-    });
-  }, [value, options[0].value, options[1].value]);
-
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track || typeof ResizeObserver === 'undefined') return;
-    const syncGeometry = () => {
-      const idx = activeValueRef.current === options[1].value ? 1 : 0;
-      const btn = btnRefs.current[idx];
-      if (!btn) return;
-      const nextWidth = btn.offsetWidth;
-      const nextLeft = btn.offsetLeft;
-      lastWidthRef.current = nextWidth;
-      setIndicator((prev) =>
-        prev.left === nextLeft && prev.width === nextWidth
-          ? prev
-          : { left: nextLeft, width: nextWidth, animate: false },
-      );
-    };
-    const ro = new ResizeObserver(syncGeometry);
-    ro.observe(track);
-    return () => ro.disconnect();
-  }, [options[1].value]);
-
   const isHeader = variant === 'header';
-  const trackClass = isHeader
-    ? 'relative inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 overflow-hidden'
-    : 'relative grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 overflow-hidden';
-
-  const pillRadiusClass = isHeader ? 'rounded-lg' : 'rounded-md';
-  const buttonBaseClass = isHeader
-    ? 'relative z-10 min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap'
-    : variant === 'drawer'
-      ? 'relative z-10 min-h-[34px] inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap'
-      : 'relative z-10 min-h-[28px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap';
-
   return (
-    <div ref={trackRef} role="group" aria-label={ariaLabel} className={trackClass}>
-      {indicator.width > 0 && (
-        <motion.span
-          aria-hidden="true"
-          initial={false}
-          animate={{ x: indicator.left, width: indicator.width }}
-          transition={indicator.animate ? INDICATOR_SPRING : { duration: 0 }}
-          className={`pointer-events-none absolute top-0.5 bottom-0.5 left-0 ${pillRadiusClass} shadow-xs transition-colors duration-200 ${activeOption.activeBgClass}`}
-        />
-      )}
-      {options.map((opt, idx) => {
-        const isActive = opt.value === value;
-        return (
-          <button
-            key={opt.value}
-            ref={(el) => {
-              btnRefs.current[idx] = el;
-            }}
-            type="button"
-            title={opt.title}
-            aria-pressed={isActive}
-            onClick={() => onChange(opt.value)}
-            className={`${buttonBaseClass} ${
-              isActive
-                ? indicator.width > 0
-                  ? 'text-white'
-                  : `${opt.activeBgClass} text-white shadow-xs`
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            {opt.icon}
-            <span>{opt.label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <AdaptiveTabGroup<T>
+      layoutGroupId={`mode-segmented-switch-${variant}`}
+      ariaLabel={ariaLabel}
+      variant="surface"
+      size="sm"
+      fullWidth={!isHeader}
+      className={isHeader ? 'shrink-0' : 'w-full'}
+      value={value}
+      onChange={onChange}
+      items={options.map((opt) => ({
+        id: opt.value,
+        label: opt.label,
+        icon: opt.icon,
+        tone: opt.tone,
+        title: opt.title,
+      }))}
+    />
   );
 }
 
@@ -2468,14 +2386,14 @@ function AcademicWorkspace() {
                     {
                       value: 'admin',
                       label: 'Admin',
-                      icon: <ShieldCheck className="w-3 h-3 shrink-0" />,
-                      activeBgClass: 'bg-teal-700',
+                      icon: ShieldCheck,
+                      tone: 'teal',
                     },
                     {
                       value: 'guru',
                       label: 'Guru',
-                      icon: <UserCheck className="w-3 h-3 shrink-0" />,
-                      activeBgClass: 'bg-amber-600',
+                      icon: UserCheck,
+                      tone: 'amber',
                     },
                   ]}
                 />
@@ -2490,14 +2408,14 @@ function AcademicWorkspace() {
                     {
                       value: 'operator',
                       label: 'Operator',
-                      icon: <Database className="w-3 h-3 shrink-0" />,
-                      activeBgClass: 'bg-indigo-700',
+                      icon: Database,
+                      tone: 'indigo',
                     },
                     {
                       value: 'guru',
                       label: 'Guru',
-                      icon: <UserCheck className="w-3 h-3 shrink-0" />,
-                      activeBgClass: 'bg-amber-600',
+                      icon: UserCheck,
+                      tone: 'amber',
                     },
                   ]}
                 />
@@ -2635,7 +2553,6 @@ function AcademicWorkspace() {
               <div data-app-desktop-only="true" className="hidden lg:flex items-center gap-2">
                 <SeamlessSelect
                   ariaLabel="Pilih Kelas"
-                  size="compact"
                   variant="subtle"
                   value={selectedClassId}
                   onChange={handleSelectClass}
@@ -2654,7 +2571,6 @@ function AcademicWorkspace() {
 
                 <SeamlessSelect
                   ariaLabel="Pilih Mata Pelajaran"
-                  size="compact"
                   variant="subtle"
                   value={selectedSubjectId}
                   onChange={handleSelectSubject}
@@ -2688,15 +2604,15 @@ function AcademicWorkspace() {
                     value: 'admin',
                     label: 'Admin',
                     title: 'Tampilan & Akses Administrator',
-                    icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
-                    activeBgClass: 'bg-teal-700',
+                    icon: ShieldCheck,
+                    tone: 'teal',
                   },
                   {
                     value: 'guru',
                     label: 'Guru',
                     title: 'Tampilan & Akses Guru Pengampu',
-                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
-                    activeBgClass: 'bg-amber-600',
+                    icon: UserCheck,
+                    tone: 'amber',
                   },
                 ]}
               />
@@ -2712,15 +2628,15 @@ function AcademicWorkspace() {
                     value: 'operator',
                     label: 'Operator',
                     title: 'Tampilan & Akses Operator',
-                    icon: <Database className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
-                    activeBgClass: 'bg-indigo-700',
+                    icon: Database,
+                    tone: 'indigo',
                   },
                   {
                     value: 'guru',
                     label: 'Guru',
                     title: 'Tampilan & Akses Guru Pengampu',
-                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />,
-                    activeBgClass: 'bg-amber-600',
+                    icon: UserCheck,
+                    tone: 'amber',
                   },
                 ]}
               />
@@ -2728,7 +2644,7 @@ function AcademicWorkspace() {
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className="w-9 h-9 sm:w-10 sm:h-10 aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+              className="w-[44px] h-[44px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               title={darkMode ? 'Mode Terang' : 'Mode Gelap'}
               aria-label={darkMode ? 'Mode Terang' : 'Mode Gelap'}
             >
@@ -2739,7 +2655,7 @@ function AcademicWorkspace() {
               <button
                 type="button"
                 onClick={() => void toggleFullscreen()}
-                className="w-9 h-9 sm:w-10 sm:h-10 aspect-square lg:w-auto lg:h-10 lg:aspect-auto lg:px-3.5 lg:gap-2 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                className="w-[44px] h-[44px] aspect-square lg:w-auto lg:h-[44px] lg:aspect-auto lg:px-3.5 lg:gap-2 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                 title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
                 aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
               >
@@ -3686,14 +3602,14 @@ function AcademicWorkspace() {
                           {
                             value: 'admin',
                             label: 'Mode Admin',
-                            icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
-                            activeBgClass: 'bg-teal-700',
+                            icon: ShieldCheck,
+                            tone: 'teal',
                           },
                           {
                             value: 'guru',
                             label: 'Mode Guru',
-                            icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
-                            activeBgClass: 'bg-amber-600',
+                            icon: UserCheck,
+                            tone: 'amber',
                           },
                         ]}
                       />
@@ -3710,14 +3626,14 @@ function AcademicWorkspace() {
                           {
                             value: 'operator',
                             label: 'Mode Operator',
-                            icon: <Database className="w-3.5 h-3.5 shrink-0" />,
-                            activeBgClass: 'bg-indigo-700',
+                            icon: Database,
+                            tone: 'indigo',
                           },
                           {
                             value: 'guru',
                             label: 'Mode Guru',
-                            icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
-                            activeBgClass: 'bg-amber-600',
+                            icon: UserCheck,
+                            tone: 'amber',
                           },
                         ]}
                       />

@@ -926,11 +926,13 @@ export const ClassSubjectManager: React.FC<Props> = ({
                         id: 'subjects',
                         label: `Mata Pelajaran (${subjects.length})`,
                         icon: BookOpen,
+                        tone: 'teal',
                       },
                       {
                         id: 'students',
                         label: `Daftar Siswa (${students.length})`,
                         icon: Users,
+                        tone: 'blue',
                       },
                     ]}
                   />

@@ -810,8 +810,8 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                       </div>
                     </div>
 
-                    <div className="space-y-3">
-                      {OPERATOR_FEATURE_GROUPS.map((group) => {
+                    <div className="space-y-3.5 pt-1">
+                      {OPERATOR_FEATURE_GROUPS.map((group, groupIdx) => {
                         const groupItems = OPERATOR_FEATURE_OPTIONS.filter(
                           (opt) => opt.group === group.id,
                         );
@@ -823,7 +823,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                         return (
                           <div
                             key={group.id}
-                            className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 space-y-2"
+                            className={`space-y-2 ${
+                              groupIdx > 0
+                                ? 'pt-3.5 border-t border-slate-200/80 dark:border-slate-800'
+                                : ''
+                            }`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -845,8 +849,8 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                                     key={opt.key}
                                     className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-colors cursor-pointer ${
                                       checked
-                                        ? 'bg-white dark:bg-slate-900 border-indigo-300 dark:border-indigo-700/80'
-                                        : 'bg-transparent border-slate-200/70 dark:border-slate-800 hover:bg-white/60 dark:hover:bg-slate-900/50'
+                                        ? 'bg-indigo-50/50 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700/80'
+                                        : 'bg-white dark:bg-slate-950/40 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900/60'
                                     }`}
                                   >
                                     <input

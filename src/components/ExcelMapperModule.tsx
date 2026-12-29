@@ -46,7 +46,7 @@ import {
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
-import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { AdaptiveTabGroup, ScrollableTabStrip } from './AdaptiveTabGroup';
 import {
   CardSkeleton,
   DetailSkeleton,
@@ -2073,20 +2073,21 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       variant="surface"
                       size="sm"
                       fullWidth
-                      singleRowForFourAt="never"
+                      expandMode="always"
                       value={builderKind}
                       onChange={(next) => setBuilderKind(next)}
                       items={[
-                        { value: 'single_subject' as const, icon: Square },
-                        { value: 'col_series' as const, icon: ArrowDown },
-                        { value: 'row_series' as const, icon: ArrowRight },
-                        { value: 'combined_bab' as const, icon: Layers },
+                        { value: 'single_subject' as const, icon: Square, tone: 'teal' as const },
+                        { value: 'col_series' as const, icon: ArrowDown, tone: 'sky' as const },
+                        { value: 'row_series' as const, icon: ArrowRight, tone: 'indigo' as const },
+                        { value: 'combined_bab' as const, icon: Layers, tone: 'violet' as const },
                       ].map((meta) => {
                         const found = MODE_LABELS.find((m) => m.value === meta.value);
                         return {
                           id: meta.value,
                           label: found ? found.label : meta.value,
                           icon: meta.icon,
+                          tone: meta.tone,
                         };
                       })}
                     />
@@ -3332,36 +3333,23 @@ export const ExcelMapperModule: React.FC<Props> = ({
             {sheetNames.length > 0 && (
               <div
                 data-horizontal-strip="true"
-                className="shrink-0 bg-slate-100/95 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 py-1.5 flex items-center gap-2"
+                className="shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 py-2 flex items-center gap-2.5"
               >
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 hidden sm:inline">
                   Sheet:
                 </span>
-                <div
-                  role="tablist"
-                  aria-label="Daftar Sheet Excel"
-                  className="flex items-center gap-1 overflow-x-auto flex-1 min-w-0 py-0.5"
-                >
-                  {sheetNames.map((name) => {
-                    const isActive = selectedSheet === name;
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => void handleSheetChange(name)}
-                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border whitespace-nowrap ${
-                          isActive
-                            ? 'bg-white dark:bg-slate-800 text-teal-800 dark:text-teal-300 border-teal-500/60 dark:border-teal-600 shadow-xs'
-                            : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/70 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {name}
-                      </button>
-                    );
-                  })}
-                </div>
+                <ScrollableTabStrip
+                  ariaLabel="Daftar Sheet Excel"
+                  className="flex-1 min-w-0"
+                  value={selectedSheet}
+                  onChange={(name) => void handleSheetChange(name)}
+                  items={sheetNames.map((name) => ({
+                    id: name,
+                    label: name,
+                    icon: FileSpreadsheet,
+                    tone: 'emerald' as const,
+                  }))}
+                />
                 <span className="text-[11px] font-mono text-slate-400 shrink-0">
                   {sheetNames.length} sheet
                 </span>

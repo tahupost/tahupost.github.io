@@ -1099,7 +1099,6 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             layoutGroupId="master-data-tabs"
             ariaLabel="Navigasi data induk sekolah"
             variant="surface"
-            singleRowForFourAt="lg"
             value={masterTab}
             onChange={(next) => setMasterTab(next)}
             items={[
@@ -1109,6 +1108,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       id: 'classes' as const,
                       label: `Kelas (${masterClasses.length})`,
                       icon: Layers,
+                      tone: 'teal' as const,
                     },
                   ]
                 : []),
@@ -1118,6 +1118,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       id: 'subjects' as const,
                       label: `Mata Pelajaran (${masterSubjects.length})`,
                       icon: BookOpen,
+                      tone: 'blue' as const,
                     },
                   ]
                 : []),
@@ -1127,6 +1128,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       id: 'students' as const,
                       label: `Daftar Siswa (${activeMasterStudents.length})`,
                       icon: Users,
+                      tone: 'indigo' as const,
                     },
                   ]
                 : []),
@@ -1136,7 +1138,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       id: 'merge' as const,
                       label: `Gabung Siswa (${masterMergeRules.length})`,
                       icon: GitMerge,
-                      activeTextClass: 'text-teal-800 dark:text-teal-300',
+                      tone: 'violet' as const,
                     },
                   ]
                 : []),
@@ -1147,7 +1149,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={openNewMasterClass}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              className="h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Kelas Induk
@@ -1157,7 +1159,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
             <button
               type="button"
               onClick={openNewMasterSubject}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              className="h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Mapel Induk
@@ -1170,7 +1172,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   type="button"
                   onClick={openOtoTrackModal}
                   disabled={gradeXOtoStudents.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-xs font-semibold rounded-xl hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-xs font-semibold rounded-xl hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <Compass className="w-3.5 h-3.5" />
                   Jurusan X OTO
@@ -1185,7 +1187,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 type="button"
                 onClick={() => openTransferModal()}
                 disabled={activeMasterStudents.length === 0 || activeMasterClasses.length < 2}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 text-xs font-semibold rounded-xl hover:bg-sky-100 dark:hover:bg-sky-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 text-xs font-semibold rounded-xl hover:bg-sky-100 dark:hover:bg-sky-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeftRight className="w-3.5 h-3.5" />
                 Pindah Jurusan
@@ -1197,7 +1199,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   setPromoteModalOpen(true);
                 }}
                 disabled={activeMasterStudents.length === 0}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-semibold rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs font-semibold rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 <ArrowUpRight className="w-3.5 h-3.5" />
                 Naik Kelas
@@ -1206,7 +1208,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 type="button"
                 onClick={openMasterBulkImport}
                 disabled={activeMasterClasses.length === 0}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="h-[44px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Impor Banyak Siswa
@@ -1215,7 +1217,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                 type="button"
                 onClick={openNewMasterStudent}
                 disabled={activeMasterClasses.length === 0}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+                className="h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 Tambah Siswa Induk
@@ -1227,7 +1229,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
               type="button"
               onClick={openNewMergeRule}
               disabled={mergeableMasterClasses.length === 0 || activeMasterSubjects.length === 0}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
+              className="h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
             >
               <GitMerge className="w-3.5 h-3.5" />
               Tentukan Penggabungan Siswa
@@ -2723,7 +2725,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       value={otoTrackSearch}
                       onChange={(e) => setOtoTrackSearch(e.target.value)}
                       placeholder="Cari nama atau NIS siswa X OTO..."
-                      className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+                      className="w-full h-[44px] pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
                     />
                   </div>
                   <AdaptiveTabGroup
@@ -2731,15 +2733,14 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     ariaLabel="Filter pilihan jurusan X OTO"
                     variant="surface"
                     size="sm"
-                    singleRowForFourAt="sm"
                     value={otoTrackFilter}
                     onChange={(next) => setOtoTrackFilter(next)}
                     className="shrink-0"
                     items={[
-                      { id: 'all', label: `Semua (${totalCount})`, icon: Layers },
-                      { id: 'TKR', label: `TKR (${draftTkrCount})`, icon: Compass },
-                      { id: 'TAB', label: `TAB (${draftTabCount})`, icon: ArrowLeftRight },
-                      { id: 'unset', label: `Belum (${draftUnsetCount})`, icon: AlertTriangle },
+                      { id: 'all', label: `Semua (${totalCount})`, icon: Layers, tone: 'slate' },
+                      { id: 'TKR', label: `TKR (${draftTkrCount})`, icon: Compass, tone: 'sky' },
+                      { id: 'TAB', label: `TAB (${draftTabCount})`, icon: ArrowLeftRight, tone: 'indigo' },
+                      { id: 'unset', label: `Belum (${draftUnsetCount})`, icon: AlertTriangle, tone: 'amber' },
                     ]}
                   />
                 </div>
@@ -2767,28 +2768,49 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                               </p>
                             )}
                           </div>
-                          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0">
+                          <div
+                            role="group"
+                            aria-label={`Pilihan jurusan untuk ${stu.name}`}
+                            className="inline-flex items-center gap-1 p-1 rounded-[13px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 shrink-0"
+                          >
                             {OTO_TRACK_CODES.map((code) => {
                               const isActive = selected === code;
+                              const TrackIcon = code === 'TKR' ? Compass : ArrowLeftRight;
+                              const activeToneClass =
+                                code === 'TKR'
+                                  ? 'bg-sky-50/95 dark:bg-sky-950/85 ring-1 ring-sky-200/85 dark:ring-sky-700/50 text-sky-800 dark:text-sky-200'
+                                  : 'bg-indigo-50/95 dark:bg-indigo-950/85 ring-1 ring-indigo-200/85 dark:ring-indigo-700/50 text-indigo-800 dark:text-indigo-200';
+                              const activeIconClass =
+                                code === 'TKR'
+                                  ? 'text-sky-600 dark:text-sky-400'
+                                  : 'text-indigo-600 dark:text-indigo-400';
+                              const inactiveIconClass =
+                                code === 'TKR'
+                                  ? 'text-sky-600/75 dark:text-sky-400/70'
+                                  : 'text-indigo-600/75 dark:text-indigo-400/70';
                               return (
                                 <button
                                   key={code}
                                   type="button"
+                                  aria-pressed={isActive}
                                   onClick={() =>
                                     setOtoTrackDraft((prev) => ({
                                       ...prev,
                                       [stu.id]: code,
                                     }))
                                   }
-                                  className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                                  className={`inline-flex items-center justify-center gap-1.5 h-[34px] px-2.5 rounded-[8px] text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap ${
                                     isActive
-                                      ? code === 'TKR'
-                                        ? 'bg-teal-700 text-white shadow-xs'
-                                        : 'bg-sky-700 text-white shadow-xs'
-                                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
+                                      ? `shadow-xs ${activeToneClass}`
+                                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-white/50 dark:hover:bg-slate-900/40'
                                   }`}
                                 >
-                                  {code}
+                                  <TrackIcon
+                                    className={`w-3.5 h-3.5 shrink-0 ${
+                                      isActive ? activeIconClass : inactiveIconClass
+                                    }`}
+                                  />
+                                  <span>{code}</span>
                                 </button>
                               );
                             })}

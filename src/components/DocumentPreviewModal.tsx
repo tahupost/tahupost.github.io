@@ -17,8 +17,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
+import { ScrollableTabStrip } from './AdaptiveTabGroup';
 import { DetailSkeleton } from './SkeletonPrimitives';
 import {
   DocTextRun,
@@ -409,7 +410,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                     <span>{parsed.blocks.length} elemen konten</span>
                   </div>
                   {parsed.note && (
-                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                    <div className="px-3.5 py-2.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/35 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
                       <Info className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{parsed.note}</span>
                     </div>
@@ -511,7 +512,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                     return (
                       <div
                         key={bIdx}
-                        className="my-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700"
+                        className="my-3 overflow-x-auto border-y border-slate-200 dark:border-slate-700"
                       >
                         <table className="w-full text-xs border-collapse">
                           <tbody>
@@ -550,45 +551,27 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                       {parsed.formatLabel}
                     </span>
                     {parsed.sheets.length > 1 && (
-                      <LayoutGroup id="preview-sheet-tabs">
-                        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto max-w-full">
-                          {parsed.sheets.map((sheet, sIdx) => {
-                            const isActive = sIdx === activeSheetIdx;
-                            return (
-                              <button
-                                key={`${sheet.name}-${sIdx}`}
-                                type="button"
-                                onClick={() => setActiveSheetIdx(sIdx)}
-                                className={`relative min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                                  isActive
-                                    ? 'text-white'
-                                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                              >
-                                {isActive && (
-                                  <motion.span
-                                    layoutId="preview-sheet-pill"
-                                    transition={INDICATOR_SPRING}
-                                    aria-hidden="true"
-                                    className="absolute inset-0 rounded-md bg-emerald-600 shadow-xs"
-                                  />
-                                )}
-                                <span className="relative z-10">{sheet.name}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </LayoutGroup>
+                      <ScrollableTabStrip
+                        ariaLabel="Daftar sheet dokumen"
+                        value={String(activeSheetIdx)}
+                        onChange={(next) => setActiveSheetIdx(Number(next))}
+                        items={parsed.sheets.map((sheet, sIdx) => ({
+                          id: String(sIdx),
+                          label: sheet.name,
+                          icon: FileSpreadsheet,
+                          tone: 'emerald' as const,
+                        }))}
+                      />
                     )}
                   </div>
                   <div className="relative w-full sm:w-56">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={sheetSearch}
                       onChange={(e) => setSheetSearch(e.target.value)}
                       placeholder="Cari isi tabel..."
-                      className="w-full min-h-[34px] pl-8 pr-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
+                      className="w-full h-[44px] pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
                     />
                   </div>
                 </div>
@@ -783,7 +766,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                           {slide.tables.map((tbl, tIdx) => (
                             <div
                               key={tIdx}
-                              className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700"
+                              className="overflow-x-auto border-y border-slate-200 dark:border-slate-700"
                             >
                               <table className="w-full text-xs border-collapse">
                                 <tbody>

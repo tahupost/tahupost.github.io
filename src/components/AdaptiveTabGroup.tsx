@@ -12,63 +12,191 @@ import {
   useMotionValue,
   type AnimationPlaybackControls,
 } from 'motion/react';
-import { INDICATOR_SPRING, MOTION_EASE_OUT } from './MotionPrimitives';
 
 /**
- * Critically-damped spring (zeta = 1.0) for synchronized adaptive button
- * width expansion/collapse and sliding active indicator glide — silky smooth
- * with zero rubbery overshoot.
+ * Silky spring physics matching SIAKAD's signature INDICATOR_SPRING feel.
+ * - PILL_SPRING: high-responsiveness spring for sliding the white pill directly
+ *   via MotionValues so rapid consecutive tab clicks preserve live velocity and
+ *   glide seamlessly mid-flight.
+ * - EXPAND_SPRING: critically damped spring (zeta ~ 1.01) for synchronized
+ *   adaptive tab expansion + pill glide with zero rubbery bounce or negative width.
+ * Both are protected by a hard watchdog timer so heavy page loads can NEVER
+ * leave a pill stuck mid-way.
  */
-const ADAPTIVE_EXPAND_SPRING = {
+const PILL_SPRING = {
   type: 'spring' as const,
-  stiffness: 340,
-  damping: 34,
-  mass: 0.85,
+  stiffness: 450,
+  damping: 35,
+  mass: 0.72,
+  restDelta: 0.25,
+  restSpeed: 0.5,
 };
 
-const LAYOUT_INDICATOR_SPRING = {
+const EXPAND_SPRING = {
   type: 'spring' as const,
-  stiffness: 340,
-  damping: 31,
-  mass: 0.85,
+  stiffness: 410,
+  damping: 36,
+  mass: 0.76,
+  restDelta: 0.001,
+  restSpeed: 0.001,
 };
+
+const WATCHDOG_MAX_MS = 560;
+
+export type AdaptiveTabTone =
+  | 'teal'
+  | 'emerald'
+  | 'sky'
+  | 'blue'
+  | 'indigo'
+  | 'violet'
+  | 'amber'
+  | 'orange'
+  | 'rose'
+  | 'slate';
+
+interface ToneStyleConfig {
+  activeText: string;
+  activeIcon: string;
+  inactiveIcon: string;
+  /** Subtle, supportive semantic wash for the active pill so icon & label stay the clear focal center */
+  activePillSurface: string;
+}
+
+const TONE_STYLES: Record<AdaptiveTabTone, ToneStyleConfig> = {
+  teal: {
+    activeText: 'text-teal-800 dark:text-teal-200',
+    activeIcon: 'text-teal-600 dark:text-teal-400',
+    inactiveIcon:
+      'text-teal-600/80 dark:text-teal-400/75 group-hover/tab:text-teal-700 dark:group-hover/tab:text-teal-300',
+    activePillSurface:
+      'bg-teal-50/95 dark:bg-teal-950/85 ring-1 ring-teal-200/85 dark:ring-teal-700/50 shadow-xs',
+  },
+  emerald: {
+    activeText: 'text-emerald-800 dark:text-emerald-200',
+    activeIcon: 'text-emerald-600 dark:text-emerald-400',
+    inactiveIcon:
+      'text-emerald-600/80 dark:text-emerald-400/75 group-hover/tab:text-emerald-700 dark:group-hover/tab:text-emerald-300',
+    activePillSurface:
+      'bg-emerald-50/95 dark:bg-emerald-950/85 ring-1 ring-emerald-200/85 dark:ring-emerald-700/50 shadow-xs',
+  },
+  sky: {
+    activeText: 'text-sky-800 dark:text-sky-200',
+    activeIcon: 'text-sky-600 dark:text-sky-400',
+    inactiveIcon:
+      'text-sky-600/80 dark:text-sky-400/75 group-hover/tab:text-sky-700 dark:group-hover/tab:text-sky-300',
+    activePillSurface:
+      'bg-sky-50/95 dark:bg-sky-950/85 ring-1 ring-sky-200/85 dark:ring-sky-700/50 shadow-xs',
+  },
+  blue: {
+    activeText: 'text-blue-800 dark:text-blue-200',
+    activeIcon: 'text-blue-600 dark:text-blue-400',
+    inactiveIcon:
+      'text-blue-600/80 dark:text-blue-400/75 group-hover/tab:text-blue-700 dark:group-hover/tab:text-blue-300',
+    activePillSurface:
+      'bg-blue-50/95 dark:bg-blue-950/85 ring-1 ring-blue-200/85 dark:ring-blue-700/50 shadow-xs',
+  },
+  indigo: {
+    activeText: 'text-indigo-800 dark:text-indigo-200',
+    activeIcon: 'text-indigo-600 dark:text-indigo-400',
+    inactiveIcon:
+      'text-indigo-600/80 dark:text-indigo-400/75 group-hover/tab:text-indigo-700 dark:group-hover/tab:text-indigo-300',
+    activePillSurface:
+      'bg-indigo-50/95 dark:bg-indigo-950/85 ring-1 ring-indigo-200/85 dark:ring-indigo-700/50 shadow-xs',
+  },
+  violet: {
+    activeText: 'text-violet-800 dark:text-violet-200',
+    activeIcon: 'text-violet-600 dark:text-violet-400',
+    inactiveIcon:
+      'text-violet-600/80 dark:text-violet-400/75 group-hover/tab:text-violet-700 dark:group-hover/tab:text-violet-300',
+    activePillSurface:
+      'bg-violet-50/95 dark:bg-violet-950/85 ring-1 ring-violet-200/85 dark:ring-violet-700/50 shadow-xs',
+  },
+  amber: {
+    activeText: 'text-amber-800 dark:text-amber-200',
+    activeIcon: 'text-amber-600 dark:text-amber-400',
+    inactiveIcon:
+      'text-amber-600/80 dark:text-amber-400/75 group-hover/tab:text-amber-700 dark:group-hover/tab:text-amber-300',
+    activePillSurface:
+      'bg-amber-50/95 dark:bg-amber-950/85 ring-1 ring-amber-200/90 dark:ring-amber-700/50 shadow-xs',
+  },
+  orange: {
+    activeText: 'text-orange-800 dark:text-orange-200',
+    activeIcon: 'text-orange-600 dark:text-orange-400',
+    inactiveIcon:
+      'text-orange-600/80 dark:text-orange-400/75 group-hover/tab:text-orange-700 dark:group-hover/tab:text-orange-300',
+    activePillSurface:
+      'bg-orange-50/95 dark:bg-orange-950/85 ring-1 ring-orange-200/85 dark:ring-orange-700/50 shadow-xs',
+  },
+  rose: {
+    activeText: 'text-rose-800 dark:text-rose-200',
+    activeIcon: 'text-rose-600 dark:text-rose-400',
+    inactiveIcon:
+      'text-rose-600/80 dark:text-rose-400/75 group-hover/tab:text-rose-700 dark:group-hover/tab:text-rose-300',
+    activePillSurface:
+      'bg-rose-50/95 dark:bg-rose-950/85 ring-1 ring-rose-200/85 dark:ring-rose-700/50 shadow-xs',
+  },
+  slate: {
+    activeText: 'text-slate-900 dark:text-slate-100',
+    activeIcon: 'text-slate-700 dark:text-slate-300',
+    inactiveIcon:
+      'text-slate-500 dark:text-slate-400 group-hover/tab:text-slate-700 dark:group-hover/tab:text-slate-200',
+    activePillSurface:
+      'bg-white dark:bg-slate-900 ring-1 ring-slate-200/90 dark:ring-slate-600/60 shadow-xs',
+  },
+};
+
+// Shared concentric design tokens (4px uniform gap on straight edges AND curved corners):
+// Track outer radius = 13px with 1px border => inner radius = 12px; padding = 4px (p-1)
+// Active pill radius = 8px (12px - 4px = 8px); pill height = strict 34px (total track = 44px)
+const TRACK_SURFACE_CLASS =
+  'bg-slate-100/95 dark:bg-slate-800/85 border border-slate-200/90 dark:border-slate-700/80 rounded-[13px] p-1';
+const PILL_RADIUS_CLASS = 'rounded-[8px]';
 
 export interface AdaptiveTabItem<T extends string = string> {
   id: T;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** Semantic color tone applied to the icon and active label on the unified white pill */
+  tone?: AdaptiveTabTone;
   badge?: React.ReactNode;
+  /** Optional explicit active text color override */
   activeTextClass?: string;
+  /** Deprecated: all SIAKAD switch/tab groups now use the unified white pill */
   activePillClass?: string;
   title?: string;
 }
 
 export type AdaptiveTabVariant = 'surface' | 'accent' | 'accent-card';
+export type AdaptiveExpandMode = 'responsive' | 'always' | 'never';
 
 interface AdaptiveTabGroupProps<T extends string = string> {
   items: readonly AdaptiveTabItem<T>[];
   value: T;
   onChange: (value: T) => void;
   ariaLabel: string;
+  /** Retained for backwards compatibility; all variants now render the unified white pill */
   variant?: AdaptiveTabVariant;
   /**
-   * For groups of 4 items:
-   * - 'sm' | 'md' | 'lg': renders 2+2 below the breakpoint and 1 single row (with adaptive expanding) at/above it.
-   * - 'never': always renders 2+2 (ideal for narrow sidebar panels).
-   * Note: Groups of 3 ALWAYS stay 1 single row with adaptive expanding; groups of 5 ALWAYS split 3 on top + 2 on bottom.
+   * Controls Adaptive Expand behavior for 4+ tabs:
+   * - 'responsive' (default): icon-only inactive tabs on mobile & tablet (< 1024px) that smoothly expand on click
+   *   with a snug label-fitting pill; all labels remain visible side-by-side on desktop (>= 1024px).
+   * - 'always': icon-only inactive tabs across all viewports (ideal for narrow desktop sidebars).
+   * - 'never': always shows labels side-by-side in one row.
+   * Note: Groups of 2–3 tabs always show all labels in a single row.
    */
+  expandMode?: AdaptiveExpandMode;
+  /** Deprecated: all tab groups now stay strictly on one single row */
   singleRowForFourAt?: 'sm' | 'md' | 'lg' | 'never';
-  /**
-   * Optional breakpoint at/above which ANY number of items renders on 1 single row
-   * using the adaptive expanding mechanism (active tab stays complete, inactive tabs shrink gracefully).
-   * Defaults to 'never' (preserves balanced multi-row partitioning for N >= 5).
-   */
+  /** Deprecated: all tab groups now stay strictly on one single row */
   singleRowAt?: 'sm' | 'md' | 'lg' | 'never';
-  /** Smoothly animate track height and use a silky spring when rows toggle between single-row and multi-row */
+  /** Deprecated: retained for backwards compatibility */
   animateLayout?: boolean;
   /** Keep container w-full instead of shrinking to w-fit on wide viewports */
   fullWidth?: boolean;
+  /** Retained for backwards compatibility; pill height is strictly uniform (34px) across SIAKAD */
   size?: 'sm' | 'md';
+  /** Retained for backwards compatibility; all tracks use a consistent hairline border for uniform 4px concentric inset */
   bordered?: boolean;
   className?: string;
   layoutGroupId?: string;
@@ -81,24 +209,19 @@ interface PillGeometry {
   height: number;
 }
 
-const BREAKPOINT_PX: Record<'sm' | 'md' | 'lg', number> = {
-  sm: 640,
-  md: 768,
-  lg: 1024,
-};
+const DESKTOP_MIN_WIDTH_PX = 1024;
 
-function useMinWidth(breakpoint: 'sm' | 'md' | 'lg' | 'never'): boolean {
+function useIsDesktop(): boolean {
   const [matches, setMatches] = useState<boolean>(() => {
-    if (breakpoint === 'never' || typeof window === 'undefined') return false;
-    return window.innerWidth >= BREAKPOINT_PX[breakpoint];
+    if (typeof window === 'undefined') return true;
+    return window.innerWidth >= DESKTOP_MIN_WIDTH_PX;
   });
 
   useEffect(() => {
-    if (breakpoint === 'never' || typeof window === 'undefined') {
-      setMatches(false);
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return;
     }
-    const mq = window.matchMedia(`(min-width: ${BREAKPOINT_PX[breakpoint]}px)`);
+    const mq = window.matchMedia(`(min-width: ${DESKTOP_MIN_WIDTH_PX}px)`);
     const update = () => setMatches(mq.matches);
     update();
     if (typeof mq.addEventListener === 'function') {
@@ -107,7 +230,7 @@ function useMinWidth(breakpoint: 'sm' | 'md' | 'lg' | 'never'): boolean {
     }
     mq.addListener(update);
     return () => mq.removeListener(update);
-  }, [breakpoint]);
+  }, []);
 
   return matches;
 }
@@ -120,56 +243,69 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Splits tab items into balanced rows that NEVER produce a 1-item orphan row (for N >= 2):
- * - N = 1 -> [1]
- * - N = 2 -> [2]
- * - N = 3 -> [3] (always 1 single row with adaptive expanding)
- * - N = 4 -> [4] on wide viewports (when allowed) or [2, 2]
- * - N = 5 -> [3, 2] (always 3 on top, 2 on bottom)
- * - N = 6 -> [3, 3]
- * - N = 7 -> [3, 2, 2]
- * - N = 8 -> [3, 3, 2]
+ * Measures a tab button's geometry in the local padding-box coordinate space
+ * of `trackEl` using offsetLeft/offsetTop/offsetWidth/offsetHeight.
+ * Immune to ancestor CSS transforms (e.g. modal scale animations), CSS zoom,
+ * and viewport scrolling.
+ */
+function measureButtonLocalRect(
+  trackEl: HTMLElement,
+  btnEl: HTMLElement,
+): PillGeometry | null {
+  const width = btnEl.offsetWidth;
+  const height = btnEl.offsetHeight;
+  if (width <= 0 || height <= 0) return null;
+
+  let x = 0;
+  let y = 0;
+  let node: HTMLElement | null = btnEl;
+  while (node && node !== trackEl) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+
+  if (node !== trackEl) {
+    const trackRect = trackEl.getBoundingClientRect();
+    const btnRect = btnEl.getBoundingClientRect();
+    const scaleX = trackEl.offsetWidth > 0 ? trackRect.width / trackEl.offsetWidth : 1;
+    const scaleY = trackEl.offsetHeight > 0 ? trackRect.height / trackEl.offsetHeight : 1;
+    return {
+      x: (btnRect.left - trackRect.left) / (scaleX || 1) - trackEl.clientLeft,
+      y: (btnRect.top - trackRect.top) / (scaleY || 1) - trackEl.clientTop,
+      width: btnRect.width / (scaleX || 1),
+      height: btnRect.height / (scaleY || 1),
+    };
+  }
+
+  return { x, y, width, height };
+}
+
+/**
+ * Retained export for backwards compatibility: all switch/tab groups across
+ * SIAKAD now remain strictly on one single horizontal row.
  */
 export function partitionAdaptiveTabRows<T>(
   items: readonly T[],
-  allowSingleRowForFour: boolean,
-  forceSingleRow = false,
+  _allowSingleRowForFour?: boolean,
+  _forceSingleRow?: boolean,
 ): T[][] {
-  const n = items.length;
-  if (n === 0) return [];
-  if (forceSingleRow) return [Array.from(items)];
-  if (n <= 3) return [Array.from(items)];
-  if (n === 4) {
-    return allowSingleRowForFour
-      ? [Array.from(items)]
-      : [items.slice(0, 2), items.slice(2, 4)];
-  }
-  if (n === 5) {
-    return [items.slice(0, 3), items.slice(3, 5)];
-  }
+  if (items.length === 0) return [];
+  return [Array.from(items)];
+}
 
-  const rows: T[][] = [];
-  let idx = 0;
-  while (idx < n) {
-    const remaining = n - idx;
-    if (remaining === 4) {
-      rows.push(items.slice(idx, idx + 2));
-      rows.push(items.slice(idx + 2, idx + 4));
-      break;
-    }
-    if (remaining === 5) {
-      rows.push(items.slice(idx, idx + 3));
-      rows.push(items.slice(idx + 3, idx + 5));
-      break;
-    }
-    if (remaining <= 3) {
-      rows.push(items.slice(idx, n));
-      break;
-    }
-    rows.push(items.slice(idx, idx + 3));
-    idx += 3;
-  }
-  return rows;
+function inferToneFromActiveTextClass(activeTextClass?: string): AdaptiveTabTone {
+  if (!activeTextClass) return 'teal';
+  if (activeTextClass.includes('rose') || activeTextClass.includes('red')) return 'rose';
+  if (activeTextClass.includes('amber')) return 'amber';
+  if (activeTextClass.includes('orange')) return 'orange';
+  if (activeTextClass.includes('emerald') || activeTextClass.includes('green')) return 'emerald';
+  if (activeTextClass.includes('sky')) return 'sky';
+  if (activeTextClass.includes('blue')) return 'blue';
+  if (activeTextClass.includes('indigo')) return 'indigo';
+  if (activeTextClass.includes('violet') || activeTextClass.includes('purple')) return 'violet';
+  if (activeTextClass.includes('slate-900') || activeTextClass.includes('slate-800')) return 'slate';
+  return 'teal';
 }
 
 export function AdaptiveTabGroup<T extends string = string>({
@@ -177,29 +313,35 @@ export function AdaptiveTabGroup<T extends string = string>({
   value,
   onChange,
   ariaLabel,
-  variant = 'surface',
-  singleRowForFourAt = 'sm',
-  singleRowAt = 'never',
-  animateLayout = false,
+  expandMode = 'responsive',
   fullWidth = false,
-  size = 'md',
-  bordered = false,
   className = '',
 }: AdaptiveTabGroupProps<T>) {
-  const isWideForFour = useMinWidth(singleRowForFourAt);
-  const isSingleRowForced = useMinWidth(singleRowAt);
+  const isDesktop = useIsDesktop();
+
+  // For 4+ tabs: icon-only inactive tabs on mobile/tablet (< 1024px) or when expandMode='always'.
+  // For 2–3 tabs: always show all labels side-by-side.
+  const isCompactExpand =
+    items.length >= 4 &&
+    (expandMode === 'always' || (expandMode === 'responsive' && !isDesktop));
+
+  // In responsive compact expand mode (mobile & tablet), hug the active label + icon slots
+  // naturally so the active pill never stretches way wider than its text label.
+  // Only fill the full container width in compact expand when expandMode='always' + fullWidth
+  // (e.g. narrow fixed desktop sidebars like ExcelMapperModule).
+  const stretchCompactTrack = isCompactExpand && fullWidth && expandMode === 'always';
 
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const prevValueRef = useRef<T>(value);
-  const animatingUntilRef = useRef<number>(0);
-  const animControlRef = useRef<AnimationPlaybackControls | null>(null);
+  const prevCompactExpandRef = useRef<boolean>(isCompactExpand);
+  const activeControlsRef = useRef<AnimationPlaybackControls[]>([]);
+  const animTokenRef = useRef<number>(0);
+  const watchdogTimerRef = useRef<number | null>(null);
+  const isAnimatingRef = useRef<boolean>(false);
   const isWidthAnimatingRef = useRef<boolean>(false);
-  const animStartTrackWidthRef = useRef<number>(0);
   const lastWidthsRef = useRef<Record<string, number>>({});
-  const lastPillTargetRef = useRef<PillGeometry | null>(null);
   const hasPillRef = useRef<boolean>(false);
 
   const pillX = useMotionValue(0);
@@ -208,21 +350,24 @@ export function AdaptiveTabGroup<T extends string = string>({
   const pillH = useMotionValue(0);
 
   const [hasPill, setHasPill] = useState(false);
-  const [trackHeight, setTrackHeight] = useState<number | null>(null);
-
-  const rows = useMemo(
-    () => partitionAdaptiveTabRows(items, isWideForFour, isSingleRowForced),
-    [items, isWideForFour, isSingleRowForced],
-  );
-  const prevRowsLengthRef = useRef<number>(rows.length);
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
+
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   const itemsSignature = useMemo(
     () => items.map((item) => `${item.id}:${item.label}`).join('|'),
     [items],
   );
+
+  const clearWatchdog = useCallback(() => {
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
+  }, []);
 
   const clearButtonWidthLocks = useCallback(() => {
     Object.values(buttonRefs.current).forEach((btn) => {
@@ -240,7 +385,7 @@ export function AdaptiveTabGroup<T extends string = string>({
     for (const item of itemsRef.current) {
       const btn = buttonRefs.current[item.id];
       if (!btn) continue;
-      const w = btn.getBoundingClientRect().width;
+      const w = btn.offsetWidth;
       if (w > 0) widths[item.id] = w;
     }
     return widths;
@@ -248,28 +393,17 @@ export function AdaptiveTabGroup<T extends string = string>({
 
   const measureActiveButtonRect = useCallback((): PillGeometry | null => {
     const trackEl = trackRef.current;
-    const btnEl = buttonRefs.current[value];
+    const btnEl = buttonRefs.current[valueRef.current];
     if (!trackEl || !btnEl) return null;
-
-    const trackRect = trackEl.getBoundingClientRect();
-    const btnRect = btnEl.getBoundingClientRect();
-    if (btnRect.width <= 0 || btnRect.height <= 0) return null;
-
-    return {
-      x: btnRect.left - trackRect.left - trackEl.clientLeft,
-      y: btnRect.top - trackRect.top - trackEl.clientTop,
-      width: btnRect.width,
-      height: btnRect.height,
-    };
-  }, [value]);
+    return measureButtonLocalRect(trackEl, btnEl);
+  }, []);
 
   const setPillInstant = useCallback(
     (rect: PillGeometry) => {
-      pillX.set(rect.x);
-      pillY.set(rect.y);
-      pillW.set(rect.width);
-      pillH.set(rect.height);
-      lastPillTargetRef.current = rect;
+      pillX.jump(rect.x);
+      pillY.jump(rect.y);
+      pillW.jump(rect.width);
+      pillH.jump(rect.height);
       if (!hasPillRef.current) {
         hasPillRef.current = true;
         setHasPill(true);
@@ -278,108 +412,84 @@ export function AdaptiveTabGroup<T extends string = string>({
     [pillX, pillY, pillW, pillH],
   );
 
-  const measureTrackHeight = useCallback(() => {
-    if (!animateLayout) return;
-    const trackEl = trackRef.current;
-    const contentEl = contentRef.current;
-    if (!trackEl || !contentEl) return;
-    const cs = window.getComputedStyle(trackEl);
-    const verticalChrome =
-      parseFloat(cs.paddingTop) +
-      parseFloat(cs.paddingBottom) +
-      parseFloat(cs.borderTopWidth) +
-      parseFloat(cs.borderBottomWidth);
-    const nextHeight = Math.round(contentEl.offsetHeight + verticalChrome);
-    if (nextHeight > 0) {
-      setTrackHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+  const stopActiveAnimations = useCallback(() => {
+    clearWatchdog();
+    animTokenRef.current += 1;
+    if (activeControlsRef.current.length > 0) {
+      for (const ctrl of activeControlsRef.current) {
+        ctrl.stop();
+      }
+      activeControlsRef.current = [];
     }
-  }, [animateLayout]);
+    isAnimatingRef.current = false;
+    isWidthAnimatingRef.current = false;
+  }, [clearWatchdog]);
 
-  const syncPillOnLayoutShift = useCallback(
-    (shouldAnimate: boolean) => {
-      const targetPill = measureActiveButtonRect();
-      if (!targetPill) {
-        if (hasPillRef.current) {
-          hasPillRef.current = false;
-          setHasPill(false);
-        }
-        lastPillTargetRef.current = null;
-        return;
+  const settleNow = useCallback(() => {
+    stopActiveAnimations();
+    clearButtonWidthLocks();
+    const settled = measureActiveButtonRect();
+    if (settled) {
+      setPillInstant(settled);
+    } else if (hasPillRef.current) {
+      hasPillRef.current = false;
+      setHasPill(false);
+    }
+    lastWidthsRef.current = snapshotButtonWidths();
+  }, [
+    clearButtonWidthLocks,
+    measureActiveButtonRect,
+    setPillInstant,
+    snapshotButtonWidths,
+    stopActiveAnimations,
+  ]);
+
+  const syncPillIfDrifted = useCallback(() => {
+    if (isAnimatingRef.current) return;
+
+    const targetPill = measureActiveButtonRect();
+    if (!targetPill) {
+      if (hasPillRef.current) {
+        hasPillRef.current = false;
+        setHasPill(false);
       }
+      return;
+    }
 
-      const prev = lastPillTargetRef.current;
-      if (
-        prev &&
-        Math.abs(prev.x - targetPill.x) < 0.25 &&
-        Math.abs(prev.y - targetPill.y) < 0.25 &&
-        Math.abs(prev.width - targetPill.width) < 0.25 &&
-        Math.abs(prev.height - targetPill.height) < 0.25
-      ) {
-        return;
-      }
+    const needsSnap =
+      !hasPillRef.current ||
+      Math.abs(pillX.get() - targetPill.x) > 0.4 ||
+      Math.abs(pillY.get() - targetPill.y) > 0.4 ||
+      Math.abs(pillW.get() - targetPill.width) > 0.4 ||
+      Math.abs(pillH.get() - targetPill.height) > 0.4;
 
-      if (!shouldAnimate || !hasPillRef.current || prefersReducedMotion()) {
-        animControlRef.current?.stop();
-        animControlRef.current = null;
-        setPillInstant(targetPill);
-        return;
-      }
+    if (needsSnap) {
+      setPillInstant(targetPill);
+    }
+    lastWidthsRef.current = snapshotButtonWidths();
+  }, [measureActiveButtonRect, pillH, pillW, pillX, pillY, setPillInstant, snapshotButtonWidths]);
 
-      const fromPill: PillGeometry = {
-        x: pillX.get(),
-        y: pillY.get(),
-        width: pillW.get(),
-        height: pillH.get(),
-      };
-      lastPillTargetRef.current = targetPill;
-      animControlRef.current?.stop();
-
-      const controls = animate(0, 1, {
-        ...LAYOUT_INDICATOR_SPRING,
-        onUpdate: (p) => {
-          pillX.set(fromPill.x + (targetPill.x - fromPill.x) * p);
-          pillY.set(fromPill.y + (targetPill.y - fromPill.y) * p);
-          pillW.set(fromPill.width + (targetPill.width - fromPill.width) * p);
-          pillH.set(fromPill.height + (targetPill.height - fromPill.height) * p);
-        },
-        onComplete: () => {
-          if (animControlRef.current !== controls) return;
-          animControlRef.current = null;
-          const settled = measureActiveButtonRect();
-          if (settled) setPillInstant(settled);
-          lastWidthsRef.current = snapshotButtonWidths();
-        },
-      });
-      animControlRef.current = controls;
-    },
-    [
-      measureActiveButtonRect,
-      pillH,
-      pillW,
-      pillX,
-      pillY,
-      setPillInstant,
-      snapshotButtonWidths,
-    ],
-  );
-
-  // Stop any running imperative animation on unmount
+  // Stop any running animation & timers on unmount
   useEffect(() => {
     return () => {
-      animControlRef.current?.stop();
-      animControlRef.current = null;
+      clearWatchdog();
+      for (const ctrl of activeControlsRef.current) {
+        ctrl.stop();
+      }
+      activeControlsRef.current = [];
+      isAnimatingRef.current = false;
       isWidthAnimatingRef.current = false;
     };
-  }, []);
+  }, [clearWatchdog]);
 
   useLayoutEffect(() => {
     const trackEl = trackRef.current;
     const valueChanged = prevValueRef.current !== value;
-    const rowsChanged = prevRowsLengthRef.current !== rows.length;
+    const expandModeChanged = prevCompactExpandRef.current !== isCompactExpand;
     prevValueRef.current = value;
-    prevRowsLengthRef.current = rows.length;
+    prevCompactExpandRef.current = isCompactExpand;
 
-    // 1) Snapshot live pre-transition geometry BEFORE clearing inline locks
+    // 1) Snapshot live pre-transition geometry BEFORE releasing any width locks
     const startPill: PillGeometry | null = hasPillRef.current
       ? {
           x: pillX.get(),
@@ -393,35 +503,50 @@ export function AdaptiveTabGroup<T extends string = string>({
       ? snapshotButtonWidths()
       : { ...lastWidthsRef.current };
 
-    // 2) Release any previous width locks so the DOM synchronously reflects the true target flex layout
-    animControlRef.current?.stop();
-    animControlRef.current = null;
-    isWidthAnimatingRef.current = false;
+    // 2) Stop any in-flight width locks so DOM measures true target layout synchronously before paint
+    const wasSlidingDirect = isAnimatingRef.current && !isWidthAnimatingRef.current;
+    if (!wasSlidingDirect) {
+      stopActiveAnimations();
+    } else {
+      // For direct MotionValue spring slides, keep MotionValue velocity intact until we launch
+      // the new target springs below; just clear watchdog and increment token.
+      clearWatchdog();
+      animTokenRef.current += 1;
+    }
     clearButtonWidthLocks();
 
-    // 3) Measure natural target track height, button widths, and active pill rect before paint
-    measureTrackHeight();
+    // 3) Measure true natural target layout
     const targetWidths = snapshotButtonWidths();
     const targetPill = measureActiveButtonRect();
 
     if (!targetPill) {
+      stopActiveAnimations();
       if (hasPillRef.current) {
         hasPillRef.current = false;
         setHasPill(false);
       }
-      lastPillTargetRef.current = null;
       lastWidthsRef.current = targetWidths;
       return;
     }
 
     const reducedMotion = prefersReducedMotion();
-    const canAnimate =
-      !reducedMotion &&
-      startPill !== null &&
-      (valueChanged || performance.now() < animatingUntilRef.current);
+    const shouldAnimateSlide =
+      !reducedMotion && valueChanged && !expandModeChanged && startPill !== null;
+
+    if (!shouldAnimateSlide || !startPill) {
+      stopActiveAnimations();
+      setPillInstant(targetPill);
+      lastWidthsRef.current = targetWidths;
+      return;
+    }
+
+    const pillDelta =
+      Math.abs(targetPill.x - startPill.x) +
+      Math.abs(targetPill.y - startPill.y) +
+      Math.abs(targetPill.width - startPill.width) +
+      Math.abs(targetPill.height - startPill.height);
 
     const currentItems = itemsRef.current;
-
     const hasAllWidths =
       currentItems.length > 0 &&
       currentItems.every(
@@ -430,31 +555,31 @@ export function AdaptiveTabGroup<T extends string = string>({
     const hasMeaningfulWidthDelta =
       hasAllWidths &&
       currentItems.some(
-        (item) => Math.abs((targetWidths[item.id] ?? 0) - (startWidths[item.id] ?? 0)) > 1,
+        (item) => Math.abs((targetWidths[item.id] ?? 0) - (startWidths[item.id] ?? 0)) > 1.5,
       );
 
-    const shouldAnimateWidths =
-      canAnimate && valueChanged && !rowsChanged && Boolean(trackEl) && hasMeaningfulWidthDelta;
-
-    if (!canAnimate || !startPill) {
+    if (pillDelta < 0.5 && !hasMeaningfulWidthDelta) {
+      stopActiveAnimations();
       setPillInstant(targetPill);
       lastWidthsRef.current = targetWidths;
       return;
     }
 
-    animatingUntilRef.current =
-      performance.now() +
-      (rowsChanged || animateLayout ? 480 : shouldAnimateWidths ? 420 : 320);
-
     if (!hasPillRef.current) {
       hasPillRef.current = true;
       setHasPill(true);
     }
-    lastPillTargetRef.current = targetPill;
 
-    // 4) If adaptive expanding changed button widths, lock buttons to startWidths BEFORE paint
-    //    and enable `data-expanding` so the newly active label smoothly unveils instead of jumping
+    const shouldAnimateWidths = Boolean(trackEl) && hasMeaningfulWidthDelta;
+    const token = animTokenRef.current;
+    isAnimatingRef.current = true;
+
     if (shouldAnimateWidths && trackEl) {
+      // Path B: Synchronized adaptive tab expand/collapse + pill spring glide in lockstep
+      if (wasSlidingDirect) {
+        for (const ctrl of activeControlsRef.current) ctrl.stop();
+        activeControlsRef.current = [];
+      }
       trackEl.setAttribute('data-expanding', 'true');
       for (const item of currentItems) {
         const btn = buttonRefs.current[item.id];
@@ -466,304 +591,469 @@ export function AdaptiveTabGroup<T extends string = string>({
         btn.style.maxWidth = `${sw}px`;
       }
       isWidthAnimatingRef.current = true;
-      animStartTrackWidthRef.current = trackEl.clientWidth;
-    }
 
-    const springConfig =
-      rowsChanged && animateLayout
-        ? LAYOUT_INDICATOR_SPRING
-        : shouldAnimateWidths
-          ? ADAPTIVE_EXPAND_SPRING
-          : INDICATOR_SPRING;
-
-    // 5) Drive BOTH button widths AND active pill from ONE single spring progress curve
-    //    so tab expansion/contraction and pill movement stay 100% phase-locked every frame
-    const controls = animate(0, 1, {
-      ...springConfig,
-      onUpdate: (rawProgress) => {
-        const p = shouldAnimateWidths ? Math.min(1, Math.max(0, rawProgress)) : rawProgress;
-
-        if (shouldAnimateWidths) {
+      const ctrl = animate(0, 1, {
+        ...EXPAND_SPRING,
+        onUpdate: (p) => {
+          if (animTokenRef.current !== token) return;
+          const clamped = Math.min(1, Math.max(0, p));
           for (const item of currentItems) {
             const btn = buttonRefs.current[item.id];
             if (!btn) continue;
             const sw = startWidths[item.id];
             const tw = targetWidths[item.id];
             if (!(sw > 0) || !(tw > 0)) continue;
-            const curW = sw + (tw - sw) * p;
+            const curW = sw + (tw - sw) * clamped;
             btn.style.width = `${curW}px`;
             btn.style.maxWidth = `${curW}px`;
           }
-        }
 
-        pillX.set(startPill.x + (targetPill.x - startPill.x) * p);
-        pillY.set(startPill.y + (targetPill.y - startPill.y) * p);
-        pillW.set(startPill.width + (targetPill.width - startPill.width) * p);
-        pillH.set(startPill.height + (targetPill.height - startPill.height) * p);
-      },
-      onComplete: () => {
-        if (animControlRef.current !== controls) return;
-        animControlRef.current = null;
-        if (shouldAnimateWidths) {
-          clearButtonWidthLocks();
-          isWidthAnimatingRef.current = false;
-        }
-        const settled = measureActiveButtonRect();
-        if (settled) {
-          setPillInstant(settled);
-        }
-        lastWidthsRef.current = snapshotButtonWidths();
-      },
-    });
+          pillX.set(startPill.x + (targetPill.x - startPill.x) * clamped);
+          pillY.set(startPill.y + (targetPill.y - startPill.y) * clamped);
+          pillW.set(startPill.width + (targetPill.width - startPill.width) * clamped);
+          pillH.set(startPill.height + (targetPill.height - startPill.height) * clamped);
+        },
+        onComplete: () => {
+          if (animTokenRef.current !== token) return;
+          settleNow();
+        },
+      });
 
-    animControlRef.current = controls;
+      activeControlsRef.current = [ctrl];
+    } else {
+      // Path A: Direct velocity-preserving spring glide on MotionValues (silky retargeting!)
+      isWidthAnimatingRef.current = false;
+      const controls: AnimationPlaybackControls[] = [
+        animate(pillX, targetPill.x, PILL_SPRING),
+        animate(pillY, targetPill.y, PILL_SPRING),
+        animate(pillW, targetPill.width, PILL_SPRING),
+        animate(pillH, targetPill.height, PILL_SPRING),
+      ];
+      activeControlsRef.current = controls;
+
+      Promise.all(controls.map((c) => c.finished))
+        .then(() => {
+          if (animTokenRef.current !== token) return;
+          settleNow();
+        })
+        .catch(() => {
+          // Stopped by newer animation
+        });
+    }
+
+    // Stuck-pill watchdog: guarantees exact final landing even if browser stalls rAF under heavy load
+    watchdogTimerRef.current = window.setTimeout(() => {
+      if (animTokenRef.current === token) {
+        settleNow();
+      }
+    }, WATCHDOG_MAX_MS);
   }, [
     value,
-    rows.length,
+    isCompactExpand,
     itemsSignature,
-    isWideForFour,
-    isSingleRowForced,
     fullWidth,
-    size,
-    animateLayout,
     clearButtonWidthLocks,
+    clearWatchdog,
     measureActiveButtonRect,
-    measureTrackHeight,
     pillH,
     pillW,
     pillX,
     pillY,
     setPillInstant,
+    settleNow,
     snapshotButtonWidths,
+    stopActiveAnimations,
   ]);
 
+  // Persistent ResizeObserver (NEVER depends on `value`, so tab clicks never recreate it or cancel slides!)
   useEffect(() => {
     const trackEl = trackRef.current;
     if (!trackEl) return;
 
-    const handleLayoutShift = () => {
-      // Ignore internal ResizeObserver ticks fired by our own synchronized width animation
-      // unless the outer track width itself actually resized (e.g. viewport resize or CSS grid transition)
-      if (isWidthAnimatingRef.current) {
-        if (Math.abs(trackEl.clientWidth - animStartTrackWidthRef.current) <= 1.5) {
-          return;
-        }
-        animControlRef.current?.stop();
-        animControlRef.current = null;
-        isWidthAnimatingRef.current = false;
-        clearButtonWidthLocks();
-      }
+    const handleResizeObservation = () => {
+      // Never interrupt an active spring slide or adaptive expand; settleNow() handles final lock-in
+      if (isAnimatingRef.current) return;
+      syncPillIfDrifted();
+    };
 
-      measureTrackHeight();
-      lastWidthsRef.current = snapshotButtonWidths();
-      const stillAnimating = performance.now() < animatingUntilRef.current;
-      syncPillOnLayoutShift(stillAnimating);
+    const handleWindowResize = () => {
+      if (isAnimatingRef.current) {
+        settleNow();
+      } else {
+        syncPillIfDrifted();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        settleNow();
+      }
     };
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(handleLayoutShift);
+      ro = new ResizeObserver(handleResizeObservation);
       ro.observe(trackEl);
-      if (contentRef.current) ro.observe(contentRef.current);
-      const activeBtn = buttonRefs.current[value];
-      if (activeBtn) ro.observe(activeBtn);
+      for (const item of itemsRef.current) {
+        const btn = buttonRefs.current[item.id];
+        if (btn) ro.observe(btn);
+      }
     }
 
-    window.addEventListener('resize', handleLayoutShift);
+    window.addEventListener('resize', handleWindowResize);
+    document.addEventListener('visibilitychange', handleVisibility);
+
     let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      if (!cancelled && !isAnimatingRef.current) {
+        syncPillIfDrifted();
+      }
+    });
+
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
-        if (!cancelled) handleLayoutShift();
+        if (!cancelled && !isAnimatingRef.current) {
+          syncPillIfDrifted();
+        }
       });
     }
 
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(rafId);
       ro?.disconnect();
-      window.removeEventListener('resize', handleLayoutShift);
+      window.removeEventListener('resize', handleWindowResize);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [
-    animateLayout,
-    clearButtonWidthLocks,
-    itemsSignature,
-    measureTrackHeight,
-    rows.length,
-    snapshotButtonWidths,
-    syncPillOnLayoutShift,
-    value,
-  ]);
+  }, [itemsSignature, isCompactExpand, fullWidth, settleNow, syncPillIfDrifted]);
 
   if (items.length === 0) return null;
 
-  const isMultiRow = rows.length > 1;
-  const isAccent = variant === 'accent' || variant === 'accent-card';
-  const activeItem = items.find((item) => item.id === value);
+  const activeItem = items.find((item) => item.id === value) ?? items[0];
+  const activePillTone = activeItem.tone ?? inferToneFromActiveTextClass(activeItem.activeTextClass);
+  const activePillSurfaceClass = TONE_STYLES[activePillTone].activePillSurface;
 
-  const trackBgClass =
-    variant === 'accent-card'
-      ? 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5'
-      : `bg-slate-100 dark:bg-slate-800 rounded-xl p-1 ${
-          bordered || variant === 'accent'
-            ? 'border border-slate-200 dark:border-slate-700'
-            : ''
-        }`;
-
-  const pillRadiusClass = variant === 'accent-card' ? 'rounded-xl' : 'rounded-lg';
-  const defaultActivePillClass = isAccent
-    ? 'bg-teal-700 shadow-xs'
-    : 'bg-white dark:bg-slate-900 shadow-xs';
-
-  const defaultActiveTextClass = isAccent
-    ? 'text-white'
-    : 'text-slate-900 dark:text-slate-100';
-
-  const inactiveTextClass =
-    variant === 'accent-card'
-      ? 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200';
-
-  const buttonHeightTextClass =
-    size === 'sm'
-      ? 'min-h-[32px] py-1 text-[10.5px] sm:text-[11px]'
-      : 'min-h-[34px] py-1.5 text-[10.5px] sm:text-xs';
-
-  const iconSizeClass = size === 'sm' ? 'w-3 h-3 sm:w-3.5 sm:h-3.5' : 'w-3.5 h-3.5';
-
-  const widthClass = fullWidth
-    ? 'w-full max-w-full'
-    : isMultiRow
-      ? 'w-full max-w-full md:w-fit'
+  const widthClass = isCompactExpand
+    ? stretchCompactTrack
+      ? 'w-full max-w-full'
+      : 'w-fit max-w-full'
+    : fullWidth
+      ? 'w-full max-w-full'
       : 'w-full max-w-full sm:w-fit';
-
-  const pillNode = hasPill && (
-    <motion.span
-      aria-hidden="true"
-      style={{
-        x: pillX,
-        y: pillY,
-        width: pillW,
-        height: pillH,
-      }}
-      className={`pointer-events-none absolute top-0 left-0 z-0 ${pillRadiusClass} ${
-        activeItem?.activePillClass || defaultActivePillClass
-      } transition-colors duration-200`}
-    />
-  );
-
-  const renderedRows = rows.map((row, rowIdx) => {
-    const rowContent = row.map((item) => {
-      const Icon = item.icon;
-      const isActive = item.id === value;
-
-      // Adaptive Expanding:
-      // - Active tab NEVER shrinks below its full icon + label width at rest (shrink-0).
-      // - Inactive tabs use auto basis + shrink-1 + min-w-0 + overflow-hidden so:
-      //   1) On wide containers (w-fit), every tab expands to its full natural label without collapsing.
-      //   2) On narrow desktop or mobile viewports (max-w-full), ONLY inactive tabs shrink
-      //      proportionally and truncate with '...' while the active tab stays 100% complete.
-      //   3) During tab transitions (`data-expanding="true"`), widths smoothly interpolate in
-      //      lockstep with the sliding pill so the active label unfurls instead of jumping.
-      const sizingClass = isMultiRow
-        ? isActive
-          ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-          : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3'
-        : fullWidth
-          ? isActive
-            ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-            : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3'
-          : isActive
-            ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-            : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3';
-
-      const fallbackBgClass =
-        isActive && !hasPill
-          ? item.activePillClass || defaultActivePillClass
-          : '';
-
-      return (
-        <button
-          key={item.id}
-          ref={(el) => {
-            buttonRefs.current[item.id] = el;
-          }}
-          type="button"
-          role="tab"
-          aria-selected={isActive}
-          title={item.title || item.label}
-          onClick={() => onChange(item.id)}
-          className={`relative z-10 ${buttonHeightTextClass} ${sizingClass} inline-flex flex-row items-center justify-center gap-1 sm:gap-1.5 font-semibold ${pillRadiusClass} ${fallbackBgClass} transition-[color,background-color] duration-200 cursor-pointer whitespace-nowrap ${
-            isActive
-              ? item.activeTextClass || defaultActiveTextClass
-              : inactiveTextClass
-          }`}
-        >
-          <Icon className={`${iconSizeClass} shrink-0`} />
-          <span
-            className={
-              isActive
-                ? 'whitespace-nowrap group-data-[expanding=true]/track:min-w-0 group-data-[expanding=true]/track:truncate'
-                : 'min-w-0 truncate'
-            }
-          >
-            {item.label}
-          </span>
-          {item.badge !== undefined && item.badge !== null && (
-            <span className="shrink-0 inline-flex">{item.badge}</span>
-          )}
-        </button>
-      );
-    });
-
-    if (!isMultiRow) {
-      return <React.Fragment key={rowIdx}>{rowContent}</React.Fragment>;
-    }
-
-    return (
-      <div
-        key={rowIdx}
-        className="relative z-10 flex flex-nowrap items-stretch gap-1 w-full"
-      >
-        {rowContent}
-      </div>
-    );
-  });
-
-  if (animateLayout) {
-    return (
-      <motion.div
-        ref={trackRef}
-        role="tablist"
-        aria-label={ariaLabel}
-        initial={false}
-        animate={trackHeight !== null ? { height: trackHeight } : undefined}
-        transition={{ duration: 0.28, ease: MOTION_EASE_OUT }}
-        className={`group/track relative ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
-      >
-        {pillNode}
-        <div
-          ref={contentRef}
-          className={`relative z-10 w-full ${
-            isMultiRow ? 'flex flex-col gap-1' : 'flex flex-nowrap items-stretch gap-1'
-          }`}
-        >
-          {renderedRows}
-        </div>
-      </motion.div>
-    );
-  }
 
   return (
     <div
       ref={trackRef}
       role="tablist"
       aria-label={ariaLabel}
-      className={`group/track relative ${
-        isMultiRow ? 'flex flex-col gap-1' : 'flex flex-nowrap items-stretch gap-1'
-      } ${trackBgClass} ${widthClass} overflow-hidden ${className}`}
+      className={`group/track relative flex flex-nowrap items-center gap-1 ${TRACK_SURFACE_CLASS} ${widthClass} overflow-hidden ${className}`}
     >
-      {/* Single track-level active pill: glides in phase-lockstep with adaptive button expansion/contraction */}
-      {pillNode}
-      {renderedRows}
+      {/* Unified sliding pill with subtle harmonized semantic wash + stuck-pill watchdog */}
+      {hasPill && (
+        <motion.span
+          aria-hidden="true"
+          style={{
+            x: pillX,
+            y: pillY,
+            width: pillW,
+            height: pillH,
+          }}
+          className={`pointer-events-none absolute top-0 left-0 z-0 will-change-transform transition-[background-color,box-shadow] duration-200 ${PILL_RADIUS_CLASS} ${activePillSurfaceClass}`}
+        />
+      )}
+
+      {items.map((item) => {
+        const Icon = item.icon;
+        const isActive = item.id === value;
+        const resolvedTone = item.tone ?? inferToneFromActiveTextClass(item.activeTextClass);
+        const toneStyle = TONE_STYLES[resolvedTone];
+        const hideLabel = isCompactExpand && !isActive;
+
+        const sizingClass = isCompactExpand
+          ? isActive
+            ? stretchCompactTrack
+              ? 'flex-1 min-w-0 px-2.5 sm:px-3 overflow-hidden'
+              : 'flex-[0_1_auto] min-w-0 px-3 overflow-hidden'
+            : 'flex-none w-[38px] px-0 overflow-hidden'
+          : fullWidth
+            ? isActive
+              ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
+              : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3'
+            : isActive
+              ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
+              : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3';
+
+        const fallbackBgClass = isActive && !hasPill ? toneStyle.activePillSurface : '';
+
+        return (
+          <button
+            key={item.id}
+            ref={(el) => {
+              buttonRefs.current[item.id] = el;
+            }}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            aria-label={item.label}
+            title={item.title || item.label}
+            onClick={() => onChange(item.id)}
+            className={`group/tab relative z-10 h-[34px] ${sizingClass} inline-flex flex-row items-center justify-center ${
+              hideLabel ? 'gap-0' : 'gap-1.5'
+            } text-xs leading-none font-semibold ${PILL_RADIUS_CLASS} ${fallbackBgClass} transition-colors duration-200 cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/70 ${
+              isActive
+                ? item.activeTextClass || toneStyle.activeText
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Icon
+              className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
+                isActive ? toneStyle.activeIcon : toneStyle.inactiveIcon
+              }`}
+            />
+            {!hideLabel && (
+              <span
+                className={
+                  isActive
+                    ? isCompactExpand
+                      ? 'min-w-0 truncate'
+                      : 'whitespace-nowrap group-data-[expanding=true]/track:min-w-0 group-data-[expanding=true]/track:truncate'
+                    : 'min-w-0 truncate'
+                }
+              >
+                {item.label}
+              </span>
+            )}
+            {!hideLabel && item.badge !== undefined && item.badge !== null && (
+              <span className="shrink-0 inline-flex">{item.badge}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface ScrollableTabStripProps<T extends string = string> {
+  items: readonly AdaptiveTabItem<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  ariaLabel: string;
+  className?: string;
+}
+
+/**
+ * Horizontally scrollable single-row tab strip for arbitrary-length lists
+ * (e.g. multi-sheet Excel workbooks). Uses the exact same uniform 34px pill height,
+ * 4px concentric inset, semantic icon/label tone, silky spring glide, and stuck-pill
+ * watchdog as AdaptiveTabGroup.
+ */
+export function ScrollableTabStrip<T extends string = string>({
+  items,
+  value,
+  onChange,
+  ariaLabel,
+  className = '',
+}: ScrollableTabStripProps<T>) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const prevValueRef = useRef<T>(value);
+  const activeControlsRef = useRef<AnimationPlaybackControls[]>([]);
+  const animTokenRef = useRef<number>(0);
+  const watchdogTimerRef = useRef<number | null>(null);
+  const isAnimatingRef = useRef<boolean>(false);
+  const hasPillRef = useRef<boolean>(false);
+
+  const pillX = useMotionValue(0);
+  const pillY = useMotionValue(0);
+  const pillW = useMotionValue(0);
+  const pillH = useMotionValue(0);
+
+  const [hasPill, setHasPill] = useState(false);
+
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  const itemsSignature = useMemo(
+    () => items.map((item) => `${item.id}:${item.label}`).join('|'),
+    [items],
+  );
+
+  const clearWatchdog = useCallback(() => {
+    if (watchdogTimerRef.current !== null) {
+      window.clearTimeout(watchdogTimerRef.current);
+      watchdogTimerRef.current = null;
+    }
+  }, []);
+
+  const measureActive = useCallback((): PillGeometry | null => {
+    const trackEl = trackRef.current;
+    const btnEl = buttonRefs.current[valueRef.current];
+    if (!trackEl || !btnEl) return null;
+    return measureButtonLocalRect(trackEl, btnEl);
+  }, []);
+
+  const setPillInstant = useCallback(
+    (rect: PillGeometry) => {
+      pillX.jump(rect.x);
+      pillY.jump(rect.y);
+      pillW.jump(rect.width);
+      pillH.jump(rect.height);
+      if (!hasPillRef.current) {
+        hasPillRef.current = true;
+        setHasPill(true);
+      }
+    },
+    [pillX, pillY, pillW, pillH],
+  );
+
+  const settleNow = useCallback(() => {
+    clearWatchdog();
+    animTokenRef.current += 1;
+    for (const ctrl of activeControlsRef.current) ctrl.stop();
+    activeControlsRef.current = [];
+    isAnimatingRef.current = false;
+    const settled = measureActive();
+    if (settled) setPillInstant(settled);
+  }, [clearWatchdog, measureActive, setPillInstant]);
+
+  useEffect(() => {
+    return () => {
+      clearWatchdog();
+      for (const ctrl of activeControlsRef.current) ctrl.stop();
+      activeControlsRef.current = [];
+    };
+  }, [clearWatchdog]);
+
+  useLayoutEffect(() => {
+    const valueChanged = prevValueRef.current !== value;
+    prevValueRef.current = value;
+
+    const target = measureActive();
+    if (!target) {
+      settleNow();
+      return;
+    }
+
+    if (!valueChanged || !hasPillRef.current || prefersReducedMotion()) {
+      settleNow();
+      return;
+    }
+
+    clearWatchdog();
+    animTokenRef.current += 1;
+    const token = animTokenRef.current;
+    isAnimatingRef.current = true;
+
+    const controls: AnimationPlaybackControls[] = [
+      animate(pillX, target.x, PILL_SPRING),
+      animate(pillY, target.y, PILL_SPRING),
+      animate(pillW, target.width, PILL_SPRING),
+      animate(pillH, target.height, PILL_SPRING),
+    ];
+    activeControlsRef.current = controls;
+
+    Promise.all(controls.map((c) => c.finished))
+      .then(() => {
+        if (animTokenRef.current !== token) return;
+        settleNow();
+      })
+      .catch(() => {
+        // Interrupted by newer tab selection
+      });
+
+    watchdogTimerRef.current = window.setTimeout(() => {
+      if (animTokenRef.current === token) {
+        settleNow();
+      }
+    }, WATCHDOG_MAX_MS);
+  }, [value, itemsSignature, clearWatchdog, measureActive, pillH, pillW, pillX, pillY, settleNow]);
+
+  useEffect(() => {
+    const trackEl = trackRef.current;
+    if (!trackEl) return;
+
+    const syncIfIdle = () => {
+      if (isAnimatingRef.current) return;
+      const target = measureActive();
+      if (!target) return;
+      if (
+        !hasPillRef.current ||
+        Math.abs(pillX.get() - target.x) > 0.4 ||
+        Math.abs(pillW.get() - target.width) > 0.4
+      ) {
+        setPillInstant(target);
+      }
+    };
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncIfIdle) : null;
+    ro?.observe(trackEl);
+    window.addEventListener('resize', settleNow);
+
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', settleNow);
+    };
+  }, [itemsSignature, measureActive, pillW, pillX, setPillInstant, settleNow]);
+
+  if (items.length === 0) return null;
+
+  const activeItem = items.find((item) => item.id === value) ?? items[0];
+  const activePillSurfaceClass = TONE_STYLES[activeItem.tone ?? 'emerald'].activePillSurface;
+
+  return (
+    <div className={`overflow-x-auto max-w-full ${className}`}>
+      <div
+        ref={trackRef}
+        role="tablist"
+        aria-label={ariaLabel}
+        className={`relative inline-flex flex-nowrap items-center gap-1 ${TRACK_SURFACE_CLASS}`}
+      >
+        {hasPill && (
+          <motion.span
+            aria-hidden="true"
+            style={{
+              x: pillX,
+              y: pillY,
+              width: pillW,
+              height: pillH,
+            }}
+            className={`pointer-events-none absolute top-0 left-0 z-0 will-change-transform transition-[background-color,box-shadow] duration-200 ${PILL_RADIUS_CLASS} ${activePillSurfaceClass}`}
+          />
+        )}
+
+        {items.map((item) => {
+          const Icon = item.icon;
+          const isActive = item.id === value;
+          const toneStyle = TONE_STYLES[item.tone ?? 'emerald'];
+          const fallbackBgClass = isActive && !hasPill ? toneStyle.activePillSurface : '';
+
+          return (
+            <button
+              key={item.id}
+              ref={(el) => {
+                buttonRefs.current[item.id] = el;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => onChange(item.id)}
+              className={`group/tab relative z-10 shrink-0 inline-flex items-center justify-center gap-1.5 h-[34px] px-3 ${PILL_RADIUS_CLASS} ${fallbackBgClass} text-xs leading-none font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap select-none ${
+                isActive
+                  ? item.activeTextClass || toneStyle.activeText
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Icon
+                className={`w-3.5 h-3.5 shrink-0 transition-colors duration-200 ${
+                  isActive ? toneStyle.activeIcon : toneStyle.inactiveIcon
+                }`}
+              />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -1134,7 +1134,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Cari nama atau NIS siswa..."
-                        className="w-full min-h-[40px] pl-9 pr-8 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
+                        className="w-full h-[44px] pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
                       />
                       {searchQuery && (
                         <button
@@ -1153,17 +1153,17 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     <AdaptiveTabGroup
                       layoutGroupId={`eval-origin-class-${originClassTabsGroupId}`}
                       ariaLabel="Filter kelas asal siswa"
-                      variant="accent"
+                      variant="surface"
                       size="sm"
-                      singleRowForFourAt="sm"
                       value={originClassFilter}
                       onChange={(next) => setOriginClassFilter(next)}
                       items={[
-                        { id: 'all', label: 'Semua Kelas', icon: Layers },
-                        ...availableOriginClasses.map((clsName) => ({
+                        { id: 'all', label: 'Semua Kelas', icon: Layers, tone: 'slate' as const },
+                        ...availableOriginClasses.map((clsName, idx) => ({
                           id: clsName,
                           label: clsName,
                           icon: Users,
+                          tone: (['teal', 'blue', 'indigo', 'violet', 'emerald'] as const)[idx % 5],
                         })),
                       ]}
                     />
@@ -1189,7 +1189,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       hasToolbarLeftControls
                         ? 'sm:flex-none sm:max-w-[240px]'
                         : 'sm:max-w-xs'
-                    } min-h-[38px] inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${
+                    } h-[44px] inline-flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${
                       mobileListOpen
                         ? 'border-teal-600/60 dark:border-teal-500/60 bg-white dark:bg-slate-900'
                         : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:bg-slate-100/80 dark:hover:bg-slate-800/80'
@@ -1231,7 +1231,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     onClick={handleSelectPrevStudent}
                     disabled={activeIndex <= 0}
                     aria-label="Siswa sebelumnya"
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    className="h-[44px] w-[44px] aspect-square shrink-0 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -1242,7 +1242,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                       activeIndex < 0 || activeIndex >= filteredEvaluations.length - 1
                     }
                     aria-label="Siswa berikutnya"
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    className="h-[44px] w-[44px] aspect-square shrink-0 flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -1926,31 +1926,33 @@ export const CombinedRecapModule: React.FC<Props> = ({
                                       <p className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                                         Rincian Lain-lain ({tr.subDetails.length})
                                       </p>
-                                      {tr.subDetails.map((sub) => (
-                                        <div
-                                          key={sub.label}
-                                          className="rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5 space-y-0.5"
-                                        >
-                                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                                            <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                                              {sub.label}
-                                            </span>
-                                            <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400 shrink-0">
-                                              {sub.completionRate.toFixed(0)}%
-                                            </span>
+                                      <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                                        {tr.subDetails.map((sub) => (
+                                          <div
+                                            key={sub.label}
+                                            className="py-1.5 first:pt-0 last:pb-0 space-y-0.5"
+                                          >
+                                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                                              <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                                {sub.label}
+                                              </span>
+                                              <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-400 shrink-0">
+                                                {sub.completionRate.toFixed(0)}%
+                                              </span>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-400">
+                                              <span className="font-mono tabular-nums">
+                                                {sub.completedCount}/{sub.totalCount} diikuti
+                                              </span>
+                                              <span>
+                                                {sub.averageScore !== null
+                                                  ? `Rata ${formatScoreNumber(sub.averageScore)}`
+                                                  : 'Belum dinilai'}
+                                              </span>
+                                            </div>
                                           </div>
-                                          <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 dark:text-slate-400">
-                                            <span className="font-mono tabular-nums">
-                                              {sub.completedCount}/{sub.totalCount} diikuti
-                                            </span>
-                                            <span>
-                                              {sub.averageScore !== null
-                                                ? `Rata ${formatScoreNumber(sub.averageScore)}`
-                                                : 'Belum dinilai'}
-                                            </span>
-                                          </div>
-                                        </div>
-                                      ))}
+                                        ))}
+                                      </div>
                                     </div>
                                   </motion.div>
                                 )}
@@ -2000,8 +2002,8 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     onChange={(next) => setChartMode(next)}
                     className="shrink-0"
                     items={[
-                      { id: 'bar', label: 'Batang', icon: BarChart3 },
-                      { id: 'line', label: 'Garis', icon: TrendingUp },
+                      { id: 'bar', label: 'Batang', icon: BarChart3, tone: 'teal' },
+                      { id: 'line', label: 'Garis', icon: TrendingUp, tone: 'indigo' },
                     ]}
                   />
                 )}
@@ -2459,11 +2461,11 @@ export const CombinedRecapModule: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     {activeConclusion.tpNarrativeHeadline}
                   </h4>
-                  <p className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 rounded-xl px-3.5 py-3">
+                  <p className="text-xs sm:text-[13px] text-slate-700 dark:text-slate-200 leading-relaxed">
                     {activeConclusion.tpNarrativeSummary}
                   </p>
                   {activeConclusion.tpDetailPoints.length > 0 && (
@@ -2560,7 +2562,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                                   x: tpChapterSlideDir * -24,
                                   transition: { duration: 0.14, ease: MOTION_EASE_IN },
                                 }}
-                                className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2"
+                                className="rounded-lg bg-white/90 dark:bg-slate-900/70 p-3 space-y-2"
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="min-w-0">
@@ -2703,9 +2705,9 @@ export const CombinedRecapModule: React.FC<Props> = ({
 
             <div
               data-popup-scroll="true"
-              className="p-4 sm:p-5 max-h-[70vh] overflow-y-auto overscroll-contain academic-scroll bg-slate-50 dark:bg-slate-950 space-y-4"
+              className="p-4 sm:p-6 max-h-[70vh] overflow-y-auto overscroll-contain academic-scroll bg-white dark:bg-slate-900 space-y-5"
             >
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="space-y-5">
                 <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <div className="min-w-0">
                     <h4 className="text-base font-bold font-display text-slate-900 dark:text-slate-100">

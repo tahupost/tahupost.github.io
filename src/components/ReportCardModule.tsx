@@ -46,7 +46,7 @@ import {
   updateSubjectReportFormatId,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
-import { TableSkeleton } from './SkeletonPrimitives';
+import { ReportCardBodySkeleton, SkeletonBox } from './SkeletonPrimitives';
 import { useDelayedLoading } from '../hooks/useDelayedLoading';
 import {
   CrosshairKind,
@@ -3194,7 +3194,7 @@ export const ReportCardModule: React.FC<Props> = ({
                   <AdaptiveTabGroup
                     layoutGroupId="report-card-predicate-mode"
                     ariaLabel="Mode aturan rentang predikat"
-                    variant="accent"
+                    variant="surface"
                     size="sm"
                     value={draftOptions.predicateRules.mode}
                     onChange={(nextMode) =>
@@ -3203,8 +3203,8 @@ export const ReportCardModule: React.FC<Props> = ({
                       })
                     }
                     items={[
-                      { id: 'auto_kkm', label: 'Otomatis dari KKM', icon: Sparkles },
-                      { id: 'custom', label: 'Rentang Kustom Bebas', icon: Sliders },
+                      { id: 'auto_kkm', label: 'Otomatis dari KKM', icon: Sparkles, tone: 'teal' },
+                      { id: 'custom', label: 'Rentang Kustom Bebas', icon: Sliders, tone: 'indigo' },
                     ]}
                   />
                 </div>
@@ -3536,6 +3536,27 @@ export const ReportCardModule: React.FC<Props> = ({
           </div>
 
           {/* Format Picker & Teacher Non-Tes Source Controls (Non-overlapping responsive grid) */}
+          {isInitialFormatsLoading && showFormatSkeleton && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div
+                className={`grid grid-cols-1 ${
+                  schoolClass && effectiveSubject ? 'md:grid-cols-2' : ''
+                } gap-3`}
+              >
+                <div className="min-w-0 space-y-1.5">
+                  <SkeletonBox className="h-3 w-36 rounded" />
+                  <SkeletonBox className="h-10 w-full rounded-xl" />
+                </div>
+                {schoolClass && effectiveSubject && (
+                  <div className="min-w-0 space-y-1.5">
+                    <SkeletonBox className="h-3 w-56 max-w-full rounded" />
+                    <SkeletonBox className="h-10 w-full rounded-xl" />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {!loadingFormats && formats.length > 0 && (
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
               <div
@@ -3614,7 +3635,10 @@ export const ReportCardModule: React.FC<Props> = ({
       {/* Loading / Empty Format States */}
       {isInitialFormatsLoading ? (
         showFormatSkeleton ? (
-          <TableSkeleton variant="spreadsheet" rows={7} />
+          <ReportCardBodySkeleton
+            embedded={embedded || externalSearchQuery !== undefined}
+            hasSubjectContext={Boolean(schoolClass && effectiveSubject)}
+          />
         ) : (
           <div className="min-h-[260px]" aria-hidden="true" />
         )
@@ -3822,7 +3846,7 @@ export const ReportCardModule: React.FC<Props> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari nama atau NIS siswa..."
-                      className="w-full min-h-[40px] pl-9 pr-8 py-1.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600 transition-colors"
+                      className="w-full h-[44px] pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600 transition-colors"
                     />
                     {searchQuery && (
                       <button
@@ -3842,14 +3866,13 @@ export const ReportCardModule: React.FC<Props> = ({
                   ariaLabel="Filter status ketuntasan siswa"
                   variant="surface"
                   size="sm"
-                  singleRowForFourAt="sm"
                   value={statusFilter}
                   onChange={(next) => setStatusFilter(next)}
                   items={[
-                    { id: 'all', label: 'Semua', icon: Layers },
-                    { id: 'passed', label: 'Tuntas', icon: CheckCircle2 },
-                    { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle },
-                    { id: 'ungraded', label: 'Kosong', icon: EyeOff },
+                    { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
+                    { id: 'passed', label: 'Tuntas', icon: CheckCircle2, tone: 'emerald' },
+                    { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle, tone: 'rose' },
+                    { id: 'ungraded', label: 'Kosong', icon: EyeOff, tone: 'amber' },
                   ]}
                 />
 
@@ -3858,7 +3881,6 @@ export const ReportCardModule: React.FC<Props> = ({
                     <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <div className="w-44">
                       <SeamlessSelect
-                        size="compact"
                         value={originClassFilter}
                         onChange={(val) => setOriginClassFilter(val)}
                         options={[
