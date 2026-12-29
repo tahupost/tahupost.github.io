@@ -2,7 +2,10 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>SIAKAD Presisi</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -75,13 +78,16 @@
               if (pwaVp && !root.dataset.viewportLocked) {
                 pwaVp.setAttribute(
                   'content',
-                  'width=' + Math.round(realW) + ', initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover'
+                  'width=' + Math.round(realW) + ', initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover'
                 );
               }
               var afterW = window.innerWidth || root.clientWidth || rawW;
               if (afterW > realW * 1.12) {
                 if (pwaVp && !root.dataset.viewportLocked) {
-                  pwaVp.setAttribute('content', 'width=device-width, initial-scale=1.0, viewport-fit=cover');
+                  pwaVp.setAttribute(
+                    'content',
+                    'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover'
+                  );
                 }
                 var z = Math.min(3.5, Math.max(1.12, afterW / realW));
                 root.dataset.pwaDesktopOverride = 'true';

@@ -12,6 +12,7 @@
     background-color: var(--status-bar-bg, #ffffff);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    touch-action: pan-x pan-y;
   }
 
   html.dark {
@@ -21,6 +22,7 @@
   body {
     font-family: var(--font-body);
     overflow-x: clip;
+    touch-action: pan-x pan-y;
   }
 
   h1, h2, h3, h4, .font-display {

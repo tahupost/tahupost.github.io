@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import {initStatusBarThemeSync} from './utils/statusBarSync';
 import {initPwaViewportGuard} from './utils/pwaViewportGuard';
+import {initGlobalZoomLock} from './utils/zoomLock';
 
 declare global {
   interface Window {
@@ -10,6 +11,7 @@ declare global {
   }
 }
 
+initGlobalZoomLock();
 initPwaViewportGuard();
 createRoot(document.getElementById('root')!).render(<App />);
 

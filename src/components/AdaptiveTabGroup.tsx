@@ -65,67 +65,67 @@ interface ToneStyleConfig {
 
 const TONE_STYLES: Record<AdaptiveTabTone, ToneStyleConfig> = {
   teal: {
-    activeText: 'text-teal-800 dark:text-teal-200',
-    activeIcon: 'text-teal-600 dark:text-teal-400',
+    activeText: 'text-teal-900 dark:text-teal-200',
+    activeIcon: 'text-teal-700 dark:text-teal-300',
     inactiveIcon:
       'text-teal-600/80 dark:text-teal-400/75 group-hover/tab:text-teal-700 dark:group-hover/tab:text-teal-300',
-    activePillSurface: 'bg-teal-50/95 dark:bg-teal-950/85 shadow-xs',
+    activePillSurface: 'bg-teal-100 dark:bg-teal-500/20 shadow-xs',
   },
   emerald: {
-    activeText: 'text-emerald-800 dark:text-emerald-200',
-    activeIcon: 'text-emerald-600 dark:text-emerald-400',
+    activeText: 'text-emerald-900 dark:text-emerald-200',
+    activeIcon: 'text-emerald-700 dark:text-emerald-300',
     inactiveIcon:
       'text-emerald-600/80 dark:text-emerald-400/75 group-hover/tab:text-emerald-700 dark:group-hover/tab:text-emerald-300',
-    activePillSurface: 'bg-emerald-50/95 dark:bg-emerald-950/85 shadow-xs',
+    activePillSurface: 'bg-emerald-100 dark:bg-emerald-500/20 shadow-xs',
   },
   sky: {
-    activeText: 'text-sky-800 dark:text-sky-200',
-    activeIcon: 'text-sky-600 dark:text-sky-400',
+    activeText: 'text-sky-900 dark:text-sky-200',
+    activeIcon: 'text-sky-700 dark:text-sky-300',
     inactiveIcon:
       'text-sky-600/80 dark:text-sky-400/75 group-hover/tab:text-sky-700 dark:group-hover/tab:text-sky-300',
-    activePillSurface: 'bg-sky-50/95 dark:bg-sky-950/85 shadow-xs',
+    activePillSurface: 'bg-sky-100 dark:bg-sky-500/20 shadow-xs',
   },
   blue: {
-    activeText: 'text-blue-800 dark:text-blue-200',
-    activeIcon: 'text-blue-600 dark:text-blue-400',
+    activeText: 'text-blue-900 dark:text-blue-200',
+    activeIcon: 'text-blue-700 dark:text-blue-300',
     inactiveIcon:
       'text-blue-600/80 dark:text-blue-400/75 group-hover/tab:text-blue-700 dark:group-hover/tab:text-blue-300',
-    activePillSurface: 'bg-blue-50/95 dark:bg-blue-950/85 shadow-xs',
+    activePillSurface: 'bg-blue-100 dark:bg-blue-500/20 shadow-xs',
   },
   indigo: {
-    activeText: 'text-indigo-800 dark:text-indigo-200',
-    activeIcon: 'text-indigo-600 dark:text-indigo-400',
+    activeText: 'text-indigo-900 dark:text-indigo-200',
+    activeIcon: 'text-indigo-700 dark:text-indigo-300',
     inactiveIcon:
       'text-indigo-600/80 dark:text-indigo-400/75 group-hover/tab:text-indigo-700 dark:group-hover/tab:text-indigo-300',
-    activePillSurface: 'bg-indigo-50/95 dark:bg-indigo-950/85 shadow-xs',
+    activePillSurface: 'bg-indigo-100 dark:bg-indigo-500/22 shadow-xs',
   },
   violet: {
-    activeText: 'text-violet-800 dark:text-violet-200',
-    activeIcon: 'text-violet-600 dark:text-violet-400',
+    activeText: 'text-violet-900 dark:text-violet-200',
+    activeIcon: 'text-violet-700 dark:text-violet-300',
     inactiveIcon:
       'text-violet-600/80 dark:text-violet-400/75 group-hover/tab:text-violet-700 dark:group-hover/tab:text-violet-300',
-    activePillSurface: 'bg-violet-50/95 dark:bg-violet-950/85 shadow-xs',
+    activePillSurface: 'bg-violet-100 dark:bg-violet-500/22 shadow-xs',
   },
   amber: {
-    activeText: 'text-amber-800 dark:text-amber-200',
-    activeIcon: 'text-amber-600 dark:text-amber-400',
+    activeText: 'text-amber-900 dark:text-amber-200',
+    activeIcon: 'text-amber-700 dark:text-amber-300',
     inactiveIcon:
       'text-amber-600/80 dark:text-amber-400/75 group-hover/tab:text-amber-700 dark:group-hover/tab:text-amber-300',
-    activePillSurface: 'bg-amber-50/95 dark:bg-amber-950/85 shadow-xs',
+    activePillSurface: 'bg-amber-100 dark:bg-amber-500/20 shadow-xs',
   },
   orange: {
-    activeText: 'text-orange-800 dark:text-orange-200',
-    activeIcon: 'text-orange-600 dark:text-orange-400',
+    activeText: 'text-orange-900 dark:text-orange-200',
+    activeIcon: 'text-orange-700 dark:text-orange-300',
     inactiveIcon:
       'text-orange-600/80 dark:text-orange-400/75 group-hover/tab:text-orange-700 dark:group-hover/tab:text-orange-300',
-    activePillSurface: 'bg-orange-50/95 dark:bg-orange-950/85 shadow-xs',
+    activePillSurface: 'bg-orange-100 dark:bg-orange-500/20 shadow-xs',
   },
   rose: {
-    activeText: 'text-rose-800 dark:text-rose-200',
-    activeIcon: 'text-rose-600 dark:text-rose-400',
+    activeText: 'text-rose-900 dark:text-rose-200',
+    activeIcon: 'text-rose-700 dark:text-rose-300',
     inactiveIcon:
       'text-rose-600/80 dark:text-rose-400/75 group-hover/tab:text-rose-700 dark:group-hover/tab:text-rose-300',
-    activePillSurface: 'bg-rose-50/95 dark:bg-rose-950/85 shadow-xs',
+    activePillSurface: 'bg-rose-100 dark:bg-rose-500/20 shadow-xs',
   },
   slate: {
     activeText: 'text-slate-900 dark:text-slate-100',

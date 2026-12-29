@@ -337,19 +337,19 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         id: StudentTab;
         label: string;
         icon: React.ComponentType<{ className?: string }>;
-        tone: 'amber' | 'indigo' | 'teal';
+        tone: 'amber' | 'violet' | 'teal';
       }[];
     const tabs: {
       id: StudentTab;
       label: string;
       icon: React.ComponentType<{ className?: string }>;
-      tone: 'amber' | 'indigo' | 'teal';
+      tone: 'amber' | 'violet' | 'teal';
     }[] = [];
     if (showSusulanTab) {
       tabs.push({ id: 'susulan', label: 'Asesmen Susulan', icon: CalendarClock, tone: 'amber' });
     }
     if (showCombinedTab) {
-      tabs.push({ id: 'combined', label: 'Evaluasi', icon: Layers, tone: 'indigo' });
+      tabs.push({ id: 'combined', label: 'Evaluasi', icon: Layers, tone: 'violet' });
     }
     if (showReportCardTab) {
       tabs.push({ id: 'reportCard', label: 'Nilai Rapor', icon: Award, tone: 'teal' });

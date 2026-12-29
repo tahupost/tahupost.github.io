@@ -20,7 +20,8 @@
  *      across the entire app evaluates against the true physical mobile screen width!
  */
 
-const BASE_VIEWPORT = 'width=device-width, initial-scale=1.0, viewport-fit=cover';
+const BASE_VIEWPORT =
+  'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover';
 const OVERRIDE_RATIO_THRESHOLD = 1.12;
 const MAX_SAFE_ZOOM = 3.5;
 export const PWA_VIEWPORT_SYNC_EVENT = 'siakad-pwa-viewport-sync';
@@ -328,7 +329,7 @@ export function syncPwaDesktopSiteGuard(): void {
     const targetW = Math.round(actualScreenW);
     if (root.dataset.pwaDesktopOverride !== 'true' && !root.dataset.viewportLocked) {
       setViewportMetaContent(
-        `width=${targetW}, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover`,
+        `width=${targetW}, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover`,
       );
     }
 
