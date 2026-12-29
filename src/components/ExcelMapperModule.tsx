@@ -2078,8 +2078,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       items={[
                         { value: 'single_subject' as const, icon: Square, tone: 'teal' as const },
                         { value: 'col_series' as const, icon: ArrowDown, tone: 'sky' as const },
-                        { value: 'row_series' as const, icon: ArrowRight, tone: 'indigo' as const },
-                        { value: 'combined_bab' as const, icon: Layers, tone: 'violet' as const },
+                        { value: 'row_series' as const, icon: ArrowRight, tone: 'amber' as const },
+                        { value: 'combined_bab' as const, icon: Layers, tone: 'emerald' as const },
                       ].map((meta) => {
                         const found = MODE_LABELS.find((m) => m.value === meta.value);
                         return {

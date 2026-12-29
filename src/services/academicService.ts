@@ -7683,6 +7683,7 @@ export interface LockedAssessmentItem {
   semester?: AcademicSemester;
   subjectId: string;
   subjectName: string;
+  chapterTitle?: string;
   activity: LearningActivity;
   daysLate: number;
   maxLateDays: number;
@@ -7844,12 +7845,33 @@ export async function listLockedTeacherAssessments(
   await runInBatches(matchedTargets, 8, async ({ staff, cls, sub }) => {
     try {
       const acts = await listActivities(cls.id, sub.id, forceRefresh);
-      acts.forEach((act) => {
-        // Evaluate strictly against the base grading policy (ignore existing overrides)
-        // so locked assessments remain visible for granting/extending duration.
-        const st = evaluateActivityGradingPolicy(act, policy, todayIso, null);
-        if (!st.isLockedForTeacher) return;
+      const lockedEntries = acts
+        .map((act) => ({
+          act,
+          // Evaluate strictly against the base grading policy (ignore existing overrides)
+          // so locked assessments remain visible for granting/extending duration.
+          st: evaluateActivityGradingPolicy(act, policy, todayIso, null),
+        }))
+        .filter(({ st }) => st.isLockedForTeacher);
 
+      if (lockedEntries.length === 0) return;
+
+      const chapterTitleById = new Map<string, string>();
+      if (lockedEntries.some(({ act }) => Boolean(act.chapterId))) {
+        try {
+          const chapters = await listChapters(cls.id, sub.id, forceRefresh);
+          chapters.forEach((ch) => {
+            const label = formatBabText(ch.title || '').trim();
+            if (label) {
+              chapterTitleById.set(ch.id, label);
+            }
+          });
+        } catch {
+          // Ignore chapter lookup failure gracefully
+        }
+      }
+
+      lockedEntries.forEach(({ act, st }) => {
         const normEmail = staff.email.trim().toLowerCase();
         let group = groupMap.get(normEmail);
         if (!group) {
@@ -7873,6 +7895,7 @@ export async function listLockedTeacherAssessments(
           semester: cls.semester,
           subjectId: sub.id,
           subjectName: sub.name,
+          chapterTitle: act.chapterId ? chapterTitleById.get(act.chapterId) : undefined,
           activity: act,
           daysLate: st.daysLate,
           maxLateDays: st.maxLateDays,

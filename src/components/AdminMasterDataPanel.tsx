@@ -1128,7 +1128,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       id: 'students' as const,
                       label: `Daftar Siswa (${activeMasterStudents.length})`,
                       icon: Users,
-                      tone: 'indigo' as const,
+                      tone: 'emerald' as const,
                     },
                   ]
                 : []),
@@ -1138,7 +1138,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                       id: 'merge' as const,
                       label: `Gabung Siswa (${masterMergeRules.length})`,
                       icon: GitMerge,
-                      tone: 'violet' as const,
+                      tone: 'orange' as const,
                     },
                   ]
                 : []),
@@ -2739,7 +2739,7 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                     items={[
                       { id: 'all', label: `Semua (${totalCount})`, icon: Layers, tone: 'slate' },
                       { id: 'TKR', label: `TKR (${draftTkrCount})`, icon: Compass, tone: 'sky' },
-                      { id: 'TAB', label: `TAB (${draftTabCount})`, icon: ArrowLeftRight, tone: 'indigo' },
+                      { id: 'TAB', label: `TAB (${draftTabCount})`, icon: ArrowLeftRight, tone: 'teal' },
                       { id: 'unset', label: `Belum (${draftUnsetCount})`, icon: AlertTriangle, tone: 'amber' },
                     ]}
                   />

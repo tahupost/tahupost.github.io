@@ -337,7 +337,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                 id: 'changes',
                 label: `Perubahan Data (${changeLogs.length})`,
                 icon: ArrowRightLeft,
-                tone: 'indigo',
+                tone: 'sky',
               },
               {
                 id: 'logins',

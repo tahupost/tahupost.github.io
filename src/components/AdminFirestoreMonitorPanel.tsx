@@ -720,7 +720,7 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
               onChange={(next) => setSectionView(next)}
               items={[
                 { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
-                { id: 'database', label: 'Database', icon: Database, tone: 'indigo' },
+                { id: 'database', label: 'Database', icon: Database, tone: 'blue' },
                 { id: 'storage', label: 'Kompresi Storage', icon: HardDrive, tone: 'emerald' },
               ]}
             />

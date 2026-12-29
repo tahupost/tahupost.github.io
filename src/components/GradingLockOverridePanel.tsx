@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Calendar,
   CheckCircle2,
   Clock,
@@ -220,6 +221,7 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
         assessments: g.assessments.filter(
           (a) =>
             a.activity.title.toLowerCase().includes(q) ||
+            (a.chapterTitle || '').toLowerCase().includes(q) ||
             a.className.toLowerCase().includes(q) ||
             a.subjectName.toLowerCase().includes(q) ||
             a.assessmentKindLabel.toLowerCase().includes(q) ||
@@ -691,7 +693,7 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
                     type="text"
                     value={assessmentSearch}
                     onChange={(e) => setAssessmentSearch(e.target.value)}
-                    placeholder="Cari judul asesmen, kelas, atau mata pelajaran..."
+                    placeholder="Cari judul asesmen, bab, kelas, atau mata pelajaran..."
                     className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
                   />
                 </div>
@@ -765,7 +767,7 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
                                         H+{item.daysLate} (Lewat {item.maxLateDays} hari)
                                       </span>
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
                                       <span className="font-semibold text-slate-700 dark:text-slate-300">
                                         {item.className}
                                       </span>
@@ -773,6 +775,15 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
                                       <span className="font-medium text-teal-700 dark:text-teal-400">
                                         {item.subjectName}
                                       </span>
+                                      {item.chapterTitle && (
+                                        <>
+                                          <span>·</span>
+                                          <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-200">
+                                            <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
+                                            <span>{item.chapterTitle}</span>
+                                          </span>
+                                        </>
+                                      )}
                                       <span>·</span>
                                       <span>{item.assessmentKindLabel}</span>
                                       {periodLabel && (
@@ -912,51 +923,62 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
             </div>
 
             {!asModal && (
-              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5">
-                  <p>
-                    Ringkasan:{' '}
+              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 flex flex-row items-center justify-between gap-2.5">
+                <div className="text-xs text-slate-600 dark:text-slate-400 min-w-0 flex-1">
+                  <p
+                    className="truncate"
+                    title={
+                      `${selectedAssessmentItems.length} asesmen · ${selectedTeacherCount} guru` +
+                      (resolvedDuration.valid ? ` · Durasi ${resolvedDuration.label}` : '') +
+                      (previewExpiryMs ? ` · s.d. ${formatOverrideExpiryId(previewExpiryMs)}` : '')
+                    }
+                  >
                     <strong className="text-slate-900 dark:text-slate-100">
                       {selectedAssessmentItems.length} asesmen
-                    </strong>{' '}
-                    dari{' '}
-                    <strong className="text-slate-900 dark:text-slate-100">
-                      {selectedTeacherCount} guru
                     </strong>
+                    <span className="hidden sm:inline">
+                      {' '}
+                      ·{' '}
+                      <strong className="text-slate-900 dark:text-slate-100">
+                        {selectedTeacherCount} guru
+                      </strong>
+                    </span>
                     {resolvedDuration.valid ? (
                       <>
                         {' '}
-                        · Durasi{' '}
+                        ·{' '}
                         <strong className="text-teal-700 dark:text-teal-400">
                           {resolvedDuration.label}
                         </strong>
                       </>
                     ) : null}
-                  </p>
-                  {previewExpiryMs && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Estimasi batas akhir akses:{' '}
-                      <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                        {formatOverrideExpiryId(previewExpiryMs)}
+                    {previewExpiryMs && (
+                      <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
+                        {' '}
+                        · s.d.{' '}
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                          {formatOverrideExpiryId(previewExpiryMs)}
+                        </span>
                       </span>
-                    </p>
-                  )}
+                    )}
+                  </p>
                 </div>
 
                 <button
                   type="submit"
                   disabled={!canSubmit}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {saving ? (
                     <>
                       <ButtonSpinner />
-                      <span>Membuka Akses...</span>
+                      <span>Membuka...</span>
                     </>
                   ) : (
                     <>
-                      <Unlock className="w-4 h-4 shrink-0" />
-                      <span>Berikan Akses Edit Sementara</span>
+                      <Unlock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                      <span className="sm:hidden">Buka Akses</span>
+                      <span className="hidden sm:inline">Berikan Akses Edit Sementara</span>
                     </>
                   )}
                 </button>
@@ -1198,56 +1220,65 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
           {mainBodyContent}
         </div>
 
-        {/* Sticky Modal Footer (Uniform Height & Bordered) */}
-        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0 bg-white dark:bg-slate-900">
-          <div className="text-xs text-slate-600 dark:text-slate-400 space-y-0.5 min-w-0">
+        {/* Sticky Modal Footer (Strictly 1 Row on Desktop, Tablet & Mobile) */}
+        <div className="px-3.5 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-row items-center justify-between gap-2 sm:gap-3 shrink-0 bg-white dark:bg-slate-900">
+          <div className="text-xs text-slate-600 dark:text-slate-400 min-w-0 flex-1">
             {activeTab === 'grant' ? (
-              <>
-                <p className="truncate">
-                  <strong className="text-slate-900 dark:text-slate-100">
-                    {selectedAssessmentItems.length} asesmen
-                  </strong>{' '}
+              <p
+                className="truncate"
+                title={
+                  `${selectedAssessmentItems.length} asesmen · ${selectedTeacherCount} guru` +
+                  (resolvedDuration.valid ? ` · Durasi ${resolvedDuration.label}` : '') +
+                  (previewExpiryMs ? ` · Batas akhir ${formatOverrideExpiryId(previewExpiryMs)}` : '')
+                }
+              >
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {selectedAssessmentItems.length} asesmen
+                </strong>
+                <span className="hidden sm:inline">
+                  {' '}
                   ·{' '}
                   <strong className="text-slate-900 dark:text-slate-100">
                     {selectedTeacherCount} guru
                   </strong>
-                  {resolvedDuration.valid ? (
-                    <>
-                      {' '}
-                      · Durasi{' '}
-                      <strong className="text-teal-700 dark:text-teal-400">
-                        {resolvedDuration.label}
-                      </strong>
-                    </>
-                  ) : null}
-                </p>
+                </span>
+                {resolvedDuration.valid ? (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <strong className="text-teal-700 dark:text-teal-400">
+                      {resolvedDuration.label}
+                    </strong>
+                  </>
+                ) : null}
                 {previewExpiryMs && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    Batas akhir:{' '}
+                  <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
+                    {' '}
+                    · s.d.{' '}
                     <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
                       {formatOverrideExpiryId(previewExpiryMs)}
                     </span>
-                  </p>
+                  </span>
                 )}
-              </>
+              </p>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Menampilkan{' '}
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 <strong className="text-slate-800 dark:text-slate-200">
                   {activeOverrides.length}
                 </strong>{' '}
-                izin aktif saat ini.
+                izin aktif
+                <span className="hidden sm:inline"> saat ini</span>
               </p>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
             {onBackToTable && (
               <button
                 type="button"
                 onClick={onBackToTable}
                 disabled={saving}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Tutup
               </button>
@@ -1257,17 +1288,19 @@ export const GradingLockOverridePanel: React.FC<Props> = ({
                 type="submit"
                 form={grantFormId}
                 disabled={!canSubmit}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-5 py-1.5 sm:py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {saving ? (
                   <>
                     <ButtonSpinner />
-                    <span>Membuka Akses...</span>
+                    <span className="sm:hidden">Membuka...</span>
+                    <span className="hidden sm:inline">Membuka Akses...</span>
                   </>
                 ) : (
                   <>
-                    <Unlock className="w-4 h-4 shrink-0" />
-                    <span>Berikan Akses Edit</span>
+                    <Unlock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="sm:hidden">Buka Akses</span>
+                    <span className="hidden sm:inline">Berikan Akses Edit</span>
                   </>
                 )}
               </button>

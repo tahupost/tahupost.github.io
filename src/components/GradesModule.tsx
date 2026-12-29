@@ -2797,8 +2797,8 @@ export const GradesModule: React.FC<Props> = ({
                           { id: 'formatif', label: 'Formatif', icon: ClipboardList, tone: 'sky' },
                           { id: 'sumatif', label: 'Sumatif', icon: Award, tone: 'amber' },
                           { id: 'chapter', label: 'Bab', icon: BookOpen, tone: 'teal' },
-                          { id: 'exams', label: 'UTS & UAS', icon: GraduationCap, tone: 'indigo' },
-                          { id: 'objective', label: 'Tujuan Pembelajaran', icon: Target, tone: 'violet' },
+                          { id: 'exams', label: 'UTS & UAS', icon: GraduationCap, tone: 'orange' },
+                          { id: 'objective', label: 'Tujuan Pembelajaran', icon: Target, tone: 'emerald' },
                         ]}
                       />
                     </div>
@@ -2840,7 +2840,7 @@ export const GradesModule: React.FC<Props> = ({
                                 items={[
                                   { id: 'all', label: 'Semua Sumatif', icon: Award, tone: 'amber' },
                                   { id: 'lingkup_materi', label: 'Sumatif Lingkup Materi', icon: BookOpen, tone: 'teal' },
-                                  { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap, tone: 'indigo' },
+                                  { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap, tone: 'blue' },
                                 ]}
                               />
                             </motion.div>
@@ -4486,7 +4486,7 @@ export const GradesModule: React.FC<Props> = ({
                                 id: 'akhir_semester',
                                 label: 'Sumatif Akhir Semester',
                                 icon: GraduationCap,
-                                tone: 'indigo',
+                                tone: 'blue',
                               },
                             ]}
                           />

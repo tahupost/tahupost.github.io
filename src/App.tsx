@@ -2411,7 +2411,7 @@ function AcademicWorkspace() {
                       value: 'operator',
                       label: 'Operator',
                       icon: Database,
-                      tone: 'indigo',
+                      tone: 'blue',
                     },
                     {
                       value: 'guru',
@@ -3578,7 +3578,7 @@ function AcademicWorkspace() {
                             value: 'operator',
                             label: 'Mode Operator',
                             icon: Database,
-                            tone: 'indigo',
+                            tone: 'blue',
                           },
                           {
                             value: 'guru',

@@ -3204,7 +3204,7 @@ export const ReportCardModule: React.FC<Props> = ({
                     }
                     items={[
                       { id: 'auto_kkm', label: 'Otomatis dari KKM', icon: Sparkles, tone: 'teal' },
-                      { id: 'custom', label: 'Rentang Kustom Bebas', icon: Sliders, tone: 'indigo' },
+                      { id: 'custom', label: 'Rentang Kustom Bebas', icon: Sliders, tone: 'blue' },
                     ]}
                   />
                 </div>

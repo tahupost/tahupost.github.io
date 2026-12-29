@@ -1163,7 +1163,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                           id: clsName,
                           label: clsName,
                           icon: Users,
-                          tone: (['teal', 'blue', 'indigo', 'violet', 'emerald'] as const)[idx % 5],
+                          tone: (['teal', 'sky', 'emerald', 'amber', 'orange'] as const)[idx % 5],
                         })),
                       ]}
                     />
@@ -2003,7 +2003,7 @@ export const CombinedRecapModule: React.FC<Props> = ({
                     className="shrink-0"
                     items={[
                       { id: 'bar', label: 'Batang', icon: BarChart3, tone: 'teal' },
-                      { id: 'line', label: 'Garis', icon: TrendingUp, tone: 'indigo' },
+                      { id: 'line', label: 'Garis', icon: TrendingUp, tone: 'blue' },
                     ]}
                   />
                 )}
