@@ -259,6 +259,8 @@ function ModeSegmentedSwitch<T extends string>({
       variant="surface"
       size="sm"
       fullWidth={!isHeader}
+      fitContent={isHeader}
+      compact={isHeader}
       className={isHeader ? 'shrink-0' : 'w-full'}
       value={value}
       onChange={onChange}
@@ -2533,12 +2535,12 @@ function AcademicWorkspace() {
           </svg>
 
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
-          <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
+          <div className="flex flex-1 items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
             <button
               data-app-mobile-only="true"
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden shrink-0 w-9 h-9 sm:w-10 sm:h-10 aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="lg:hidden shrink-0 w-[44px] h-[44px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />

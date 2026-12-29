@@ -194,6 +194,10 @@ interface AdaptiveTabGroupProps<T extends string = string> {
   animateLayout?: boolean;
   /** Keep container w-full instead of shrinking to w-fit on wide viewports */
   fullWidth?: boolean;
+  /** Always hug content width (w-fit) on ALL viewports including mobile — ideal for compact header switches */
+  fitContent?: boolean;
+  /** Slightly tighter horizontal button padding for space-constrained headers */
+  compact?: boolean;
   /** Retained for backwards compatibility; pill height is strictly uniform (34px) across SIAKAD */
   size?: 'sm' | 'md';
   /** Retained for backwards compatibility; all tracks use a consistent hairline border for uniform 4px concentric inset */
@@ -209,30 +213,77 @@ interface PillGeometry {
   height: number;
 }
 
-const DESKTOP_MIN_WIDTH_PX = 1024;
+const MIN_INACTIVE_LABEL_SLOT_PX = 48;
+const LABEL_SLOT_HYSTERESIS_PX = 4;
 
-function useIsDesktop(): boolean {
-  const [matches, setMatches] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    return window.innerWidth >= DESKTOP_MIN_WIDTH_PX;
-  });
+let textMeasureCtx: CanvasRenderingContext2D | null | undefined;
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
+function measureLabelTextPx(label: string): number {
+  if (typeof document === 'undefined') {
+    return label.length * 6.8;
+  }
+  if (textMeasureCtx === undefined) {
+    try {
+      const canvas = document.createElement('canvas');
+      textMeasureCtx = canvas.getContext('2d');
+    } catch {
+      textMeasureCtx = null;
     }
-    const mq = window.matchMedia(`(min-width: ${DESKTOP_MIN_WIDTH_PX}px)`);
-    const update = () => setMatches(mq.matches);
-    update();
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', update);
-      return () => mq.removeEventListener('change', update);
-    }
-    mq.addListener(update);
-    return () => mq.removeListener(update);
-  }, []);
+  }
+  if (textMeasureCtx) {
+    textMeasureCtx.font = '600 12px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    return textMeasureCtx.measureText(label).width;
+  }
+  return label.length * 6.8;
+}
 
-  return matches;
+/**
+ * Estimates the horizontal width needed for a tab item when active (icon + gap +
+ * horizontal padding + full label + optional badge).
+ */
+function estimateActiveTabWidth<T extends string>(item: AdaptiveTabItem<T>): number {
+  const textW = measureLabelTextPx(item.label);
+  const badgeW = item.badge !== undefined && item.badge !== null ? 26 : 0;
+  // icon (14) + mobile gap (4) + mobile horizontal padding (16) + 2px safety
+  return Math.ceil(36 + textW + badgeW);
+}
+
+/**
+ * Computes the minimum host container width at which a 4+ tab group can render
+ * 3-tab-style adaptive expanding (active tab at full label, every inactive tab
+ * showing icon + readable label >= MIN_INACTIVE_LABEL_SLOT_PX) on one row.
+ */
+function computeMinHostWidthForInlineLabels<T extends string>(
+  items: readonly AdaptiveTabItem<T>[],
+): number {
+  if (items.length < 4) return 0;
+  const maxActiveW = items.reduce(
+    (max, item) => Math.max(max, estimateActiveTabWidth(item)),
+    0,
+  );
+  const gapsW = (items.length - 1) * 4;
+  const inactiveMinTotalW = (items.length - 1) * MIN_INACTIVE_LABEL_SLOT_PX;
+  // 10px track chrome (4px*2 padding + 1px*2 border)
+  return Math.ceil(10 + gapsW + maxActiveW + inactiveMinTotalW);
+}
+
+/**
+ * Measures the available horizontal inner width of the nearest block/flex
+ * host container above `trackEl`, ignoring shrink-wrapped inline wrappers.
+ */
+function measureAvailableHostWidth(trackEl: HTMLElement): number {
+  let node: HTMLElement | null = trackEl.parentElement;
+  while (node && node !== document.body) {
+    const style = window.getComputedStyle(node);
+    const isInline = style.display === 'inline' || style.display === 'inline-flex';
+    if (!isInline && node.clientWidth > 0) {
+      const padL = parseFloat(style.paddingLeft) || 0;
+      const padR = parseFloat(style.paddingRight) || 0;
+      return Math.max(0, node.clientWidth - padL - padR);
+    }
+    node = node.parentElement;
+  }
+  return typeof window !== 'undefined' ? Math.max(0, window.innerWidth - 32) : 1024;
 }
 
 function prefersReducedMotion(): boolean {
@@ -315,21 +366,37 @@ export function AdaptiveTabGroup<T extends string = string>({
   ariaLabel,
   expandMode = 'responsive',
   fullWidth = false,
+  fitContent = false,
+  compact = false,
   className = '',
 }: AdaptiveTabGroupProps<T>) {
-  const isDesktop = useIsDesktop();
+  const isMultiTabResponsive = items.length >= 4 && expandMode === 'responsive';
 
-  // For 4+ tabs: icon-only inactive tabs on mobile/tablet (< 1024px) or when expandMode='always'.
-  // For 2–3 tabs: always show all labels side-by-side.
+  const itemsSignature = useMemo(
+    () => items.map((item) => `${item.id}:${item.label}`).join('|'),
+    [items],
+  );
+
+  // Threshold for 4+ tab groups to show all labels side-by-side using 3-tab-style adaptive
+  // expanding (filling full width on mobile, active expands to full label, inactive shares space).
+  // Only when inactive slots would shrink below 48px (e.g. 6 tabs on narrow mobile) do inactive
+  // tabs switch to centered icons while STILL filling 100% of mobile width.
+  const minHostWidthForInlineLabels = useMemo(() => {
+    if (!isMultiTabResponsive) return 0;
+    return computeMinHostWidthForInlineLabels(items);
+  }, [isMultiTabResponsive, itemsSignature]);
+
+  const [inlineLabelsFit, setInlineLabelsFit] = useState<boolean>(() => {
+    if (!isMultiTabResponsive) return true;
+    if (typeof window === 'undefined') return true;
+    return window.innerWidth - 48 >= minHostWidthForInlineLabels;
+  });
+
+  // Hide inactive labels ONLY when explicitly forced ('always') OR when a 4+ tab group's host
+  // container is genuinely too narrow to give inactive tabs readable label slots (< 48px each).
   const isCompactExpand =
     items.length >= 4 &&
-    (expandMode === 'always' || (expandMode === 'responsive' && !isDesktop));
-
-  // In responsive compact expand mode (mobile & tablet), hug the active label + icon slots
-  // naturally so the active pill never stretches way wider than its text label.
-  // Only fill the full container width in compact expand when expandMode='always' + fullWidth
-  // (e.g. narrow fixed desktop sidebars like ExcelMapperModule).
-  const stretchCompactTrack = isCompactExpand && fullWidth && expandMode === 'always';
+    (expandMode === 'always' || (isMultiTabResponsive && !inlineLabelsFit));
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -357,10 +424,40 @@ export function AdaptiveTabGroup<T extends string = string>({
   const valueRef = useRef(value);
   valueRef.current = value;
 
-  const itemsSignature = useMemo(
-    () => items.map((item) => `${item.id}:${item.label}`).join('|'),
-    [items],
-  );
+  // Dynamically measure parent container width for all 4+ tab responsive groups so they adopt
+  // 3-tab-style adaptive expanding (filling full width on mobile) whenever inactive slots fit
+  // readable labels, and gracefully show centered icons only on ultra-tight containers.
+  useLayoutEffect(() => {
+    if (!isMultiTabResponsive) return;
+    const trackEl = trackRef.current;
+    if (!trackEl) return;
+
+    const hysteresisPx = (items.length - 1) * LABEL_SLOT_HYSTERESIS_PX;
+
+    const evaluateFit = () => {
+      const available = measureAvailableHostWidth(trackEl);
+      setInlineLabelsFit((prev) => {
+        if (prev) {
+          return available >= minHostWidthForInlineLabels - hysteresisPx;
+        }
+        return available >= minHostWidthForInlineLabels + hysteresisPx;
+      });
+    };
+
+    evaluateFit();
+
+    let ro: ResizeObserver | null = null;
+    const hostEl = trackEl.parentElement;
+    if (hostEl && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(evaluateFit);
+      ro.observe(hostEl);
+    }
+    window.addEventListener('resize', evaluateFit);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', evaluateFit);
+    };
+  }, [isMultiTabResponsive, items.length, minHostWidthForInlineLabels]);
 
   const clearWatchdog = useCallback(() => {
     if (watchdogTimerRef.current !== null) {
@@ -733,13 +830,17 @@ export function AdaptiveTabGroup<T extends string = string>({
   const activePillTone = activeItem.tone ?? inferToneFromActiveTextClass(activeItem.activeTextClass);
   const activePillSurfaceClass = TONE_STYLES[activePillTone].activePillSurface;
 
-  const widthClass = isCompactExpand
-    ? stretchCompactTrack
-      ? 'w-full max-w-full'
-      : 'w-fit max-w-full'
+  const widthClass = fitContent
+    ? 'w-fit max-w-full'
     : fullWidth
       ? 'w-full max-w-full'
       : 'w-full max-w-full sm:w-fit';
+
+  const horizontalPadClass = compact
+    ? 'px-2 sm:px-2.5'
+    : items.length >= 4
+      ? 'px-2 sm:px-3'
+      : 'px-2.5 sm:px-3';
 
   return (
     <div
@@ -769,19 +870,19 @@ export function AdaptiveTabGroup<T extends string = string>({
         const toneStyle = TONE_STYLES[resolvedTone];
         const hideLabel = isCompactExpand && !isActive;
 
-        const sizingClass = isCompactExpand
-          ? isActive
-            ? stretchCompactTrack
-              ? 'flex-1 min-w-0 px-2.5 sm:px-3 overflow-hidden'
-              : 'flex-[0_1_auto] min-w-0 px-3 overflow-hidden'
-            : 'flex-none w-[38px] px-0 overflow-hidden'
-          : fullWidth
+        const sizingClass = fitContent
+          ? `flex-none shrink-0 overflow-hidden ${horizontalPadClass}`
+          : isCompactExpand
             ? isActive
-              ? 'flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-              : 'flex-[1_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3'
-            : isActive
-              ? 'flex-[1_0_auto] sm:flex-none sm:shrink-0 overflow-hidden group-data-[expanding=true]/track:min-w-0 px-2.5 sm:px-3'
-              : 'flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden px-2.5 sm:px-3';
+              ? 'flex-[2_0.2_auto] min-w-0 px-2.5 sm:px-3 overflow-hidden'
+              : 'flex-[1_1_36px] min-w-[28px] max-w-[46px] px-0 overflow-hidden'
+            : fullWidth
+              ? isActive
+                ? `flex-[1_0_auto] overflow-hidden group-data-[expanding=true]/track:min-w-0 ${horizontalPadClass}`
+                : `flex-[1_1_auto] min-w-0 overflow-hidden ${horizontalPadClass}`
+              : isActive
+                ? `flex-[1_0_auto] sm:flex-none sm:shrink-0 overflow-hidden group-data-[expanding=true]/track:min-w-0 ${horizontalPadClass}`
+                : `flex-[1_1_auto] sm:flex-[0_1_auto] min-w-0 overflow-hidden ${horizontalPadClass}`;
 
         const fallbackBgClass = isActive && !hasPill ? toneStyle.activePillSurface : '';
 
@@ -798,7 +899,11 @@ export function AdaptiveTabGroup<T extends string = string>({
             title={item.title || item.label}
             onClick={() => onChange(item.id)}
             className={`group/tab relative z-10 h-[34px] ${sizingClass} inline-flex flex-row items-center justify-center ${
-              hideLabel ? 'gap-0' : 'gap-1.5'
+              hideLabel
+                ? 'gap-0'
+                : compact || items.length >= 4
+                  ? 'gap-1 sm:gap-1.5'
+                  : 'gap-1.5'
             } text-xs leading-none font-semibold ${PILL_RADIUS_CLASS} ${fallbackBgClass} transition-colors duration-200 cursor-pointer whitespace-nowrap select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600/70 ${
               isActive
                 ? item.activeTextClass || toneStyle.activeText

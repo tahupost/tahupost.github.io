@@ -673,13 +673,13 @@ export const ReportCardBodySkeleton: React.FC<ReportCardBodySkeletonProps> = ({
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
           {!embedded && (
-            <SkeletonBox className="h-[44px] w-full sm:flex-1 sm:min-w-[200px] sm:max-w-xs rounded-xl" />
+            <SkeletonBox className="h-[44px] w-full sm:flex-1 sm:min-w-[170px] sm:max-w-xs rounded-xl" />
           )}
-          <div className="flex items-center gap-1 p-1 rounded-[13px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 w-fit max-w-full lg:w-[376px]">
-            <SkeletonBox className="h-[34px] w-[86px] lg:w-auto lg:flex-1 shrink-0 rounded-[8px]" />
-            <SkeletonBox className="h-[34px] w-[38px] lg:w-auto lg:flex-1 shrink-0 rounded-[8px]" />
-            <SkeletonBox className="h-[34px] w-[38px] lg:w-auto lg:flex-1 shrink-0 rounded-[8px]" />
-            <SkeletonBox className="h-[34px] w-[38px] lg:w-auto lg:flex-1 shrink-0 rounded-[8px]" />
+          <div className="flex items-center gap-1 p-1 rounded-[13px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 w-full max-w-full sm:w-[376px]">
+            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
           </div>
         </div>
         <SkeletonBox className="h-3.5 w-32 rounded shrink-0" />
@@ -1016,7 +1016,7 @@ export const MasterDataPageSkeleton: React.FC<MasterDataPageSkeletonProps> = ({ 
         ? 'w-full sm:w-72'
         : safeCount === 3
           ? 'w-full sm:w-96'
-          : 'w-fit max-w-full lg:w-[490px]';
+          : 'w-full max-w-full sm:w-[510px]';
 
   return (
     <div role="status" aria-busy="true" aria-label="Memuat data induk sekolah" className="space-y-6">
@@ -1040,16 +1040,7 @@ export const MasterDataPageSkeleton: React.FC<MasterDataPageSkeletonProps> = ({ 
             className={`flex items-center gap-1 p-1 rounded-[13px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 ${tabTrackWidthClass}`}
           >
             {Array.from({ length: safeCount }).map((_, idx) => (
-              <SkeletonBox
-                key={idx}
-                className={
-                  safeCount >= 4
-                    ? idx === 0
-                      ? 'h-[34px] w-[104px] lg:w-auto lg:flex-1 shrink-0 rounded-[8px]'
-                      : 'h-[34px] w-[38px] lg:w-auto lg:flex-1 shrink-0 rounded-[8px]'
-                    : 'h-[34px] flex-1 rounded-[8px]'
-                }
-              />
+              <SkeletonBox key={idx} className="h-[34px] flex-1 rounded-[8px]" />
             ))}
           </div>
           <SkeletonBox className="h-[44px] w-36 rounded-xl" />

@@ -2073,7 +2073,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       variant="surface"
                       size="sm"
                       fullWidth
-                      expandMode="always"
                       value={builderKind}
                       onChange={(next) => setBuilderKind(next)}
                       items={[
