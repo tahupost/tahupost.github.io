@@ -2556,11 +2556,12 @@ function AcademicWorkspace() {
                 <SeamlessSelect
                   ariaLabel="Pilih Kelas"
                   variant="subtle"
+                  size="compact"
                   value={selectedClassId}
                   onChange={handleSelectClass}
                   loading={isInitialClassesPending}
                   placeholder={isInitialClassesPending ? 'Memuat kelas...' : 'Belum ada kelas'}
-                  className="min-w-[180px] max-w-[270px]"
+                  className="min-w-[180px] max-w-[270px] [&>button]:h-[38px]"
                   options={resolvedClasses.map((c) => ({
                     value: c.id,
                     label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
@@ -2574,12 +2575,13 @@ function AcademicWorkspace() {
                 <SeamlessSelect
                   ariaLabel="Pilih Mata Pelajaran"
                   variant="subtle"
+                  size="compact"
                   value={selectedSubjectId}
                   onChange={handleSelectSubject}
                   loading={isTeachingContextPending}
                   disabled={resolvedSubjects.length === 0}
                   placeholder={isTeachingContextPending ? 'Memuat mapel...' : 'Belum ada mapel'}
-                  className="min-w-[188px] max-w-[250px]"
+                  className="min-w-[188px] max-w-[250px] [&>button]:h-[38px]"
                   options={resolvedSubjects.map((sub) => ({
                     value: sub.id,
                     label: `Mapel: ${sub.name}`,
