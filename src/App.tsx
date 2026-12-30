@@ -41,6 +41,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { GradingLockOverridePanel } from './components/GradingLockOverridePanel';
+import { HeaderAccountControls } from './components/HeaderAccountControls';
 import { LoginView } from './components/LoginView';
 import { ReportCardModule } from './components/ReportCardModule';
 import { SeamlessSelect } from './components/SeamlessSelect';
@@ -346,6 +347,9 @@ function AcademicWorkspace() {
   const [mainHeaderShadow, setMainHeaderShadow] = useState(false);
   const [mobileFooterShadow, setMobileFooterShadow] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
   const [isPwaApp, setIsPwaApp] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const matchesDisplayMode = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(
@@ -708,7 +712,9 @@ function AcademicWorkspace() {
   ]);
 
   useEffect(() => {
-    if (!standalonePolicyModalOpen && !standaloneUnlockModalOpen) return;
+    if (authStatus !== 'authorized' && !standalonePolicyModalOpen && !standaloneUnlockModalOpen) {
+      return;
+    }
     let cancelled = false;
     void getGradingPolicySettings()
       .then((loaded) => {
@@ -720,7 +726,21 @@ function AcademicWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [standalonePolicyModalOpen, standaloneUnlockModalOpen]);
+  }, [authStatus, standalonePolicyModalOpen, standaloneUnlockModalOpen]);
+
+  // Live internet connectivity state for avatar indicator & offline system notice
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    setIsOnline(navigator.onLine);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Theme sync
   useEffect(() => {
@@ -2495,7 +2515,7 @@ function AcademicWorkspace() {
         <header
           data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className={`sticky top-0 z-40 shrink-0 w-full max-w-full overflow-x-clip lg:overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
+          className={`sticky top-0 z-40 shrink-0 w-full max-w-full overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
             mainHeaderShadow
               ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)] lg:shadow-none'
               : 'shadow-none'
@@ -2535,20 +2555,31 @@ function AcademicWorkspace() {
           </svg>
 
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
-          <div className="flex flex-1 items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
+          <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
             <button
               data-app-mobile-only="true"
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden shrink-0 w-[44px] h-[44px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="lg:hidden shrink-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <span data-app-mobile-inline="true" className="lg:hidden font-bold font-display text-sm truncate">
-              {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
-            </span>
+            <button
+              data-app-mobile-only="true"
+              type="button"
+              onClick={() => navigateToTab('overview')}
+              className="lg:hidden inline-flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+              aria-label="SIAKAD - Beranda"
+            >
+              <span className="w-[38px] h-[38px] aspect-square rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-[1.03]">
+                <GraduationCap className="w-[18px] h-[18px] shrink-0" />
+              </span>
+              <span className="font-bold font-display text-[15px] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                SIAKAD
+              </span>
+            </button>
 
             {/* Desktop Class & Subject Contextual Switcher */}
             {canUseTeachingWorkspace ? (
@@ -2595,7 +2626,7 @@ function AcademicWorkspace() {
             )}
           </div>
 
-          {/* Right: Theme Toggle + Fullscreen App Toggle */}
+          {/* Right: Theme Toggle + Fullscreen App Toggle + Notifications + Profile Avatar */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -2622,6 +2653,37 @@ function AcademicWorkspace() {
                 )}
               </button>
             )}
+
+            <HeaderAccountControls
+              staffProfile={staffProfile}
+              firebaseUser={firebaseUser}
+              isOnline={isOnline}
+              isAdmin={isAdmin}
+              isActualAdmin={isActualAdmin}
+              isOperator={isOperator}
+              isActualOperator={isActualOperator}
+              showOperatorViewSwitcher={showOperatorViewSwitcher}
+              adminViewMode={adminViewMode}
+              onSwitchAdminViewMode={handleSwitchAdminViewMode}
+              operatorViewMode={operatorViewMode}
+              onSwitchOperatorViewMode={handleSwitchOperatorViewMode}
+              darkMode={darkMode}
+              onToggleDarkMode={() => setDarkMode((d) => !d)}
+              isFullscreen={isFullscreen}
+              isPwaApp={isPwaApp}
+              onToggleFullscreen={() => void toggleFullscreen()}
+              gradingPolicy={standaloneGradingPolicy}
+              onLogout={logout}
+              onRefreshProfile={refreshProfile}
+              onOpenGradingPolicy={
+                canManageGradingPolicy ? () => setStandalonePolicyModalOpen(true) : undefined
+              }
+              onOpenUnlockPanel={
+                canManageGradingLockOverrides
+                  ? () => setStandaloneUnlockModalOpen(true)
+                  : undefined
+              }
+            />
           </div>
         </header>
 

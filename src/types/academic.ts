@@ -172,12 +172,31 @@ export interface StaffAccount {
   email: string;
   displayName: string;
   nip: string;
+  photoDataUrl?: string;
   role: StaffRole;
   active: boolean;
   canAccessAllClasses: boolean;
   allowedClassIds: string[];
   operatorFeatures?: OperatorFeatureKey[];
   createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type NotificationCategory = 'info' | 'warning' | 'urgent' | 'policy';
+export type NotificationTargetAudience = 'all' | 'guru' | 'operator' | 'admin' | 'email';
+
+export interface SystemNotification {
+  id: string;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  targetAudience: NotificationTargetAudience;
+  targetEmail: string;
+  senderUid: string;
+  senderEmail: string;
+  senderName: string;
+  senderRole: StaffRole;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -1336,6 +1355,9 @@ export const FIELD_LIMITS = {
   logPathMax: 240,
   deviceInfoMax: 200,
   providerMax: 40,
+  avatarPhotoMax: 150000,
+  notificationTitleMax: 120,
+  notificationMessageMax: 800,
 };
 
 export function createClientId(prefix: string): string {

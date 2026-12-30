@@ -156,13 +156,14 @@ service cloud.firestore {
         'email', 'displayName', 'nip', 'role', 'active',
         'canAccessAllClasses', 'allowedClassIds', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'email', 'displayName', 'nip', 'role', 'active',
+        'email', 'displayName', 'nip', 'photoDataUrl', 'role', 'active',
         'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures',
         'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       isValidEmailId(data.email) &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
       data.nip is string && data.nip.size() <= 40 &&
+      (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 150000)) &&
       data.role in ['admin', 'guru', 'operator'] &&
       data.active is bool &&
       data.canAccessAllClasses is bool &&
@@ -918,22 +919,36 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
         isValidEmailId(emailId) &&
         isValidStaffAccount(incoming()) &&
-        (
-          isAdmin() || (
-            canManageAccounts() &&
-            existing().role in ['guru', 'operator'] &&
-            incoming().role in ['guru', 'operator'] &&
-            incoming().canAccessAllClasses == false
-          )
-        ) &&
         incoming().email == existing().email &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'nip', 'role', 'active',
-          'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures', 'updatedAt'
-        ]);
+        (
+          (
+            (
+              isAdmin() || (
+                canManageAccounts() &&
+                existing().role in ['guru', 'operator'] &&
+                incoming().role in ['guru', 'operator'] &&
+                incoming().canAccessAllClasses == false
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'nip', 'photoDataUrl', 'role', 'active',
+              'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures', 'updatedAt'
+            ])
+          ) || (
+            isActiveStaff() &&
+            request.auth.token.email == emailId &&
+            incoming().role == existing().role &&
+            incoming().active == existing().active &&
+            incoming().canAccessAllClasses == existing().canAccessAllClasses &&
+            incoming().allowedClassIds == existing().allowedClassIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'nip', 'photoDataUrl', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isValidEmailId(emailId) && (
         isAdmin() || (canManageAccounts() && existing().role in ['guru', 'operator'])
       );
@@ -1671,6 +1686,58 @@ service cloud.firestore {
           'grantedByUid', 'grantedByName', 'grantedByEmail', 'note', 'updatedAt'
         ]);
       allow delete: if isValidId(overrideId) && canManageGradingLockOverrides();
+    }
+
+    function isValidSystemNotification(data) {
+      return data.keys().hasAll([
+        'title', 'message', 'category', 'targetAudience', 'targetEmail',
+        'senderUid', 'senderEmail', 'senderName', 'senderRole', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'title', 'message', 'category', 'targetAudience', 'targetEmail',
+        'senderUid', 'senderEmail', 'senderName', 'senderRole', 'createdAt', 'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+      data.message is string && data.message.size() >= 1 && data.message.size() <= 800 &&
+      data.category in ['info', 'warning', 'urgent', 'policy'] &&
+      data.targetAudience in ['all', 'guru', 'operator', 'admin', 'email'] &&
+      data.targetEmail is string && data.targetEmail.size() <= 128 &&
+      (data.targetAudience != 'email' || isValidEmailId(data.targetEmail)) &&
+      isValidId(data.senderUid) &&
+      isValidEmailId(data.senderEmail) &&
+      data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+      data.senderRole in ['admin', 'guru', 'operator'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /systemNotifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (
+        isAdmin() || (
+          isActiveStaff() && (
+            existing().targetAudience == 'all' ||
+            (existing().targetAudience == 'operator' && isOperator()) ||
+            (existing().targetAudience == 'guru' && hasStaffDoc() && staffData().role == 'guru') ||
+            (existing().targetAudience == 'email' && existing().targetEmail == request.auth.token.email)
+          )
+        )
+      );
+      allow list: if isAdmin() || (
+        isActiveStaff() && (
+          resource.data.targetAudience == 'all' ||
+          (resource.data.targetAudience == 'operator' && isOperator()) ||
+          (resource.data.targetAudience == 'guru' && hasStaffDoc() && staffData().role == 'guru') ||
+          (resource.data.targetAudience == 'email' && resource.data.targetEmail == request.auth.token.email)
+        )
+      );
+      allow create: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isAdmin() &&
+        isValidSystemNotification(incoming()) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(notificationId) && isAdmin();
     }
   }
 }

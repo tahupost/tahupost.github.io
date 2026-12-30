@@ -20,6 +20,11 @@
           "type": "string",
           "maxLength": 40
         },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 150000,
+          "description": "Data URL foto profil kustom terkompresi (opsional, default menggunakan foto akun Google)."
+        },
         "role": {
           "type": "string",
           "enum": ["admin", "guru", "operator"]
@@ -1884,6 +1889,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SystemNotification": {
+      "title": "SystemNotification",
+      "description": "Notifikasi atau pengumuman dari Administrator untuk seluruh pengguna, peran tertentu, atau email spesifik.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "category": {
+          "type": "string",
+          "enum": ["info", "warning", "urgent", "policy"]
+        },
+        "targetAudience": {
+          "type": "string",
+          "enum": ["all", "guru", "operator", "admin", "email"]
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "senderEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["admin", "guru", "operator"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "message",
+        "category",
+        "targetAudience",
+        "targetEmail",
+        "senderUid",
+        "senderEmail",
+        "senderName",
+        "senderRole",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -2002,6 +2077,10 @@
     "/gradingLockOverrides/{overrideId}": {
       "schema": { "$ref": "#/entities/GradingLockOverride" },
       "description": "Izin buka kunci sementara nilai asesmen guru yang melewati batas waktu kebijakan penilaian."
+    },
+    "/systemNotifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/SystemNotification" },
+      "description": "Daftar notifikasi dan pengumuman dari Administrator untuk seluruh pengguna SIAKAD atau target tertentu."
     }
   }
 }

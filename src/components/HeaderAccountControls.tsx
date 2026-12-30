@@ -1,0 +1,1845 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Bell,
+  Camera,
+  Check,
+  CheckCheck,
+  Copy,
+  Database,
+  HelpCircle,
+  Info,
+  KeyRound,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  Moon,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  UserCheck,
+  UserCog,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import type { AdminViewMode, OperatorViewMode } from '../context/AuthContext';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
+import {
+  createSystemNotification,
+  deleteSystemNotification,
+  listGradingLockOverridesForTeacher,
+  listSystemNotifications,
+  updateOwnStaffProfile,
+} from '../services/academicService';
+import {
+  FIELD_LIMITS,
+  GradingLockOverride,
+  GradingPolicySettings,
+  NotificationCategory,
+  NotificationTargetAudience,
+  StaffAccount,
+  SystemNotification,
+} from '../types/academic';
+import {
+  formatIndonesianNameWithDegrees,
+  parseIndonesianNameAndDegrees,
+} from '../utils/indonesianDegrees';
+import { DegreePicker } from './DegreePicker';
+import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
+
+export interface HeaderAccountControlsProps {
+  staffProfile: StaffAccount | null;
+  firebaseUser: User | null;
+  isOnline: boolean;
+  isAdmin: boolean;
+  isActualAdmin: boolean;
+  isOperator: boolean;
+  isActualOperator: boolean;
+  showOperatorViewSwitcher: boolean;
+  adminViewMode: AdminViewMode;
+  onSwitchAdminViewMode: (mode: AdminViewMode) => void;
+  operatorViewMode: OperatorViewMode;
+  onSwitchOperatorViewMode: (mode: OperatorViewMode) => void;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+  isFullscreen: boolean;
+  isPwaApp: boolean;
+  onToggleFullscreen: () => void;
+  gradingPolicy: GradingPolicySettings;
+  onLogout: () => Promise<void>;
+  onRefreshProfile: () => Promise<void>;
+  onOpenGradingPolicy?: () => void;
+  onOpenUnlockPanel?: () => void;
+}
+
+type UnifiedNotificationSource = 'admin' | 'system';
+
+interface UnifiedNotificationItem {
+  id: string;
+  source: UnifiedNotificationSource;
+  category: NotificationCategory;
+  title: string;
+  message: string;
+  senderLabel: string;
+  timestampMs: number;
+  targetBadge?: string;
+  canDelete?: boolean;
+  persistentUnread?: boolean;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+type NotificationFilterTab = 'all' | 'admin' | 'system' | 'unread';
+
+function resolveTimestampMs(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val === 'object' && val !== null) {
+    const rec = val as { toMillis?: () => number; seconds?: number };
+    if (typeof rec.toMillis === 'function') return rec.toMillis();
+    if (typeof rec.seconds === 'number') return rec.seconds * 1000;
+  }
+  return 0;
+}
+
+function formatRelativeTimeId(tsMs: number): string {
+  if (!tsMs) return 'Baru saja';
+  const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+  if (diffSec < 60) return 'Baru saja';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} jam lalu`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} hari lalu`;
+  return new Date(tsMs).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatExpiryTimeId(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function getInitials(name: string): string {
+  const cleaned = name
+    .replace(/,.*$/, '')
+    .replace(/^(Dr\.|Prof\.|Ir\.|H\.|Hj\.|Drs\.|Dra\.)\s+/i, '')
+    .trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getReadNotifsStorageKey(email?: string | null): string {
+  const norm = (email || 'guest').trim().toLowerCase();
+  return `siakad_read_notifications_${norm}`;
+}
+
+function loadReadNotificationIds(email?: string | null): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(getReadNotifsStorageKey(email));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
+}
+
+function saveReadNotificationIds(email: string | null | undefined, ids: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const trimmed = Array.from(ids).slice(-250);
+    window.localStorage.setItem(getReadNotifsStorageKey(email), JSON.stringify(trimmed));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function compressAvatarFileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar tidak didukung.'));
+      img.onload = () => {
+        const size = 240;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Gagal memproses gambar di browser.'));
+          return;
+        }
+        const minDim = Math.min(img.width, img.height);
+        const sx = Math.max(0, (img.width - minDim) / 2);
+        const sy = Math.max(0, (img.height - minDim) / 2);
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+
+        const qualities = [0.84, 0.72, 0.58];
+        for (const q of qualities) {
+          const webp = canvas.toDataURL('image/webp', q);
+          if (webp.startsWith('data:image/webp') && webp.length <= FIELD_LIMITS.avatarPhotoMax) {
+            resolve(webp);
+            return;
+          }
+          const jpeg = canvas.toDataURL('image/jpeg', q);
+          if (jpeg.length <= FIELD_LIMITS.avatarPhotoMax) {
+            resolve(jpeg);
+            return;
+          }
+        }
+        reject(new Error('Ukuran foto terlalu besar. Pilih gambar lain yang lebih kecil.'));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function getTargetAudienceLabel(target: NotificationTargetAudience, email?: string): string {
+  switch (target) {
+    case 'all':
+      return 'Semua Pengguna';
+    case 'guru':
+      return 'Khusus Guru';
+    case 'operator':
+      return 'Khusus Operator';
+    case 'admin':
+      return 'Khusus Admin';
+    case 'email':
+      return email ? `Pribadi · ${email}` : 'Pengguna Tertentu';
+    default:
+      return 'Semua Pengguna';
+  }
+}
+
+export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
+  staffProfile,
+  firebaseUser,
+  isOnline,
+  isAdmin,
+  isActualAdmin,
+  isOperator,
+  isActualOperator,
+  showOperatorViewSwitcher,
+  adminViewMode,
+  onSwitchAdminViewMode,
+  operatorViewMode,
+  onSwitchOperatorViewMode,
+  darkMode,
+  onToggleDarkMode,
+  isFullscreen,
+  isPwaApp,
+  onToggleFullscreen,
+  gradingPolicy,
+  onLogout,
+  onRefreshProfile,
+  onOpenGradingPolicy,
+  onOpenUnlockPanel,
+}) => {
+  const userEmail = (staffProfile?.email || firebaseUser?.email || '').trim().toLowerCase();
+  const displayName =
+    staffProfile?.displayName?.trim() ||
+    firebaseUser?.displayName?.trim() ||
+    userEmail ||
+    'Pengguna SIAKAD';
+
+  const customPhoto = staffProfile?.photoDataUrl?.trim() || '';
+  const googlePhoto = firebaseUser?.photoURL?.trim() || '';
+  const activeAvatarUrl = customPhoto || googlePhoto;
+
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [activeAvatarUrl]);
+
+  // Popover open states
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
+  const profileContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Notifications state
+  const [adminNotifications, setAdminNotifications] = useState<SystemNotification[]>([]);
+  const [teacherOverrides, setTeacherOverrides] = useState<GradingLockOverride[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<NotificationFilterTab>('all');
+  const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(userEmail));
+  const [deletingNotifId, setDeletingNotifId] = useState<string | null>(null);
+
+  // Admin broadcast modal
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeTitle, setComposeTitle] = useState('');
+  const [composeMessage, setComposeMessage] = useState('');
+  const [composeCategory, setComposeCategory] = useState<NotificationCategory>('info');
+  const [composeTarget, setComposeTarget] = useState<NotificationTargetAudience>('all');
+  const [composeTargetEmail, setComposeTargetEmail] = useState('');
+  const [composeSaving, setComposeSaving] = useState(false);
+  const [composeError, setComposeError] = useState<string | null>(null);
+
+  // Edit Profile modal
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [profileBaseName, setProfileBaseName] = useState('');
+  const [profileDegrees, setProfileDegrees] = useState<string[]>([]);
+  const [profileNip, setProfileNip] = useState('');
+  const [profilePhotoDraft, setProfilePhotoDraft] = useState('');
+  const [profilePhotoProcessing, setProfilePhotoProcessing] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
+  const photoFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Help & Settings modal
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [copiedDiagnostic, setCopiedDiagnostic] = useState(false);
+  const [refreshingSync, setRefreshingSync] = useState(false);
+
+  // Sync read IDs when user email changes
+  useEffect(() => {
+    setReadIds(loadReadNotificationIds(userEmail));
+  }, [userEmail]);
+
+  const fetchNotifications = useCallback(
+    async (forceRefresh = false) => {
+      if (!userEmail || !staffProfile) return;
+      setNotifLoading(true);
+      try {
+        const [notifs, overrides] = await Promise.all([
+          listSystemNotifications({
+            isAdmin: isActualAdmin,
+            role: staffProfile.role,
+            email: userEmail,
+            forceRefresh,
+          }),
+          listGradingLockOverridesForTeacher(userEmail, forceRefresh).catch(() => []),
+        ]);
+        setAdminNotifications(notifs);
+        const now = Date.now();
+        setTeacherOverrides(overrides.filter((o) => o.active && o.expiresAtMs > now));
+      } catch (err) {
+        console.warn('Gagal memuat notifikasi:', err);
+      } finally {
+        setNotifLoading(false);
+      }
+    },
+    [userEmail, staffProfile, isActualAdmin],
+  );
+
+  useEffect(() => {
+    if (!userEmail || !staffProfile) return;
+    void fetchNotifications(false);
+  }, [userEmail, staffProfile?.role, isActualAdmin, fetchNotifications]);
+
+  // Close popovers on outside click or Escape
+  useEffect(() => {
+    if (!notifOpen && !profileOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (notifOpen && notifContainerRef.current && !notifContainerRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+      if (
+        profileOpen &&
+        profileContainerRef.current &&
+        !profileContainerRef.current.contains(target)
+      ) {
+        setProfileOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [notifOpen, profileOpen]);
+
+  // Build unified notifications list (Admin Firestore notices + live System notices)
+  const unifiedNotifications = useMemo<UnifiedNotificationItem[]>(() => {
+    const items: UnifiedNotificationItem[] = [];
+
+    if (!isOnline) {
+      items.push({
+        id: 'sys_offline_now',
+        source: 'system',
+        category: 'urgent',
+        title: 'Koneksi Internet Terputus',
+        message:
+          'Perangkat sedang dalam mode offline. Perubahan data akan disinkronkan kembali setelah jaringan pulih.',
+        senderLabel: 'Sistem SIAKAD',
+        timestampMs: Date.now(),
+        persistentUnread: true,
+      });
+    }
+
+    const nowMs = Date.now();
+    teacherOverrides.forEach((ov) => {
+      if (!ov.active || ov.expiresAtMs <= nowMs) return;
+      items.push({
+        id: `sys_unlock_${ov.id}_${ov.expiresAtMs}`,
+        source: 'system',
+        category: 'policy',
+        title: `Buka Kunci Nilai Aktif · ${ov.activityTitle}`,
+        message: `Admin (${ov.grantedByName}) membuka akses edit untuk ${ov.className} · ${ov.subjectName} hingga ${formatExpiryTimeId(ov.expiresAtMs)}.${ov.note ? ` Catatan: ${ov.note}` : ''}`,
+        senderLabel: 'Sistem Kebijakan Nilai',
+        timestampMs: resolveTimestampMs(ov.updatedAt) || resolveTimestampMs(ov.createdAt) || nowMs,
+        actionLabel: isActualAdmin && onOpenUnlockPanel ? 'Kelola Izin' : undefined,
+        onAction:
+          isActualAdmin && onOpenUnlockPanel
+            ? () => {
+                setNotifOpen(false);
+                onOpenUnlockPanel();
+              }
+            : undefined,
+      });
+    });
+
+    if (gradingPolicy.lockEnabled) {
+      const policySig = `sys_policy_${gradingPolicy.maxLateDays}_${gradingPolicy.lateDayMaxScores.join('-')}_${gradingPolicy.remedialMaxScore}`;
+      items.push({
+        id: policySig,
+        source: 'system',
+        category: 'policy',
+        title: `Kebijakan Kunci Asesmen Aktif (H+${gradingPolicy.maxLateDays})`,
+        message: `Pengeditan nilai otomatis dikunci setelah H+${gradingPolicy.maxLateDays} dari tanggal asesmen. Nilai remedial maks ${gradingPolicy.remedialMaxScore} dan susulan ${gradingPolicy.susulanMinScore}–${gradingPolicy.susulanMaxScore}.`,
+        senderLabel: 'Sistem Kebijakan Nilai',
+        timestampMs: resolveTimestampMs(gradingPolicy.updatedAt) || 0,
+        actionLabel: isAdmin && onOpenGradingPolicy ? 'Atur Kebijakan' : undefined,
+        onAction:
+          isAdmin && onOpenGradingPolicy
+            ? () => {
+                setNotifOpen(false);
+                onOpenGradingPolicy();
+              }
+            : undefined,
+      });
+    }
+
+    adminNotifications.forEach((n) => {
+      items.push({
+        id: `admin_${n.id}`,
+        source: 'admin',
+        category: n.category,
+        title: n.title,
+        message: n.message,
+        senderLabel: `${n.senderName} · Admin`,
+        timestampMs: resolveTimestampMs(n.createdAt),
+        targetBadge: isActualAdmin
+          ? getTargetAudienceLabel(n.targetAudience, n.targetEmail)
+          : undefined,
+        canDelete: isActualAdmin,
+      });
+    });
+
+    return items.sort((a, b) => {
+      if (a.persistentUnread && !b.persistentUnread) return -1;
+      if (!a.persistentUnread && b.persistentUnread) return 1;
+      return b.timestampMs - a.timestampMs;
+    });
+  }, [
+    isOnline,
+    teacherOverrides,
+    gradingPolicy,
+    adminNotifications,
+    isAdmin,
+    isActualAdmin,
+    onOpenGradingPolicy,
+    onOpenUnlockPanel,
+  ]);
+
+  const unreadCount = useMemo(() => {
+    return unifiedNotifications.filter((item) => item.persistentUnread || !readIds.has(item.id))
+      .length;
+  }, [unifiedNotifications, readIds]);
+
+  const filteredNotifications = useMemo(() => {
+    switch (notifFilter) {
+      case 'admin':
+        return unifiedNotifications.filter((i) => i.source === 'admin');
+      case 'system':
+        return unifiedNotifications.filter((i) => i.source === 'system');
+      case 'unread':
+        return unifiedNotifications.filter((i) => i.persistentUnread || !readIds.has(i.id));
+      default:
+        return unifiedNotifications;
+    }
+  }, [unifiedNotifications, notifFilter, readIds]);
+
+  const markAsRead = useCallback(
+    (id: string) => {
+      setReadIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        saveReadNotificationIds(userEmail, next);
+        return next;
+      });
+    },
+    [userEmail],
+  );
+
+  const markAllAsRead = useCallback(() => {
+    setReadIds((prev) => {
+      const next = new Set(prev);
+      unifiedNotifications.forEach((item) => {
+        if (!item.persistentUnread) next.add(item.id);
+      });
+      saveReadNotificationIds(userEmail, next);
+      return next;
+    });
+  }, [unifiedNotifications, userEmail]);
+
+  const handleDeleteAdminNotification = async (rawId: string) => {
+    const docId = rawId.replace(/^admin_/, '');
+    setDeletingNotifId(rawId);
+    try {
+      await deleteSystemNotification(docId);
+      setAdminNotifications((prev) => prev.filter((item) => item.id !== docId));
+    } catch (err) {
+      console.error('Gagal menghapus notifikasi:', err);
+    } finally {
+      setDeletingNotifId(null);
+    }
+  };
+
+  const handleSubmitNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setComposeError(null);
+    const trimmedTitle = composeTitle.trim();
+    const trimmedMessage = composeMessage.trim();
+    const trimmedTargetEmail = composeTargetEmail.trim().toLowerCase();
+
+    if (!trimmedTitle) {
+      setComposeError('Judul notifikasi wajib diisi.');
+      return;
+    }
+    if (!trimmedMessage) {
+      setComposeError('Isi pesan notifikasi wajib diisi.');
+      return;
+    }
+    if (
+      composeTarget === 'email' &&
+      !/^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$/.test(trimmedTargetEmail)
+    ) {
+      setComposeError('Masukkan alamat email tujuan yang valid.');
+      return;
+    }
+
+    setComposeSaving(true);
+    try {
+      const created = await createSystemNotification({
+        title: trimmedTitle,
+        message: trimmedMessage,
+        category: composeCategory,
+        targetAudience: composeTarget,
+        targetEmail: composeTarget === 'email' ? trimmedTargetEmail : '',
+        senderEmail: userEmail,
+        senderName: displayName,
+        senderRole: staffProfile?.role || 'admin',
+      });
+      setAdminNotifications((prev) => [created, ...prev]);
+      setComposeTitle('');
+      setComposeMessage('');
+      setComposeCategory('info');
+      setComposeTarget('all');
+      setComposeTargetEmail('');
+      setComposeOpen(false);
+    } catch (err) {
+      setComposeError(err instanceof Error ? err.message : 'Gagal mengirim notifikasi.');
+    } finally {
+      setComposeSaving(false);
+    }
+  };
+
+  const openEditProfileModal = () => {
+    const parsed = parseIndonesianNameAndDegrees(displayName);
+    setProfileBaseName(parsed.baseName);
+    setProfileDegrees(parsed.degrees);
+    setProfileNip(staffProfile?.nip || '');
+    setProfilePhotoDraft(customPhoto);
+    setProfileError(null);
+    setProfileSuccessMsg(null);
+    setProfileOpen(false);
+    setEditProfileOpen(true);
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setProfileError('File harus berupa gambar (JPG, PNG, atau WebP).');
+      return;
+    }
+    setProfileError(null);
+    setProfilePhotoProcessing(true);
+    try {
+      const compressed = await compressAvatarFileToDataUrl(file);
+      setProfilePhotoDraft(compressed);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Gagal memproses foto profil.');
+    } finally {
+      setProfilePhotoProcessing(false);
+    }
+  };
+
+  const formattedProfileFullName = useMemo(
+    () => formatIndonesianNameWithDegrees(profileBaseName, profileDegrees),
+    [profileBaseName, profileDegrees],
+  );
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileError(null);
+    setProfileSuccessMsg(null);
+
+    if (!userEmail) {
+      setProfileError('Email akun tidak ditemukan.');
+      return;
+    }
+    if (!profileBaseName.trim()) {
+      setProfileError('Nama lengkap wajib diisi.');
+      return;
+    }
+    if (formattedProfileFullName.length > FIELD_LIMITS.displayNameMax) {
+      setProfileError(
+        `Total panjang nama beserta gelar maksimal ${FIELD_LIMITS.displayNameMax} karakter.`,
+      );
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      await updateOwnStaffProfile({
+        email: userEmail,
+        displayName: formattedProfileFullName,
+        nip: profileNip,
+        photoDataUrl: profilePhotoDraft,
+      });
+      await onRefreshProfile();
+      setEditProfileOpen(false);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Gagal menyimpan perubahan profil.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleCopyAccountDiagnostic = async () => {
+    const roleLabel = isActualAdmin
+      ? 'Administrator'
+      : isActualOperator
+        ? 'Operator'
+        : 'Guru Pengampu';
+    const text = [
+      'Info Akun SIAKAD Presisi',
+      `Nama: ${displayName}`,
+      `Email: ${userEmail}`,
+      `Peran: ${roleLabel}`,
+      `NIP: ${staffProfile?.nip || '-'}`,
+      `Status Jaringan: ${isOnline ? 'Online' : 'Offline'}`,
+      `Mode Aplikasi: ${isPwaApp ? 'PWA Terpasang' : 'Browser Web'}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedDiagnostic(true);
+      setTimeout(() => setCopiedDiagnostic(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const roleDisplayLabel = isAdmin
+    ? 'Administrator'
+    : isOperator
+      ? 'Operator'
+      : isActualAdmin
+        ? 'Admin (Mode Guru)'
+        : isActualOperator
+          ? 'Operator (Mode Guru)'
+          : 'Guru Pengampu';
+
+  const renderCategoryIcon = (category: NotificationCategory) => {
+    switch (category) {
+      case 'urgent':
+        return (
+          <div className="w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/70 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-4 h-4" />
+          </div>
+        );
+      case 'warning':
+        return (
+          <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/70 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+        );
+      case 'policy':
+        return (
+          <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+            <KeyRound className="w-4 h-4" />
+          </div>
+        );
+      default:
+        return (
+          <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+            <Info className="w-4 h-4" />
+          </div>
+        );
+    }
+  };
+
+  return (
+    <>
+      {/* Notification Bell Button + Popover */}
+      <div ref={notifContainerRef} className="relative shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            setProfileOpen(false);
+            setNotifOpen((prev) => {
+              const next = !prev;
+              if (next) void fetchNotifications(false);
+              return next;
+            });
+          }}
+          className={`relative w-[38px] h-[38px] aspect-square inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
+            notifOpen
+              ? 'border-teal-600/60 dark:border-teal-500/60 bg-teal-50/70 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
+              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+          title={unreadCount > 0 ? `Notifikasi (${unreadCount} belum dibaca)` : 'Notifikasi'}
+          aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
+          aria-expanded={notifOpen}
+          aria-haspopup="dialog"
+        >
+          <Bell className="w-4 h-4 shrink-0" />
+          {unreadCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums ring-2 ring-white dark:ring-slate-900 flex items-center justify-center shadow-xs"
+            >
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+        </button>
+
+        <AnimatePresence>
+          {notifOpen && (
+            <motion.div
+              key="header-notif-popover"
+              role="dialog"
+              aria-label="Pusat Notifikasi SIAKAD"
+              initial={DROPDOWN_MOTION.initial}
+              animate={DROPDOWN_MOTION.animate}
+              exit={DROPDOWN_MOTION.exit}
+              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(23rem,calc(100vw-1.5rem))] sm:w-[24.5rem] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col max-h-[min(32rem,76dvh)]"
+            >
+              {/* Popover Header */}
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold font-display text-slate-900 dark:text-slate-100">
+                      Notifikasi
+                    </h3>
+                    {unreadCount > 0 && (
+                      <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                        · {unreadCount} baru
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Pemberitahuan sistem &amp; pengumuman admin
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void fetchNotifications(true)}
+                    disabled={notifLoading}
+                    title="Muat ulang notifikasi"
+                    aria-label="Muat ulang notifikasi"
+                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${notifLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllAsRead}
+                      title="Tandai semua sudah dibaca"
+                      aria-label="Tandai semua sudah dibaca"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors cursor-pointer"
+                    >
+                      <CheckCheck className="w-4 h-4" />
+                    </button>
+                  )}
+                  {isActualAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setComposeError(null);
+                        setNotifOpen(false);
+                        setComposeOpen(true);
+                      }}
+                      className="h-8 px-2.5 rounded-lg inline-flex items-center gap-1 bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>Kirim</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Filter Tabs */}
+              <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
+                <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/80">
+                  {(
+                    [
+                      { id: 'all', label: 'Semua' },
+                      { id: 'admin', label: 'Admin' },
+                      { id: 'system', label: 'Sistem' },
+                      { id: 'unread', label: 'Baru' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = notifFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setNotifFilter(tab.id)}
+                        className={`h-7 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Notifications List */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800/80">
+                {notifLoading && unifiedNotifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Memuat notifikasi...
+                  </div>
+                ) : filteredNotifications.length === 0 ? (
+                  <div className="px-5 py-9 text-center space-y-2">
+                    <div className="w-10 h-10 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 flex items-center justify-center">
+                      <Bell className="w-5 h-5" />
+                    </div>
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {notifFilter === 'unread'
+                        ? 'Semua notifikasi sudah dibaca'
+                        : 'Belum ada notifikasi'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Notifikasi kebijakan sistem maupun pengumuman dari administrator akan tampil di sini.
+                    </p>
+                  </div>
+                ) : (
+                  filteredNotifications.map((item) => {
+                    const isUnread = item.persistentUnread || !readIds.has(item.id);
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          if (!item.persistentUnread) markAsRead(item.id);
+                        }}
+                        className={`px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
+                          isUnread
+                            ? 'bg-teal-50/40 dark:bg-teal-950/20 hover:bg-teal-50/70 dark:hover:bg-teal-950/35'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                        }`}
+                      >
+                        {renderCategoryIcon(item.category)}
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p
+                              className={`text-xs leading-snug ${
+                                isUnread
+                                  ? 'font-bold text-slate-900 dark:text-slate-100'
+                                  : 'font-semibold text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {item.title}
+                            </p>
+                            {isUnread && (
+                              <span
+                                aria-label="Belum dibaca"
+                                className="w-2 h-2 mt-1 rounded-full bg-teal-600 dark:bg-teal-400 shrink-0"
+                              />
+                            )}
+                          </div>
+                          <p className="text-[11.5px] text-slate-600 dark:text-slate-400 leading-relaxed whitespace-pre-line">
+                            {item.message}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                            <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
+                              {item.senderLabel}
+                              {item.targetBadge ? ` · ${item.targetBadge}` : ''}
+                              {item.timestampMs ? ` · ${formatRelativeTimeId(item.timestampMs)}` : ''}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {item.actionLabel && item.onAction && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (!item.persistentUnread) markAsRead(item.id);
+                                    item.onAction?.();
+                                  }}
+                                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                                >
+                                  {item.actionLabel}
+                                </button>
+                              )}
+                              {item.canDelete && (
+                                <button
+                                  type="button"
+                                  disabled={deletingNotifId === item.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleDeleteAdminNotification(item.id);
+                                  }}
+                                  title="Hapus pengumuman ini"
+                                  aria-label="Hapus pengumuman ini"
+                                  className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer disabled:opacity-40"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Rightmost Profile Avatar Button + Seamless Popover */}
+      <div ref={profileContainerRef} className="relative shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            setNotifOpen(false);
+            setProfileOpen((prev) => !prev);
+          }}
+          className={`relative w-[38px] h-[38px] aspect-square rounded-full inline-flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+            profileOpen
+              ? 'ring-2 ring-teal-600/80 dark:ring-teal-400/80'
+              : 'ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-slate-300 dark:hover:ring-slate-600'
+          }`}
+          title={`${displayName} · ${isOnline ? 'Online' : 'Offline'}`}
+          aria-label={`Menu profil ${displayName}, status ${isOnline ? 'terhubung internet' : 'offline'}`}
+          aria-expanded={profileOpen}
+          aria-haspopup="menu"
+        >
+          <span className="w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
+            {activeAvatarUrl && !avatarLoadFailed ? (
+              <img
+                src={activeAvatarUrl}
+                alt={displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarLoadFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span className="text-xs font-bold tracking-tight select-none">
+                {getInitials(displayName)}
+              </span>
+            )}
+          </span>
+
+          {/* Live Internet Connectivity Indicator (Outer Bottom-Right of Avatar) */}
+          <span
+            aria-hidden="true"
+            title={isOnline ? 'Terhubung ke internet' : 'Tidak ada akses internet'}
+            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${
+              isOnline ? 'bg-emerald-500' : 'bg-rose-500'
+            }`}
+          />
+        </button>
+
+        <AnimatePresence>
+          {profileOpen && (
+            <motion.div
+              key="header-profile-popover"
+              role="menu"
+              aria-label="Menu Profil Pengguna"
+              initial={DROPDOWN_MOTION.initial}
+              animate={DROPDOWN_MOTION.animate}
+              exit={DROPDOWN_MOTION.exit}
+              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(19.5rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden"
+            >
+              {/* Identity Header: Full Name + Degrees & Smaller Thinner Email */}
+              <div className="px-4 py-3.5 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80">
+                <div className="relative w-10 h-10 rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700">
+                  <span className="w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
+                    {activeAvatarUrl && !avatarLoadFailed ? (
+                      <img
+                        src={activeAvatarUrl}
+                        alt={displayName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-xs font-bold select-none">
+                        {getInitials(displayName)}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 ${
+                      isOnline ? 'bg-emerald-500' : 'bg-rose-500'
+                    }`}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13.5px] font-bold font-display text-slate-900 dark:text-slate-100 leading-snug truncate">
+                    {displayName}
+                  </p>
+                  <p className="text-[11.5px] font-light text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {userEmail}
+                  </p>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
+                    <span className="font-medium text-slate-700 dark:text-slate-300">
+                      {roleDisplayLabel}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        isOnline
+                          ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                          : 'text-rose-600 dark:text-rose-400 font-medium'
+                      }
+                    >
+                      {isOnline ? 'Online' : 'Offline'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              {/* Action Menu Segment */}
+              <div className="p-2 space-y-1">
+                {/* 1. Edit Profil */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={openEditProfileModal}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <UserCog className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span className="flex-1 truncate">Edit Profil</span>
+                </button>
+
+                {/* 2. Switch Admin/Operator | Guru (Admin & Operator only) */}
+                {isActualAdmin && (
+                  <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                      Mode Ruang Kerja
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Pengalih Mode Admin dan Guru"
+                      className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSwitchAdminViewMode('admin');
+                          setProfileOpen(false);
+                        }}
+                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          adminViewMode === 'admin'
+                            ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Admin</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSwitchAdminViewMode('guru');
+                          setProfileOpen(false);
+                        }}
+                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          adminViewMode === 'guru'
+                            ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Guru</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {showOperatorViewSwitcher && (
+                  <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
+                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                      Mode Ruang Kerja
+                    </p>
+                    <div
+                      role="group"
+                      aria-label="Pengalih Mode Operator dan Guru"
+                      className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSwitchOperatorViewMode('operator');
+                          setProfileOpen(false);
+                        }}
+                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          operatorViewMode === 'operator'
+                            ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Database className="w-3.5 h-3.5 shrink-0" />
+                        <span>Operator</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSwitchOperatorViewMode('guru');
+                          setProfileOpen(false);
+                        }}
+                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                          operatorViewMode === 'guru'
+                            ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Guru</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Switch Light/Dark Mode */}
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={darkMode}
+                  onClick={onToggleDarkMode}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    {darkMode ? (
+                      <Moon className="w-4 h-4 text-indigo-400 shrink-0" />
+                    ) : (
+                      <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                    )}
+                    <span className="truncate">{darkMode ? 'Mode Gelap' : 'Mode Terang'}</span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 flex items-center shrink-0 ${
+                      darkMode ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                        darkMode ? 'translate-x-4' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {/* 4. Pengaturan Bantuan */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setHelpModalOpen(true);
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <HelpCircle className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span className="flex-1 truncate">Pengaturan &amp; Bantuan</span>
+                </button>
+              </div>
+
+              {/* Divider + Logout */}
+              <div className="p-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    void onLogout();
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>Keluar</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Modal Edit Profil Pengguna */}
+      <AnimatePresence>
+        {editProfileOpen && (
+          <ModalOverlay
+            key="edit-own-profile-modal"
+            onBackdropClick={() => !profileSaving && setEditProfileOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <UserCog className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight">
+                    Edit Profil
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    Perbarui foto, nama beserta gelar, dan NIP akun Anda
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={profileSaving}
+                onClick={() => setEditProfileOpen(false)}
+                aria-label="Tutup modal edit profil"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveProfile(e)}
+              className="flex-1 min-h-0 flex flex-col overflow-hidden"
+            >
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
+                {/* Avatar Upload / Reset to Google Photo */}
+                <div className="flex items-center gap-4">
+                  <div className="relative w-16 h-16 rounded-full shrink-0 ring-2 ring-slate-200 dark:ring-slate-700 overflow-hidden bg-teal-700 text-white flex items-center justify-center">
+                    {(profilePhotoDraft || googlePhoto) ? (
+                      <img
+                        src={profilePhotoDraft || googlePhoto}
+                        alt={formattedProfileFullName || displayName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-lg font-bold select-none">
+                        {getInitials(formattedProfileFullName || displayName)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Foto Profil
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Default menggunakan foto akun Google Anda.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <input
+                        ref={photoFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handlePhotoFileChange(e)}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={profilePhotoProcessing || profileSaving}
+                        onClick={() => photoFileInputRef.current?.click()}
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/70 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        <span>{profilePhotoProcessing ? 'Memproses...' : 'Ganti Foto'}</span>
+                      </button>
+                      {profilePhotoDraft && (
+                        <button
+                          type="button"
+                          disabled={profileSaving}
+                          onClick={() => setProfilePhotoDraft('')}
+                          className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3 shrink-0" />
+                          <span>Foto Google</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Email (Read-Only) */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Email Akun Google
+                  </label>
+                  <input
+                    type="email"
+                    value={userEmail}
+                    disabled
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 text-xs font-medium cursor-not-allowed"
+                  />
+                </div>
+
+                {/* Nama Lengkap */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="profile-base-name"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Nama Lengkap (tanpa gelar)
+                  </label>
+                  <input
+                    id="profile-base-name"
+                    type="text"
+                    required
+                    value={profileBaseName}
+                    onChange={(e) => setProfileBaseName(e.target.value)}
+                    maxLength={FIELD_LIMITS.displayNameMax}
+                    placeholder="Contoh: Budi Santoso"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-teal-600 dark:focus:border-teal-500"
+                  />
+                </div>
+
+                {/* Gelar Akademik */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Gelar Akademik
+                  </label>
+                  <DegreePicker
+                    selectedDegrees={profileDegrees}
+                    onChange={setProfileDegrees}
+                    disabled={profileSaving}
+                  />
+                  {formattedProfileFullName && (
+                    <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="truncate">
+                        Pratinjau:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {formattedProfileFullName}
+                        </strong>
+                      </span>
+                      <span
+                        className={`tabular-nums shrink-0 ${
+                          formattedProfileFullName.length > FIELD_LIMITS.displayNameMax
+                            ? 'text-rose-600 font-semibold'
+                            : ''
+                        }`}
+                      >
+                        {formattedProfileFullName.length}/{FIELD_LIMITS.displayNameMax}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* NIP */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="profile-nip"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    NIP / Nomor Induk Pegawai (opsional)
+                  </label>
+                  <input
+                    id="profile-nip"
+                    type="text"
+                    value={profileNip}
+                    onChange={(e) => setProfileNip(e.target.value)}
+                    maxLength={FIELD_LIMITS.nipMax}
+                    placeholder="Contoh: 198805122019031004"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono focus:outline-none focus:border-teal-600 dark:focus:border-teal-500"
+                  />
+                </div>
+
+                {profileError && (
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{profileError}</span>
+                  </div>
+                )}
+
+                {profileSuccessMsg && (
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{profileSuccessMsg}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={profileSaving}
+                  onClick={() => setEditProfileOpen(false)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={profileSaving || profilePhotoProcessing}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Save className="w-4 h-4 shrink-0" />
+                  <span>{profileSaving ? 'Menyimpan...' : 'Simpan Profil'}</span>
+                </button>
+              </div>
+            </form>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Pengaturan & Bantuan */}
+      <AnimatePresence>
+        {helpModalOpen && (
+          <ModalOverlay
+            key="help-settings-modal"
+            onBackdropClick={() => setHelpModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <HelpCircle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight">
+                    Pengaturan &amp; Bantuan
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    Preferensi tampilan, panduan singkat, dan informasi dukungan SIAKAD
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                aria-label="Tutup pengaturan dan bantuan"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div
+              data-popup-scroll="true"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-5 text-xs"
+            >
+              {/* Preferensi Cepat */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100">
+                  Preferensi Tampilan &amp; Sinkronisasi
+                </h4>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {darkMode ? (
+                        <Moon className="w-4 h-4 text-indigo-400 shrink-0" />
+                      ) : (
+                        <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+                      )}
+                      <div>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          Tema Aplikasi
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Saat ini aktif: {darkMode ? 'Mode Gelap' : 'Mode Terang'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onToggleDarkMode}
+                      className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+                    >
+                      Ubah Tema
+                    </button>
+                  </div>
+
+                  {!isPwaApp && (
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {isFullscreen ? (
+                          <Minimize2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                        ) : (
+                          <Maximize2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        )}
+                        <div>
+                          <p className="font-semibold text-slate-800 dark:text-slate-200">
+                            Mode Layar Penuh
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Memperluas ruang kerja tabel akademik pada browser
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onToggleFullscreen}
+                        className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+                      >
+                        {isFullscreen ? 'Keluar' : 'Aktifkan'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {isOnline ? (
+                        <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      ) : (
+                        <WifiOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                      )}
+                      <div>
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          Status Koneksi &amp; Profil
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {isOnline
+                            ? 'Terhubung ke internet · sinkronisasi aktif'
+                            : 'Mode offline · menunggu koneksi internet'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={refreshingSync || !isOnline}
+                      onClick={async () => {
+                        setRefreshingSync(true);
+                        try {
+                          await onRefreshProfile();
+                          await fetchNotifications(true);
+                        } finally {
+                          setRefreshingSync(false);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${refreshingSync ? 'animate-spin' : ''}`}
+                      />
+                      <span>Segarkan</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Panduan Cepat */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100">
+                  Panduan Cepat SIAKAD
+                </h4>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-2.5 text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">1. Interaksi Tabel Akademik:</strong>{' '}
+                    Klik sekali pada sel nilai atau kehadiran untuk menyorot baris &amp; kolom; klik lagi untuk melepas sorotan. Klik dua kali (double-click) sel untuk membuka detail lengkap dan mengedit data tunggal.
+                  </p>
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">2. Kebijakan Kunci Penilaian:</strong>{' '}
+                    Jika asesmen telah melewati batas hari edit, hubungi Administrator sekolah untuk pengajuan buka kunci sementara. Status izin akan muncul otomatis di ikon notifikasi.
+                  </p>
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">3. Indikator Koneksi:</strong>{' '}
+                    Titik hijau pada avatar profil menandakan koneksi internet aktif, sedangkan titik merah menandakan perangkat sedang offline.
+                  </p>
+                </div>
+              </div>
+
+              {/* Dukungan Admin */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100">
+                  Bantuan &amp; Dukungan Administrator
+                </h4>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">
+                      Kontak Administrator Utama
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {BOOTSTRAPPED_ADMIN_EMAIL} · Peran Anda: {roleDisplayLabel}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAccountDiagnostic()}
+                    className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    {copiedDiagnostic ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Info Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Salin Info Akun</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setHelpModalOpen(false)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Kirim Notifikasi Admin */}
+      <AnimatePresence>
+        {composeOpen && isActualAdmin && (
+          <ModalOverlay
+            key="compose-admin-notif-modal"
+            onBackdropClick={() => !composeSaving && setComposeOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Send className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight">
+                    Kirim Notifikasi Admin
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    Publikasikan pengumuman ke pengguna SIAKAD
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={composeSaving}
+                onClick={() => setComposeOpen(false)}
+                aria-label="Tutup modal kirim notifikasi"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSubmitNotification(e)}
+              className="flex-1 min-h-0 flex flex-col overflow-hidden"
+            >
+              <div
+                data-popup-scroll="true"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4"
+              >
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="notif-category"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Kategori
+                    </label>
+                    <select
+                      id="notif-category"
+                      value={composeCategory}
+                      onChange={(e) => setComposeCategory(e.target.value as NotificationCategory)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs font-medium focus:outline-none focus:border-teal-600"
+                    >
+                      <option value="info">Informasi</option>
+                      <option value="policy">Kebijakan</option>
+                      <option value="warning">Peringatan</option>
+                      <option value="urgent">Penting / Mendesak</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="notif-target"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Target Penerima
+                    </label>
+                    <select
+                      id="notif-target"
+                      value={composeTarget}
+                      onChange={(e) =>
+                        setComposeTarget(e.target.value as NotificationTargetAudience)
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs font-medium focus:outline-none focus:border-teal-600"
+                    >
+                      <option value="all">Semua Pengguna</option>
+                      <option value="guru">Khusus Guru</option>
+                      <option value="operator">Khusus Operator</option>
+                      <option value="admin">Khusus Admin</option>
+                      <option value="email">Email Tertentu</option>
+                    </select>
+                  </div>
+                </div>
+
+                {composeTarget === 'email' && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="notif-target-email"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Email Tujuan
+                    </label>
+                    <input
+                      id="notif-target-email"
+                      type="email"
+                      required
+                      value={composeTargetEmail}
+                      onChange={(e) => setComposeTargetEmail(e.target.value)}
+                      maxLength={FIELD_LIMITS.emailMax}
+                      placeholder="nama.guru@gmail.com"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="notif-title"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Judul Notifikasi
+                    </label>
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      {composeTitle.length}/{FIELD_LIMITS.notificationTitleMax}
+                    </span>
+                  </div>
+                  <input
+                    id="notif-title"
+                    type="text"
+                    required
+                    value={composeTitle}
+                    onChange={(e) => setComposeTitle(e.target.value)}
+                    maxLength={FIELD_LIMITS.notificationTitleMax}
+                    placeholder="Contoh: Batas Akhir Input Nilai Semester Genap"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="notif-message"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      Pesan
+                    </label>
+                    <span className="text-[11px] text-slate-400 tabular-nums">
+                      {composeMessage.length}/{FIELD_LIMITS.notificationMessageMax}
+                    </span>
+                  </div>
+                  <textarea
+                    id="notif-message"
+                    required
+                    rows={4}
+                    value={composeMessage}
+                    onChange={(e) => setComposeMessage(e.target.value)}
+                    maxLength={FIELD_LIMITS.notificationMessageMax}
+                    placeholder="Tuliskan informasi penting yang ingin disampaikan kepada guru atau staf..."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs leading-relaxed resize-none focus:outline-none focus:border-teal-600"
+                  />
+                </div>
+
+                {composeError && (
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{composeError}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={composeSaving}
+                  onClick={() => setComposeOpen(false)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={composeSaving}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5 shrink-0" />
+                  <span>{composeSaving ? 'Mengirim...' : 'Kirim Notifikasi'}</span>
+                </button>
+              </div>
+            </form>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+    </>
+  );
+};

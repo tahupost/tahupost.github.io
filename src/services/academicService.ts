@@ -75,6 +75,8 @@ import {
   MasterStudentMergeRule,
   MasterSubject,
   NonTestSourceType,
+  NotificationCategory,
+  NotificationTargetAudience,
   OperatorFeatureKey,
   SHORT_SHARE_ID_REGEX,
   SchoolClass,
@@ -95,6 +97,7 @@ import {
   StudentGradeRecord,
   StudentGradeSpecialEntry,
   Subject,
+  SystemNotification,
   UserLastContext,
   UserLoginLog,
   buildDeterministicDocId,
@@ -8058,5 +8061,211 @@ export async function revokeGradingLockOverride(overrideId: string): Promise<voi
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export async function updateOwnStaffProfile(input: {
+  email: string;
+  displayName: string;
+  nip: string;
+  photoDataUrl: string;
+}): Promise<{ displayName: string; nip: string; photoDataUrl: string }> {
+  requireUid();
+  const emailNorm = input.email.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax);
+  const path = `staffAccounts/${emailNorm}`;
+  const ref = doc(db, 'staffAccounts', emailNorm);
+  const cleanDisplayName = input.displayName.trim().slice(0, FIELD_LIMITS.displayNameMax);
+  const cleanNip = input.nip.trim().slice(0, FIELD_LIMITS.nipMax);
+  const cleanPhotoDataUrl = (input.photoDataUrl || '').trim().slice(0, FIELD_LIMITS.avatarPhotoMax);
+
+  try {
+    await updateDoc(ref, {
+      displayName: cleanDisplayName,
+      nip: cleanNip,
+      photoDataUrl: cleanPhotoDataUrl,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Auth & Profil', 'updateOwnStaffProfile', 1, path);
+
+    patchCachedValue<StaffAccount[]>('staffAccounts:all', (prev) =>
+      prev.map((item) =>
+        item.id === emailNorm
+          ? {
+              ...item,
+              displayName: cleanDisplayName,
+              nip: cleanNip,
+              photoDataUrl: cleanPhotoDataUrl,
+            }
+          : item,
+      ),
+    );
+    invalidateCachePrefix('creatorDisplayMap:');
+    if (cleanDisplayName) {
+      void syncStaffDisplayNameToSharedLinks(emailNorm, cleanDisplayName);
+    }
+    return {
+      displayName: cleanDisplayName,
+      nip: cleanNip,
+      photoDataUrl: cleanPhotoDataUrl,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+const SYSTEM_NOTIFICATIONS_COLLECTION = 'systemNotifications';
+
+function resolveNotificationTimestampMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'object' && value !== null) {
+    const rec = value as { toMillis?: () => number; seconds?: number };
+    if (typeof rec.toMillis === 'function') {
+      return rec.toMillis();
+    }
+    if (typeof rec.seconds === 'number') {
+      return rec.seconds * 1000;
+    }
+  }
+  return 0;
+}
+
+export async function listSystemNotifications(params: {
+  isAdmin: boolean;
+  role: StaffRole;
+  email: string;
+  forceRefresh?: boolean;
+}): Promise<SystemNotification[]> {
+  requireUid();
+  const emailNorm = (params.email || '').trim().toLowerCase();
+  const cacheKey = `systemNotifications:${params.isAdmin ? 'admin' : `${params.role}:${emailNorm}`}`;
+  const path = SYSTEM_NOTIFICATIONS_COLLECTION;
+
+  return getOrFetchCached<SystemNotification[]>({
+    key: cacheKey,
+    ttlMs: 90_000,
+    forceRefresh: Boolean(params.forceRefresh),
+    feature: 'Notifikasi',
+    operation: 'listSystemNotifications',
+    fetcher: async () => {
+      try {
+        const colRef = collection(db, SYSTEM_NOTIFICATIONS_COLLECTION);
+        if (params.isAdmin) {
+          const snap = await getDocs(query(colRef, limit(40)));
+          trackFirestoreRead('Notifikasi', 'listSystemNotificationsAdmin', snap.size, path);
+          return snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<SystemNotification, 'id'>) }))
+            .sort(
+              (a, b) =>
+                resolveNotificationTimestampMs(b.createdAt) -
+                resolveNotificationTimestampMs(a.createdAt),
+            );
+        }
+
+        const queries = [
+          getDocs(query(colRef, where('targetAudience', '==', 'all'), limit(25))),
+          getDocs(query(colRef, where('targetAudience', '==', params.role), limit(20))),
+          emailNorm
+            ? getDocs(
+                query(
+                  colRef,
+                  where('targetAudience', '==', 'email'),
+                  where('targetEmail', '==', emailNorm),
+                  limit(15),
+                ),
+              )
+            : Promise.resolve(null),
+        ];
+
+        const [allSnap, roleSnap, emailSnap] = await Promise.all(queries);
+        const totalRead =
+          (allSnap?.size || 0) + (roleSnap?.size || 0) + (emailSnap?.size || 0);
+        trackFirestoreRead('Notifikasi', 'listSystemNotificationsStaff', totalRead, path);
+
+        const merged = new Map<string, SystemNotification>();
+        [allSnap, roleSnap, emailSnap].forEach((snap) => {
+          snap?.docs.forEach((d) => {
+            merged.set(d.id, {
+              id: d.id,
+              ...(d.data() as Omit<SystemNotification, 'id'>),
+            });
+          });
+        });
+
+        return Array.from(merged.values()).sort(
+          (a, b) =>
+            resolveNotificationTimestampMs(b.createdAt) -
+            resolveNotificationTimestampMs(a.createdAt),
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function createSystemNotification(input: {
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  targetAudience: NotificationTargetAudience;
+  targetEmail?: string;
+  senderEmail: string;
+  senderName: string;
+  senderRole: StaffRole;
+}): Promise<SystemNotification> {
+  const uid = requireUid();
+  const id = createClientId('notif');
+  const path = `${SYSTEM_NOTIFICATIONS_COLLECTION}/${id}`;
+  const cleanTitle = input.title.trim().slice(0, FIELD_LIMITS.notificationTitleMax);
+  const cleanMessage = input.message.trim().slice(0, FIELD_LIMITS.notificationMessageMax);
+  const cleanTargetEmail =
+    input.targetAudience === 'email'
+      ? (input.targetEmail || '').trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax)
+      : '';
+  const cleanSenderEmail = input.senderEmail.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax);
+  const cleanSenderName = (input.senderName || cleanSenderEmail)
+    .trim()
+    .slice(0, FIELD_LIMITS.displayNameMax);
+
+  const payload = {
+    title: cleanTitle,
+    message: cleanMessage,
+    category: input.category,
+    targetAudience: input.targetAudience,
+    targetEmail: cleanTargetEmail,
+    senderUid: uid,
+    senderEmail: cleanSenderEmail,
+    senderName: cleanSenderName,
+    senderRole: input.senderRole,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, SYSTEM_NOTIFICATIONS_COLLECTION, id), payload);
+    trackFirestoreWrite('Notifikasi', 'createSystemNotification', 1, path);
+    invalidateCachePrefix('systemNotifications:');
+    return {
+      id,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSystemNotification(notificationId: string): Promise<void> {
+  requireUid();
+  const path = `${SYSTEM_NOTIFICATIONS_COLLECTION}/${notificationId}`;
+  try {
+    await deleteDoc(doc(db, SYSTEM_NOTIFICATIONS_COLLECTION, notificationId));
+    trackFirestoreDelete('Notifikasi', 'deleteSystemNotification', 1, path);
+    invalidateCachePrefix('systemNotifications:');
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 
 

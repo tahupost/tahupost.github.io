@@ -20,7 +20,8 @@ export type FirestoreFeatureArea =
   | 'Ekspor Excel'
   | 'Riwayat'
   | 'Berbagi Laporan'
-  | 'Preferensi';
+  | 'Preferensi'
+  | 'Notifikasi';
 
 export type TrackedOpKind = 'read' | 'write' | 'delete';
 
