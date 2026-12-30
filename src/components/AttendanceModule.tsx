@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   CalendarDays,
@@ -6,6 +6,9 @@ import {
   CheckCheck,
   Edit3,
   FileText,
+  Info,
+  MessageSquareText,
+  Save,
   Search,
   Share2,
   Trash2,
@@ -30,6 +33,7 @@ import {
   isColumnInCrosshair,
   useAdaptiveNameTier,
   useStickyTableScroll,
+  useTableCellInteraction,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
@@ -177,8 +181,29 @@ export const AttendanceModule: React.FC<Props> = ({
   const [formMeetingNumber, setFormMeetingNumber] = useState(1);
   const [formTopic, setFormTopic] = useState('');
   const [formRecords, setFormRecords] = useState<Record<string, AttendanceStatus>>({});
+  const [formNotes, setFormNotes] = useState<Record<string, string>>({});
   const [loadingFormData, setLoadingFormData] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
+
+  // Cell detail popup & inline single-cell edit state
+  const [cellDetailOpen, setCellDetailOpen] = useState(false);
+  const [cellEditMode, setCellEditMode] = useState(false);
+  const [cellDraftStatus, setCellDraftStatus] = useState<AttendanceStatus>('H');
+  const [cellDraftNote, setCellDraftNote] = useState('');
+  const [savingCellAttendance, setSavingCellAttendance] = useState(false);
+
+  const openAttendanceCellDetail = useCallback(() => {
+    setCellEditMode(false);
+    setCellDetailOpen(true);
+  }, []);
+
+  const { handleCellClick } = useTableCellInteraction(selectCell, openAttendanceCellDetail);
+
+  const closeAttendanceCellPopup = () => {
+    if (savingCellAttendance) return;
+    setCellDetailOpen(false);
+    setCellEditMode(false);
+  };
 
   const openAttendanceDetail = (sess: AttendanceSession) => {
     setDetailStatusFilter('ALL');
@@ -233,6 +258,70 @@ export const AttendanceModule: React.FC<Props> = ({
       (s) => s.name.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q),
     );
   }, [students, searchQuery]);
+
+  const selectedCellContext = useMemo(() => {
+    if (!activeCell) return null;
+    const student = filteredStudents[activeCell.row] || null;
+    if (!student) return null;
+    const sessionIndex = activeCell.col - 2;
+    const session =
+      sessionIndex >= 0 && sessionIndex < sortedSessions.length
+        ? sortedSessions[sessionIndex]
+        : null;
+    const summary = computeAttendanceSummary(student.id, sortedSessions);
+    const izinDetails = sortedSessions
+      .filter((sess) => sess.records?.[student.id] === 'I')
+      .map((sess) => ({
+        session: sess,
+        note: sess.notes?.[student.id]?.trim() || '',
+      }));
+    return { student, session, summary, izinDetails };
+  }, [activeCell, filteredStudents, sortedSessions]);
+
+  const startSingleCellEdit = (student: Student, session: AttendanceSession) => {
+    const currentStatus = session.records?.[student.id] || 'H';
+    const currentNote = session.notes?.[student.id] || '';
+    setCellDraftStatus(currentStatus);
+    setCellDraftNote(currentStatus === 'I' ? currentNote : '');
+    setCellEditMode(true);
+  };
+
+  const handleSaveSingleCellAttendance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCellContext?.session || !selectedClassId || !selectedSubjectId) return;
+    const { student, session } = selectedCellContext;
+
+    const nextRecords: Record<string, AttendanceStatus> = {
+      ...(session.records || {}),
+      [student.id]: cellDraftStatus,
+    };
+    const nextNotes: Record<string, string> = {
+      ...(session.notes || {}),
+    };
+    const trimmedNote = cellDraftNote.trim().slice(0, FIELD_LIMITS.attendanceNoteMax);
+    if (cellDraftStatus === 'I' && trimmedNote) {
+      nextNotes[student.id] = trimmedNote;
+    } else {
+      delete nextNotes[student.id];
+    }
+
+    setSavingCellAttendance(true);
+    try {
+      await saveAttendanceSession(selectedClassId, selectedSubjectId, {
+        id: session.id,
+        meetingNumber: session.meetingNumber,
+        date: session.date,
+        dayName: session.dayName,
+        topic: session.topic || '',
+        records: nextRecords,
+        notes: nextNotes,
+      });
+      await onReload();
+      setCellEditMode(false);
+    } finally {
+      setSavingCellAttendance(false);
+    }
+  };
 
   const [hoveredMeetingId, setHoveredMeetingId] = useState<string | null>(null);
 
@@ -352,6 +441,7 @@ export const AttendanceModule: React.FC<Props> = ({
       initialRecords[stu.id] = 'H';
     });
     setFormRecords(initialRecords);
+    setFormNotes({});
     setFormOpen(true);
   };
 
@@ -367,6 +457,7 @@ export const AttendanceModule: React.FC<Props> = ({
     setFormMeetingNumber(session.meetingNumber);
     setFormTopic(session.topic || '');
     setFormRecords(session.records ? { ...session.records } : {});
+    setFormNotes(session.notes ? { ...session.notes } : {});
     setFormOpen(true);
   };
 
@@ -386,6 +477,7 @@ export const AttendanceModule: React.FC<Props> = ({
       merged[stu.id] = session.records?.[stu.id] || 'H';
     });
     setFormRecords(merged);
+    setFormNotes(session.notes ? { ...session.notes } : {});
     setFormOpen(true);
   };
 
@@ -408,6 +500,7 @@ export const AttendanceModule: React.FC<Props> = ({
         newRecords[stu.id] = 'H';
       });
       setFormRecords(newRecords);
+      setFormNotes({});
 
       if (firstSubId) {
         const sess = await listAttendanceSessions(newClassId, firstSubId);
@@ -458,6 +551,7 @@ export const AttendanceModule: React.FC<Props> = ({
       next[stu.id] = 'H';
     });
     setFormRecords(next);
+    setFormNotes({});
   };
 
   const handleSaveSession = async (e: React.FormEvent) => {
@@ -473,6 +567,7 @@ export const AttendanceModule: React.FC<Props> = ({
           dayName: getIndonesianDayName(formDate),
           topic: formTopic,
           records: editingSession.records || {},
+          notes: editingSession.notes || {},
         });
       } else if (formMode === 'edit_attendance' && editingSession) {
         await saveAttendanceSession(formClassId, formSubjectId, {
@@ -482,6 +577,7 @@ export const AttendanceModule: React.FC<Props> = ({
           dayName: editingSession.dayName,
           topic: editingSession.topic || '',
           records: formRecords,
+          notes: formNotes,
         });
       } else {
         await saveAttendanceSession(formClassId, formSubjectId, {
@@ -491,6 +587,7 @@ export const AttendanceModule: React.FC<Props> = ({
           dayName: getIndonesianDayName(formDate),
           topic: formTopic,
           records: formRecords,
+          notes: formNotes,
         });
       }
       setFormOpen(false);
@@ -900,14 +997,12 @@ export const AttendanceModule: React.FC<Props> = ({
                       return (
                         <tr key={stu.id} className={ACADEMIC_TABLE_TOKENS.row}>
                           <td
-                            onClick={() => selectCell(idx, 0, true)}
-                            className={`hidden sm:table-cell sticky left-0 z-10 py-2.5 px-2 text-center font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500 ${ACADEMIC_TABLE_TOKENS.stickySep} w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
+                            className={`hidden sm:table-cell sticky left-0 z-10 py-2.5 px-2 text-center font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500 ${ACADEMIC_TABLE_TOKENS.stickySep} w-10 min-w-[40px] max-w-[40px] select-none transition-colors ${getStickyCellBgClass(kind0)}`}
                           >
                             {idx + 1}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, 1, true)}
-                            className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] sticky-col-shadow cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                            className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] sticky-col-shadow select-none transition-colors ${getStickyCellBgClass(kind1)}`}
                           >
                             <p
                               title={stu.name}
@@ -919,20 +1014,31 @@ export const AttendanceModule: React.FC<Props> = ({
 
                           {sortedSessions.map((sess, sIdx) => {
                             const st = sess.records?.[stu.id];
+                            const izinNote = st === 'I' ? sess.notes?.[stu.id]?.trim() : '';
                             const colIdx = 2 + sIdx;
                             const isLastSession = sIdx === sortedSessions.length - 1;
                             return (
                               <td
                                 key={sess.id}
-                                onClick={() => selectCell(idx, colIdx, true)}
-                                className={`py-2 px-2 text-center ${isLastSession ? ACADEMIC_TABLE_TOKENS.groupSep : ''} cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                onClick={() => handleCellClick(idx, colIdx)}
+                                className={`py-2 px-2 text-center ${isLastSession ? ACADEMIC_TABLE_TOKENS.groupSep : ''} cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                               >
                                 {st ? (
                                   <span
-                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-lg font-mono text-xs font-bold ${STATUS_CONFIG[st].cellClass.replace(/\bborder-\S+/g, '')}`}
-                                    title={STATUS_CONFIG[st].label}
+                                    className={`relative inline-flex items-center justify-center w-7 h-7 rounded-lg font-mono text-xs font-bold ${STATUS_CONFIG[st].cellClass.replace(/\bborder-\S+/g, '')}`}
+                                    title={
+                                      izinNote
+                                        ? `${STATUS_CONFIG[st].label}: ${izinNote}`
+                                        : STATUS_CONFIG[st].label
+                                    }
                                   >
                                     {st}
+                                    {izinNote && (
+                                      <span
+                                        className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-600 dark:bg-sky-400 ring-2 ring-white dark:ring-slate-900"
+                                        aria-hidden="true"
+                                      />
+                                    )}
                                   </span>
                                 ) : (
                                   <span className="text-slate-300 dark:text-slate-600">—</span>
@@ -942,50 +1048,50 @@ export const AttendanceModule: React.FC<Props> = ({
                           })}
 
                           <td
-                            onClick={() => selectCell(idx, baseCol, true)}
-                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol))}`}
+                            onClick={() => handleCellClick(idx, baseCol)}
+                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol))}`}
                           >
                             {summary.hadir}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 1, true)}
-                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 1))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 1)}
+                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 1))}`}
                           >
                             {summary.izin}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 2, true)}
-                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 2))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 2)}
+                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 2))}`}
                           >
                             {summary.sakit}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 3, true)}
-                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 3))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 3)}
+                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 3))}`}
                           >
                             {summary.alpa}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 4, true)}
-                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 ${ACADEMIC_TABLE_TOKENS.groupSep} cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 4))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 4)}
+                            className={`py-2.5 px-2 text-center font-mono tabular-nums text-xs font-semibold text-slate-700 dark:text-slate-200 ${ACADEMIC_TABLE_TOKENS.groupSep} cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 4))}`}
                           >
                             {summary.bolos}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 5, true)}
-                            className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 5))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 5)}
+                            className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 5))}`}
                           >
                             {summary.totalMeetings}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 6, true)}
-                            className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-slate-100 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 6))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 6)}
+                            className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-slate-100 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 6))}`}
                           >
                             {summary.score !== null ? summary.score.toFixed(1) : '—'}
                           </td>
                           <td
-                            onClick={() => selectCell(idx, baseCol + 7, true)}
-                            className={`py-2.5 px-3 text-center cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 7))}`}
+                            onClick={() => handleCellClick(idx, baseCol + 7)}
+                            className={`py-2.5 px-3 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, baseCol + 7))}`}
                           >
                             <span className={`text-xs font-semibold whitespace-nowrap ${LABEL_BADGE_STYLE[summary.label]}`}>
                               {summary.label}
@@ -1207,39 +1313,63 @@ export const AttendanceModule: React.FC<Props> = ({
                           return (
                             <div
                               key={stu.id}
-                              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                              className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5"
                             >
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                  {idx + 1}. {stu.name}
-                                </p>
-                                <p className="text-[11px] font-mono text-slate-500">
-                                  {stu.nis || 'Tanpa NIS'}
-                                </p>
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                <div className="min-w-0">
+                                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {idx + 1}. {stu.name}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-slate-500">
+                                    {stu.nis || 'Tanpa NIS'}
+                                  </p>
+                                </div>
+
+                                <div className="grid grid-cols-5 gap-1.5 shrink-0">
+                                  {(Object.keys(STATUS_CONFIG) as AttendanceStatus[]).map((code) => {
+                                    const active = currentStatus === code;
+                                    return (
+                                      <button
+                                        key={code}
+                                        type="button"
+                                        onClick={() =>
+                                          setFormRecords((prev) => ({ ...prev, [stu.id]: code }))
+                                        }
+                                        className={`min-h-[42px] min-w-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                          active
+                                            ? STATUS_CONFIG[code].btnActive
+                                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                        }`}
+                                        title={STATUS_CONFIG[code].label}
+                                      >
+                                        {code}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
 
-                              <div className="grid grid-cols-5 gap-1.5 shrink-0">
-                                {(Object.keys(STATUS_CONFIG) as AttendanceStatus[]).map((code) => {
-                                  const active = currentStatus === code;
-                                  return (
-                                    <button
-                                      key={code}
-                                      type="button"
-                                      onClick={() =>
-                                        setFormRecords((prev) => ({ ...prev, [stu.id]: code }))
-                                      }
-                                      className={`min-h-[42px] min-w-[44px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                                        active
-                                          ? STATUS_CONFIG[code].btnActive
-                                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                      }`}
-                                      title={STATUS_CONFIG[code].label}
-                                    >
-                                      {code}
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                              {currentStatus === 'I' && (
+                                <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-400 mb-1">
+                                    <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Keterangan / Alasan Izin (opsional)</span>
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={FIELD_LIMITS.attendanceNoteMax}
+                                    value={formNotes[stu.id] || ''}
+                                    onChange={(e) =>
+                                      setFormNotes((prev) => ({
+                                        ...prev,
+                                        [stu.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Contoh: Acara keluarga, lomba sekolah, keperluan mendesak..."
+                                    className="w-full px-3 py-2 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/40 dark:bg-sky-950/25 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500"
+                                  />
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1412,6 +1542,8 @@ export const AttendanceModule: React.FC<Props> = ({
                     {detailFilteredStudents.map((student) => {
                       const originalIndex = students.findIndex((s) => s.id === student.id);
                       const status = detailSession.records?.[student.id];
+                      const izinReason =
+                        status === 'I' ? detailSession.notes?.[student.id]?.trim() : '';
                       return (
                         <div
                           key={student.id}
@@ -1424,6 +1556,12 @@ export const AttendanceModule: React.FC<Props> = ({
                             {student.nis && (
                               <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                                 NIS: {student.nis}
+                              </p>
+                            )}
+                            {izinReason && (
+                              <p className="mt-1 inline-flex items-start gap-1 text-xs text-sky-700 dark:text-sky-300 break-words">
+                                <MessageSquareText className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                <span>Alasan izin: {izinReason}</span>
                               </p>
                             )}
                           </div>
@@ -1492,6 +1630,334 @@ export const AttendanceModule: React.FC<Props> = ({
             </div>
           </ModalOverlay>
         )}
+      </AnimatePresence>
+
+      {/* Modal Detail & Edit 1 Sel Kehadiran */}
+      <AnimatePresence>
+        {cellDetailOpen && selectedCellContext && (() => {
+          const { student, session, summary, izinDetails } = selectedCellContext;
+          const recordedStatus = session ? session.records?.[student.id] : undefined;
+          const recordedIzinNote = session ? session.notes?.[student.id]?.trim() || '' : '';
+
+          return (
+            <ModalOverlay
+              key="attendance-cell-detail-modal"
+              onBackdropClick={savingCellAttendance ? undefined : closeAttendanceCellPopup}
+              panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
+            >
+              <form
+                onSubmit={(e) => {
+                  if (cellEditMode && session) {
+                    void handleSaveSingleCellAttendance(e);
+                  } else {
+                    e.preventDefault();
+                  }
+                }}
+                className="flex flex-col min-h-0 max-h-[90dvh]"
+              >
+                <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center shrink-0">
+                      {cellEditMode ? (
+                        <Edit3 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      ) : (
+                        <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                        {cellEditMode ? 'Edit Kehadiran Siswa' : 'Informasi Sel Kehadiran'}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {activeSubjectName || 'Daftar Hadir'}
+                        {activeClassName ? ` · ${activeClassName}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingCellAttendance}
+                    onClick={closeAttendanceCellPopup}
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    aria-label="Tutup informasi sel kehadiran"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-3"
+                >
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
+                      <div className="text-right min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {student.name}
+                        </p>
+                        {student.nis?.trim() && (
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            NIS: {student.nis}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {session ? (
+                      <>
+                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                          <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
+                            Pertemuan
+                          </span>
+                          <div className="text-right min-w-0">
+                            <p className="font-semibold text-teal-700 dark:text-teal-400">
+                              Pertemuan {session.meetingNumber}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {session.dayName}, {formatShortDateId(session.date)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {session.topic?.trim() && (
+                          <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                            <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
+                              Materi
+                            </span>
+                            <p className="text-xs font-medium text-slate-700 dark:text-slate-200 text-right break-words">
+                              {session.topic}
+                            </p>
+                          </div>
+                        )}
+
+                        {!cellEditMode && (
+                          <>
+                            <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
+                              <span className="text-xs text-slate-500 dark:text-slate-400">
+                                Status Kehadiran
+                              </span>
+                              {recordedStatus ? (
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${STATUS_CONFIG[recordedStatus].cellClass}`}
+                                >
+                                  <span className="font-mono font-bold">{recordedStatus}</span>
+                                  <span>· {STATUS_CONFIG[recordedStatus].label}</span>
+                                </span>
+                              ) : (
+                                <span className="text-xs font-medium text-slate-400">
+                                  Belum diisi
+                                </span>
+                              )}
+                            </div>
+
+                            {(recordedStatus === 'I' || recordedIzinNote) && (
+                              <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 space-y-1">
+                                <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-400">
+                                  <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Keterangan Izin</span>
+                                </div>
+                                <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed break-words">
+                                  {recordedIzinNote || 'Belum ada keterangan alasan izin yang dicatat.'}
+                                </p>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            Predikat &amp; Skor
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-xs font-semibold ${LABEL_BADGE_STYLE[summary.label]}`}
+                            >
+                              {summary.label}
+                            </span>
+                            <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {summary.score !== null ? summary.score.toFixed(1) : '—'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 grid grid-cols-5 gap-1.5 text-center">
+                          {(
+                            [
+                              ['H', summary.hadir],
+                              ['I', summary.izin],
+                              ['S', summary.sakit],
+                              ['A', summary.alpa],
+                              ['B', summary.bolos],
+                            ] as [AttendanceStatus, number][]
+                          ).map(([code, count]) => (
+                            <div
+                              key={code}
+                              className={`py-1.5 px-1 rounded-lg border ${STATUS_CONFIG[code].cellClass}`}
+                            >
+                              <div className="font-mono text-sm font-bold leading-tight">
+                                {count}
+                              </div>
+                              <div className="text-[10px] font-semibold leading-tight mt-0.5">
+                                {STATUS_CONFIG[code].label}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {!session && izinDetails.length > 0 && (
+                    <div className="rounded-xl border border-sky-200/80 dark:border-sky-800/70 bg-sky-50/50 dark:bg-sky-950/25 p-3.5 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300">
+                        <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                        <span>Riwayat Keterangan Izin ({izinDetails.length})</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {izinDetails.map(({ session: izSess, note }) => (
+                          <div
+                            key={izSess.id}
+                            className="rounded-lg bg-white/80 dark:bg-slate-900/70 border border-sky-100 dark:border-sky-900/60 px-3 py-2 text-xs"
+                          >
+                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                              Pertemuan {izSess.meetingNumber} · {formatShortDateId(izSess.date)}
+                            </div>
+                            <p className="text-slate-600 dark:text-slate-300 mt-0.5 break-words">
+                              {note || 'Tidak ada keterangan izin tercatat.'}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {cellEditMode && session && (
+                    <div className="rounded-xl border border-teal-200/80 dark:border-teal-800/70 bg-teal-50/40 dark:bg-teal-950/25 p-3.5 space-y-3">
+                      <div>
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
+                          Pilih Status Kehadiran
+                        </span>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {(Object.keys(STATUS_CONFIG) as AttendanceStatus[]).map((code) => {
+                            const active = cellDraftStatus === code;
+                            return (
+                              <button
+                                key={code}
+                                type="button"
+                                onClick={() => setCellDraftStatus(code)}
+                                className={`min-h-[42px] px-1.5 py-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                                  active
+                                    ? STATUS_CONFIG[code].btnActive
+                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                                title={STATUS_CONFIG[code].label}
+                              >
+                                <div className="font-mono text-xs font-bold leading-tight">
+                                  {code}
+                                </div>
+                                <div className="text-[10px] font-medium leading-tight mt-0.5 truncate">
+                                  {STATUS_CONFIG[code].label}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {cellDraftStatus === 'I' && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="single-cell-izin-note"
+                              className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-400"
+                            >
+                              <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                              <span>Keterangan / Alasan Izin</span>
+                            </label>
+                            {cellDraftNote && (
+                              <button
+                                type="button"
+                                onClick={() => setCellDraftNote('')}
+                                className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            id="single-cell-izin-note"
+                            type="text"
+                            autoFocus
+                            maxLength={FIELD_LIMITS.attendanceNoteMax}
+                            value={cellDraftNote}
+                            onChange={(e) => setCellDraftNote(e.target.value)}
+                            placeholder="Contoh: Acara keluarga, lomba sekolah, keperluan mendesak..."
+                            className="w-full px-3 py-2.5 rounded-xl border border-sky-200 dark:border-sky-800/80 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/35 focus:border-sky-500"
+                          />
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 text-right font-mono">
+                            {cellDraftNote.length}/{FIELD_LIMITS.attendanceNoteMax}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
+                  {cellEditMode && session ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={savingCellAttendance}
+                        onClick={() => setCellEditMode(false)}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingCellAttendance}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Save className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        <span>{savingCellAttendance ? 'Menyimpan...' : 'Simpan'}</span>
+                      </button>
+                    </>
+                  ) : session ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={closeAttendanceCellPopup}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startSingleCellEdit(student, session)}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        <span>Edit Kehadiran</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={closeAttendanceCellPopup}
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Tutup
+                    </button>
+                  )}
+                </div>
+              </form>
+            </ModalOverlay>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

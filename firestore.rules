@@ -475,7 +475,7 @@ service cloud.firestore {
         'topic', 'records', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'classId', 'subjectId', 'meetingNumber', 'date', 'dayName',
-        'topic', 'records', 'createdBy', 'createdAt', 'updatedAt'
+        'topic', 'records', 'notes', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       data.classId == classId &&
       data.subjectId == subjectId &&
@@ -484,6 +484,7 @@ service cloud.firestore {
       data.dayName is string && data.dayName.size() >= 1 && data.dayName.size() <= 20 &&
       data.topic is string && data.topic.size() <= 200 &&
       data.records is map && data.records.size() <= 200 &&
+      (!('notes' in data) || (data.notes is map && data.notes.size() <= 200)) &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -1199,7 +1200,7 @@ service cloud.firestore {
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'meetingNumber', 'date', 'dayName', 'topic', 'records', 'updatedAt'
+              'meetingNumber', 'date', 'dayName', 'topic', 'records', 'notes', 'updatedAt'
             ]);
           allow delete: if isValidId(classId) && isValidId(subjectId) && isValidId(sessionId) && canAccessSubject(classId, subjectId);
         }

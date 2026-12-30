@@ -492,6 +492,7 @@ export interface AttendanceSession {
   dayName: string;
   topic: string;
   records: Record<string, AttendanceStatus>;
+  notes?: Record<string, string>;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -1268,6 +1269,7 @@ export interface SharedAttendanceSessionSnapshot {
   dayName: string;
   topic: string;
   records: Record<string, AttendanceStatus>;
+  notes?: Record<string, string>;
 }
 
 export interface SharedAcademicLink {
@@ -1298,6 +1300,7 @@ export const SHORT_SHARE_ID_REGEX = /^[a-z0-9]{12}$/;
 // Blueprint limits verbatim for client validation sync
 export const FIELD_LIMITS = {
   emailMax: 128,
+  attendanceNoteMax: 200,
   displayNameMax: 100,
   nipMax: 40,
   classNameMax: 80,

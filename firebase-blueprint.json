@@ -673,6 +673,10 @@
         "records": {
           "type": "object"
         },
+        "notes": {
+          "type": "object",
+          "description": "Peta opsional keterangan atau alasan izin per ID siswa (maksimal 200 entri, tiap keterangan maksimal 200 karakter)."
+        },
         "createdBy": {
           "type": "string",
           "maxLength": 128

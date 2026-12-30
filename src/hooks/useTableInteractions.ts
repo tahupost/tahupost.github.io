@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useState } from 'react';
+import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import {
   getEffectiveViewportWidth,
   getRectZoomScale,
@@ -882,16 +882,50 @@ export function useAdaptiveNameTier(): AdaptiveNameTier {
 export function useTableCrosshair() {
   const [activeCell, setActiveCell] = useState<ActiveTableCell | null>(null);
 
-  const selectCell = (row: number, col: number, toggleOnSame = false) => {
+  const selectCell = useCallback((row: number, col: number, toggleOnSame = false) => {
     setActiveCell((prev) => {
       if (toggleOnSame && prev && prev.row === row && prev.col === col) {
         return null;
       }
       return { row, col };
     });
-  };
+  }, []);
 
   return { activeCell, setActiveCell, selectCell };
+}
+
+/**
+ * Unified single-click highlight toggle + double-click / double-tap detail opener
+ * for SIAKAD academic tables (works identically across desktop mouse and mobile touch):
+ * - 1st click: immediately highlights cell (0ms delay); clicking the same highlighted cell
+ *   again removes the highlight.
+ * - 2nd click within 320ms on the same cell (double-click / double-tap): preserves highlight
+ *   and opens the cell detail popup. Closing the popup keeps the highlight active until clicked
+ *   once more.
+ */
+export function useTableCellInteraction(
+  selectCell: (row: number, col: number, toggleOnSame?: boolean) => void,
+  onOpenDetail: (row: number, col: number) => void,
+) {
+  const lastTapRef = useRef<{ row: number; col: number; time: number } | null>(null);
+
+  const handleCellClick = useCallback(
+    (row: number, col: number) => {
+      const now = Date.now();
+      const prev = lastTapRef.current;
+      if (prev && prev.row === row && prev.col === col && now - prev.time <= 320) {
+        lastTapRef.current = null;
+        selectCell(row, col, false);
+        onOpenDetail(row, col);
+        return;
+      }
+      lastTapRef.current = { row, col, time: now };
+      selectCell(row, col, true);
+    },
+    [selectCell, onOpenDetail],
+  );
+
+  return { handleCellClick };
 }
 
 export function getCrosshairKind(
@@ -943,6 +977,6 @@ export function getBodyCellCrosshairClass(kind: CrosshairKind): string {
 
 export function getHeaderCrosshairClass(active: boolean): string {
   return active
-    ? '!bg-[#e6f7f4] dark:!bg-[#102d2c] !text-teal-800 dark:!text-teal-200 shadow-[inset_0_-2px_0_rgba(13,148,136,0.45)]'
+    ? '!bg-[#e6f7f4] dark:!bg-[#102d2c] !text-teal-800 dark:!text-teal-200'
     : '';
 }

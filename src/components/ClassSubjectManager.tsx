@@ -1223,8 +1223,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                 </td>
                                 <td
                                   title={stu.name}
-                                  onClick={() => selectCell(idx, 2, true)}
-                                  className={`py-2.5 px-3.5 font-medium text-slate-900 dark:text-slate-100 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
+                                  className={`py-2.5 px-3.5 font-medium text-slate-900 dark:text-slate-100 border-b border-slate-100/90 dark:border-slate-800/70 transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
                                 >
                                   {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
                                 </td>

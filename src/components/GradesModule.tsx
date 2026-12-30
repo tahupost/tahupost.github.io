@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -108,6 +108,7 @@ import {
   isColumnInCrosshair,
   useAdaptiveNameTier,
   useStickyTableScroll,
+  useTableCellInteraction,
   useTableCrosshair,
 } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
@@ -625,15 +626,24 @@ export const GradesModule: React.FC<Props> = ({
   const [modalSearch, setModalSearch] = useState('');
   const [savingModalScores, setSavingModalScores] = useState(false);
   const [cellActionPopupOpen, setCellActionPopupOpen] = useState(false);
+  const [singleCellEditMode, setSingleCellEditMode] = useState(false);
+  const [singleCellScoreDraft, setSingleCellScoreDraft] = useState('');
+  const [singleCellError, setSingleCellError] = useState<string | null>(null);
+  const [savingSingleCell, setSavingSingleCell] = useState(false);
 
-  const handleSelectTableCell = (row: number, col: number) => {
-    selectCell(row, col, false);
+  const openCellActionDetail = useCallback(() => {
+    setSingleCellEditMode(false);
+    setSingleCellError(null);
     setCellActionPopupOpen(true);
-  };
+  }, []);
+
+  const { handleCellClick } = useTableCellInteraction(selectCell, openCellActionDetail);
 
   const closeCellActionPopup = () => {
+    if (savingSingleCell) return;
     setCellActionPopupOpen(false);
-    setActiveCell(null);
+    setSingleCellEditMode(false);
+    setSingleCellError(null);
   };
 
   const kkm = subject.kkm || 75;
@@ -1354,6 +1364,79 @@ export const GradesModule: React.FC<Props> = ({
     }
     return { student: stu, activity: act };
   }, [activeCell, filteredStudents, visibleTableModel, colRanges]);
+
+  const startSingleCellEdit = (student: Student, activity: LearningActivity) => {
+    const policy = getActivityPolicy(activity, Date.now());
+    if (policy.isLockedForTeacher) return;
+    const currentVal = grades[student.id]?.[activity.id];
+    setSingleCellScoreDraft(typeof currentVal === 'number' ? String(currentVal) : '');
+    setSingleCellError(null);
+    setSingleCellEditMode(true);
+  };
+
+  const handleSaveSingleCellScore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTableContext?.activity) return;
+    const { student, activity } = selectedTableContext;
+    setSingleCellError(null);
+
+    const actPolicy = getActivityPolicy(activity, Date.now());
+    if (actPolicy.isLockedForTeacher) {
+      setSingleCellError('Pengeditan nilai dikunci oleh kebijakan penilaian sistem SIAKAD.');
+      return;
+    }
+
+    const raw = singleCellScoreDraft.trim();
+    let parsed: number | null = null;
+    if (raw !== '') {
+      const n = Number(raw);
+      if (Number.isNaN(n) || n < 0 || n > 100) {
+        setSingleCellError('Masukkan nilai angka yang valid antara 0 hingga 100.');
+        return;
+      }
+      parsed = n;
+    }
+
+    const effectiveCap =
+      actPolicy.maxAllowedScore !== null ? actPolicy.maxAllowedScore : 100;
+    if (parsed !== null && parsed > effectiveCap) {
+      setSingleCellError(
+        `Nilai melebihi batas keterlambatan H+${actPolicy.daysLate} (maksimal ${effectiveCap}).`,
+      );
+      return;
+    }
+
+    const currentScores = grades[student.id] || {};
+    const nextScores: Record<string, number | null> = { ...currentScores };
+    if (parsed === null) {
+      delete nextScores[activity.id];
+    } else {
+      nextScores[activity.id] = parsed;
+    }
+
+    if (areNumberMapsEqual(currentScores, nextScores)) {
+      setSingleCellEditMode(false);
+      return;
+    }
+
+    setSavingSingleCell(true);
+    try {
+      await saveStudentGradesBatch(classId, subject.id, [
+        {
+          studentId: student.id,
+          scores: nextScores,
+          exists: Boolean(grades[student.id]),
+        },
+      ]);
+      setSaveMessage(
+        `Nilai ${student.name} pada "${activity.title}" berhasil diperbarui.`,
+      );
+      await onReload();
+      setSingleCellEditMode(false);
+    } finally {
+      setSavingSingleCell(false);
+    }
+  };
 
   // Chapter Modal Handlers
   const openAddChapterForm = () => {
@@ -3982,14 +4065,12 @@ export const GradesModule: React.FC<Props> = ({
                         return (
                           <tr key={stu.id} className={ACADEMIC_TABLE_TOKENS.row}>
                             <td
-                              onClick={() => handleSelectTableCell(idx, 0)}
-                              className={`hidden sm:table-cell sticky left-0 z-10 py-2.5 px-2 text-center font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500 ${ACADEMIC_TABLE_TOKENS.stickySep} w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
+                              className={`hidden sm:table-cell sticky left-0 z-10 py-2.5 px-2 text-center font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500 ${ACADEMIC_TABLE_TOKENS.stickySep} w-10 min-w-[40px] max-w-[40px] select-none transition-colors ${getStickyCellBgClass(kind0)}`}
                             >
                               {idx + 1}
                             </td>
                             <td
-                              onClick={() => handleSelectTableCell(idx, 1)}
-                              className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] sticky-col-shadow cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                              className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] sticky-col-shadow select-none transition-colors ${getStickyCellBgClass(kind1)}`}
                             >
                               <p
                                 title={stu.name}
@@ -4017,7 +4098,7 @@ export const GradesModule: React.FC<Props> = ({
                                     return (
                                       <td
                                         key={act.id}
-                                        onClick={() => handleSelectTableCell(idx, colIdx)}
+                                        onClick={() => handleCellClick(idx, colIdx)}
                                         className={`py-2.5 px-2.5 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                       >
                                         <div className="inline-flex flex-col items-center gap-0.5">
@@ -4038,14 +4119,14 @@ export const GradesModule: React.FC<Props> = ({
                                     );
                                   })}
                                   <td
-                                    onClick={() => handleSelectTableCell(idx, grpStart + grpActs.length)}
+                                    onClick={() => handleCellClick(idx, grpStart + grpActs.length)}
                                     className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-800 dark:text-slate-200 bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, grpStart + grpActs.length))}`}
                                   >
                                     {grpAvg !== null ? grpAvg : '—'}
                                   </td>
                                   <td
                                     onClick={() =>
-                                      handleSelectTableCell(idx, grpStart + grpActs.length + 1)
+                                      handleCellClick(idx, grpStart + grpActs.length + 1)
                                     }
                                     className={`py-2.5 px-2.5 text-center ${ACADEMIC_TABLE_TOKENS.groupSep} bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, grpStart + grpActs.length + 1))}`}
                                   >
@@ -4058,16 +4139,16 @@ export const GradesModule: React.FC<Props> = ({
                             {visibleTableModel.showGroupRecap && (
                               <>
                                 <td
-                                  onClick={() => handleSelectTableCell(idx, colRanges.dailyRecapStart)}
-                                  className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-slate-100 bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart))}`}
+                                  onClick={() => handleCellClick(idx, colRanges.dailyRecapStart)}
+                                  className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-slate-100 bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart))}`}
                                 >
                                   {groupRecapAvg !== null ? groupRecapAvg : '—'}
                                 </td>
                                 <td
                                   onClick={() =>
-                                    handleSelectTableCell(idx, colRanges.dailyRecapStart + 1)
+                                    handleCellClick(idx, colRanges.dailyRecapStart + 1)
                                   }
-                                  className={`py-2.5 px-2.5 text-center ${ACADEMIC_TABLE_TOKENS.groupSep} bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart + 1))}`}
+                                  className={`py-2.5 px-2.5 text-center ${ACADEMIC_TABLE_TOKENS.groupSep} bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart + 1))}`}
                                 >
                                   {renderKetuntasan(groupRecapAvg)}
                                 </td>
@@ -4082,7 +4163,7 @@ export const GradesModule: React.FC<Props> = ({
                               return (
                                 <td
                                   key={act.id}
-                                  onClick={() => handleSelectTableCell(idx, colIdx)}
+                                  onClick={() => handleCellClick(idx, colIdx)}
                                   className={`py-2.5 px-2.5 ${isLastMid ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
                                   <div className="inline-flex flex-col items-center gap-0.5">
@@ -4111,7 +4192,7 @@ export const GradesModule: React.FC<Props> = ({
                               return (
                                 <td
                                   key={act.id}
-                                  onClick={() => handleSelectTableCell(idx, colIdx)}
+                                  onClick={() => handleCellClick(idx, colIdx)}
                                   className={`py-2.5 px-2.5 ${isLastSas ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
                                   <div className="inline-flex flex-col items-center gap-0.5">
@@ -4140,7 +4221,7 @@ export const GradesModule: React.FC<Props> = ({
                               return (
                                 <td
                                   key={act.id}
-                                  onClick={() => handleSelectTableCell(idx, colIdx)}
+                                  onClick={() => handleCellClick(idx, colIdx)}
                                   className={`py-2.5 px-2.5 ${isLastSem ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
                                 >
                                   <div className="inline-flex flex-col items-center gap-0.5">
@@ -4164,16 +4245,16 @@ export const GradesModule: React.FC<Props> = ({
                             {visibleTableModel.showSemRecap && (
                               <>
                                 <td
-                                  onClick={() => handleSelectTableCell(idx, colRanges.semRecapStart)}
-                                  className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-blue-900 dark:text-blue-200 bg-blue-50/35 dark:bg-blue-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart))}`}
+                                  onClick={() => handleCellClick(idx, colRanges.semRecapStart)}
+                                  className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-blue-900 dark:text-blue-200 bg-blue-50/35 dark:bg-blue-950/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart))}`}
                                 >
                                   {semesterAvg !== null ? semesterAvg : '—'}
                                 </td>
                                 <td
                                   onClick={() =>
-                                    handleSelectTableCell(idx, colRanges.semRecapStart + 1)
+                                    handleCellClick(idx, colRanges.semRecapStart + 1)
                                   }
-                                  className={`py-2.5 px-2.5 text-center bg-blue-50/35 dark:bg-blue-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart + 1))}`}
+                                  className={`py-2.5 px-2.5 text-center bg-blue-50/35 dark:bg-blue-950/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart + 1))}`}
                                 >
                                   {renderKetuntasan(semesterAvg)}
                                 </td>
@@ -6195,7 +6276,7 @@ export const GradesModule: React.FC<Props> = ({
         })()}
       </AnimatePresence>
 
-      {/* Modal Info & Aksi Sel Nilai Terpilih */}
+      {/* Modal Info & Edit 1 Sel Nilai Terpilih */}
       <AnimatePresence>
         {cellActionPopupOpen && selectedTableContext && (() => {
           const cellActPolicy = selectedTableContext.activity
@@ -6204,210 +6285,357 @@ export const GradesModule: React.FC<Props> = ({
           const cellActLocked = Boolean(
             cellActPolicy && cellActPolicy.isLockedForTeacher,
           );
+          const effectiveCap =
+            cellActPolicy && cellActPolicy.maxAllowedScore !== null
+              ? cellActPolicy.maxAllowedScore
+              : 100;
+          const recordedScore = selectedTableContext.activity
+            ? grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id]
+            : undefined;
+          const cellChapter = selectedTableContext.activity?.chapterId
+            ? chapters.find((ch) => ch.id === selectedTableContext.activity!.chapterId) || null
+            : null;
+          const cellLinkedObj =
+            selectedTableContext.activity && cellChapter
+              ? resolveActivityObjective(selectedTableContext.activity, cellChapter)
+              : null;
 
           return (
             <ModalOverlay
               key="grade-cell-action-modal"
-              onBackdropClick={closeCellActionPopup}
+              onBackdropClick={savingSingleCell ? undefined : closeCellActionPopup}
               panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-xl"
             >
-              <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                      cellActLocked
-                        ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
-                        : 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
-                    }`}
-                  >
-                    {cellActLocked ? (
-                      <Lock className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-                    ) : (
-                      <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
-                      Informasi Sel Penilaian
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {subject.name}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeCellActionPopup}
-                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-                  aria-label="Tutup informasi sel"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div
-                data-popup-scroll="true"
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-3"
+              <form
+                onSubmit={(e) => {
+                  if (singleCellEditMode && selectedTableContext.activity) {
+                    void handleSaveSingleCellScore(e);
+                  } else {
+                    e.preventDefault();
+                  }
+                }}
+                className="flex flex-col min-h-0 max-h-[90dvh]"
               >
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
-                    <div className="text-right min-w-0">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {selectedTableContext.student.name}
+                <div className="shrink-0 px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                        cellActLocked
+                          ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+                          : 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+                      }`}
+                    >
+                      {cellActLocked ? (
+                        <Lock className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                      ) : singleCellEditMode ? (
+                        <Edit3 className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      ) : (
+                        <Info className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                        {singleCellEditMode ? 'Edit Nilai Sel' : 'Informasi Sel Penilaian'}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {subject.name}
                       </p>
-                      {selectedTableContext.student.nis?.trim() && (
-                        <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                          NIS: {selectedTableContext.student.nis}
-                        </p>
-                      )}
                     </div>
                   </div>
-
-                  {selectedTableContext.activity ? (
-                    <>
-                      <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
-                        <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
-                        <div className="text-right min-w-0">
-                          <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
-                            {selectedTableContext.activity.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {selectedTableContext.activity.category === 'mid_semester'
-                              ? 'Mid Semester (UTS)'
-                              : selectedTableContext.activity.category === 'semester'
-                                ? 'Semester (UAS)'
-                                : selectedTableContext.activity.activityType === 'Lain-lain' &&
-                                    selectedTableContext.activity.customTypeLabel
-                                  ? selectedTableContext.activity.customTypeLabel
-                                  : selectedTableContext.activity.activityType}{' '}
-                            · {formatShortDateId(selectedTableContext.activity.date)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
-                        <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
-                        <div className="flex items-center gap-2">
-                          {renderSpecialGradeBadge(
-                            gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id],
-                            'full',
-                          )}
-                          <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
-                            {grades[selectedTableContext.student.id]?.[selectedTableContext.activity.id] ?? '-'}
-                          </span>
-                        </div>
-                      </div>
-                      {cellActPolicy && (
-                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">Status Edit</span>
-                          <span
-                            className={`font-semibold text-right ${
-                              cellActLocked
-                                ? 'text-rose-700 dark:text-rose-400'
-                                : cellActPolicy.maxAllowedScore !== null &&
-                                    cellActPolicy.maxAllowedScore < 100
-                                  ? 'text-amber-700 dark:text-amber-400'
-                                  : 'text-emerald-700 dark:text-emerald-400'
-                            }`}
-                          >
-                            {cellActPolicy.shortBadge}
-                          </span>
-                        </div>
-                      )}
-                      {(() => {
-                        const cellSpecial =
-                          gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id];
-                        if (!cellSpecial) return null;
-                        const origVal =
-                          cellSpecial.originalScore === null || cellSpecial.originalScore === undefined
-                            ? 'Kosong'
-                            : String(cellSpecial.originalScore);
-                        return (
-                          <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
-                            <span className="text-slate-500 dark:text-slate-400">Keterangan Perubahan</span>
-                            <span className="font-medium text-slate-700 dark:text-slate-200 text-right">
-                              Nilai awal: <span className="font-mono font-semibold">{origVal}</span>
-                              {cellSpecial.updatedAtIso
-                                ? ` · ${formatShortDateId(cellSpecial.updatedAtIso.slice(0, 10))}`
-                                : ''}
-                            </span>
-                          </div>
-                        );
-                      })()}
-                    </>
-                  ) : (
-                    <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
-                      Sel ringkasan atau identitas siswa dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
-                    </div>
-                  )}
-                </div>
-
-                {cellActLocked && cellActPolicy && (
-                  <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/85 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
-                    <p className="font-bold flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-                      {cellActPolicy.lockReasonTitle}
-                    </p>
-                    <p className="leading-relaxed text-amber-800/95 dark:text-amber-300/90">
-                      {cellActPolicy.lockReasonSummary}
-                      {cellActPolicy.lockContactHint ? ` ${cellActPolicy.lockContactHint}` : ''}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
-                {selectedTableContext.activity && (
                   <button
                     type="button"
-                    disabled={cellActLocked}
-                    onClick={() => {
-                      if (cellActLocked) return;
-                      openActivityScoreEditor(selectedTableContext.activity!);
-                    }}
-                    title={
-                      cellActLocked
-                        ? `Pengeditan dibatasi kebijakan server sistem SIAKAD (> ${cellActPolicy?.maxLateDays ?? gradingPolicy.maxLateDays} hari)`
-                        : 'Edit nilai khusus kolom ini'
-                    }
-                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={savingSingleCell}
+                    onClick={closeCellActionPopup}
+                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+                    aria-label="Tutup informasi sel"
                   >
-                    {cellActLocked ? (
-                      <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    ) : (
-                      <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    )}
-                    <span className="sm:hidden">
-                      {cellActLocked ? 'Terkunci' : 'Edit Kolom'}
-                    </span>
-                    <span className="hidden sm:inline">
-                      {cellActLocked ? 'Edit Nilai Terkunci' : 'Edit Nilai Kolom Ini'}
-                    </span>
+                    <X className="w-4 h-4" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={allActivitiesLocked}
-                  onClick={() => {
-                    if (allActivitiesLocked) return;
-                    openStudentScoreEditor(selectedTableContext.student);
-                  }}
-                  title={
-                    allActivitiesLocked
-                      ? 'Seluruh asesmen pada mapel ini dibatasi kebijakan server sistem SIAKAD'
-                      : 'Buka editor nilai siswa (asesmen terkunci tetap tidak dapat diedit)'
-                  }
-                  className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                </div>
+
+                <div
+                  data-popup-scroll="true"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-3"
                 >
-                  {allActivitiesLocked ? (
-                    <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 shrink-0" />
-                  ) : (
-                    <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-teal-700 dark:text-teal-400 shrink-0" />
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-2.5 text-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">Siswa</span>
+                      <div className="text-right min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {selectedTableContext.student.name}
+                        </p>
+                        {selectedTableContext.student.nis?.trim() && (
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            NIS: {selectedTableContext.student.nis}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedTableContext.activity ? (
+                      <>
+                        {cellChapter && (
+                          <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                            <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Bab</span>
+                            <div className="text-right min-w-0">
+                              <p className="font-semibold text-slate-900 dark:text-slate-100 break-words">
+                                {formatBabText(cellChapter.title)}
+                              </p>
+                              {cellLinkedObj && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  {cellLinkedObj.label}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-start justify-between gap-3">
+                          <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">Aktivitas</span>
+                          <div className="text-right min-w-0">
+                            <p className="font-semibold text-teal-700 dark:text-teal-400 break-words">
+                              {selectedTableContext.activity.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {selectedTableContext.activity.category === 'mid_semester'
+                                ? 'Mid Semester (UTS)'
+                                : selectedTableContext.activity.category === 'semester'
+                                  ? 'Semester (UAS)'
+                                  : selectedTableContext.activity.activityType === 'Lain-lain' &&
+                                      selectedTableContext.activity.customTypeLabel
+                                    ? selectedTableContext.activity.customTypeLabel
+                                    : selectedTableContext.activity.activityType}{' '}
+                              · {formatShortDateId(selectedTableContext.activity.date)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!singleCellEditMode && (
+                          <>
+                            <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3">
+                              <span className="text-xs text-slate-500 dark:text-slate-400">Nilai Tercatat</span>
+                              <div className="flex items-center gap-2">
+                                {renderSpecialGradeBadge(
+                                  gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id],
+                                  'full',
+                                )}
+                                <span className="font-mono text-base font-bold text-slate-900 dark:text-slate-100">
+                                  {recordedScore ?? '-'}
+                                </span>
+                              </div>
+                            </div>
+                            {cellActPolicy && (
+                              <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
+                                <span className="text-slate-500 dark:text-slate-400">Status Edit</span>
+                                <span
+                                  className={`font-semibold text-right ${
+                                    cellActLocked
+                                      ? 'text-rose-700 dark:text-rose-400'
+                                      : cellActPolicy.maxAllowedScore !== null &&
+                                          cellActPolicy.maxAllowedScore < 100
+                                        ? 'text-amber-700 dark:text-amber-400'
+                                        : 'text-emerald-700 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {cellActPolicy.shortBadge}
+                                </span>
+                              </div>
+                            )}
+                            {(() => {
+                              const cellSpecial =
+                                gradeMeta[selectedTableContext.student.id]?.[selectedTableContext.activity.id];
+                              if (!cellSpecial) return null;
+                              const origVal =
+                                cellSpecial.originalScore === null || cellSpecial.originalScore === undefined
+                                  ? 'Kosong'
+                                  : String(cellSpecial.originalScore);
+                              return (
+                                <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 flex items-center justify-between gap-3 text-xs">
+                                  <span className="text-slate-500 dark:text-slate-400">Keterangan Perubahan</span>
+                                  <span className="font-medium text-slate-700 dark:text-slate-200 text-right">
+                                    Nilai awal: <span className="font-mono font-semibold">{origVal}</span>
+                                    {cellSpecial.updatedAtIso
+                                      ? ` · ${formatShortDateId(cellSpecial.updatedAtIso.slice(0, 10))}`
+                                      : ''}
+                                  </span>
+                                </div>
+                              );
+                            })()}
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      <div className="border-t border-slate-200/80 dark:border-slate-800 pt-2.5 text-xs text-slate-500 dark:text-slate-400">
+                        Sel ringkasan nilai dipilih. Anda dapat membuka editor untuk memperbarui seluruh nilai siswa ini.
+                      </div>
+                    )}
+                  </div>
+
+                  {singleCellEditMode && selectedTableContext.activity && (
+                    <div className="rounded-xl border border-teal-200/80 dark:border-teal-800/70 bg-teal-50/40 dark:bg-teal-950/25 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="single-cell-score-input"
+                          className="text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          Input Nilai Baru (0 – {effectiveCap})
+                        </label>
+                        {singleCellScoreDraft !== '' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSingleCellScoreDraft('');
+                              setSingleCellError(null);
+                            }}
+                            className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          >
+                            Kosongkan
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        id="single-cell-score-input"
+                        type="number"
+                        step="any"
+                        min={0}
+                        max={effectiveCap}
+                        autoFocus
+                        value={singleCellScoreDraft}
+                        onChange={(e) => {
+                          setSingleCellScoreDraft(e.target.value);
+                          setSingleCellError(null);
+                        }}
+                        placeholder="Kosongkan jika belum ada nilai"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-base font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-500"
+                      />
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>
+                          Nilai sebelumnya:{' '}
+                          <strong className="font-mono text-slate-700 dark:text-slate-200">
+                            {recordedScore ?? 'Kosong'}
+                          </strong>
+                        </span>
+                        {effectiveCap < 100 && cellActPolicy && (
+                          <span className="font-semibold text-amber-700 dark:text-amber-400">
+                            Maks. {effectiveCap} (H+{cellActPolicy.daysLate})
+                          </span>
+                        )}
+                      </div>
+                      {singleCellError && (
+                        <div className="rounded-lg border border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{singleCellError}</span>
+                        </div>
+                      )}
+                    </div>
                   )}
-                  <span className="sm:hidden">Semua Nilai</span>
-                  <span className="hidden sm:inline">Edit Semua Nilai Siswa</span>
-                </button>
-              </div>
+
+                  {!singleCellEditMode && cellActLocked && cellActPolicy && (
+                    <div className="rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/85 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                      <p className="font-bold flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                        {cellActPolicy.lockReasonTitle}
+                      </p>
+                      <p className="leading-relaxed text-amber-800/95 dark:text-amber-300/90">
+                        {cellActPolicy.lockReasonSummary}
+                        {cellActPolicy.lockContactHint ? ` ${cellActPolicy.lockContactHint}` : ''}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-2">
+                  {singleCellEditMode && selectedTableContext.activity ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={savingSingleCell}
+                        onClick={() => {
+                          setSingleCellEditMode(false);
+                          setSingleCellError(null);
+                        }}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingSingleCell}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Save className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        <span>{savingSingleCell ? 'Menyimpan...' : 'Simpan Nilai'}</span>
+                      </button>
+                    </>
+                  ) : selectedTableContext.activity ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={closeCellActionPopup}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cellActLocked}
+                        onClick={() => {
+                          if (cellActLocked) return;
+                          startSingleCellEdit(
+                            selectedTableContext.student,
+                            selectedTableContext.activity!,
+                          );
+                        }}
+                        title={
+                          cellActLocked
+                            ? `Pengeditan dibatasi kebijakan server sistem SIAKAD (> ${cellActPolicy?.maxLateDays ?? gradingPolicy.maxLateDays} hari)`
+                            : 'Edit nilai khusus sel ini'
+                        }
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {cellActLocked ? (
+                          <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        ) : (
+                          <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        )}
+                        <span>{cellActLocked ? 'Edit Terkunci' : 'Edit Nilai'}</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={closeCellActionPopup}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="button"
+                        disabled={allActivitiesLocked}
+                        onClick={() => {
+                          if (allActivitiesLocked) return;
+                          setCellActionPopupOpen(false);
+                          openStudentScoreEditor(selectedTableContext.student);
+                        }}
+                        title={
+                          allActivitiesLocked
+                            ? 'Seluruh asesmen pada mapel ini dibatasi kebijakan server sistem SIAKAD'
+                            : 'Buka editor nilai siswa (asesmen terkunci tetap tidak dapat diedit)'
+                        }
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {allActivitiesLocked ? (
+                          <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        ) : (
+                          <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                        )}
+                        <span className="sm:hidden">Semua Nilai</span>
+                        <span className="hidden sm:inline">Edit Semua Nilai Siswa</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </form>
             </ModalOverlay>
           );
         })()}

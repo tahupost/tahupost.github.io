@@ -3004,6 +3004,25 @@ export async function listAttendanceSessions(
   });
 }
 
+function sanitizeAttendanceNotes(
+  notes: Record<string, string> | undefined,
+  records: Record<string, AttendanceStatus>,
+): Record<string, string> {
+  if (!notes) return {};
+  const clean: Record<string, string> = {};
+  let count = 0;
+  for (const [stuId, raw] of Object.entries(notes)) {
+    if (count >= 200) break;
+    if (records[stuId] !== 'I') continue;
+    const trimmed = String(raw || '').trim().slice(0, FIELD_LIMITS.attendanceNoteMax);
+    if (trimmed) {
+      clean[stuId] = trimmed;
+      count += 1;
+    }
+  }
+  return clean;
+}
+
 export async function saveAttendanceSession(
   classId: string,
   subjectId: string,
@@ -3014,6 +3033,7 @@ export async function saveAttendanceSession(
     dayName: string;
     topic: string;
     records: Record<string, AttendanceStatus>;
+    notes?: Record<string, string>;
   },
   skipAudit = false,
 ): Promise<string> {
@@ -3022,12 +3042,14 @@ export async function saveAttendanceSession(
   const path = `classes/${classId}/subjects/${subjectId}/attendanceSessions/${id}`;
   const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions', id);
 
+  const sanitizedNotes = sanitizeAttendanceNotes(input.notes, input.records);
   const payload = {
     meetingNumber: input.meetingNumber,
     date: input.date,
     dayName: input.dayName.trim().slice(0, 20),
     topic: input.topic.trim().slice(0, FIELD_LIMITS.topicMax),
     records: input.records,
+    notes: sanitizedNotes,
   };
 
   try {
@@ -5202,6 +5224,7 @@ export async function mergeGradeXMajorSubjects(params: {
       );
       if (matched) {
         matched.records = { ...(srcSess.records || {}), ...(matched.records || {}) };
+        matched.notes = { ...(srcSess.notes || {}), ...(matched.notes || {}) };
         if (!matched.topic && srcSess.topic) matched.topic = srcSess.topic;
         dirtySessionIds.add(matched.id);
       } else {
@@ -5212,6 +5235,7 @@ export async function mergeGradeXMajorSubjects(params: {
           dayName: srcSess.dayName,
           topic: srcSess.topic,
           records: { ...(srcSess.records || {}) },
+          notes: { ...(srcSess.notes || {}) },
         });
         targetSessions.push({
           ...srcSess,
@@ -5239,6 +5263,7 @@ export async function mergeGradeXMajorSubjects(params: {
         dayName: sess.dayName,
         topic: sess.topic,
         records: sess.records,
+        notes: sess.notes,
       });
     }
   }
@@ -6209,14 +6234,18 @@ function toSharedActivities(list: LearningActivity[]): SharedActivitySnapshot[] 
 }
 
 function toSharedSessions(list: AttendanceSession[]): SharedAttendanceSessionSnapshot[] {
-  return list.slice(0, 300).map((sess) => ({
-    id: sess.id,
-    meetingNumber: Number(sess.meetingNumber) || 1,
-    date: sess.date || '',
-    dayName: sess.dayName || '',
-    topic: (sess.topic || '').slice(0, FIELD_LIMITS.topicMax),
-    records: sess.records || {},
-  }));
+  return list.slice(0, 300).map((sess) => {
+    const cleanNotes = sanitizeAttendanceNotes(sess.notes, sess.records || {});
+    return {
+      id: sess.id,
+      meetingNumber: Number(sess.meetingNumber) || 1,
+      date: sess.date || '',
+      dayName: sess.dayName || '',
+      topic: (sess.topic || '').slice(0, FIELD_LIMITS.topicMax),
+      records: sess.records || {},
+      ...(Object.keys(cleanNotes).length > 0 ? { notes: cleanNotes } : {}),
+    };
+  });
 }
 
 function toSharedGrades(

@@ -397,7 +397,7 @@ function getReportCardHeaderCrosshairClass(
 ): string {
   if (!active) return '';
   if (isPrimaryHeader) {
-    return '!bg-[#d5f2ec] dark:!bg-[#133b39] !text-teal-900 dark:!text-teal-100 shadow-[inset_0_-2px_0_rgba(13,148,136,0.55)]';
+    return '!bg-[#d5f2ec] dark:!bg-[#133b39] !text-teal-900 dark:!text-teal-100';
   }
   return getHeaderCrosshairClass(true);
 }
@@ -947,10 +947,17 @@ function ReportCardDataTableView({
                         ? stickyRightBorderCls
                         : bodyVerticalBorderCls;
 
+                      const isNonHighlightable =
+                        leaf.sourceType === 'student_name' || leaf.sourceType === 'row_number';
+
                       return (
                         <td
                           key={leaf.key}
-                          onClick={() => selectCell(rIdx, cIdx, true)}
+                          onClick={
+                            isNonHighlightable
+                              ? undefined
+                              : () => selectCell(rIdx, cIdx, true)
+                          }
                           style={{
                             width: `${colWidth}px`,
                             minWidth: `${colWidth}px`,
@@ -958,7 +965,9 @@ function ReportCardDataTableView({
                             left: isStickyCol ? `${stickyLeftOffsets[cIdx]}px` : undefined,
                           }}
                           title={!leaf.textWrap && cell?.display ? cell.display : undefined}
-                          className={`${rightBorderCls} ${densityPad} ${alignClass} ${cellBgClass} ${toneClass} ${wrapClass} cursor-pointer select-none transition-colors ${
+                          className={`${rightBorderCls} ${densityPad} ${alignClass} ${cellBgClass} ${toneClass} ${wrapClass} ${
+                            isNonHighlightable ? 'cursor-default' : 'cursor-pointer'
+                          } select-none transition-colors ${
                             isStickyCol ? 'sticky z-10' : ''
                           } ${isLastSticky ? 'sticky-col-shadow' : ''} ${
                             leaf.isNumeric ? 'font-mono tabular-nums text-xs' : ''
@@ -1315,27 +1324,51 @@ export const ReportCardModule: React.FC<Props> = ({
   const effectiveSearchQuery =
     externalSearchQuery !== undefined ? externalSearchQuery : searchQuery;
 
-  const filteredTable = useMemo(() => {
-    if (!fullComputedTable) return null;
+  const baseFilteredRows = useMemo(() => {
+    if (!fullComputedTable) return [];
     const q = effectiveSearchQuery.trim().toLowerCase();
-    const filteredRows = fullComputedTable.rows.filter((r) => {
+    return fullComputedTable.rows.filter((r) => {
       if (originClassFilter !== 'ALL' && (r.student.className || '') !== originClassFilter) {
         return false;
       }
-      if (statusFilter === 'passed' && r.passed !== true) return false;
-      if (statusFilter === 'failed' && r.passed !== false) return false;
-      if (statusFilter === 'ungraded' && r.primaryScore !== null) return false;
       if (q) {
         const hay = `${r.student.name} ${r.student.nis} ${r.student.className || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+  }, [fullComputedTable, effectiveSearchQuery, originClassFilter]);
+
+  const statusFilterCounts = useMemo(() => {
+    let passed = 0;
+    let failed = 0;
+    let ungraded = 0;
+    baseFilteredRows.forEach((r) => {
+      if (r.passed === true) passed += 1;
+      else if (r.passed === false) failed += 1;
+      if (r.primaryScore === null) ungraded += 1;
+    });
+    return {
+      all: baseFilteredRows.length,
+      passed,
+      failed,
+      ungraded,
+    };
+  }, [baseFilteredRows]);
+
+  const filteredTable = useMemo(() => {
+    if (!fullComputedTable) return null;
+    const filteredRows = baseFilteredRows.filter((r) => {
+      if (statusFilter === 'passed' && r.passed !== true) return false;
+      if (statusFilter === 'failed' && r.passed !== false) return false;
+      if (statusFilter === 'ungraded' && r.primaryScore !== null) return false;
+      return true;
+    });
     return {
       ...fullComputedTable,
       rows: filteredRows,
     };
-  }, [fullComputedTable, effectiveSearchQuery, statusFilter, originClassFilter]);
+  }, [fullComputedTable, baseFilteredRows, statusFilter]);
 
   const builderPreviewTable = useMemo(() => {
     if (!draft) return null;
@@ -3865,10 +3898,50 @@ export const ReportCardModule: React.FC<Props> = ({
                     value={statusFilter}
                     onChange={(next) => setStatusFilter(next)}
                     items={[
-                      { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
-                      { id: 'passed', label: 'Tuntas', icon: CheckCircle2, tone: 'emerald' },
-                      { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle, tone: 'rose' },
-                      { id: 'ungraded', label: 'Kosong', icon: EyeOff, tone: 'amber' },
+                      {
+                        id: 'all',
+                        label: 'Semua',
+                        icon: Layers,
+                        tone: 'slate',
+                        badge: (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 tabular-nums">
+                            {statusFilterCounts.all}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: 'passed',
+                        label: 'Tuntas',
+                        icon: CheckCircle2,
+                        tone: 'emerald',
+                        badge: (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            {statusFilterCounts.passed}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: 'failed',
+                        label: 'Belum Tuntas',
+                        icon: AlertCircle,
+                        tone: 'rose',
+                        badge: (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 tabular-nums">
+                            {statusFilterCounts.failed}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: 'ungraded',
+                        label: 'Kosong',
+                        icon: EyeOff,
+                        tone: 'amber',
+                        badge: (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 tabular-nums">
+                            {statusFilterCounts.ungraded}
+                          </span>
+                        ),
+                      },
                     ]}
                   />
 
@@ -3890,10 +3963,6 @@ export const ReportCardModule: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
-                </div>
-
-                <div className="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums shrink-0">
-                  {filteredTable.rows.length} / {fullComputedTable.rows.length} siswa
                 </div>
               </div>
 
