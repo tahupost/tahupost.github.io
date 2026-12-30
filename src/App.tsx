@@ -17,12 +17,10 @@ import {
   Maximize2,
   Menu,
   Minimize2,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
   ShieldCheck,
-  Sun,
   UserCheck,
   WifiOff,
   X,
@@ -2570,14 +2568,19 @@ function AcademicWorkspace() {
               data-app-mobile-only="true"
               type="button"
               onClick={() => navigateToTab('overview')}
-              className="lg:hidden inline-flex items-center gap-2 min-w-0 text-left cursor-pointer group"
-              aria-label="SIAKAD - Beranda"
+              className="lg:hidden inline-flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
+              aria-label="SIAKAD Presisi - Beranda"
             >
               <span className="w-[38px] h-[38px] aspect-square rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-[1.03]">
                 <GraduationCap className="w-[18px] h-[18px] shrink-0" />
               </span>
-              <span className="font-bold font-display text-[15px] tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-                SIAKAD
+              <span className="flex flex-col justify-center min-w-0">
+                <span className="font-bold font-display text-sm leading-tight tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                  SIAKAD Presisi
+                </span>
+                <span className="text-[11px] leading-tight text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {navItems.find((n) => n.id === activeTab)?.label || 'Ringkasan'}
+                </span>
               </span>
             </button>
 
@@ -2626,23 +2629,13 @@ function AcademicWorkspace() {
             )}
           </div>
 
-          {/* Right: Theme Toggle + Fullscreen App Toggle + Notifications + Profile Avatar */}
+          {/* Right: Fullscreen App Toggle + Notifications + Profile Avatar */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className="w-[38px] h-[38px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-              title={darkMode ? 'Mode Terang' : 'Mode Gelap'}
-              aria-label={darkMode ? 'Mode Terang' : 'Mode Gelap'}
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
             {!isPwaApp && (
               <button
                 type="button"
                 onClick={() => void toggleFullscreen()}
-                className="w-[38px] h-[38px] aspect-square inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                className="w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                 title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
                 aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
               >

@@ -728,7 +728,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   return (
     <>
       {/* Notification Bell Button + Popover */}
-      <div ref={notifContainerRef} className="relative shrink-0">
+      <div ref={notifContainerRef} className="relative flex items-center shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -739,7 +739,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               return next;
             });
           }}
-          className={`relative w-[38px] h-[38px] aspect-square inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
+          className={`relative w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
             notifOpen
               ? 'border-teal-600/60 dark:border-teal-500/60 bg-teal-50/70 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
               : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -964,14 +964,14 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
       </div>
 
       {/* Rightmost Profile Avatar Button + Seamless Popover */}
-      <div ref={profileContainerRef} className="relative shrink-0">
+      <div ref={profileContainerRef} className="relative flex items-center shrink-0">
         <button
           type="button"
           onClick={() => {
             setNotifOpen(false);
             setProfileOpen((prev) => !prev);
           }}
-          className={`relative w-[38px] h-[38px] aspect-square rounded-full inline-flex items-center justify-center transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+          className={`relative block w-[38px] h-[38px] aspect-square rounded-full transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
             profileOpen
               ? 'ring-2 ring-teal-600/80 dark:ring-teal-400/80'
               : 'ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-slate-300 dark:hover:ring-slate-600'
@@ -988,20 +988,20 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 alt={displayName}
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarLoadFailed(true)}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover block"
               />
             ) : (
-              <span className="text-xs font-bold tracking-tight select-none">
+              <span className="text-xs font-bold tracking-tight select-none leading-none">
                 {getInitials(displayName)}
               </span>
             )}
           </span>
 
-          {/* Live Internet Connectivity Indicator (Outer Bottom-Right of Avatar) */}
+          {/* Live Internet Connectivity Indicator (Outer Bottom-Right of Avatar Circle, out of vertical flow) */}
           <span
             aria-hidden="true"
             title={isOnline ? 'Terhubung ke internet' : 'Tidak ada akses internet'}
-            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${
+            className={`pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${
               isOnline ? 'bg-emerald-500' : 'bg-rose-500'
             }`}
           />
@@ -1016,7 +1016,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               initial={DROPDOWN_MOTION.initial}
               animate={DROPDOWN_MOTION.animate}
               exit={DROPDOWN_MOTION.exit}
-              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(19.5rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden"
+              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden"
             >
               {/* Identity Header: Full Name + Degrees & Smaller Thinner Email */}
               <div className="px-4 py-3.5 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80">
@@ -1080,16 +1080,16 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                   <span className="flex-1 truncate">Edit Profil</span>
                 </button>
 
-                {/* 2. Switch Admin/Operator | Guru (Admin & Operator only) */}
+                {/* 2. Switch Admin/Operator | Guru (Admin & Operator only, compact fit-content) */}
                 {isActualAdmin && (
-                  <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                      Mode Ruang Kerja
-                    </p>
+                  <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                      Mode
+                    </span>
                     <div
                       role="group"
                       aria-label="Pengalih Mode Admin dan Guru"
-                      className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80"
+                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 shrink-0"
                     >
                       <button
                         type="button"
@@ -1097,7 +1097,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                           onSwitchAdminViewMode('admin');
                           setProfileOpen(false);
                         }}
-                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           adminViewMode === 'admin'
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1112,7 +1112,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                           onSwitchAdminViewMode('guru');
                           setProfileOpen(false);
                         }}
-                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           adminViewMode === 'guru'
                             ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1126,14 +1126,14 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 )}
 
                 {showOperatorViewSwitcher && (
-                  <div className="px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                      Mode Ruang Kerja
-                    </p>
+                  <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                      Mode
+                    </span>
                     <div
                       role="group"
                       aria-label="Pengalih Mode Operator dan Guru"
-                      className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80"
+                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 shrink-0"
                     >
                       <button
                         type="button"
@@ -1141,7 +1141,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                           onSwitchOperatorViewMode('operator');
                           setProfileOpen(false);
                         }}
-                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           operatorViewMode === 'operator'
                             ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1156,7 +1156,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                           onSwitchOperatorViewMode('guru');
                           setProfileOpen(false);
                         }}
-                        className={`h-8 px-2 rounded-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           operatorViewMode === 'guru'
                             ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
