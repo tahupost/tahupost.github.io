@@ -108,12 +108,12 @@
     border-right-color: #1e293b;
   }
 
-  /* Single continuous vertical shadow layer rendered by AcademicTableViewport (subtle & shallow layer separation) */
+  /* Single continuous vertical shadow layer rendered by AcademicTableViewport (razor-thin shallow layer separation) */
   .siakad-unified-sticky-shadow {
     background: linear-gradient(
       90deg,
-      rgba(15, 23, 42, 0.055) 0%,
-      rgba(15, 23, 42, 0.018) 50%,
+      rgba(15, 23, 42, 0.075) 0%,
+      rgba(15, 23, 42, 0.022) 45%,
       rgba(15, 23, 42, 0) 100%
     );
   }
@@ -121,8 +121,8 @@
   .dark .siakad-unified-sticky-shadow {
     background: linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.24) 0%,
-      rgba(0, 0, 0, 0.08) 50%,
+      rgba(0, 0, 0, 0.28) 0%,
+      rgba(0, 0, 0, 0.085) 45%,
       rgba(0, 0, 0, 0) 100%
     );
   }
@@ -134,12 +134,12 @@
     top: -1px;
     bottom: -1px;
     left: 100%;
-    width: 8px;
+    width: 4px;
     pointer-events: none;
     background: linear-gradient(
       90deg,
-      rgba(15, 23, 42, 0.055) 0%,
-      rgba(15, 23, 42, 0.018) 50%,
+      rgba(15, 23, 42, 0.075) 0%,
+      rgba(15, 23, 42, 0.022) 45%,
       rgba(15, 23, 42, 0) 100%
     );
   }
@@ -147,8 +147,8 @@
   .dark [data-scrolled-x="true"]:not([data-academic-viewport="true"]) .sticky-col-shadow::after {
     background: linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.24) 0%,
-      rgba(0, 0, 0, 0.08) 50%,
+      rgba(0, 0, 0, 0.28) 0%,
+      rgba(0, 0, 0, 0.085) 45%,
       rgba(0, 0, 0, 0) 100%
     );
   }

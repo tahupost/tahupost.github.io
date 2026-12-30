@@ -6657,7 +6657,7 @@ export const GradesModule: React.FC<Props> = ({
           <ModalOverlay
             key="grade-locked-notice-modal"
             onBackdropClick={() => setLockedNoticeTarget(null)}
-            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-[480px] w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="shrink-0 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -6725,31 +6725,33 @@ export const GradesModule: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-end gap-2">
+            <div className="shrink-0 px-3.5 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2">
               {effectiveCanManageGradingLockOverrides && (
                 <button
                   type="button"
                   onClick={() => setUnlockModalOpen(true)}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <KeyRound className="w-4 h-4 shrink-0" />
-                  Buka Kunci Nilai
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Buka Kunci</span>
+                  <span className="hidden sm:inline">Buka Kunci Nilai</span>
                 </button>
               )}
               {effectiveCanManageGradingPolicy && (
                 <button
                   type="button"
                   onClick={() => setPolicyModalOpen(true)}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950/80 text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950/80 text-indigo-800 dark:text-indigo-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  Dasbor Kebijakan
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Kebijakan</span>
+                  <span className="hidden sm:inline">Dasbor Kebijakan</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setLockedNoticeTarget(null)}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 Mengerti
               </button>
