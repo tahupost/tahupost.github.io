@@ -30,6 +30,7 @@ import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewM
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { CombinedRecapModule } from './CombinedRecapModule';
 import { ReportCardModule } from './ReportCardModule';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableViewport } from './AcademicTable';
 import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
   getPublicSharedAcademicLink,
@@ -880,13 +881,13 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
 
                   {/* Focused Selected Student Assessments */}
                   {activeSusulanGroup && (
-                    <div className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
-                      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2">
+                    <div className="lg:col-span-8 rounded-2xl border border-slate-200/90 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                      <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                             {activeSusulanGroup.student.name}
                           </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                             <span className="font-mono">NIS: {activeSusulanGroup.student.nis || '-'}</span>
                             <span> · </span>
                             <span>{activeSusulanGroup.items.length} asesmen susulan</span>
@@ -904,7 +905,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                               if (prev) setSelectedSusulanStudentId(prev.student.id);
                             }}
                             aria-label="Siswa sebelumnya"
-                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
                           >
                             <ChevronLeft className="w-4 h-4" />
                           </button>
@@ -916,160 +917,92 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                               if (next) setSelectedSusulanStudentId(next.student.id);
                             }}
                             aria-label="Siswa berikutnya"
-                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
                           >
                             <ChevronRight className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
 
-                      {/* Mobile Card Layout */}
-                      <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                        {activeSusulanGroup.items.map((row) => {
-                          const hasDoc = hasActivityAttachment(row.activity);
-                          const meta = link.activityDocsMeta?.[row.activity.id];
-                          return (
-                            <div key={row.cellKey} className="p-3.5 space-y-2.5">
-                              <div className="flex items-start justify-between gap-2.5">
-                                <div className="min-w-0">
-                                  <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                                    {row.activity.title}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                                    {row.chapterLabel} · {getIndonesianDayName(row.activity.date)},{' '}
-                                    {formatShortDateId(row.activity.date)}
-                                  </p>
-                                </div>
-                                <span
-                                  className={`shrink-0 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold whitespace-nowrap ${
-                                    row.attendanceStatus === 'S'
-                                      ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                                      : 'bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300'
-                                  }`}
-                                >
-                                  {row.attendanceStatus === 'S' ? 'Sakit (S)' : 'Izin (I)'}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                                <div className="text-[11px]">
-                                  <span className="text-slate-500 dark:text-slate-400">Nilai Saat Ini: </span>
-                                  {row.currentScore === null ? (
-                                    <span className="font-semibold text-rose-600 dark:text-rose-400">
-                                      Kosong
-                                    </span>
-                                  ) : (
-                                    <span className="font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400">
-                                      {row.currentScore}
-                                    </span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => void openActivityDocModal(row.activity)}
-                                  className={`min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                                    hasDoc
-                                      ? 'border-teal-200 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50'
-                                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                  }`}
-                                  title="Lihat lampiran & catatan dokumentasi asesmen"
-                                >
-                                  {(row.activity.hasPhoto || meta?.hasPhoto) && (
-                                    <Camera className="w-3 h-3 shrink-0" />
-                                  )}
-                                  {(row.activity.hasDocFile || meta?.hasDocFile) && (
-                                    <Paperclip className="w-3 h-3 shrink-0" />
-                                  )}
-                                  {(row.activity.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
-                                    <Link2 className="w-3 h-3 shrink-0" />
-                                  )}
-                                  {!(
-                                    row.activity.hasPhoto ||
-                                    meta?.hasPhoto ||
-                                    row.activity.hasDocFile ||
-                                    meta?.hasDocFile ||
-                                    row.activity.hasLink ||
-                                    meta?.hasLink ||
-                                    meta?.docLinkUrl
-                                  ) && <FileText className="w-3 h-3 shrink-0" />}
-                                  <span>{hasDoc ? 'Lampiran & Catatan' : 'Detail Asesmen'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* Desktop Table Layout */}
-                      <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-slate-50/60 dark:bg-slate-950/40 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                              <th className="py-2.5 px-3.5">Asesmen &amp; Bab</th>
-                              <th className="py-2.5 px-3 text-center">Kehadiran</th>
-                              <th className="py-2.5 px-3 text-center">Nilai Saat Ini</th>
-                              <th className="py-2.5 px-3.5 text-center">Lampiran &amp; Catatan</th>
+                      <AcademicTableViewport height="auto">
+                        <table className={`${ACADEMIC_TABLE_TOKENS.table} min-w-[560px]`}>
+                          <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                            <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                              <th
+                                className={`${ACADEMIC_TABLE_TOKENS.th} sticky left-0 z-20 sm:static bg-[#f8fafc] dark:bg-[#111927] min-w-[175px] max-w-[235px] sm:max-w-none px-3.5 sm:px-4 py-2.5 sticky-col-shadow sm:shadow-none`}
+                              >
+                                Asesmen &amp; Bab
+                              </th>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} px-3 py-2.5 text-center whitespace-nowrap`}>
+                                Kehadiran
+                              </th>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} px-3 py-2.5 text-center whitespace-nowrap`}>
+                                Nilai Saat Ini
+                              </th>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} px-3.5 sm:px-4 py-2.5 text-center whitespace-nowrap`}>
+                                Lampiran &amp; Catatan
+                              </th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                          <tbody className="text-xs">
                             {activeSusulanGroup.items.map((row) => {
                               const hasDoc = hasActivityAttachment(row.activity);
                               const meta = link.activityDocsMeta?.[row.activity.id];
                               return (
                                 <tr
                                   key={row.cellKey}
-                                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                                  className={`${ACADEMIC_TABLE_TOKENS.row} group`}
                                 >
-                                  <td className="py-3 px-3.5 align-middle">
-                                    <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                  <td className="sticky left-0 z-10 sm:static bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133] min-w-[175px] max-w-[235px] sm:max-w-none py-3 px-3.5 sm:px-4 align-middle border-b border-slate-100/90 dark:border-slate-800/70 sticky-col-shadow sm:shadow-none transition-colors">
+                                    <p className="font-semibold text-slate-800 dark:text-slate-100 leading-snug break-words">
                                       {row.activity.title}
                                     </p>
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                                       {row.chapterLabel} · {getIndonesianDayName(row.activity.date)},{' '}
                                       {formatShortDateId(row.activity.date)}
                                     </p>
                                   </td>
-                                  <td className="py-3 px-3 text-center align-middle">
+                                  <td className="py-3 px-3 text-center align-middle border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                                     <span
-                                      className={`text-[11px] font-semibold whitespace-nowrap ${
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                                         row.attendanceStatus === 'S'
-                                          ? 'text-amber-700 dark:text-amber-400'
-                                          : 'text-sky-700 dark:text-sky-400'
+                                          ? 'bg-amber-50/90 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                                          : 'bg-sky-50/90 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300'
                                       }`}
                                     >
                                       {row.attendanceStatus === 'S' ? 'Sakit (S)' : 'Izin (I)'}
                                     </span>
                                   </td>
-                                  <td className="py-3 px-3 text-center align-middle">
+                                  <td className="py-3 px-3 text-center align-middle border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                                     {row.currentScore === null ? (
                                       <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                                         Kosong
                                       </span>
                                     ) : (
-                                      <span className="font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                                      <span className="font-mono text-[13px] font-bold tabular-nums text-rose-700 dark:text-rose-400">
                                         {row.currentScore}
                                       </span>
                                     )}
                                   </td>
-                                  <td className="py-3 px-3.5 text-center align-middle">
+                                  <td className="py-3 px-3.5 sm:px-4 text-center align-middle border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                                     <button
                                       type="button"
                                       onClick={() => void openActivityDocModal(row.activity)}
-                                      className={`min-h-[30px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                      className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                                         hasDoc
-                                          ? 'border-teal-200 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/50'
-                                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                          ? 'bg-teal-50/90 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-900/50'
+                                          : 'bg-slate-100/80 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                                       }`}
                                       title="Lihat lampiran & catatan dokumentasi asesmen"
                                     >
                                       {(row.activity.hasPhoto || meta?.hasPhoto) && (
-                                        <Camera className="w-3 h-3 shrink-0" />
+                                        <Camera className="w-3.5 h-3.5 shrink-0" />
                                       )}
                                       {(row.activity.hasDocFile || meta?.hasDocFile) && (
-                                        <Paperclip className="w-3 h-3 shrink-0" />
+                                        <Paperclip className="w-3.5 h-3.5 shrink-0" />
                                       )}
                                       {(row.activity.hasLink || meta?.hasLink || meta?.docLinkUrl) && (
-                                        <Link2 className="w-3 h-3 shrink-0" />
+                                        <Link2 className="w-3.5 h-3.5 shrink-0" />
                                       )}
                                       {!(
                                         row.activity.hasPhoto ||
@@ -1079,7 +1012,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                                         row.activity.hasLink ||
                                         meta?.hasLink ||
                                         meta?.docLinkUrl
-                                      ) && <FileText className="w-3 h-3 shrink-0" />}
+                                      ) && <FileText className="w-3.5 h-3.5 shrink-0" />}
                                       <span>{hasDoc ? 'Lampiran & Catatan' : 'Detail'}</span>
                                     </button>
                                   </td>
@@ -1088,7 +1021,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
                             })}
                           </tbody>
                         </table>
-                      </div>
+                      </AcademicTableViewport>
                     </div>
                   )}
                 </div>

@@ -44,6 +44,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  ACADEMIC_TABLE_TOKENS,
+  AcademicTableCard,
+  AcademicTableViewport,
+} from './AcademicTable';
 import { ModalOverlay } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { DocumentPreviewModal, DocumentPreviewPayload } from './DocumentPreviewModal';
@@ -758,7 +763,7 @@ export const GradesModule: React.FC<Props> = ({
           chapter: ch,
           activities: chapterActivitiesMap[ch.id] || [],
           avgHeaderLabel: 'Rata Bab',
-          headerBgClass: 'bg-teal-50 dark:bg-teal-950',
+          headerBgClass: 'bg-[#f2fbf9] dark:bg-[#112427] text-teal-900 dark:text-teal-200',
         });
       });
       showGroupRecap = chapters.length > 0 || dailyActivities.length > 0;
@@ -783,7 +788,7 @@ export const GradesModule: React.FC<Props> = ({
             chapter: ch,
             activities: chActs,
             avgHeaderLabel: 'Rata Formatif',
-            headerBgClass: 'bg-sky-50 dark:bg-sky-950',
+            headerBgClass: 'bg-[#f0f7fe] dark:bg-[#102030] text-sky-900 dark:text-sky-200',
           });
         }
       });
@@ -813,7 +818,7 @@ export const GradesModule: React.FC<Props> = ({
               chapter: ch,
               activities: chActs,
               avgHeaderLabel: 'Rata Sumatif',
-              headerBgClass: 'bg-amber-50 dark:bg-amber-950/70',
+              headerBgClass: 'bg-[#fef9ee] dark:bg-[#231d12] text-amber-900 dark:text-amber-200',
             });
           }
         });
@@ -858,7 +863,7 @@ export const GradesModule: React.FC<Props> = ({
           chapter: ch,
           activities: chActs,
           avgHeaderLabel: 'Rata Bab',
-          headerBgClass: 'bg-teal-50 dark:bg-teal-950',
+          headerBgClass: 'bg-[#f2fbf9] dark:bg-[#112427] text-teal-900 dark:text-teal-200',
         });
       });
       showGroupRecap = gradeFilterChapterId === 'all' && targetChapters.length > 0;
@@ -886,7 +891,7 @@ export const GradesModule: React.FC<Props> = ({
           objectiveText: entry.tpText,
           activities: entry.activities,
           avgHeaderLabel: 'Rata TP',
-          headerBgClass: 'bg-emerald-50 dark:bg-emerald-950/70',
+          headerBgClass: 'bg-[#effaf4] dark:bg-[#10241c] text-emerald-900 dark:text-emerald-200',
         });
       });
       showGroupRecap = groups.length > 1;
@@ -2648,280 +2653,7 @@ export const GradesModule: React.FC<Props> = ({
         )}
       </AnimatePresence>
 
-      {/* Filter Daftar Nilai (collapsible — tersembunyi default, buka via tombol akses) */}
-      {viewMode === 'table' && (() => {
-        const activeFilterSummary = (() => {
-          if (gradeFilterMode === 'all') {
-            return 'Menampilkan seluruh kolom penilaian';
-          }
-          if (gradeFilterMode === 'formatif') {
-            return 'Formatif';
-          }
-          if (gradeFilterMode === 'sumatif') {
-            if (gradeSumatifScopeFilter === 'lingkup_materi') {
-              return 'Sumatif · Lingkup Materi (Bab & UTS)';
-            }
-            if (gradeSumatifScopeFilter === 'akhir_semester') {
-              return 'Sumatif · Akhir Semester (Mandiri & UAS)';
-            }
-            return 'Sumatif · Semua Lingkup';
-          }
-          if (gradeFilterMode === 'chapter') {
-            if (gradeFilterChapterId === 'all') return 'Bab · Semua Bab';
-            const foundCh = chapters.find((c) => c.id === gradeFilterChapterId);
-            return foundCh ? `Bab · ${formatBabText(foundCh.title)}` : 'Bab';
-          }
-          if (gradeFilterMode === 'exams') {
-            return 'UTS & UAS';
-          }
-          if (gradeFilterMode === 'objective') {
-            if (gradeFilterObjectiveKey === 'all') {
-              return 'Tujuan Pembelajaran · Semua TP';
-            }
-            const foundTp = allObjectiveEntries.find((e) => e.key === gradeFilterObjectiveKey);
-            return foundTp
-              ? `Tujuan Pembelajaran · Bab ${foundTp.chapterIdx + 1} ${foundTp.tpLabel}`
-              : 'Tujuan Pembelajaran';
-          }
-          return 'Semua';
-        })();
-
-        const hasSubFilter =
-          gradeFilterMode === 'sumatif' ||
-          gradeFilterMode === 'chapter' ||
-          gradeFilterMode === 'objective';
-
-        return (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            {/* Compact Header Bar (always tidy on desktop & mobile) */}
-            <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
-                  <Filter className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-tight truncate">
-                    Filter Daftar Nilai
-                  </p>
-                  <p
-                    className={`text-[11px] leading-tight mt-0.5 truncate ${
-                      gradeFilterMode !== 'all'
-                        ? 'font-semibold text-teal-700 dark:text-teal-400'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {activeFilterSummary}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {gradeFilterMode !== 'all' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGradeFilterMode('all');
-                      setGradeSumatifScopeFilter('all');
-                      setGradeFilterChapterId('all');
-                      setGradeFilterObjectiveKey('all');
-                    }}
-                    className="min-h-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                    title="Reset filter ke semua kolom nilai"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden sm:inline">Reset</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setFilterPanelOpen((prev) => !prev)}
-                  aria-expanded={filterPanelOpen}
-                  className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    filterPanelOpen
-                      ? 'border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                  <span>{filterPanelOpen ? 'Sembunyikan' : 'Lihat Filter'}</span>
-                  {filterPanelOpen ? (
-                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Expandable Filter Panel: smooth 1-column <-> 2-column transition on desktop & vertical reveal on mobile */}
-            <AnimatePresence initial={false}>
-              {filterPanelOpen && (
-                <motion.div
-                  key="grade-filter-panel"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div
-                    className={`px-3.5 pb-3.5 pt-3 sm:px-4 sm:pb-4 border-t border-slate-100 dark:border-slate-800 grid transition-[grid-template-columns,grid-template-rows,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      hasSubFilter
-                        ? 'grid-cols-1 grid-rows-[auto_1fr] gap-y-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-rows-[auto] xl:gap-x-4 xl:gap-y-0 xl:items-start'
-                        : 'grid-cols-1 grid-rows-[auto_0fr] gap-y-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,0fr)] xl:grid-rows-[auto] xl:gap-x-0 xl:gap-y-0 xl:items-start'
-                    }`}
-                  >
-                    <div className="min-w-0 space-y-1.5">
-                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                        Kategori Daftar Nilai
-                      </span>
-                      <AdaptiveTabGroup
-                        layoutGroupId={`grade-table-filter-${tableFilterGroupId}`}
-                        ariaLabel="Filter daftar nilai penilaian"
-                        variant="surface"
-                        size="md"
-                        fullWidth
-                        value={gradeFilterMode}
-                        onChange={(next) => {
-                          setGradeFilterMode(next);
-                          if (next === 'sumatif' || next === 'chapter' || next === 'objective') {
-                            setLastSubFilterMode(next);
-                          }
-                          if (next !== 'sumatif') {
-                            setGradeSumatifScopeFilter('all');
-                          }
-                        }}
-                        items={[
-                          { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
-                          { id: 'formatif', label: 'Formatif', icon: ClipboardList, tone: 'sky' },
-                          { id: 'sumatif', label: 'Sumatif', icon: Award, tone: 'amber' },
-                          { id: 'chapter', label: 'Bab', icon: BookOpen, tone: 'teal' },
-                          { id: 'exams', label: 'UTS & UAS', icon: GraduationCap, tone: 'orange' },
-                          { id: 'objective', label: 'Tujuan Pembelajaran', icon: Target, tone: 'emerald' },
-                        ]}
-                      />
-                    </div>
-
-                    <div
-                      aria-hidden={!hasSubFilter}
-                      className={`min-w-0 min-h-0 overflow-hidden ${
-                        hasSubFilter ? '' : 'pointer-events-none select-none'
-                      }`}
-                    >
-                      <div
-                        className={`pt-3 border-t border-slate-100 dark:border-slate-800 xl:pt-0 xl:border-t-0 xl:border-l xl:pl-4 transition-[opacity,transform,border-color] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                          hasSubFilter
-                            ? 'opacity-100 translate-y-0 xl:translate-x-0 xl:border-slate-100 dark:xl:border-slate-800 duration-250 delay-75'
-                            : 'opacity-0 -translate-y-1 xl:translate-y-0 xl:translate-x-3 xl:border-transparent duration-150 delay-0'
-                        }`}
-                      >
-                        <AnimatePresence mode="wait" initial={false}>
-                          {(hasSubFilter ? gradeFilterMode : lastSubFilterMode) === 'sumatif' && (
-                            <motion.div
-                              key="subfilter-sumatif"
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -3 }}
-                              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                              className="space-y-1.5"
-                            >
-                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                Lingkup Penilaian Sumatif
-                              </span>
-                              <AdaptiveTabGroup
-                                layoutGroupId={`grade-sumatif-subfilter-${tableSumatifSubFilterGroupId}`}
-                                ariaLabel="Filter jenis sumatif"
-                                variant="surface"
-                                size="md"
-                                fullWidth
-                                value={gradeSumatifScopeFilter}
-                                onChange={setGradeSumatifScopeFilter}
-                                items={[
-                                  { id: 'all', label: 'Semua Sumatif', icon: Award, tone: 'amber' },
-                                  { id: 'lingkup_materi', label: 'Sumatif Lingkup Materi', icon: BookOpen, tone: 'teal' },
-                                  { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap, tone: 'blue' },
-                                ]}
-                              />
-                            </motion.div>
-                          )}
-
-                          {(hasSubFilter ? gradeFilterMode : lastSubFilterMode) === 'chapter' && (
-                            <motion.div
-                              key="subfilter-chapter"
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -3 }}
-                              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                              className="space-y-1.5"
-                            >
-                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                Pilih Bab / Lingkup Materi
-                              </span>
-                              <SeamlessSelect
-                                ariaLabel="Pilih Bab untuk filter daftar nilai"
-                                size="compact"
-                                variant="subtle"
-                                value={gradeFilterChapterId}
-                                onChange={setGradeFilterChapterId}
-                                options={[
-                                  {
-                                    value: 'all',
-                                    label: `Semua Bab (${chapters.length} Bab · ${dailyActivities.length} aktivitas)`,
-                                  },
-                                  ...chapters.map((ch) => ({
-                                    value: ch.id,
-                                    label: `${formatBabText(ch.title)} (${chapterActivitiesMap[ch.id]?.length || 0} aktivitas)`,
-                                  })),
-                                ]}
-                              />
-                            </motion.div>
-                          )}
-
-                          {(hasSubFilter ? gradeFilterMode : lastSubFilterMode) === 'objective' && (
-                            <motion.div
-                              key="subfilter-objective"
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -3 }}
-                              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                              className="space-y-1.5"
-                            >
-                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                Pilih Tujuan Pembelajaran (TP)
-                              </span>
-                              <SeamlessSelect
-                                ariaLabel="Pilih Tujuan Pembelajaran untuk filter daftar nilai"
-                                size="compact"
-                                variant="subtle"
-                                value={gradeFilterObjectiveKey}
-                                onChange={setGradeFilterObjectiveKey}
-                                options={[
-                                  {
-                                    value: 'all',
-                                    label: `Semua Tujuan Pembelajaran (${allObjectiveEntries.filter((e) => e.activities.length > 0).length} TP terisi aktivitas)`,
-                                  },
-                                  ...allObjectiveEntries.map((entry) => ({
-                                    value: entry.key,
-                                    label: `Bab ${entry.chapterIdx + 1} · ${entry.tpLabel} — ${
-                                      entry.tpText.length > 64 ? `${entry.tpText.slice(0, 64)}…` : entry.tpText
-                                    } (${entry.activities.length})`,
-                                    sublabel: entry.tpText.length > 64 ? entry.tpText : undefined,
-                                  })),
-                                ]}
-                              />
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        );
-      })()}
+      {/* Filter Daftar Nilai is seamlessly integrated inside the unified Gradebook card below */}
 
       {/* Main Content */}
       {viewMode === 'special' ? (
@@ -3453,728 +3185,1010 @@ export const GradesModule: React.FC<Props> = ({
           )}
         </div>
       ) : (
-        /* Full Grouped Spreadsheet Gradebook Table (Read-Only Protected) */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          {!visibleTableModel.hasVisibleColumns ? (
-            <div className="px-5 py-10 text-center space-y-3">
-              <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center mx-auto">
-                <Filter className="w-5 h-5 text-slate-500 dark:text-slate-400" />
-              </div>
-              <div className="space-y-1 max-w-md mx-auto">
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Belum ada kolom nilai untuk filter ini
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  {gradeFilterMode === 'formatif'
-                    ? 'Belum ada aktivitas penilaian berkategori Formatif pada mata pelajaran ini.'
-                    : gradeFilterMode === 'sumatif'
-                      ? gradeSumatifScopeFilter === 'lingkup_materi'
-                        ? 'Belum ada aktivitas Sumatif Lingkup Materi pada mata pelajaran ini.'
-                        : gradeSumatifScopeFilter === 'akhir_semester'
-                          ? 'Belum ada aktivitas Sumatif Akhir Semester pada mata pelajaran ini.'
-                          : 'Belum ada aktivitas penilaian berkategori Sumatif pada mata pelajaran ini.'
-                      : gradeFilterMode === 'exams'
-                        ? 'Belum ada kolom nilai Mid Semester (UTS) maupun Semester (UAS).'
-                        : gradeFilterMode === 'objective'
-                          ? 'Belum ada aktivitas penilaian yang tertaut pada Tujuan Pembelajaran (TP) terpilih.'
-                          : 'Belum ada Bab atau kolom penilaian yang ditampilkan.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setGradeFilterMode('all');
-                  setGradeSumatifScopeFilter('all');
-                  setGradeFilterChapterId('all');
-                  setGradeFilterObjectiveKey('all');
-                }}
-                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Tampilkan Semua Nilai
-              </button>
-            </div>
-          ) : (
-            <div
-              ref={tableScrollRef}
-              className="overflow-auto max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
-            >
-              <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-                  {/* Row 1: Bab / TP & Exam Groups */}
-                  <tr className="bg-slate-100 dark:bg-slate-800">
-                    <th
-                      rowSpan={2}
-                      className={`hidden sm:table-cell sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 py-3 px-1.5 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-10 min-w-[40px] max-w-[40px] text-center transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
+        /* Unified Seamless Gradebook Card (Integrated Filter Bar + Fluid Academic Table) */
+        (() => {
+          const activeFilterSummary = (() => {
+            if (gradeFilterMode === 'all') {
+              return 'Semua kolom penilaian';
+            }
+            if (gradeFilterMode === 'formatif') {
+              return 'Formatif';
+            }
+            if (gradeFilterMode === 'sumatif') {
+              if (gradeSumatifScopeFilter === 'lingkup_materi') {
+                return 'Sumatif · Lingkup Materi (Bab & UTS)';
+              }
+              if (gradeSumatifScopeFilter === 'akhir_semester') {
+                return 'Sumatif · Akhir Semester (Mandiri & UAS)';
+              }
+              return 'Sumatif · Semua Lingkup';
+            }
+            if (gradeFilterMode === 'chapter') {
+              if (gradeFilterChapterId === 'all') return 'Bab · Semua Bab';
+              const foundCh = chapters.find((c) => c.id === gradeFilterChapterId);
+              return foundCh ? `Bab · ${formatBabText(foundCh.title)}` : 'Bab';
+            }
+            if (gradeFilterMode === 'exams') {
+              return 'UTS & UAS';
+            }
+            if (gradeFilterMode === 'objective') {
+              if (gradeFilterObjectiveKey === 'all') {
+                return 'Tujuan Pembelajaran · Semua TP';
+              }
+              const foundTp = allObjectiveEntries.find((e) => e.key === gradeFilterObjectiveKey);
+              return foundTp
+                ? `Tujuan Pembelajaran · Bab ${foundTp.chapterIdx + 1} ${foundTp.tpLabel}`
+                : 'Tujuan Pembelajaran';
+            }
+            return 'Semua';
+          })();
+
+          const hasSubFilter =
+            gradeFilterMode === 'sumatif' ||
+            gradeFilterMode === 'chapter' ||
+            gradeFilterMode === 'objective';
+
+          return (
+            <AcademicTableCard>
+              {/* Seamless Integrated Filter Header & Collapsible Panel */}
+              <div className="border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900">
+                <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-teal-50/90 dark:bg-teal-950/50 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                      <Filter className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-tight truncate">
+                          Filter Daftar Nilai
+                        </p>
+                        <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                          {filteredStudents.length} siswa · {visibleTableModel.totalVisibleActivities} asesmen
+                        </span>
+                      </div>
+                      <p
+                        className={`text-[11px] leading-tight mt-0.5 truncate ${
+                          gradeFilterMode !== 'all'
+                            ? 'font-semibold text-teal-700 dark:text-teal-400'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {activeFilterSummary}
+                        <span className="sm:hidden font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                          {' '}· {filteredStudents.length} siswa
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    {gradeFilterMode !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGradeFilterMode('all');
+                          setGradeSumatifScopeFilter('all');
+                          setGradeFilterChapterId('all');
+                          setGradeFilterObjectiveKey('all');
+                        }}
+                        className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                        title="Reset filter ke semua kolom nilai"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span className="hidden sm:inline">Reset</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setFilterPanelOpen((prev) => !prev)}
+                      aria-expanded={filterPanelOpen}
+                      className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        filterPanelOpen
+                          ? 'border-teal-300/80 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200'
+                          : 'border-slate-200/90 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
                     >
-                      No
-                    </th>
-                    <th
-                      rowSpan={2}
-                      className={`sticky left-0 sm:left-[40px] z-30 bg-slate-100 dark:bg-slate-800 py-3 px-2.5 sm:px-3 font-semibold text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] sticky-col-shadow transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                      <span>{filterPanelOpen ? 'Sembunyikan' : 'Lihat Filter'}</span>
+                      {filterPanelOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Expandable Filter Panel */}
+                <AnimatePresence initial={false}>
+                  {filterPanelOpen && (
+                    <motion.div
+                      key="grade-filter-panel"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
                     >
-                      Nama Siswa
-                    </th>
+                      <div
+                        className={`px-3.5 pb-3.5 pt-3 sm:px-4 sm:pb-4 border-t border-slate-100 dark:border-slate-800/80 grid transition-[grid-template-columns,grid-template-rows,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          hasSubFilter
+                            ? 'grid-cols-1 grid-rows-[auto_1fr] gap-y-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-rows-[auto] xl:gap-x-4 xl:gap-y-0 xl:items-start'
+                            : 'grid-cols-1 grid-rows-[auto_0fr] gap-y-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,0fr)] xl:grid-rows-[auto] xl:gap-x-0 xl:gap-y-0 xl:items-start'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1.5">
+                          <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            Kategori Daftar Nilai
+                          </span>
+                          <AdaptiveTabGroup
+                            layoutGroupId={`grade-table-filter-${tableFilterGroupId}`}
+                            ariaLabel="Filter daftar nilai penilaian"
+                            variant="surface"
+                            size="md"
+                            fullWidth
+                            value={gradeFilterMode}
+                            onChange={(next) => {
+                              setGradeFilterMode(next);
+                              if (next === 'sumatif' || next === 'chapter' || next === 'objective') {
+                                setLastSubFilterMode(next);
+                              }
+                              if (next !== 'sumatif') {
+                                setGradeSumatifScopeFilter('all');
+                              }
+                            }}
+                            items={[
+                              { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
+                              { id: 'formatif', label: 'Formatif', icon: ClipboardList, tone: 'sky' },
+                              { id: 'sumatif', label: 'Sumatif', icon: Award, tone: 'amber' },
+                              { id: 'chapter', label: 'Bab', icon: BookOpen, tone: 'teal' },
+                              { id: 'exams', label: 'UTS & UAS', icon: GraduationCap, tone: 'orange' },
+                              { id: 'objective', label: 'Tujuan Pembelajaran', icon: Target, tone: 'emerald' },
+                            ]}
+                          />
+                        </div>
 
-                    {visibleTableModel.groups.map((grp) => {
-                      const colSpan = grp.activities.length + 2; // activities + Rata + Ketuntasan
-                      const range = colRanges.groupRanges[grp.id];
-                      return (
-                        <th
-                          key={grp.id}
-                          colSpan={colSpan}
-                          title={grp.objectiveText ? `${grp.label}: ${grp.objectiveText}` : grp.label}
-                          className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 ${grp.headerBgClass} transition-colors ${getHeaderCrosshairClass(range ? isColumnInCrosshair(activeCell, range.start, range.end) : false)}`}
+                        <div
+                          aria-hidden={!hasSubFilter}
+                          className={`min-w-0 min-h-0 overflow-hidden ${
+                            hasSubFilter ? '' : 'pointer-events-none select-none'
+                          }`}
                         >
-                          <div className="flex flex-col items-center justify-center gap-0.5">
-                            <div className="flex items-center justify-center gap-2">
-                              <span className="truncate max-w-[240px]">{grp.label}</span>
-                              {grp.chapter && (
-                                <button
-                                  type="button"
-                                  onClick={() => setObjectiveViewerChapter(grp.chapter!)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-teal-700 dark:text-teal-300 hover:bg-teal-50 cursor-pointer shrink-0"
-                                  title="Lihat Tujuan Pembelajaran"
-                                >
-                                  <Target className="w-3 h-3" />
-                                  TP
-                                </button>
-                              )}
-                            </div>
-                            {grp.objectiveText && (
-                              <span className="text-[10.5px] font-normal text-slate-600 dark:text-slate-300 truncate max-w-[280px]">
-                                {grp.objectiveText}
-                              </span>
-                            )}
-                          </div>
-                        </th>
-                      );
-                    })}
-
-                    {visibleTableModel.showGroupRecap && (
-                      <th
-                        colSpan={2}
-                        className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart, colRanges.dailyRecapStart + 1))}`}
-                      >
-                        {visibleTableModel.groupRecapTitle}
-                      </th>
-                    )}
-
-                    {visibleTableModel.visibleMidActivities.length > 0 && (
-                      <th
-                        colSpan={visibleTableModel.visibleMidActivities.length}
-                        className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-sky-50 dark:bg-sky-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart, colRanges.midStart + visibleTableModel.visibleMidActivities.length - 1))}`}
-                      >
-                        Mid Semester (UTS)
-                      </th>
-                    )}
-
-                    {visibleTableModel.visibleStandaloneSasActivities.length > 0 && (
-                      <th
-                        colSpan={visibleTableModel.visibleStandaloneSasActivities.length}
-                        className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-violet-50 dark:bg-violet-950/70 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.standaloneSasStart, colRanges.standaloneSasStart + visibleTableModel.visibleStandaloneSasActivities.length - 1))}`}
-                      >
-                        Sumatif Akhir Semester
-                      </th>
-                    )}
-
-                    {visibleTableModel.visibleSemesterActivities.length > 0 && (
-                      <th
-                        colSpan={visibleTableModel.visibleSemesterActivities.length}
-                        className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700 bg-indigo-50 dark:bg-indigo-950 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart, colRanges.semStart + visibleTableModel.visibleSemesterActivities.length - 1))}`}
-                      >
-                        Semester (UAS)
-                      </th>
-                    )}
-
-                    {visibleTableModel.showSemRecap && (
-                      <th
-                        colSpan={2}
-                        className={`py-2.5 px-3 text-center font-bold text-slate-900 dark:text-slate-100 bg-indigo-50/70 dark:bg-indigo-950/60 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart, colRanges.semRecapStart + 1))}`}
-                      >
-                        {visibleTableModel.semRecapTitle}
-                      </th>
-                    )}
-                  </tr>
-
-                  {/* Row 2: Individual Activity Columns */}
-                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
-                    {visibleTableModel.groups.map((grp) => {
-                      const grpActs = grp.activities;
-                      const grpStart = colRanges.groupRanges[grp.id]?.start ?? 2;
-                      return (
-                        <React.Fragment key={grp.id}>
-                          {grpActs.map((act, aIdx) => {
-                            const linkedObj = grp.chapter
-                              ? resolveActivityObjective(act, grp.chapter)
-                              : null;
-                            const resolvedScope = resolveSumatifScope(act);
-                            const assessShortLabel = formatAssessmentCategoryLabel(
-                              act.assessmentCategory,
-                              resolvedScope,
-                              true,
-                            );
-                            const assessFullLabel = formatAssessmentCategoryLabel(
-                              act.assessmentCategory,
-                              resolvedScope,
-                              false,
-                            );
-                            const actPolicy = getActivityPolicy(act);
-                            const isLocked = actPolicy.isLockedForTeacher;
-                            const isLateCap =
-                              actPolicy.maxAllowedScore !== null &&
-                              actPolicy.maxAllowedScore < 100;
-                            const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
-                            const headerTooltip = isLocked
-                              ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
-                              : isLateCap
-                                ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
-                                : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
-                            return (
-                              <th
-                                key={act.id}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => void openDetailModal(act)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    void openDetailModal(act);
-                                  }
-                                }}
-                                title={headerTooltip}
-                                className={`py-2 px-2.5 min-w-[126px] max-w-[158px] w-[136px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-teal-50/75 dark:hover:bg-teal-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, grpStart + aIdx))}`}
-                              >
-                                <div className="flex flex-col gap-0.5 text-left">
-                                  <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
-                                    {act.title}
-                                  </span>
-                                  <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400 truncate block leading-tight">
-                                    {act.activityType === 'Lain-lain' && act.customTypeLabel
-                                      ? act.customTypeLabel
-                                      : act.activityType}
-                                  </span>
-                                  {(assessShortLabel || linkedObj) && (
-                                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                                      {assessShortLabel && (
-                                        <span
-                                          title={assessFullLabel}
-                                          className={`inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-semibold leading-tight ${
-                                            act.assessmentCategory === 'sumatif'
-                                              ? resolvedScope === 'akhir_semester'
-                                                ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300'
-                                                : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                              : 'bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300'
-                                          }`}
-                                        >
-                                          {assessShortLabel}
-                                        </span>
-                                      )}
-                                      {linkedObj && (
-                                        <span
-                                          title={`${linkedObj.label}: ${linkedObj.text}`}
-                                          className="inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-mono font-semibold leading-tight bg-teal-100/80 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300"
-                                        >
-                                          {linkedObj.label}
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
-                                    {dayDateLabel}
-                                  </span>
-                                  {!isLocked && isLateCap ? (
-                                    <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
-                                      H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </th>
-                            );
-                          })}
-                          <th
-                            className={`py-2 px-2.5 min-w-[82px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, grpStart + grpActs.length))}`}
+                          <div
+                            className={`pt-3 border-t border-slate-100 dark:border-slate-800 xl:pt-0 xl:border-t-0 xl:border-l xl:pl-4 transition-[opacity,transform,border-color] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                              hasSubFilter
+                                ? 'opacity-100 translate-y-0 xl:translate-x-0 xl:border-slate-100 dark:xl:border-slate-800 duration-250 delay-75'
+                                : 'opacity-0 -translate-y-1 xl:translate-y-0 xl:translate-x-3 xl:border-transparent duration-150 delay-0'
+                            }`}
                           >
-                            {grp.avgHeaderLabel}
-                          </th>
-                          <th
-                            className={`py-2 px-2.5 min-w-[105px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, grpStart + grpActs.length + 1))}`}
-                          >
-                            Ketuntasan
-                          </th>
-                        </React.Fragment>
-                      );
-                    })}
-
-                    {visibleTableModel.showGroupRecap && (
-                      <>
-                        <th
-                          className={`py-2 px-2.5 min-w-[90px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart))}`}
-                        >
-                          {visibleTableModel.groupRecapAvgLabel}
-                        </th>
-                        <th
-                          className={`py-2 px-2.5 min-w-[110px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart + 1))}`}
-                        >
-                          Status
-                        </th>
-                      </>
-                    )}
-
-                    {visibleTableModel.visibleMidActivities.map((act, mIdx) => {
-                      const actPolicy = getActivityPolicy(act);
-                      const isLocked = actPolicy.isLockedForTeacher;
-                      const isLateCap =
-                        actPolicy.maxAllowedScore !== null &&
-                        actPolicy.maxAllowedScore < 100;
-                      const resolvedScope = resolveSumatifScope(act);
-                      const scopeShortLabel = formatAssessmentCategoryLabel(
-                        act.assessmentCategory || 'sumatif',
-                        resolvedScope,
-                        true,
-                      );
-                      const scopeFullLabel = formatAssessmentCategoryLabel(
-                        act.assessmentCategory || 'sumatif',
-                        resolvedScope,
-                        false,
-                      );
-                      const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
-                      const headerTooltip = isLocked
-                        ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
-                        : isLateCap
-                          ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
-                          : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
-                      return (
-                        <th
-                          key={act.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => void openDetailModal(act)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              void openDetailModal(act);
-                            }
-                          }}
-                          title={headerTooltip}
-                          className={`py-2 px-2.5 min-w-[122px] max-w-[148px] w-[130px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-sky-50/75 dark:hover:bg-sky-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
-                        >
-                          <div className="flex flex-col gap-0.5 text-left">
-                            <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
-                              {act.title}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                              <span className="text-[10px] font-medium text-sky-700 dark:text-sky-400 leading-tight">
-                                UTS
-                              </span>
-                              {scopeShortLabel && (
-                                <span
-                                  title={scopeFullLabel}
-                                  className={`inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-semibold leading-tight ${
-                                    resolvedScope === 'akhir_semester'
-                                      ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300'
-                                      : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                  }`}
+                            <AnimatePresence mode="wait" initial={false}>
+                              {(hasSubFilter ? gradeFilterMode : lastSubFilterMode) === 'sumatif' && (
+                                <motion.div
+                                  key="subfilter-sumatif"
+                                  initial={{ opacity: 0, y: 4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -3 }}
+                                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                                  className="space-y-1.5"
                                 >
-                                  {scopeShortLabel}
-                                </span>
+                                  <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                    Lingkup Penilaian Sumatif
+                                  </span>
+                                  <AdaptiveTabGroup
+                                    layoutGroupId={`grade-sumatif-subfilter-${tableSumatifSubFilterGroupId}`}
+                                    ariaLabel="Filter jenis sumatif"
+                                    variant="surface"
+                                    size="md"
+                                    fullWidth
+                                    value={gradeSumatifScopeFilter}
+                                    onChange={setGradeSumatifScopeFilter}
+                                    items={[
+                                      { id: 'all', label: 'Semua Sumatif', icon: Award, tone: 'amber' },
+                                      { id: 'lingkup_materi', label: 'Sumatif Lingkup Materi', icon: BookOpen, tone: 'teal' },
+                                      { id: 'akhir_semester', label: 'Sumatif Akhir Semester', icon: GraduationCap, tone: 'blue' },
+                                    ]}
+                                  />
+                                </motion.div>
                               )}
-                            </div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
-                              {dayDateLabel}
-                            </span>
-                            {!isLocked && isLateCap ? (
-                              <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
-                                H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
-                              </span>
-                            ) : null}
-                          </div>
-                        </th>
-                      );
-                    })}
 
-                    {visibleTableModel.visibleStandaloneSasActivities.map((act, saIdx) => {
-                      const actPolicy = getActivityPolicy(act);
-                      const isLocked = actPolicy.isLockedForTeacher;
-                      const isLateCap =
-                        actPolicy.maxAllowedScore !== null &&
-                        actPolicy.maxAllowedScore < 100;
-                      const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
-                      const headerTooltip = isLocked
-                        ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
-                        : isLateCap
-                          ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
-                          : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
-                      return (
-                        <th
-                          key={act.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => void openDetailModal(act)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              void openDetailModal(act);
-                            }
-                          }}
-                          title={headerTooltip}
-                          className={`py-2 px-2.5 min-w-[126px] max-w-[158px] w-[136px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-violet-50/75 dark:hover:bg-violet-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.standaloneSasStart + saIdx))}`}
-                        >
-                          <div className="flex flex-col gap-0.5 text-left">
-                            <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
-                              {act.title}
-                            </span>
-                            <span className="text-[10px] font-medium text-violet-700 dark:text-violet-400 truncate block leading-tight">
-                              {act.activityType === 'Lain-lain' && act.customTypeLabel
-                                ? act.customTypeLabel
-                                : act.activityType}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                              <span
-                                title="Sumatif Akhir Semester (Mandiri)"
-                                className="inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-semibold leading-tight bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300"
-                              >
-                                Sumatif AS
-                              </span>
-                            </div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
-                              {dayDateLabel}
-                            </span>
-                            {!isLocked && isLateCap ? (
-                              <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
-                                H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
-                              </span>
-                            ) : null}
-                          </div>
-                        </th>
-                      );
-                    })}
-
-                    {visibleTableModel.visibleSemesterActivities.map((act, sIdx) => {
-                      const actPolicy = getActivityPolicy(act);
-                      const isLocked = actPolicy.isLockedForTeacher;
-                      const isLateCap =
-                        actPolicy.maxAllowedScore !== null &&
-                        actPolicy.maxAllowedScore < 100;
-                      const resolvedScope = resolveSumatifScope(act);
-                      const scopeShortLabel = formatAssessmentCategoryLabel(
-                        act.assessmentCategory || 'sumatif',
-                        resolvedScope,
-                        true,
-                      );
-                      const scopeFullLabel = formatAssessmentCategoryLabel(
-                        act.assessmentCategory || 'sumatif',
-                        resolvedScope,
-                        false,
-                      );
-                      const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
-                      const headerTooltip = isLocked
-                        ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
-                        : isLateCap
-                          ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
-                          : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
-                      return (
-                        <th
-                          key={act.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => void openDetailModal(act)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              void openDetailModal(act);
-                            }
-                          }}
-                          title={headerTooltip}
-                          className={`py-2 px-2.5 min-w-[122px] max-w-[148px] w-[130px] border-r border-slate-200 dark:border-slate-700 align-top cursor-pointer select-none transition-colors hover:bg-indigo-50/75 dark:hover:bg-indigo-950/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
-                        >
-                          <div className="flex flex-col gap-0.5 text-left">
-                            <span className="font-semibold text-[11px] text-slate-900 dark:text-slate-100 leading-tight truncate block">
-                              {act.title}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                              <span className="text-[10px] font-medium text-indigo-700 dark:text-indigo-400 leading-tight">
-                                UAS
-                              </span>
-                              {scopeShortLabel && (
-                                <span
-                                  title={scopeFullLabel}
-                                  className={`inline-flex items-center px-1 py-0.2 rounded text-[9.5px] font-semibold leading-tight ${
-                                    resolvedScope === 'lingkup_materi'
-                                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                                      : 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300'
-                                  }`}
+                              {(hasSubFilter ? gradeFilterMode : lastSubFilterMode) === 'chapter' && (
+                                <motion.div
+                                  key="subfilter-chapter"
+                                  initial={{ opacity: 0, y: 4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -3 }}
+                                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                                  className="space-y-1.5"
                                 >
-                                  {scopeShortLabel}
-                                </span>
+                                  <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                    Pilih Bab / Lingkup Materi
+                                  </span>
+                                  <SeamlessSelect
+                                    ariaLabel="Pilih Bab untuk filter daftar nilai"
+                                    size="compact"
+                                    variant="subtle"
+                                    value={gradeFilterChapterId}
+                                    onChange={setGradeFilterChapterId}
+                                    options={[
+                                      {
+                                        value: 'all',
+                                        label: `Semua Bab (${chapters.length} Bab · ${dailyActivities.length} aktivitas)`,
+                                      },
+                                      ...chapters.map((ch) => ({
+                                        value: ch.id,
+                                        label: `${formatBabText(ch.title)} (${chapterActivitiesMap[ch.id]?.length || 0} aktivitas)`,
+                                      })),
+                                    ]}
+                                  />
+                                </motion.div>
                               )}
-                            </div>
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate block leading-tight mt-0.5">
-                              {dayDateLabel}
-                            </span>
-                            {!isLocked && isLateCap ? (
-                              <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
-                                H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
-                              </span>
-                            ) : null}
+
+                              {(hasSubFilter ? gradeFilterMode : lastSubFilterMode) === 'objective' && (
+                                <motion.div
+                                  key="subfilter-objective"
+                                  initial={{ opacity: 0, y: 4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -3 }}
+                                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                                  className="space-y-1.5"
+                                >
+                                  <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                    Pilih Tujuan Pembelajaran (TP)
+                                  </span>
+                                  <SeamlessSelect
+                                    ariaLabel="Pilih Tujuan Pembelajaran untuk filter daftar nilai"
+                                    size="compact"
+                                    variant="subtle"
+                                    value={gradeFilterObjectiveKey}
+                                    onChange={setGradeFilterObjectiveKey}
+                                    options={[
+                                      {
+                                        value: 'all',
+                                        label: `Semua Tujuan Pembelajaran (${allObjectiveEntries.filter((e) => e.activities.length > 0).length} TP terisi aktivitas)`,
+                                      },
+                                      ...allObjectiveEntries.map((entry) => ({
+                                        value: entry.key,
+                                        label: `Bab ${entry.chapterIdx + 1} · ${entry.tpLabel} — ${
+                                          entry.tpText.length > 64 ? `${entry.tpText.slice(0, 64)}…` : entry.tpText
+                                        } (${entry.activities.length})`,
+                                        sublabel: entry.tpText.length > 64 ? entry.tpText : undefined,
+                                      })),
+                                    ]}
+                                  />
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
                           </div>
-                        </th>
-                      );
-                    })}
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
 
-                    {visibleTableModel.showSemRecap && (
-                      <>
+              {!visibleTableModel.hasVisibleColumns ? (
+                <div className="px-5 py-10 text-center space-y-3">
+                  <div className="w-11 h-11 rounded-2xl bg-slate-100/80 dark:bg-slate-800/80 flex items-center justify-center mx-auto">
+                    <Filter className="w-5 h-5 text-slate-500 dark:text-slate-400" />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Belum ada kolom nilai untuk filter ini
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {gradeFilterMode === 'formatif'
+                        ? 'Belum ada aktivitas penilaian berkategori Formatif pada mata pelajaran ini.'
+                        : gradeFilterMode === 'sumatif'
+                          ? gradeSumatifScopeFilter === 'lingkup_materi'
+                            ? 'Belum ada aktivitas Sumatif Lingkup Materi pada mata pelajaran ini.'
+                            : gradeSumatifScopeFilter === 'akhir_semester'
+                              ? 'Belum ada aktivitas Sumatif Akhir Semester pada mata pelajaran ini.'
+                              : 'Belum ada aktivitas penilaian berkategori Sumatif pada mata pelajaran ini.'
+                          : gradeFilterMode === 'exams'
+                            ? 'Belum ada kolom nilai Mid Semester (UTS) maupun Semester (UAS).'
+                            : gradeFilterMode === 'objective'
+                              ? 'Belum ada aktivitas penilaian yang tertaut pada Tujuan Pembelajaran (TP) terpilih.'
+                              : 'Belum ada Bab atau kolom penilaian yang ditampilkan.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGradeFilterMode('all');
+                      setGradeSumatifScopeFilter('all');
+                      setGradeFilterChapterId('all');
+                      setGradeFilterObjectiveKey('all');
+                    }}
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Tampilkan Semua Nilai
+                  </button>
+                </div>
+              ) : (
+                <AcademicTableViewport ref={tableScrollRef} height="docked">
+                  <table className={ACADEMIC_TABLE_TOKENS.table}>
+                    <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                      {/* Row 1: Bab / TP & Exam Group Headers */}
+                      <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
                         <th
-                          className={`py-2 px-2.5 min-w-[96px] text-center font-semibold border-r border-slate-200 dark:border-slate-700 bg-indigo-50/50 dark:bg-indigo-950/40 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart))}`}
+                          rowSpan={2}
+                          className={`hidden sm:table-cell left-0 ${ACADEMIC_TABLE_TOKENS.thSticky} py-3 px-2 ${ACADEMIC_TABLE_TOKENS.stickySep} w-10 min-w-[40px] max-w-[40px] text-center align-middle transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
                         >
-                          {visibleTableModel.semRecapAvgLabel}
+                          No
                         </th>
                         <th
-                          className={`py-2 px-2.5 min-w-[110px] text-center font-semibold bg-indigo-50/50 dark:bg-indigo-950/40 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart + 1))}`}
+                          rowSpan={2}
+                          className={`left-0 sm:left-[40px] ${ACADEMIC_TABLE_TOKENS.thSticky} py-3 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] align-middle sticky-col-shadow transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
                         >
-                          Status
+                          Nama Siswa
                         </th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredStudents.map((stu, idx) => {
-                    const stuScores = grades[stu.id] || {};
-                    const stuMeta = gradeMeta[stu.id] || {};
-                    const groupRecapAvg = computeAverage(
-                      visibleTableModel.groupRecapActivities.map((a) => stuScores[a.id]),
-                    );
-                    const midAvg = computeAverage(
-                      visibleTableModel.visibleMidActivities.map((a) => stuScores[a.id]),
-                    );
-                    const semAllActs = [
-                      ...visibleTableModel.visibleStandaloneSasActivities,
-                      ...visibleTableModel.visibleSemesterActivities,
-                    ];
-                    const semAvg = computeAverage(semAllActs.map((a) => stuScores[a.id]));
-                    const semesterAvg =
-                      gradeFilterMode === 'sumatif' &&
-                      gradeSumatifScopeFilter === 'akhir_semester'
-                        ? computeAverage(
-                            [
-                              ...visibleTableModel.visibleMidActivities,
-                              ...semAllActs,
-                            ].map((a) => stuScores[a.id]),
-                          )
-                        : computeSemesterAverage(midAvg, semAvg);
-                    const kind0 = getCrosshairKind(activeCell, idx, 0);
-                    const kind1 = getCrosshairKind(activeCell, idx, 1);
-
-                    return (
-                      <tr
-                        key={stu.id}
-                        className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                      >
-                        <td
-                          onClick={() => handleSelectTableCell(idx, 0)}
-                          className={`hidden sm:table-cell sticky left-0 z-10 py-2 px-1.5 text-center font-mono text-xs text-slate-500 border-r border-slate-200 dark:border-slate-800 w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
-                        >
-                          {idx + 1}
-                        </td>
-                        <td
-                          onClick={() => handleSelectTableCell(idx, 1)}
-                          className={`sticky left-0 sm:left-[40px] z-10 py-2 px-2.5 sm:px-3 border-r border-slate-200 dark:border-slate-800 w-[124px] min-w-[124px] max-w-[132px] sm:w-[190px] sm:min-w-[190px] sm:max-w-[210px] sticky-col-shadow cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
-                        >
-                          <p
-                            title={stu.name}
-                            className="font-semibold text-slate-900 dark:text-slate-100 truncate"
-                          >
-                            {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
-                          </p>
-                          {stu.nis?.trim() && (
-                            <p className="text-[11px] text-slate-400 font-mono truncate">
-                              {stu.nis}
-                            </p>
-                          )}
-                        </td>
 
                         {visibleTableModel.groups.map((grp) => {
+                          const colSpan = grp.activities.length + 2; // activities + Rata + Ketuntasan
+                          const range = colRanges.groupRanges[grp.id];
+                          return (
+                            <th
+                              key={grp.id}
+                              colSpan={colSpan}
+                              title={grp.objectiveText ? `${grp.label}: ${grp.objectiveText}` : grp.label}
+                              className={`py-2.5 px-3 text-center text-xs font-semibold ${ACADEMIC_TABLE_TOKENS.groupSep} ${grp.headerBgClass} transition-colors ${getHeaderCrosshairClass(range ? isColumnInCrosshair(activeCell, range.start, range.end) : false)}`}
+                            >
+                              <div className="flex flex-col items-center justify-center gap-0.5">
+                                <div className="flex items-center justify-center gap-2">
+                                  <span className="truncate max-w-[240px]">{grp.label}</span>
+                                  {grp.chapter && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setObjectiveViewerChapter(grp.chapter!)}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 rounded-md text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors cursor-pointer shrink-0"
+                                      title="Lihat Tujuan Pembelajaran"
+                                    >
+                                      <Target className="w-3 h-3" />
+                                      TP
+                                    </button>
+                                  )}
+                                </div>
+                                {grp.objectiveText && (
+                                  <span className="text-[10.5px] font-normal text-slate-500 dark:text-slate-400 truncate max-w-[280px]">
+                                    {grp.objectiveText}
+                                  </span>
+                                )}
+                              </div>
+                            </th>
+                          );
+                        })}
+
+                        {visibleTableModel.showGroupRecap && (
+                          <th
+                            colSpan={2}
+                            className={`py-2.5 px-3 text-center text-xs font-semibold text-slate-700 dark:text-slate-200 ${ACADEMIC_TABLE_TOKENS.groupSep} bg-[#f8fafc] dark:bg-[#111927] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart, colRanges.dailyRecapStart + 1))}`}
+                          >
+                            {visibleTableModel.groupRecapTitle}
+                          </th>
+                        )}
+
+                        {visibleTableModel.visibleMidActivities.length > 0 && (
+                          <th
+                            colSpan={visibleTableModel.visibleMidActivities.length}
+                            className={`py-2.5 px-3 text-center text-xs font-semibold text-sky-900 dark:text-sky-200 ${ACADEMIC_TABLE_TOKENS.groupSep} bg-[#f0f7fe] dark:bg-[#102030] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart, colRanges.midStart + visibleTableModel.visibleMidActivities.length - 1))}`}
+                          >
+                            Mid Semester (UTS)
+                          </th>
+                        )}
+
+                        {visibleTableModel.visibleStandaloneSasActivities.length > 0 && (
+                          <th
+                            colSpan={visibleTableModel.visibleStandaloneSasActivities.length}
+                            className={`py-2.5 px-3 text-center text-xs font-semibold text-amber-900 dark:text-amber-200 ${ACADEMIC_TABLE_TOKENS.groupSep} bg-[#fff7eb] dark:bg-[#241c12] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.standaloneSasStart, colRanges.standaloneSasStart + visibleTableModel.visibleStandaloneSasActivities.length - 1))}`}
+                          >
+                            Sumatif Akhir Semester
+                          </th>
+                        )}
+
+                        {visibleTableModel.visibleSemesterActivities.length > 0 && (
+                          <th
+                            colSpan={visibleTableModel.visibleSemesterActivities.length}
+                            className={`py-2.5 px-3 text-center text-xs font-semibold text-blue-900 dark:text-blue-200 ${ACADEMIC_TABLE_TOKENS.groupSep} bg-[#eff6ff] dark:bg-[#111e33] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart, colRanges.semStart + visibleTableModel.visibleSemesterActivities.length - 1))}`}
+                          >
+                            Semester (UAS)
+                          </th>
+                        )}
+
+                        {visibleTableModel.showSemRecap && (
+                          <th
+                            colSpan={2}
+                            className={`py-2.5 px-3 text-center text-xs font-semibold text-blue-900 dark:text-blue-200 bg-[#f3f8ff] dark:bg-[#101c2e] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart, colRanges.semRecapStart + 1))}`}
+                          >
+                            {visibleTableModel.semRecapTitle}
+                          </th>
+                        )}
+                      </tr>
+
+                      {/* Row 2: Individual Activity Columns */}
+                      <tr className={`${ACADEMIC_TABLE_TOKENS.theadSubRow} text-[11px] text-slate-500 dark:text-slate-400`}>
+                        {visibleTableModel.groups.map((grp) => {
                           const grpActs = grp.activities;
-                          const grpAvg = computeAverage(grpActs.map((a) => stuScores[a.id]));
                           const grpStart = colRanges.groupRanges[grp.id]?.start ?? 2;
                           return (
                             <React.Fragment key={grp.id}>
                               {grpActs.map((act, aIdx) => {
-                                const val = stuScores[act.id];
-                                const specialMeta = stuMeta[act.id];
-                                const colIdx = grpStart + aIdx;
+                                const linkedObj = grp.chapter
+                                  ? resolveActivityObjective(act, grp.chapter)
+                                  : null;
+                                const resolvedScope = resolveSumatifScope(act);
+                                const assessShortLabel = formatAssessmentCategoryLabel(
+                                  act.assessmentCategory,
+                                  resolvedScope,
+                                  true,
+                                );
+                                const assessFullLabel = formatAssessmentCategoryLabel(
+                                  act.assessmentCategory,
+                                  resolvedScope,
+                                  false,
+                                );
+                                const actPolicy = getActivityPolicy(act);
+                                const isLocked = actPolicy.isLockedForTeacher;
+                                const isLateCap =
+                                  actPolicy.maxAllowedScore !== null &&
+                                  actPolicy.maxAllowedScore < 100;
+                                const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                                const headerTooltip = isLocked
+                                  ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
+                                  : isLateCap
+                                    ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                                    : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
                                 return (
-                                  <td
+                                  <th
                                     key={act.id}
-                                    onClick={() => handleSelectTableCell(idx, colIdx)}
-                                    className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => void openDetailModal(act)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        void openDetailModal(act);
+                                      }
+                                    }}
+                                    title={headerTooltip}
+                                    className={`py-2.5 px-2.5 min-w-[126px] max-w-[158px] w-[136px] align-top cursor-pointer select-none transition-colors hover:bg-teal-50/70 dark:hover:bg-teal-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, grpStart + aIdx))}`}
                                   >
-                                    <div className="inline-flex flex-col items-center gap-0.5">
-                                      <span
-                                        className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                          typeof val === 'number'
-                                            ? val >= kkm
-                                              ? 'text-slate-900 dark:text-slate-100'
-                                              : 'text-rose-700 dark:text-rose-400'
-                                            : 'text-slate-400'
-                                        }`}
-                                      >
-                                        {val === null || val === undefined ? '-' : val}
+                                    <div className="flex flex-col gap-0.5 text-left">
+                                      <span className="font-semibold text-[11.5px] text-slate-800 dark:text-slate-100 leading-tight truncate block">
+                                        {act.title}
                                       </span>
-                                      {renderSpecialGradeBadge(specialMeta, 'table')}
+                                      <span className="text-[10px] font-medium text-teal-700 dark:text-teal-400 truncate block leading-tight">
+                                        {act.activityType === 'Lain-lain' && act.customTypeLabel
+                                          ? act.customTypeLabel
+                                          : act.activityType}
+                                      </span>
+                                      {(assessShortLabel || linkedObj) && (
+                                        <div className="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] font-semibold leading-tight">
+                                          {assessShortLabel && (
+                                            <span
+                                              title={assessFullLabel}
+                                              className={
+                                                act.assessmentCategory === 'sumatif'
+                                                  ? resolvedScope === 'akhir_semester'
+                                                    ? 'text-blue-700 dark:text-blue-300'
+                                                    : 'text-amber-700 dark:text-amber-300'
+                                                  : 'text-sky-700 dark:text-sky-300'
+                                              }
+                                            >
+                                              {assessShortLabel}
+                                            </span>
+                                          )}
+                                          {assessShortLabel && linkedObj && (
+                                            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                                              ·
+                                            </span>
+                                          )}
+                                          {linkedObj && (
+                                            <span
+                                              title={`${linkedObj.label}: ${linkedObj.text}`}
+                                              className="font-mono text-teal-700 dark:text-teal-300"
+                                            >
+                                              {linkedObj.label}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate block leading-tight mt-0.5">
+                                        {dayDateLabel}
+                                      </span>
+                                      {!isLocked && isLateCap ? (
+                                        <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
+                                          H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                                        </span>
+                                      ) : null}
                                     </div>
-                                  </td>
+                                  </th>
                                 );
                               })}
-                              <td
-                                onClick={() => handleSelectTableCell(idx, grpStart + grpActs.length)}
-                                className={`py-2 px-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, grpStart + grpActs.length))}`}
+                              <th
+                                className={`py-2.5 px-2.5 min-w-[82px] text-center font-semibold text-slate-600 dark:text-slate-300 bg-[#f5f8fb] dark:bg-[#131d2d] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, grpStart + grpActs.length))}`}
                               >
-                                {grpAvg !== null ? grpAvg : '-'}
-                              </td>
-                              <td
-                                onClick={() =>
-                                  handleSelectTableCell(idx, grpStart + grpActs.length + 1)
-                                }
-                                className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, grpStart + grpActs.length + 1))}`}
+                                {grp.avgHeaderLabel}
+                              </th>
+                              <th
+                                className={`py-2.5 px-2.5 min-w-[104px] text-center font-semibold text-slate-600 dark:text-slate-300 ${ACADEMIC_TABLE_TOKENS.groupSep} bg-[#f5f8fb] dark:bg-[#131d2d] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, grpStart + grpActs.length + 1))}`}
                               >
-                                {renderKetuntasan(grpAvg)}
-                              </td>
+                                Ketuntasan
+                              </th>
                             </React.Fragment>
                           );
                         })}
 
                         {visibleTableModel.showGroupRecap && (
                           <>
-                            <td
-                              onClick={() => handleSelectTableCell(idx, colRanges.dailyRecapStart)}
-                              className={`py-2 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart))}`}
+                            <th
+                              className={`py-2.5 px-2.5 min-w-[90px] text-center font-semibold text-slate-600 dark:text-slate-300 bg-[#f5f8fb] dark:bg-[#131d2d] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart))}`}
                             >
-                              {groupRecapAvg !== null ? groupRecapAvg : '-'}
-                            </td>
-                            <td
-                              onClick={() =>
-                                handleSelectTableCell(idx, colRanges.dailyRecapStart + 1)
-                              }
-                              className={`py-2 px-2.5 text-center border-r border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart + 1))}`}
+                              {visibleTableModel.groupRecapAvgLabel}
+                            </th>
+                            <th
+                              className={`py-2.5 px-2.5 min-w-[108px] text-center font-semibold text-slate-600 dark:text-slate-300 ${ACADEMIC_TABLE_TOKENS.groupSep} bg-[#f5f8fb] dark:bg-[#131d2d] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.dailyRecapStart + 1))}`}
                             >
-                              {renderKetuntasan(groupRecapAvg)}
-                            </td>
+                              Status
+                            </th>
                           </>
                         )}
 
                         {visibleTableModel.visibleMidActivities.map((act, mIdx) => {
-                          const val = stuScores[act.id];
-                          const specialMeta = stuMeta[act.id];
-                          const colIdx = colRanges.midStart + mIdx;
+                          const actPolicy = getActivityPolicy(act);
+                          const isLocked = actPolicy.isLockedForTeacher;
+                          const isLateCap =
+                            actPolicy.maxAllowedScore !== null &&
+                            actPolicy.maxAllowedScore < 100;
+                          const resolvedScope = resolveSumatifScope(act);
+                          const scopeShortLabel = formatAssessmentCategoryLabel(
+                            act.assessmentCategory || 'sumatif',
+                            resolvedScope,
+                            true,
+                          );
+                          const scopeFullLabel = formatAssessmentCategoryLabel(
+                            act.assessmentCategory || 'sumatif',
+                            resolvedScope,
+                            false,
+                          );
+                          const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                          const headerTooltip = isLocked
+                            ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
+                            : isLateCap
+                              ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                              : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
+                          const isLastMid = mIdx === visibleTableModel.visibleMidActivities.length - 1;
                           return (
-                            <td
+                            <th
                               key={act.id}
-                              onClick={() => handleSelectTableCell(idx, colIdx)}
-                              className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-sky-50/20 dark:bg-sky-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => void openDetailModal(act)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  void openDetailModal(act);
+                                }
+                              }}
+                              title={headerTooltip}
+                              className={`py-2.5 px-2.5 min-w-[122px] max-w-[148px] w-[130px] ${isLastMid ? ACADEMIC_TABLE_TOKENS.groupSep : ''} align-top cursor-pointer select-none transition-colors hover:bg-sky-50/70 dark:hover:bg-sky-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.midStart + mIdx))}`}
                             >
-                              <div className="inline-flex flex-col items-center gap-0.5">
-                                <span
-                                  className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                    typeof val === 'number'
-                                      ? val >= kkm
-                                        ? 'text-slate-900 dark:text-slate-100'
-                                        : 'text-rose-700 dark:text-rose-400'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {val === null || val === undefined ? '-' : val}
+                              <div className="flex flex-col gap-0.5 text-left">
+                                <span className="font-semibold text-[11.5px] text-slate-800 dark:text-slate-100 leading-tight truncate block">
+                                  {act.title}
                                 </span>
-                                {renderSpecialGradeBadge(specialMeta, 'table')}
+                                <div className="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] font-semibold leading-tight">
+                                  <span className="text-sky-700 dark:text-sky-400">UTS</span>
+                                  {scopeShortLabel && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                                      <span
+                                        title={scopeFullLabel}
+                                        className={
+                                          resolvedScope === 'akhir_semester'
+                                            ? 'text-blue-700 dark:text-blue-300'
+                                            : 'text-amber-700 dark:text-amber-300'
+                                        }
+                                      >
+                                        {scopeShortLabel}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate block leading-tight mt-0.5">
+                                  {dayDateLabel}
+                                </span>
+                                {!isLocked && isLateCap ? (
+                                  <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
+                                    H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                                  </span>
+                                ) : null}
                               </div>
-                            </td>
+                            </th>
                           );
                         })}
 
                         {visibleTableModel.visibleStandaloneSasActivities.map((act, saIdx) => {
-                          const val = stuScores[act.id];
-                          const specialMeta = stuMeta[act.id];
-                          const colIdx = colRanges.standaloneSasStart + saIdx;
+                          const actPolicy = getActivityPolicy(act);
+                          const isLocked = actPolicy.isLockedForTeacher;
+                          const isLateCap =
+                            actPolicy.maxAllowedScore !== null &&
+                            actPolicy.maxAllowedScore < 100;
+                          const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                          const headerTooltip = isLocked
+                            ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
+                            : isLateCap
+                              ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                              : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
+                          const isLastSas = saIdx === visibleTableModel.visibleStandaloneSasActivities.length - 1;
                           return (
-                            <td
+                            <th
                               key={act.id}
-                              onClick={() => handleSelectTableCell(idx, colIdx)}
-                              className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-violet-50/20 dark:bg-violet-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => void openDetailModal(act)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  void openDetailModal(act);
+                                }
+                              }}
+                              title={headerTooltip}
+                              className={`py-2.5 px-2.5 min-w-[126px] max-w-[158px] w-[136px] ${isLastSas ? ACADEMIC_TABLE_TOKENS.groupSep : ''} align-top cursor-pointer select-none transition-colors hover:bg-amber-50/70 dark:hover:bg-amber-950/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.standaloneSasStart + saIdx))}`}
                             >
-                              <div className="inline-flex flex-col items-center gap-0.5">
-                                <span
-                                  className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                    typeof val === 'number'
-                                      ? val >= kkm
-                                        ? 'text-slate-900 dark:text-slate-100'
-                                        : 'text-rose-700 dark:text-rose-400'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {val === null || val === undefined ? '-' : val}
+                              <div className="flex flex-col gap-0.5 text-left">
+                                <span className="font-semibold text-[11.5px] text-slate-800 dark:text-slate-100 leading-tight truncate block">
+                                  {act.title}
                                 </span>
-                                {renderSpecialGradeBadge(specialMeta, 'table')}
+                                <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 truncate block leading-tight">
+                                  {act.activityType === 'Lain-lain' && act.customTypeLabel
+                                    ? act.customTypeLabel
+                                    : act.activityType}
+                                  {' · '}Sumatif AS
+                                </span>
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate block leading-tight mt-0.5">
+                                  {dayDateLabel}
+                                </span>
+                                {!isLocked && isLateCap ? (
+                                  <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
+                                    H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                                  </span>
+                                ) : null}
                               </div>
-                            </td>
+                            </th>
                           );
                         })}
 
                         {visibleTableModel.visibleSemesterActivities.map((act, sIdx) => {
-                          const val = stuScores[act.id];
-                          const specialMeta = stuMeta[act.id];
-                          const colIdx = colRanges.semStart + sIdx;
+                          const actPolicy = getActivityPolicy(act);
+                          const isLocked = actPolicy.isLockedForTeacher;
+                          const isLateCap =
+                            actPolicy.maxAllowedScore !== null &&
+                            actPolicy.maxAllowedScore < 100;
+                          const resolvedScope = resolveSumatifScope(act);
+                          const scopeShortLabel = formatAssessmentCategoryLabel(
+                            act.assessmentCategory || 'sumatif',
+                            resolvedScope,
+                            true,
+                          );
+                          const scopeFullLabel = formatAssessmentCategoryLabel(
+                            act.assessmentCategory || 'sumatif',
+                            resolvedScope,
+                            false,
+                          );
+                          const dayDateLabel = `${getIndonesianDayName(act.date)}, ${formatShortDateId(act.date)}`;
+                          const headerTooltip = isLocked
+                            ? `${act.title} (${dayDateLabel}) · ${actPolicy.lockReasonTitle} — klik untuk detail & informasi`
+                            : isLateCap
+                              ? `${act.title} (${dayDateLabel}) · Terlambat ${actPolicy.daysLate} hari (Maks ${actPolicy.maxAllowedScore}) — klik untuk detail & edit nilai`
+                              : `${act.title} (${dayDateLabel}) — klik untuk melihat detail & mengedit nilai`;
+                          const isLastSem = sIdx === visibleTableModel.visibleSemesterActivities.length - 1;
                           return (
-                            <td
+                            <th
                               key={act.id}
-                              onClick={() => handleSelectTableCell(idx, colIdx)}
-                              className={`py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 text-center bg-indigo-50/20 dark:bg-indigo-950/10 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => void openDetailModal(act)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  void openDetailModal(act);
+                                }
+                              }}
+                              title={headerTooltip}
+                              className={`py-2.5 px-2.5 min-w-[122px] max-w-[148px] w-[130px] ${isLastSem ? ACADEMIC_TABLE_TOKENS.groupSep : ''} align-top cursor-pointer select-none transition-colors hover:bg-blue-50/70 dark:hover:bg-blue-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semStart + sIdx))}`}
                             >
-                              <div className="inline-flex flex-col items-center gap-0.5">
-                                <span
-                                  className={`inline-block min-w-[2.25rem] font-mono text-xs font-semibold ${
-                                    typeof val === 'number'
-                                      ? val >= kkm
-                                        ? 'text-slate-900 dark:text-slate-100'
-                                        : 'text-rose-700 dark:text-rose-400'
-                                      : 'text-slate-400'
-                                  }`}
-                                >
-                                  {val === null || val === undefined ? '-' : val}
+                              <div className="flex flex-col gap-0.5 text-left">
+                                <span className="font-semibold text-[11.5px] text-slate-800 dark:text-slate-100 leading-tight truncate block">
+                                  {act.title}
                                 </span>
-                                {renderSpecialGradeBadge(specialMeta, 'table')}
+                                <div className="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] font-semibold leading-tight">
+                                  <span className="text-blue-700 dark:text-blue-400">UAS</span>
+                                  {scopeShortLabel && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                                      <span
+                                        title={scopeFullLabel}
+                                        className={
+                                          resolvedScope === 'lingkup_materi'
+                                            ? 'text-amber-700 dark:text-amber-300'
+                                            : 'text-blue-700 dark:text-blue-300'
+                                        }
+                                      >
+                                        {scopeShortLabel}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate block leading-tight mt-0.5">
+                                  {dayDateLabel}
+                                </span>
+                                {!isLocked && isLateCap ? (
+                                  <span className="text-[9.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 truncate block leading-tight mt-0.5">
+                                    H+{actPolicy.daysLate} · Maks {actPolicy.maxAllowedScore}
+                                  </span>
+                                ) : null}
                               </div>
-                            </td>
+                            </th>
                           );
                         })}
 
                         {visibleTableModel.showSemRecap && (
                           <>
-                            <td
-                              onClick={() => handleSelectTableCell(idx, colRanges.semRecapStart)}
-                              className={`py-2 px-2.5 text-center font-mono font-bold text-indigo-900 dark:text-indigo-200 border-r border-slate-100 dark:border-slate-800 bg-indigo-50/30 dark:bg-indigo-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart))}`}
+                            <th
+                              className={`py-2.5 px-2.5 min-w-[96px] text-center font-semibold text-blue-800 dark:text-blue-300 bg-[#f3f8ff] dark:bg-[#101c2e] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart))}`}
                             >
-                              {semesterAvg !== null ? semesterAvg : '-'}
-                            </td>
-                            <td
-                              onClick={() =>
-                                handleSelectTableCell(idx, colRanges.semRecapStart + 1)
-                              }
-                              className={`py-2 px-2.5 text-center bg-indigo-50/30 dark:bg-indigo-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart + 1))}`}
+                              {visibleTableModel.semRecapAvgLabel}
+                            </th>
+                            <th
+                              className={`py-2.5 px-2.5 min-w-[108px] text-center font-semibold text-blue-800 dark:text-blue-300 bg-[#f3f8ff] dark:bg-[#101c2e] transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colRanges.semRecapStart + 1))}`}
                             >
-                              {renderKetuntasan(semesterAvg)}
-                            </td>
+                              Status
+                            </th>
                           </>
                         )}
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                    </thead>
+
+                    <tbody>
+                      {filteredStudents.map((stu, idx) => {
+                        const stuScores = grades[stu.id] || {};
+                        const stuMeta = gradeMeta[stu.id] || {};
+                        const groupRecapAvg = computeAverage(
+                          visibleTableModel.groupRecapActivities.map((a) => stuScores[a.id]),
+                        );
+                        const midAvg = computeAverage(
+                          visibleTableModel.visibleMidActivities.map((a) => stuScores[a.id]),
+                        );
+                        const semAllActs = [
+                          ...visibleTableModel.visibleStandaloneSasActivities,
+                          ...visibleTableModel.visibleSemesterActivities,
+                        ];
+                        const semAvg = computeAverage(semAllActs.map((a) => stuScores[a.id]));
+                        const semesterAvg =
+                          gradeFilterMode === 'sumatif' &&
+                          gradeSumatifScopeFilter === 'akhir_semester'
+                            ? computeAverage(
+                                [
+                                  ...visibleTableModel.visibleMidActivities,
+                                  ...semAllActs,
+                                ].map((a) => stuScores[a.id]),
+                              )
+                            : computeSemesterAverage(midAvg, semAvg);
+                        const kind0 = getCrosshairKind(activeCell, idx, 0);
+                        const kind1 = getCrosshairKind(activeCell, idx, 1);
+
+                        return (
+                          <tr key={stu.id} className={ACADEMIC_TABLE_TOKENS.row}>
+                            <td
+                              onClick={() => handleSelectTableCell(idx, 0)}
+                              className={`hidden sm:table-cell sticky left-0 z-10 py-2.5 px-2 text-center font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500 ${ACADEMIC_TABLE_TOKENS.stickySep} w-10 min-w-[40px] max-w-[40px] cursor-pointer transition-colors ${getStickyCellBgClass(kind0)}`}
+                            >
+                              {idx + 1}
+                            </td>
+                            <td
+                              onClick={() => handleSelectTableCell(idx, 1)}
+                              className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] sticky-col-shadow cursor-pointer transition-colors ${getStickyCellBgClass(kind1)}`}
+                            >
+                              <p
+                                title={stu.name}
+                                className="font-semibold text-slate-900 dark:text-slate-100 truncate leading-snug"
+                              >
+                                {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
+                              </p>
+                              {stu.nis?.trim() && (
+                                <p className="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums truncate mt-0.5 leading-none">
+                                  {stu.nis}
+                                </p>
+                              )}
+                            </td>
+
+                            {visibleTableModel.groups.map((grp) => {
+                              const grpActs = grp.activities;
+                              const grpAvg = computeAverage(grpActs.map((a) => stuScores[a.id]));
+                              const grpStart = colRanges.groupRanges[grp.id]?.start ?? 2;
+                              return (
+                                <React.Fragment key={grp.id}>
+                                  {grpActs.map((act, aIdx) => {
+                                    const val = stuScores[act.id];
+                                    const specialMeta = stuMeta[act.id];
+                                    const colIdx = grpStart + aIdx;
+                                    return (
+                                      <td
+                                        key={act.id}
+                                        onClick={() => handleSelectTableCell(idx, colIdx)}
+                                        className={`py-2.5 px-2.5 text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                      >
+                                        <div className="inline-flex flex-col items-center gap-0.5">
+                                          <span
+                                            className={`inline-block min-w-[2.25rem] font-mono tabular-nums text-xs font-semibold ${
+                                              typeof val === 'number'
+                                                ? val >= kkm
+                                                  ? 'text-slate-800 dark:text-slate-100'
+                                                  : 'text-rose-700 dark:text-rose-400'
+                                                : 'text-slate-300 dark:text-slate-600'
+                                            }`}
+                                          >
+                                            {val === null || val === undefined ? '—' : val}
+                                          </span>
+                                          {renderSpecialGradeBadge(specialMeta, 'table')}
+                                        </div>
+                                      </td>
+                                    );
+                                  })}
+                                  <td
+                                    onClick={() => handleSelectTableCell(idx, grpStart + grpActs.length)}
+                                    className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-800 dark:text-slate-200 bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, grpStart + grpActs.length))}`}
+                                  >
+                                    {grpAvg !== null ? grpAvg : '—'}
+                                  </td>
+                                  <td
+                                    onClick={() =>
+                                      handleSelectTableCell(idx, grpStart + grpActs.length + 1)
+                                    }
+                                    className={`py-2.5 px-2.5 text-center ${ACADEMIC_TABLE_TOKENS.groupSep} bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, grpStart + grpActs.length + 1))}`}
+                                  >
+                                    {renderKetuntasan(grpAvg)}
+                                  </td>
+                                </React.Fragment>
+                              );
+                            })}
+
+                            {visibleTableModel.showGroupRecap && (
+                              <>
+                                <td
+                                  onClick={() => handleSelectTableCell(idx, colRanges.dailyRecapStart)}
+                                  className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-slate-900 dark:text-slate-100 bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart))}`}
+                                >
+                                  {groupRecapAvg !== null ? groupRecapAvg : '—'}
+                                </td>
+                                <td
+                                  onClick={() =>
+                                    handleSelectTableCell(idx, colRanges.dailyRecapStart + 1)
+                                  }
+                                  className={`py-2.5 px-2.5 text-center ${ACADEMIC_TABLE_TOKENS.groupSep} bg-slate-50/55 dark:bg-slate-800/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.dailyRecapStart + 1))}`}
+                                >
+                                  {renderKetuntasan(groupRecapAvg)}
+                                </td>
+                              </>
+                            )}
+
+                            {visibleTableModel.visibleMidActivities.map((act, mIdx) => {
+                              const val = stuScores[act.id];
+                              const specialMeta = stuMeta[act.id];
+                              const colIdx = colRanges.midStart + mIdx;
+                              const isLastMid = mIdx === visibleTableModel.visibleMidActivities.length - 1;
+                              return (
+                                <td
+                                  key={act.id}
+                                  onClick={() => handleSelectTableCell(idx, colIdx)}
+                                  className={`py-2.5 px-2.5 ${isLastMid ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                >
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span
+                                      className={`inline-block min-w-[2.25rem] font-mono tabular-nums text-xs font-semibold ${
+                                        typeof val === 'number'
+                                          ? val >= kkm
+                                            ? 'text-slate-800 dark:text-slate-100'
+                                            : 'text-rose-700 dark:text-rose-400'
+                                          : 'text-slate-300 dark:text-slate-600'
+                                      }`}
+                                    >
+                                      {val === null || val === undefined ? '—' : val}
+                                    </span>
+                                    {renderSpecialGradeBadge(specialMeta, 'table')}
+                                  </div>
+                                </td>
+                              );
+                            })}
+
+                            {visibleTableModel.visibleStandaloneSasActivities.map((act, saIdx) => {
+                              const val = stuScores[act.id];
+                              const specialMeta = stuMeta[act.id];
+                              const colIdx = colRanges.standaloneSasStart + saIdx;
+                              const isLastSas = saIdx === visibleTableModel.visibleStandaloneSasActivities.length - 1;
+                              return (
+                                <td
+                                  key={act.id}
+                                  onClick={() => handleSelectTableCell(idx, colIdx)}
+                                  className={`py-2.5 px-2.5 ${isLastSas ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                >
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span
+                                      className={`inline-block min-w-[2.25rem] font-mono tabular-nums text-xs font-semibold ${
+                                        typeof val === 'number'
+                                          ? val >= kkm
+                                            ? 'text-slate-800 dark:text-slate-100'
+                                            : 'text-rose-700 dark:text-rose-400'
+                                          : 'text-slate-300 dark:text-slate-600'
+                                      }`}
+                                    >
+                                      {val === null || val === undefined ? '—' : val}
+                                    </span>
+                                    {renderSpecialGradeBadge(specialMeta, 'table')}
+                                  </div>
+                                </td>
+                              );
+                            })}
+
+                            {visibleTableModel.visibleSemesterActivities.map((act, sIdx) => {
+                              const val = stuScores[act.id];
+                              const specialMeta = stuMeta[act.id];
+                              const colIdx = colRanges.semStart + sIdx;
+                              const isLastSem = sIdx === visibleTableModel.visibleSemesterActivities.length - 1;
+                              return (
+                                <td
+                                  key={act.id}
+                                  onClick={() => handleSelectTableCell(idx, colIdx)}
+                                  className={`py-2.5 px-2.5 ${isLastSem ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center cursor-pointer select-none transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colIdx))}`}
+                                >
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span
+                                      className={`inline-block min-w-[2.25rem] font-mono tabular-nums text-xs font-semibold ${
+                                        typeof val === 'number'
+                                          ? val >= kkm
+                                            ? 'text-slate-800 dark:text-slate-100'
+                                            : 'text-rose-700 dark:text-rose-400'
+                                          : 'text-slate-300 dark:text-slate-600'
+                                      }`}
+                                    >
+                                      {val === null || val === undefined ? '—' : val}
+                                    </span>
+                                    {renderSpecialGradeBadge(specialMeta, 'table')}
+                                  </div>
+                                </td>
+                              );
+                            })}
+
+                            {visibleTableModel.showSemRecap && (
+                              <>
+                                <td
+                                  onClick={() => handleSelectTableCell(idx, colRanges.semRecapStart)}
+                                  className={`py-2.5 px-2.5 text-center font-mono tabular-nums text-xs font-bold text-blue-900 dark:text-blue-200 bg-blue-50/35 dark:bg-blue-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart))}`}
+                                >
+                                  {semesterAvg !== null ? semesterAvg : '—'}
+                                </td>
+                                <td
+                                  onClick={() =>
+                                    handleSelectTableCell(idx, colRanges.semRecapStart + 1)
+                                  }
+                                  className={`py-2.5 px-2.5 text-center bg-blue-50/35 dark:bg-blue-950/20 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, colRanges.semRecapStart + 1))}`}
+                                >
+                                  {renderKetuntasan(semesterAvg)}
+                                </td>
+                              </>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </AcademicTableViewport>
+              )}
+            </AcademicTableCard>
+          );
+        })()
       )}
 
       {/* Modal Tambah/Edit Bab */}

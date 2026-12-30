@@ -38,6 +38,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ACADEMIC_TABLE_TOKENS,
+  AcademicTableCard,
+  AcademicTableViewport,
+} from './AcademicTable';
+import {
   deleteSchoolReportCardFormat,
   listSchoolExcelFormats,
   listSchoolReportCardFormats,
@@ -349,7 +354,7 @@ function addChildToGroupInTree(
   });
 }
 
-// ==================== DEFAULT SIAKAD OPAQUE HEADER STYLING (NO BLEED-THROUGH) ====================
+// ==================== SEAMLESS SIAKAD OPAQUE HEADER STYLING (MINIMALIST & NO BLEED-THROUGH) ====================
 
 function getOpaqueHeaderClasses(
   highlight: 'none' | 'primary' | 'subtle',
@@ -357,17 +362,17 @@ function getOpaqueHeaderClasses(
   isStackedSubHeader?: boolean,
 ): string {
   if (highlight === 'primary') {
-    return 'bg-teal-700 dark:bg-teal-800 text-white';
+    return 'bg-[#e6f7f4] dark:bg-[#102d2c] text-teal-800 dark:text-teal-200';
   }
   if (isStackedSubHeader) {
-    return 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300';
+    return 'bg-[#fbfcfd] dark:bg-[#0f1726] text-slate-500 dark:text-slate-400';
   }
   if (highlight === 'subtle') {
-    return 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100';
+    return 'bg-[#f1f5f9] dark:bg-[#162032] text-slate-700 dark:text-slate-200';
   }
   return depthIdx === 0
-    ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200';
+    ? 'bg-[#f8fafc] dark:bg-[#111927] text-slate-600 dark:text-slate-300'
+    : 'bg-[#fbfcfd] dark:bg-[#0f1726] text-slate-600 dark:text-slate-300';
 }
 
 function getOpaqueStickyCrosshairClasses(
@@ -375,13 +380,13 @@ function getOpaqueStickyCrosshairClasses(
   fallbackOpaqueBg: string,
 ): string {
   if (kind === 'corner') {
-    return 'bg-teal-100 dark:bg-teal-900 ring-2 ring-inset ring-teal-600 dark:ring-teal-400';
+    return 'bg-[#e6f7f4] dark:bg-[#102d2c] ring-1 ring-inset ring-teal-500/75 dark:ring-teal-400/70';
   }
   if (kind === 'row_left') {
-    return 'bg-teal-50 dark:bg-teal-950 shadow-[inset_0_1px_0_rgba(13,148,136,0.32),inset_0_-1px_0_rgba(13,148,136,0.32)]';
+    return 'bg-[#f2fbf9] dark:bg-[#112427] shadow-[inset_0_1px_0_rgba(13,148,136,0.18),inset_0_-1px_0_rgba(13,148,136,0.18)]';
   }
   if (kind === 'col_top') {
-    return 'bg-teal-50 dark:bg-teal-950 shadow-[inset_1px_0_0_rgba(13,148,136,0.32),inset_-1px_0_0_rgba(13,148,136,0.32)]';
+    return 'bg-[#f2fbf9] dark:bg-[#112427] shadow-[inset_1px_0_0_rgba(13,148,136,0.18),inset_-1px_0_0_rgba(13,148,136,0.18)]';
   }
   return fallbackOpaqueBg;
 }
@@ -392,7 +397,7 @@ function getReportCardHeaderCrosshairClass(
 ): string {
   if (!active) return '';
   if (isPrimaryHeader) {
-    return '!bg-teal-800 dark:!bg-teal-700 !text-white shadow-[inset_1px_0_0_rgba(255,255,255,0.28),inset_-1px_0_0_rgba(255,255,255,0.28)]';
+    return '!bg-[#d5f2ec] dark:!bg-[#133b39] !text-teal-900 dark:!text-teal-100 shadow-[inset_0_-2px_0_rgba(13,148,136,0.55)]';
   }
   return getHeaderCrosshairClass(true);
 }
@@ -403,10 +408,12 @@ function ReportCardDataTableView({
   table,
   compactPreview = false,
   inModal = false,
+  embeddedInCard = false,
 }: {
   table: ComputedReportCardTable;
   compactPreview?: boolean;
   inModal?: boolean;
+  embeddedInCard?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const detachedScrollRef = useRef<HTMLDivElement | null>(null);
@@ -476,27 +483,27 @@ function ReportCardDataTableView({
 
   const densityPad =
     opts.density === 'compact'
-      ? 'px-2 py-1.5'
+      ? 'px-2.5 py-2'
       : opts.density === 'comfortable'
-        ? 'px-3 py-2.5'
-        : 'px-2.5 py-2';
+        ? 'px-3.5 py-3'
+        : 'px-3 py-2.5';
   const headerPad =
-    opts.density === 'compact' ? 'px-2 py-1.5' : 'px-2.5 py-2';
+    opts.density === 'compact' ? 'px-2.5 py-2' : 'px-3 py-2.5';
 
   const bodyVerticalBorderCls =
     opts.borderStyle === 'grid'
-      ? 'border-r border-slate-100 dark:border-slate-800 last:border-r-0'
+      ? 'border-r border-slate-100/80 dark:border-slate-800/60 last:border-r-0'
       : '';
-  const stickyRightBorderCls = 'border-r border-slate-200 dark:border-slate-800';
-  const headerBorderCls = 'border-b border-r border-slate-200 dark:border-slate-700 last:border-r-0';
-  const headerCellBottomCls = 'border-b border-slate-200 dark:border-slate-700';
-  const headerCellRightCls = 'border-r border-slate-200 dark:border-slate-700';
+  const stickyRightBorderCls = ACADEMIC_TABLE_TOKENS.stickySep;
+  const headerBorderCls = 'border-b border-r border-slate-200/75 dark:border-slate-800 last:border-r-0';
+  const headerCellBottomCls = 'border-b border-slate-200/85 dark:border-slate-800';
+  const headerCellRightCls = 'border-r border-slate-200/65 dark:border-slate-800/80';
 
-  const scrollHeightCls = compactPreview
-    ? 'max-h-[430px]'
+  const viewportHeightPreset = compactPreview
+    ? ('compact' as const)
     : inModal
-      ? 'max-h-[58vh]'
-      : 'max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))]';
+      ? ('modal' as const)
+      : ('docked' as const);
 
   const renderCellContent = (
     leaf: ComputedReportCardTable['leafColumns'][number],
@@ -538,116 +545,109 @@ function ReportCardDataTableView({
     const studentColW = adaptiveNameTier === 'ultra' ? 118 : 136;
     const summaryColW = 108;
 
-    return (
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div
-          ref={scrollRef}
-          className={`overflow-auto ${scrollHeightCls} academic-scroll`}
-        >
-          <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-            <colgroup>
-              <col style={{ width: `${colGroupW}px` }} />
-              <col style={{ width: `${colCompW}px` }} />
-              {table.rows.map((stRow) => (
-                <col key={stRow.student.id} style={{ width: `${studentColW}px` }} />
-              ))}
-              {table.footerRows.map((fRow) => (
-                <col key={fRow.id} style={{ width: `${summaryColW}px` }} />
-              ))}
-            </colgroup>
-            <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-              <tr className="bg-slate-100 dark:bg-slate-800">
-                <th
-                  style={{ left: '0px', width: `${colGroupW}px` }}
-                  className={`sticky z-30 ${headerBorderCls} bg-slate-100 dark:bg-slate-800 ${headerPad} text-left font-semibold text-slate-700 dark:text-slate-200 transition-colors ${
-                    opts.headerUppercase ? 'uppercase tracking-wide text-[11px]' : 'text-xs'
-                  } ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
-                >
-                  Kelompok
-                </th>
-                <th
-                  style={{ left: `${colGroupW}px`, width: `${colCompW}px` }}
-                  className={`sticky z-30 ${headerBorderCls} bg-slate-100 dark:bg-slate-800 ${headerPad} text-left font-semibold text-slate-700 dark:text-slate-200 sticky-col-shadow transition-colors ${
-                    opts.headerUppercase ? 'uppercase tracking-wide text-[11px]' : 'text-xs'
-                  } ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
-                >
-                  Komponen Penilaian
-                </th>
-                {table.rows.map((stRow, idx) => {
-                  const colIdx = 2 + idx;
-                  return (
-                    <th
-                      key={stRow.student.id}
-                      className={`${headerBorderCls} bg-slate-100 dark:bg-slate-800 ${headerPad} text-center font-semibold text-slate-800 dark:text-slate-100 text-xs transition-colors ${getHeaderCrosshairClass(
-                        isColumnInCrosshair(activeCell, colIdx),
-                      )}`}
-                    >
-                      <div className="truncate" title={stRow.student.name}>
-                        {idx + 1}. {formatAdaptiveStudentName(stRow.student.name, adaptiveNameTier)}
-                      </div>
-                      {stRow.student.nis && (
-                        <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 font-mono truncate">
-                          {stRow.student.nis}
-                        </div>
-                      )}
-                    </th>
-                  );
-                })}
-                {table.footerRows.map((fRow, fIdx) => {
-                  const colIdx = 2 + table.rows.length + fIdx;
-                  return (
-                    <th
-                      key={fRow.id}
-                      className={`${headerBorderCls} bg-teal-700 dark:bg-teal-800 ${headerPad} text-center font-semibold text-white text-xs transition-colors ${getReportCardHeaderCrosshairClass(
-                        isColumnInCrosshair(activeCell, colIdx),
-                        true,
-                      )}`}
-                    >
-                      <div className="whitespace-normal break-words leading-snug">{fRow.label}</div>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {metricLeaves.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={2 + table.rows.length + table.footerRows.length}
-                    className="px-4 py-10 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900"
+    const verticalViewport = (
+      <AcademicTableViewport ref={scrollRef} height={viewportHeightPreset}>
+        <table className={ACADEMIC_TABLE_TOKENS.tableFixed}>
+          <colgroup>
+            <col style={{ width: `${colGroupW}px` }} />
+            <col style={{ width: `${colCompW}px` }} />
+            {table.rows.map((stRow) => (
+              <col key={stRow.student.id} style={{ width: `${studentColW}px` }} />
+            ))}
+            {table.footerRows.map((fRow) => (
+              <col key={fRow.id} style={{ width: `${summaryColW}px` }} />
+            ))}
+          </colgroup>
+          <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+            <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+              <th
+                style={{ left: '0px', width: `${colGroupW}px` }}
+                className={`sticky z-30 ${headerBorderCls} bg-[#f8fafc] dark:bg-[#111927] ${headerPad} text-left font-semibold text-slate-500 dark:text-slate-400 transition-colors ${
+                  opts.headerUppercase ? 'uppercase tracking-wide text-[10.5px]' : 'text-[11px]'
+                } ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}
+              >
+                Kelompok
+              </th>
+              <th
+                style={{ left: `${colGroupW}px`, width: `${colCompW}px` }}
+                className={`sticky z-30 ${headerBorderCls} bg-[#f8fafc] dark:bg-[#111927] ${headerPad} text-left font-semibold text-slate-500 dark:text-slate-400 sticky-col-shadow transition-colors ${
+                  opts.headerUppercase ? 'uppercase tracking-wide text-[10.5px]' : 'text-[11px]'
+                } ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}
+              >
+                Komponen Penilaian
+              </th>
+              {table.rows.map((stRow, idx) => {
+                const colIdx = 2 + idx;
+                return (
+                  <th
+                    key={stRow.student.id}
+                    className={`${headerBorderCls} bg-[#f8fafc] dark:bg-[#111927] ${headerPad} text-center font-semibold text-slate-700 dark:text-slate-200 text-[11.5px] transition-colors ${getHeaderCrosshairClass(
+                      isColumnInCrosshair(activeCell, colIdx),
+                    )}`}
                   >
-                    Tambahkan kolom komponen penilaian agar tampil pada baris arah vertikal.
-                  </td>
-                </tr>
-              ) : (
-                metricLeaves.map((leaf, rIdx) => {
-                  const isPrimary = leaf.highlight === 'primary';
-                  const isSubtle = leaf.highlight === 'subtle';
-                  const stickyFallbackBg = isPrimary
-                    ? 'bg-teal-50 dark:bg-teal-950 group-hover:bg-teal-100 dark:group-hover:bg-teal-900'
-                    : isSubtle
-                      ? 'bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-700'
-                      : opts.zebraStriping && rIdx % 2 === 1
-                        ? 'bg-slate-50 dark:bg-slate-900 group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
-                        : 'bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800';
-                  const bodyBaseBg = isPrimary
-                    ? 'bg-teal-50/70 dark:bg-teal-950/35'
-                    : isSubtle
-                      ? 'bg-slate-50/70 dark:bg-slate-800/30'
-                      : opts.zebraStriping && rIdx % 2 === 1
-                        ? 'bg-slate-50/45 dark:bg-slate-900/60'
-                        : '';
+                    <div className="truncate" title={stRow.student.name}>
+                      {idx + 1}. {formatAdaptiveStudentName(stRow.student.name, adaptiveNameTier)}
+                    </div>
+                    {stRow.student.nis && (
+                      <div className="text-[10px] font-normal text-slate-400 dark:text-slate-500 font-mono tabular-nums truncate">
+                        {stRow.student.nis}
+                      </div>
+                    )}
+                  </th>
+                );
+              })}
+              {table.footerRows.map((fRow, fIdx) => {
+                const colIdx = 2 + table.rows.length + fIdx;
+                return (
+                  <th
+                    key={fRow.id}
+                    className={`${headerBorderCls} bg-[#e6f7f4] dark:bg-[#102d2c] ${headerPad} text-center font-semibold text-teal-800 dark:text-teal-200 text-[11px] transition-colors ${getReportCardHeaderCrosshairClass(
+                      isColumnInCrosshair(activeCell, colIdx),
+                      true,
+                    )}`}
+                  >
+                    <div className="whitespace-normal break-words leading-snug">{fRow.label}</div>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {metricLeaves.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={2 + table.rows.length + table.footerRows.length}
+                  className="px-4 py-10 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900"
+                >
+                  Tambahkan kolom komponen penilaian agar tampil pada baris arah vertikal.
+                </td>
+              </tr>
+            ) : (
+              metricLeaves.map((leaf, rIdx) => {
+                const isPrimary = leaf.highlight === 'primary';
+                const isSubtle = leaf.highlight === 'subtle';
+                const stickyFallbackBg = isPrimary
+                  ? 'bg-[#effaf8] dark:bg-[#102728] group-hover:bg-[#e6f7f4] dark:group-hover:bg-[#133233]'
+                  : isSubtle
+                    ? 'bg-[#f8fafc] dark:bg-[#131d2d] group-hover:bg-[#f1f5f9] dark:group-hover:bg-[#182336]'
+                    : opts.zebraStriping && rIdx % 2 === 1
+                      ? 'bg-[#fafbfc] dark:bg-[#111927] group-hover:bg-[#f4f7fa] dark:group-hover:bg-[#172133]'
+                      : 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
+                const bodyBaseBg = isPrimary
+                  ? 'bg-teal-50/45 dark:bg-teal-950/25'
+                  : isSubtle
+                    ? 'bg-slate-50/55 dark:bg-slate-800/25'
+                    : opts.zebraStriping && rIdx % 2 === 1
+                      ? 'bg-slate-50/40 dark:bg-slate-800/15'
+                      : '';
 
-                  const groupTrail =
-                    leaf.ancestorLabels.length > 0 ? leaf.ancestorLabels.join(' › ') : 'Umum';
-                  const kind0 = getCrosshairKind(activeCell, rIdx, 0);
-                  const kind1 = getCrosshairKind(activeCell, rIdx, 1);
+                const groupTrail =
+                  leaf.ancestorLabels.length > 0 ? leaf.ancestorLabels.join(' › ') : 'Umum';
+                const kind0 = getCrosshairKind(activeCell, rIdx, 0);
+                const kind1 = getCrosshairKind(activeCell, rIdx, 1);
 
-                  return (
-                    <tr
-                      key={leaf.key}
-                      className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                    >
+                return (
+                  <tr key={leaf.key} className={ACADEMIC_TABLE_TOKENS.row}>
                       <td
                         onClick={() => selectCell(rIdx, 0, true)}
                         style={{ left: '0px', width: `${colGroupW}px` }}
@@ -732,10 +732,11 @@ function ReportCardDataTableView({
               )}
             </tbody>
           </table>
-        </div>
-      </div>
-    );
-  }
+        </AcademicTableViewport>
+      );
+
+      return embeddedInCard ? verticalViewport : <AcademicTableCard>{verticalViewport}</AcademicTableCard>;
+    }
 
   // ==================== HORIZONTAL MODE (SEAMLESS SIAKAD ACADEMIC TABLE) ====================
   // Hide No (row_number) column on narrow screens (<640px) to match other SIAKAD academic tables
@@ -803,22 +804,18 @@ function ReportCardDataTableView({
     stickyCount > 0 ? Math.min(stickyCount, firstNumericIdx) : 0;
   const footerExtraLabelSpan = Math.max(0, firstNumericIdx - footerPinnedSpan);
 
-  return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-      <div
-        ref={scrollRef}
-        className={`overflow-auto ${scrollHeightCls} academic-scroll`}
-      >
-        <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-          <colgroup>
-            {visibleLeafColumns.map((leaf, idx) => (
-              <col key={leaf.key} style={{ width: `${effectiveWidths[idx]}px` }} />
-            ))}
-          </colgroup>
+  const horizontalViewport = (
+    <AcademicTableViewport ref={scrollRef} height={viewportHeightPreset}>
+      <table className={ACADEMIC_TABLE_TOKENS.tableFixed}>
+        <colgroup>
+          {visibleLeafColumns.map((leaf, idx) => (
+            <col key={leaf.key} style={{ width: `${effectiveWidths[idx]}px` }} />
+          ))}
+        </colgroup>
 
-          <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-            {visibleHeaderRows.map((rowCells, depthIdx) => (
-              <tr key={`hdr_row_${depthIdx}`}>
+        <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+          {visibleHeaderRows.map((rowCells, depthIdx) => (
+            <tr key={`hdr_row_${depthIdx}`}>
                 {rowCells.map((hc) => {
                   // Only pin a header cell horizontally if its entire span lies strictly inside stickyCount
                   const endsAt = hc.leafStartIndex + hc.colSpan - 1;
@@ -887,10 +884,7 @@ function ReportCardDataTableView({
                 const isZebraOdd = opts.zebraStriping && rIdx % 2 === 1;
 
                 return (
-                  <tr
-                    key={row.student.id}
-                    className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                  >
+                  <tr key={row.student.id} className={ACADEMIC_TABLE_TOKENS.row}>
                     {visibleLeafColumns.map((leaf, cIdx) => {
                       const cell = row.cells[leaf.key];
                       const isStickyCol = cIdx < stickyCount;
@@ -909,19 +903,19 @@ function ReportCardDataTableView({
 
                       // 100% opaque backgrounds on sticky cells (including hover) so scrolled content never bleeds through
                       const stickyFallbackBg = isPrimary
-                        ? 'bg-teal-50 dark:bg-teal-950 group-hover:bg-teal-100 dark:group-hover:bg-teal-900'
+                        ? 'bg-[#effaf8] dark:bg-[#102728] group-hover:bg-[#e6f7f4] dark:group-hover:bg-[#133233]'
                         : isSubtle
-                          ? 'bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-700'
+                          ? 'bg-[#f8fafc] dark:bg-[#131d2d] group-hover:bg-[#f1f5f9] dark:group-hover:bg-[#182336]'
                           : isZebraOdd
-                            ? 'bg-slate-50 dark:bg-slate-900 group-hover:bg-slate-100 dark:group-hover:bg-slate-800'
-                            : 'bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800';
+                            ? 'bg-[#fafbfc] dark:bg-[#111927] group-hover:bg-[#f4f7fa] dark:group-hover:bg-[#172133]'
+                            : 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
 
                       const nonStickyBaseBg = isPrimary
-                        ? 'bg-teal-50/70 dark:bg-teal-950/35'
+                        ? 'bg-teal-50/45 dark:bg-teal-950/25'
                         : isSubtle
-                          ? 'bg-slate-50/70 dark:bg-slate-800/30'
+                          ? 'bg-slate-50/55 dark:bg-slate-800/25'
                           : isZebraOdd
-                            ? 'bg-slate-50/45 dark:bg-slate-900/50'
+                            ? 'bg-slate-50/40 dark:bg-slate-800/15'
                             : '';
 
                       const cellBgClass = isStickyCol
@@ -985,8 +979,8 @@ function ReportCardDataTableView({
               {table.footerRows.map((fRow, fIdx) => {
                 const topBorderCls =
                   fIdx === 0
-                    ? 'border-t-2 border-t-slate-200 dark:border-t-slate-700'
-                    : 'border-t border-t-slate-200 dark:border-t-slate-700';
+                    ? 'border-t border-t-slate-200 dark:border-t-slate-700'
+                    : 'border-t border-t-slate-100 dark:border-t-slate-800';
 
                 return (
                   <tr key={fRow.id}>
@@ -995,21 +989,21 @@ function ReportCardDataTableView({
                         <td
                           colSpan={footerPinnedSpan}
                           style={{ left: '0px' }}
-                          className={`sticky z-10 ${topBorderCls} border-b border-slate-200 dark:border-slate-700 ${stickyRightBorderCls} sticky-col-shadow bg-slate-100 dark:bg-slate-800 ${densityPad} text-right text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200`}
+                          className={`sticky z-10 ${topBorderCls} border-b border-slate-100 dark:border-slate-800 ${stickyRightBorderCls} sticky-col-shadow bg-[#f8fafc] dark:bg-[#111927] ${densityPad} text-right text-[11px] font-semibold tracking-wide text-slate-600 dark:text-slate-300`}
                         >
                           {fRow.label}
                         </td>
                         {footerExtraLabelSpan > 0 && (
                           <td
                             colSpan={footerExtraLabelSpan}
-                            className={`${topBorderCls} border-b border-slate-200 dark:border-slate-700 ${bodyVerticalBorderCls} bg-slate-50 dark:bg-slate-800/80 ${densityPad}`}
+                            className={`${topBorderCls} border-b border-slate-100 dark:border-slate-800 ${bodyVerticalBorderCls} bg-[#fbfcfd] dark:bg-[#0f1726] ${densityPad}`}
                           />
                         )}
                       </>
                     ) : (
                       <td
                         colSpan={firstNumericIdx}
-                        className={`${topBorderCls} border-b border-slate-200 dark:border-slate-700 ${bodyVerticalBorderCls} bg-slate-100 dark:bg-slate-800 ${densityPad} text-right text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200`}
+                        className={`${topBorderCls} border-b border-slate-100 dark:border-slate-800 ${bodyVerticalBorderCls} bg-[#f8fafc] dark:bg-[#111927] ${densityPad} text-right text-[11px] font-semibold tracking-wide text-slate-600 dark:text-slate-300`}
                       >
                         {fRow.label}
                       </td>
@@ -1021,12 +1015,12 @@ function ReportCardDataTableView({
                       return (
                         <td
                           key={leaf.key}
-                          className={`${topBorderCls} border-b border-slate-200 dark:border-slate-700 ${bodyVerticalBorderCls} ${densityPad} text-center font-mono tabular-nums text-xs font-bold transition-colors ${
+                          className={`${topBorderCls} border-b border-slate-100 dark:border-slate-800 ${bodyVerticalBorderCls} ${densityPad} text-center font-mono tabular-nums text-xs font-bold transition-colors ${
                             inCol
-                              ? 'bg-teal-100/80 dark:bg-teal-900/50 text-teal-900 dark:text-teal-100'
+                              ? 'bg-[#e6f7f4] dark:bg-[#102d2c] text-teal-900 dark:text-teal-100'
                               : leaf.highlight === 'primary'
-                                ? 'bg-teal-50 dark:bg-teal-950/70 text-teal-900 dark:text-teal-200'
-                                : 'bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100'
+                                ? 'bg-[#effaf8] dark:bg-[#102728] text-teal-800 dark:text-teal-200'
+                                : 'bg-[#fbfcfd] dark:bg-[#0f1726] text-slate-800 dark:text-slate-100'
                           }`}
                         >
                           {fRow.cells[leaf.key] || ''}
@@ -1039,9 +1033,10 @@ function ReportCardDataTableView({
             </tfoot>
           )}
         </table>
-      </div>
-    </div>
-  );
+      </AcademicTableViewport>
+    );
+
+  return embeddedInCard ? horizontalViewport : <AcademicTableCard>{horizontalViewport}</AcademicTableCard>;
 }
 
 // ==================== MAIN REPORT CARD MODULE ====================
@@ -3835,74 +3830,75 @@ export const ReportCardModule: React.FC<Props> = ({
               </div>
             )}
 
-            {/* Filter & Search Bar (Seamless Above Table Card, matching SIAKAD Academic Modules) */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-                {externalSearchQuery === undefined && (
-                  <div className="relative w-full sm:flex-1 sm:min-w-[170px] sm:max-w-xs">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Cari nama atau NIS siswa..."
-                      className="w-full h-[44px] pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600 transition-colors"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="Hapus pencarian"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                <AdaptiveTabGroup
-                  layoutGroupId={`report-card-status-tabs-${filterTabsId}`}
-                  ariaLabel="Filter status ketuntasan siswa"
-                  variant="surface"
-                  size="sm"
-                  value={statusFilter}
-                  onChange={(next) => setStatusFilter(next)}
-                  items={[
-                    { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
-                    { id: 'passed', label: 'Tuntas', icon: CheckCircle2, tone: 'emerald' },
-                    { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle, tone: 'rose' },
-                    { id: 'ungraded', label: 'Kosong', icon: EyeOff, tone: 'amber' },
-                  ]}
-                />
-
-                {originClassOptions.length > 1 && (
-                  <div className="inline-flex items-center gap-1.5 min-w-[168px]">
-                    <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <div className="w-44">
-                      <SeamlessSelect
-                        value={originClassFilter}
-                        onChange={(val) => setOriginClassFilter(val)}
-                        options={[
-                          { value: 'ALL', label: 'Semua Kelas Asal' },
-                          ...originClassOptions.map((cn) => ({
-                            value: cn,
-                            label: cn,
-                          })),
-                        ]}
+            {/* Unified Seamless Report Card Table Card (Integrated Filter/Search Toolbar + Table) */}
+            <AcademicTableCard>
+              <div className={`${ACADEMIC_TABLE_TOKENS.toolbar} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`}>
+                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+                  {externalSearchQuery === undefined && (
+                    <div className="relative w-full sm:flex-1 sm:min-w-[170px] sm:max-w-xs">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Cari nama atau NIS siswa..."
+                        className="w-full h-[44px] pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600 transition-colors"
                       />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Hapus pencarian"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                  </div>
-                )}
+                  )}
+
+                  <AdaptiveTabGroup
+                    layoutGroupId={`report-card-status-tabs-${filterTabsId}`}
+                    ariaLabel="Filter status ketuntasan siswa"
+                    variant="surface"
+                    size="sm"
+                    value={statusFilter}
+                    onChange={(next) => setStatusFilter(next)}
+                    items={[
+                      { id: 'all', label: 'Semua', icon: Layers, tone: 'slate' },
+                      { id: 'passed', label: 'Tuntas', icon: CheckCircle2, tone: 'emerald' },
+                      { id: 'failed', label: 'Belum Tuntas', icon: AlertCircle, tone: 'rose' },
+                      { id: 'ungraded', label: 'Kosong', icon: EyeOff, tone: 'amber' },
+                    ]}
+                  />
+
+                  {originClassOptions.length > 1 && (
+                    <div className="inline-flex items-center gap-1.5 min-w-[168px]">
+                      <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <div className="w-44">
+                        <SeamlessSelect
+                          value={originClassFilter}
+                          onChange={(val) => setOriginClassFilter(val)}
+                          options={[
+                            { value: 'ALL', label: 'Semua Kelas Asal' },
+                            ...originClassOptions.map((cn) => ({
+                              value: cn,
+                              label: cn,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums shrink-0">
+                  {filteredTable.rows.length} / {fullComputedTable.rows.length} siswa
+                </div>
               </div>
 
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono shrink-0">
-                Menampilkan {filteredTable.rows.length} / {fullComputedTable.rows.length} siswa
-              </div>
-            </div>
-
-            {/* Flush Edge-to-Edge Seamless Report Card Table */}
-            <ReportCardDataTableView table={filteredTable} />
+              <ReportCardDataTableView table={filteredTable} embeddedInCard />
+            </AcademicTableCard>
           </>
         )
       )}

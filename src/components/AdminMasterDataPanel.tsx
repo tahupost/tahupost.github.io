@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ModalOverlay } from './MotionPrimitives';
 import { AdaptiveTabGroup, AdaptiveTabItem } from './AdaptiveTabGroup';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableViewport } from './AcademicTable';
 import {
   bulkImportMasterStudents,
   deleteMasterClass,
@@ -1405,138 +1406,135 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
                   </p>
                 </div>
               ) : (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                  <div
-                    ref={masterStudentsScrollRef}
-                    className="overflow-auto max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll"
-                  >
-                    <table className="w-full text-left border-separate border-spacing-0 text-xs sm:text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-700 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                      <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800">
-                        <tr className="bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          <th className={`hidden sm:table-cell py-3 px-3 w-12 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>No</th>
-                          <th className={`py-3 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>NIS</th>
-                          <th className={`py-3 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>Nama Lengkap</th>
-                          <th className={`py-3 px-3 w-14 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>L/P</th>
-                          <th className={`py-3 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>Kelas</th>
-                          <th className={`py-3 px-3 text-right w-24 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5))}`}>Aksi</th>
+                <div className="-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 border-t border-slate-100 dark:border-slate-800/80">
+                  <AcademicTableViewport ref={masterStudentsScrollRef} height="docked">
+                    <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs sm:text-[13px]`}>
+                      <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                        <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                          <th className={`${ACADEMIC_TABLE_TOKENS.th} hidden sm:table-cell py-2.5 px-3.5 w-12 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>No</th>
+                          <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 transition-colors whitespace-nowrap ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>NIS</th>
+                          <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 transition-colors whitespace-nowrap ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>Nama Lengkap</th>
+                          <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3 w-14 text-center transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>L/P</th>
+                          <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 transition-colors whitespace-nowrap ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>Kelas</th>
+                          <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 text-right w-28 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 5))}`}>Aksi</th>
                         </tr>
                       </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {filteredMasterStudents.map((stu, idx) => {
-                        const mc = masterClassMap[stu.masterClassId];
-                        return (
-                          <tr key={stu.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                            <td
-                              onClick={() => selectCell(idx, 0, true)}
-                              className={`hidden sm:table-cell py-2.5 px-3 font-mono text-xs text-slate-500 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
-                            >
-                              {idx + 1}
-                            </td>
-                            <td
-                              onClick={() => selectCell(idx, 1, true)}
-                              className={`py-2.5 px-3 font-mono text-xs text-slate-600 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 1))}`}
-                            >
-                              {stu.nis || '-'}
-                            </td>
-                            <td
-                              title={stu.name}
-                              onClick={() => selectCell(idx, 2, true)}
-                              className={`py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
-                            >
-                              {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
-                            </td>
-                            <td
-                              onClick={() => selectCell(idx, 3, true)}
-                              className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 3))}`}
-                            >
-                              {stu.gender}
-                            </td>
-                            <td
-                              onClick={() => selectCell(idx, 4, true)}
-                              className={`py-2.5 px-3 text-xs text-slate-700 dark:text-slate-300 cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
-                            >
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span>{mc?.name || '-'}</span>
-                                {mc && isGradeXOtoClass(mc, masterMajorMap) && (() => {
-                                  const track = getStudentOtoTrack(stu, masterMajorMap);
-                                  if (track === 'TKR') {
+                      <tbody>
+                        {filteredMasterStudents.map((stu, idx) => {
+                          const mc = masterClassMap[stu.masterClassId];
+                          return (
+                            <tr key={stu.id} className={ACADEMIC_TABLE_TOKENS.row}>
+                              <td
+                                onClick={() => selectCell(idx, 0, true)}
+                                className={`hidden sm:table-cell py-2.5 px-3.5 font-mono text-xs tabular-nums text-slate-500 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
+                              >
+                                {idx + 1}
+                              </td>
+                              <td
+                                onClick={() => selectCell(idx, 1, true)}
+                                className={`py-2.5 px-3.5 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors whitespace-nowrap ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 1))}`}
+                              >
+                                {stu.nis || '-'}
+                              </td>
+                              <td
+                                title={stu.name}
+                                onClick={() => selectCell(idx, 2, true)}
+                                className={`py-2.5 px-3.5 font-medium text-slate-900 dark:text-slate-100 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
+                              >
+                                {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
+                              </td>
+                              <td
+                                onClick={() => selectCell(idx, 3, true)}
+                                className={`py-2.5 px-3 text-center text-xs text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 3))}`}
+                              >
+                                {stu.gender}
+                              </td>
+                              <td
+                                onClick={() => selectCell(idx, 4, true)}
+                                className={`py-2.5 px-3.5 text-xs text-slate-700 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="whitespace-nowrap">{mc?.name || '-'}</span>
+                                  {mc && isGradeXOtoClass(mc, masterMajorMap) && (() => {
+                                    const track = getStudentOtoTrack(stu, masterMajorMap);
+                                    if (track === 'TKR') {
+                                      return (
+                                        <span className="px-1.5 py-0.5 rounded-md bg-teal-50/90 dark:bg-teal-950/60 text-[10px] font-bold text-teal-800 dark:text-teal-300 whitespace-nowrap">
+                                          XI: TKR
+                                        </span>
+                                      );
+                                    }
+                                    if (track === 'TAB') {
+                                      return (
+                                        <span className="px-1.5 py-0.5 rounded-md bg-sky-50/90 dark:bg-sky-950/60 text-[10px] font-bold text-sky-800 dark:text-sky-300 whitespace-nowrap">
+                                          XI: TAB
+                                        </span>
+                                      );
+                                    }
                                     return (
-                                      <span className="px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-[10px] font-bold text-teal-800 dark:text-teal-300">
-                                        XI: TKR
-                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openOtoTrackModal();
+                                        }}
+                                        className="px-1.5 py-0.5 rounded-md bg-amber-50/90 dark:bg-amber-950/50 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-900/50 cursor-pointer transition-colors whitespace-nowrap"
+                                        title="Klik untuk atur jurusan TKR/TAB"
+                                      >
+                                        Belum pilih TKR/TAB
+                                      </button>
                                     );
-                                  }
-                                  if (track === 'TAB') {
-                                    return (
-                                      <span className="px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-[10px] font-bold text-sky-800 dark:text-sky-300">
-                                        XI: TAB
-                                      </span>
-                                    );
-                                  }
-                                  return (
+                                  })()}
+                                </div>
+                              </td>
+                              <td
+                                onClick={() => selectCell(idx, 5, true)}
+                                className={`py-2.5 px-3.5 text-right border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors whitespace-nowrap ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 5))}`}
+                              >
+                                <div className="inline-flex items-center gap-0.5">
+                                  {stu.active !== false && activeMasterClasses.length >= 2 && (
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        openOtoTrackModal();
+                                        openTransferModal(stu);
                                       }}
-                                      className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
-                                      title="Klik untuk atur jurusan TKR/TAB"
+                                      className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer transition-colors"
+                                      title="Pindah Jurusan"
                                     >
-                                      Belum pilih TKR/TAB
+                                      <ArrowLeftRight className="w-3.5 h-3.5" />
                                     </button>
-                                  );
-                                })()}
-                              </div>
-                            </td>
-                            <td
-                              onClick={() => selectCell(idx, 5, true)}
-                              className={`py-2.5 px-3 text-right cursor-pointer ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 5))}`}
-                            >
-                              <div className="inline-flex items-center gap-0.5">
-                                {stu.active !== false && activeMasterClasses.length >= 2 && (
+                                  )}
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      openTransferModal(stu);
+                                      openEditMasterStudent(stu);
                                     }}
-                                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
-                                    title="Pindah Jurusan"
+                                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                                    title="Edit Siswa"
                                   >
-                                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                                    <Edit3 className="w-3.5 h-3.5" />
                                   </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openEditMasterStudent(stu);
-                                  }}
-                                  className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                                  title="Edit Siswa"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDeleteMasterStudent(stu);
-                                  }}
-                                  className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                                  title="Hapus Siswa"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteMasterStudent(stu);
+                                    }}
+                                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                                    title="Hapus Siswa"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </AcademicTableViewport>
                 </div>
               )}
             </div>

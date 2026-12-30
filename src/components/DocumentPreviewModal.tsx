@@ -21,6 +21,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
 import { ScrollableTabStrip } from './AdaptiveTabGroup';
 import { DetailSkeleton } from './SkeletonPrimitives';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableCard, AcademicTableViewport } from './AcademicTable';
 import {
   DocTextRun,
   ParsedPreviewContent,
@@ -512,23 +513,119 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                     return (
                       <div
                         key={bIdx}
-                        className="my-3 overflow-x-auto border-y border-slate-200 dark:border-slate-700"
+                        className="my-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900"
                       >
-                        <table className="w-full text-xs border-collapse">
+                        <div className="overflow-x-auto siakad-table-scroll">
+                          <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs`}>
+                            <tbody>
+                              {block.rows.map((row, rIdx) => (
+                                <tr
+                                  key={rIdx}
+                                  className={
+                                    row.isHeader
+                                      ? 'bg-[#f8fafc] dark:bg-[#111927] font-semibold text-slate-800 dark:text-slate-100'
+                                      : ACADEMIC_TABLE_TOKENS.row
+                                  }
+                                >
+                                  {row.cells.map((cell, cIdx) => (
+                                    <td
+                                      key={cIdx}
+                                      className={`px-3.5 py-2 whitespace-pre-wrap break-words align-top ${
+                                        row.isHeader
+                                          ? 'border-b border-slate-200/90 dark:border-slate-800'
+                                          : 'border-b border-slate-100/90 dark:border-slate-800/70'
+                                      }`}
+                                    >
+                                      {cell || '\u00A0'}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : parsed.kind === 'spreadsheet' ? (
+              <div className="p-4 sm:p-5">
+                <AcademicTableCard>
+                  {/* Integrated Sheet Selector & Search Toolbar */}
+                  <div className={`${ACADEMIC_TABLE_TOKENS.toolbar} flex flex-wrap items-center justify-between gap-2.5`}>
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 px-1.5">
+                        {parsed.formatLabel}
+                      </span>
+                      {parsed.sheets.length > 1 && (
+                        <ScrollableTabStrip
+                          ariaLabel="Daftar sheet dokumen"
+                          value={String(activeSheetIdx)}
+                          onChange={(next) => setActiveSheetIdx(Number(next))}
+                          items={parsed.sheets.map((sheet, sIdx) => ({
+                            id: String(sIdx),
+                            label: sheet.name,
+                            icon: FileSpreadsheet,
+                            tone: 'emerald' as const,
+                          }))}
+                        />
+                      )}
+                    </div>
+                    <div className="relative w-full sm:w-56">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={sheetSearch}
+                        onChange={(e) => setSheetSearch(e.target.value)}
+                        placeholder="Cari isi tabel..."
+                        className="w-full h-[44px] pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-teal-600 transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  {activeSheet && activeSheet.rows.length > 0 ? (
+                    <>
+                      <AcademicTableViewport height="modal">
+                        <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs`}>
+                          <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                            <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                              <th className="w-10 px-2 py-2 text-center font-mono text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 border-b border-r border-slate-200/80 dark:border-slate-800 bg-[#f1f5f9] dark:bg-[#0f172a] sticky left-0 z-20 sticky-col-shadow">
+                                #
+                              </th>
+                              {Array.from({ length: activeSheet.colCount }).map((_, cIdx) => (
+                                <th
+                                  key={cIdx}
+                                  className={`${ACADEMIC_TABLE_TOKENS.th} px-3.5 py-2 text-left font-mono text-[10.5px] font-bold whitespace-nowrap`}
+                                >
+                                  {getColumnLetter(cIdx)}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
                           <tbody>
-                            {block.rows.map((row, rIdx) => (
+                            {filteredSheetRows.map(({ rowNumber, cells }) => (
                               <tr
-                                key={rIdx}
+                                key={rowNumber}
                                 className={
-                                  row.isHeader
-                                    ? 'bg-slate-100 dark:bg-slate-800 font-semibold text-slate-900 dark:text-slate-100'
-                                    : 'border-t border-slate-200 dark:border-slate-800 odd:bg-white even:bg-slate-50/50 dark:odd:bg-slate-900 dark:even:bg-slate-950/40'
+                                  rowNumber === 1
+                                    ? 'bg-[#e6f7f4]/75 dark:bg-[#102d2c]/65 font-semibold text-slate-900 dark:text-slate-100 group'
+                                    : `${ACADEMIC_TABLE_TOKENS.row} group text-slate-700 dark:text-slate-200`
                                 }
                               >
-                                {row.cells.map((cell, cIdx) => (
+                                <td
+                                  className={`px-2 py-2 text-center font-mono text-[10.5px] tabular-nums text-slate-400 border-b border-r border-slate-100/90 dark:border-slate-800/80 sticky left-0 z-10 sticky-col-shadow transition-colors ${
+                                    rowNumber === 1
+                                      ? 'bg-[#e6f7f4] dark:bg-[#102d2c]'
+                                      : 'bg-[#f8fafc] dark:bg-[#111927] group-hover:bg-[#f1f5f9] dark:group-hover:bg-[#172133]'
+                                  }`}
+                                >
+                                  {rowNumber}
+                                </td>
+                                {cells.map((cell, cIdx) => (
                                   <td
                                     key={cIdx}
-                                    className="px-3 py-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800 whitespace-pre-wrap break-words align-top"
+                                    className="px-3.5 py-2 border-b border-slate-100/90 dark:border-slate-800/70 whitespace-pre-wrap max-w-xs break-words align-top"
                                   >
                                     {cell || '\u00A0'}
                                   </td>
@@ -537,107 +634,25 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                             ))}
                           </tbody>
                         </table>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : parsed.kind === 'spreadsheet' ? (
-              <div className="p-4 sm:p-5 space-y-3">
-                {/* Sheet selector & filter bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                    <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 px-2">
-                      {parsed.formatLabel}
-                    </span>
-                    {parsed.sheets.length > 1 && (
-                      <ScrollableTabStrip
-                        ariaLabel="Daftar sheet dokumen"
-                        value={String(activeSheetIdx)}
-                        onChange={(next) => setActiveSheetIdx(Number(next))}
-                        items={parsed.sheets.map((sheet, sIdx) => ({
-                          id: String(sIdx),
-                          label: sheet.name,
-                          icon: FileSpreadsheet,
-                          tone: 'emerald' as const,
-                        }))}
-                      />
-                    )}
-                  </div>
-                  <div className="relative w-full sm:w-56">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={sheetSearch}
-                      onChange={(e) => setSheetSearch(e.target.value)}
-                      placeholder="Cari isi tabel..."
-                      className="w-full h-[44px] pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
-                    />
-                  </div>
-                </div>
-
-                {activeSheet && activeSheet.rows.length > 0 ? (
-                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
-                    <div className="overflow-auto max-h-[58dvh]">
-                      <table className="w-full text-xs border-separate border-spacing-0">
-                        <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          <tr>
-                            <th className="w-10 px-2 py-2 text-center font-mono text-[10.5px] border-b border-r border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 sticky left-0 z-20">
-                              #
-                            </th>
-                            {Array.from({ length: activeSheet.colCount }).map((_, cIdx) => (
-                              <th
-                                key={cIdx}
-                                className="px-3 py-2 text-left font-mono text-[10.5px] font-bold border-b border-r last:border-r-0 border-slate-200 dark:border-slate-700 whitespace-nowrap"
-                              >
-                                {getColumnLetter(cIdx)}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredSheetRows.map(({ rowNumber, cells }) => (
-                            <tr
-                              key={rowNumber}
-                              className={
-                                rowNumber === 1
-                                  ? 'bg-teal-50/70 dark:bg-teal-950/30 font-semibold text-slate-900 dark:text-slate-100'
-                                  : 'odd:bg-white even:bg-slate-50/40 dark:odd:bg-slate-900 dark:even:bg-slate-950/40 text-slate-700 dark:text-slate-200'
-                              }
-                            >
-                              <td className="px-2 py-2 text-center font-mono text-[10.5px] text-slate-400 border-b border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 sticky left-0">
-                                {rowNumber}
-                              </td>
-                              {cells.map((cell, cIdx) => (
-                                <td
-                                  key={cIdx}
-                                  className="px-3 py-2 border-b border-r last:border-r-0 border-slate-200/80 dark:border-slate-800 whitespace-pre-wrap max-w-xs break-words align-top"
-                                >
-                                  {cell || '\u00A0'}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="px-3.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span>
-                        Menampilkan {filteredSheetRows.length} dari {activeSheet.rows.length} baris ·{' '}
-                        {activeSheet.colCount} kolom
-                      </span>
-                      {activeSheet.truncated && (
-                        <span className="text-amber-700 dark:text-amber-400 font-medium">
-                          Pratinjau dibatasi 400 baris pertama agar tetap ringan.
+                      </AcademicTableViewport>
+                      <div className={`${ACADEMIC_TABLE_TOKENS.footer} flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums`}>
+                        <span>
+                          Menampilkan {filteredSheetRows.length} dari {activeSheet.rows.length} baris ·{' '}
+                          {activeSheet.colCount} kolom
                         </span>
-                      )}
+                        {activeSheet.truncated && (
+                          <span className="text-amber-700 dark:text-amber-400 font-medium">
+                            Pratinjau dibatasi 400 baris pertama agar tetap ringan.
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      Sheet ini kosong atau tidak memiliki data sel.
                     </div>
-                  </div>
-                ) : (
-                  <div className="p-8 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Sheet ini kosong atau tidak memiliki data sel.
-                  </div>
-                )}
+                  )}
+                </AcademicTableCard>
               </div>
             ) : parsed.kind === 'presentation' ? (
               <div className="p-4 sm:p-6 space-y-4">
@@ -766,31 +781,37 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                           {slide.tables.map((tbl, tIdx) => (
                             <div
                               key={tIdx}
-                              className="overflow-x-auto border-y border-slate-200 dark:border-slate-700"
+                              className="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900"
                             >
-                              <table className="w-full text-xs border-collapse">
-                                <tbody>
-                                  {tbl.map((row, rIdx) => (
-                                    <tr
-                                      key={rIdx}
-                                      className={
-                                        rIdx === 0
-                                          ? 'bg-slate-100 dark:bg-slate-800 font-semibold'
-                                          : 'border-t border-slate-200 dark:border-slate-800'
-                                      }
-                                    >
-                                      {row.map((cell, cIdx) => (
-                                        <td
-                                          key={cIdx}
-                                          className="px-3 py-2 border-r last:border-r-0 border-slate-200 dark:border-slate-800 whitespace-pre-wrap"
-                                        >
-                                          {cell || '\u00A0'}
-                                        </td>
-                                      ))}
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+                              <div className="overflow-x-auto siakad-table-scroll">
+                                <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs`}>
+                                  <tbody>
+                                    {tbl.map((row, rIdx) => (
+                                      <tr
+                                        key={rIdx}
+                                        className={
+                                          rIdx === 0
+                                            ? 'bg-[#f8fafc] dark:bg-[#111927] font-semibold text-slate-800 dark:text-slate-100'
+                                            : ACADEMIC_TABLE_TOKENS.row
+                                        }
+                                      >
+                                        {row.map((cell, cIdx) => (
+                                          <td
+                                            key={cIdx}
+                                            className={`px-3.5 py-2 whitespace-pre-wrap ${
+                                              rIdx === 0
+                                                ? 'border-b border-slate-200/90 dark:border-slate-800'
+                                                : 'border-b border-slate-100/90 dark:border-slate-800/70'
+                                            }`}
+                                          >
+                                            {cell || '\u00A0'}
+                                          </td>
+                                        ))}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
                             </div>
                           ))}
 

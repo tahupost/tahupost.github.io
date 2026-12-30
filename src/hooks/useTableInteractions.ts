@@ -766,32 +766,32 @@ export function isColumnInCrosshair(
 
 export function getStickyCellBgClass(kind: CrosshairKind): string {
   if (kind === 'corner') {
-    return 'bg-teal-100 dark:bg-teal-900 ring-2 ring-inset ring-teal-600 dark:ring-teal-400';
+    return 'bg-[#e6f7f4] dark:bg-[#102d2c] ring-1 ring-inset ring-teal-500/75 dark:ring-teal-400/70';
   }
   if (kind === 'row_left') {
-    return 'bg-teal-50 dark:bg-teal-950 shadow-[inset_0_1px_0_rgba(13,148,136,0.32),inset_0_-1px_0_rgba(13,148,136,0.32)]';
+    return 'bg-[#f2fbf9] dark:bg-[#112427] shadow-[inset_0_1px_0_rgba(13,148,136,0.18),inset_0_-1px_0_rgba(13,148,136,0.18)]';
   }
   if (kind === 'col_top') {
-    return 'bg-teal-50 dark:bg-teal-950 shadow-[inset_1px_0_0_rgba(13,148,136,0.32),inset_-1px_0_0_rgba(13,148,136,0.32)]';
+    return 'bg-[#f2fbf9] dark:bg-[#112427] shadow-[inset_1px_0_0_rgba(13,148,136,0.18),inset_-1px_0_0_rgba(13,148,136,0.18)]';
   }
-  return 'bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800';
+  return 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
 }
 
 export function getBodyCellCrosshairClass(kind: CrosshairKind): string {
   if (kind === 'corner') {
-    return 'bg-teal-100/90 dark:bg-teal-900/60 ring-2 ring-inset ring-teal-600 dark:ring-teal-400';
+    return 'bg-teal-50/95 dark:bg-teal-950/75 ring-1 ring-inset ring-teal-500/75 dark:ring-teal-400/70';
   }
   if (kind === 'row_left') {
-    return 'bg-teal-50/85 dark:bg-teal-950/40 shadow-[inset_0_1px_0_rgba(13,148,136,0.28),inset_0_-1px_0_rgba(13,148,136,0.28)]';
+    return 'bg-teal-50/55 dark:bg-teal-950/35 shadow-[inset_0_1px_0_rgba(13,148,136,0.16),inset_0_-1px_0_rgba(13,148,136,0.16)]';
   }
   if (kind === 'col_top') {
-    return 'bg-teal-50/85 dark:bg-teal-950/40 shadow-[inset_1px_0_0_rgba(13,148,136,0.28),inset_-1px_0_0_rgba(13,148,136,0.28)]';
+    return 'bg-teal-50/55 dark:bg-teal-950/35 shadow-[inset_1px_0_0_rgba(13,148,136,0.16),inset_-1px_0_0_rgba(13,148,136,0.16)]';
   }
   return '';
 }
 
 export function getHeaderCrosshairClass(active: boolean): string {
   return active
-    ? '!bg-teal-100 dark:!bg-teal-900 !text-teal-900 dark:!text-teal-100 shadow-[inset_1px_0_0_rgba(13,148,136,0.35),inset_-1px_0_0_rgba(13,148,136,0.35)]'
+    ? '!bg-[#e6f7f4] dark:!bg-[#102d2c] !text-teal-800 dark:!text-teal-200 shadow-[inset_0_-2px_0_rgba(13,148,136,0.45)]'
     : '';
 }

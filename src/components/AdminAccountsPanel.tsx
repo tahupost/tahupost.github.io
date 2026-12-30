@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Edit3,
-  Mail,
   Plus,
   ShieldCheck,
   Sliders,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MOTION_EASE_OUT, ModalOverlay } from './MotionPrimitives';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableViewport } from './AcademicTable';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
   listStaffAccounts,
@@ -319,280 +319,162 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
             </button>
           </div>
         ) : (
-          <>
-            {/* Narrow / Mobile Screen Card List — rapi & menampilkan seluruh data akun secara lengkap */}
-            <div className="lg:hidden divide-y divide-slate-100 dark:divide-slate-800">
-              {accounts.map((acc) => {
-                const isRoot = acc.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-                const canModifyTarget = isTrueAdmin || acc.role !== 'admin';
-                const operatorLabels = acc.role === 'operator' ? getOperatorFeatureLabels(acc) : [];
-                const roleBadgeClass =
-                  acc.role === 'admin'
-                    ? 'bg-teal-50 text-teal-800 border-teal-200/80 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/80'
-                    : acc.role === 'operator'
-                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/80'
-                      : 'bg-sky-50 text-sky-800 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/80';
-                const roleLabel =
-                  acc.role === 'admin'
-                    ? 'Administrator'
-                    : acc.role === 'operator'
-                      ? 'Operator'
-                      : 'Guru Pengampu';
-
-                return (
-                  <div
-                    key={acc.id}
-                    className="p-4 space-y-3 bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+          <AcademicTableViewport ref={tableScrollRef} height="docked">
+            <table className={`${ACADEMIC_TABLE_TOKENS.table} min-w-[780px] text-xs sm:text-[13px]`}>
+              <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                  <th
+                    className={`${ACADEMIC_TABLE_TOKENS.th} sticky left-0 z-20 lg:static bg-[#f8fafc] dark:bg-[#111927] py-2.5 px-4 min-w-[170px] max-w-[220px] lg:max-w-none sticky-col-shadow lg:shadow-none`}
                   >
-                    {/* Header Baris: Nama, NIP & Tombol Aksi */}
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                    Nama &amp; NIP
+                  </th>
+                  <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                    Email Google
+                  </th>
+                  <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                    Peran
+                  </th>
+                  <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                    Akses Fitur
+                  </th>
+                  <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                    Status
+                  </th>
+                  <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 text-right whitespace-nowrap`}>
+                    Aksi
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((acc) => {
+                  const isRoot = acc.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+                  const canModifyTarget = isTrueAdmin || acc.role !== 'admin';
+                  const operatorLabels = acc.role === 'operator' ? getOperatorFeatureLabels(acc) : [];
+                  const isExpanded = Boolean(expandedOperatorIds[acc.id]);
+
+                  return (
+                    <tr
+                      key={acc.id}
+                      className={`${ACADEMIC_TABLE_TOKENS.row} group`}
+                    >
+                      <td className="sticky left-0 z-10 lg:static bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133] min-w-[170px] max-w-[220px] lg:max-w-none py-3 px-4 align-middle border-b border-slate-100/90 dark:border-slate-800/70 sticky-col-shadow lg:shadow-none transition-colors">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 leading-snug break-words">
                           {acc.displayName}
                         </p>
-                        <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 break-all">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
                           {acc.nip ? `NIP ${acc.nip}` : 'Tanpa NIP'}
                         </p>
-                      </div>
-                      {canModifyTarget && (
-                        <div className="inline-flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(acc)}
-                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            title="Edit Akun"
-                            aria-label={`Edit akun ${acc.displayName}`}
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          {!isRoot && (
+                      </td>
+                      <td className="py-3 px-4 align-middle text-slate-600 dark:text-slate-300 font-mono text-xs border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
+                        {acc.email}
+                      </td>
+                      <td className="py-3 px-4 align-middle border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                          <ShieldCheck
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              acc.role === 'admin'
+                                ? 'text-teal-600 dark:text-teal-400'
+                                : acc.role === 'operator'
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'text-sky-600 dark:text-sky-400'
+                            }`}
+                          />
+                          {acc.role === 'admin'
+                            ? 'Administrator'
+                            : acc.role === 'operator'
+                              ? 'Operator'
+                              : 'Guru Pengampu'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 align-middle text-xs text-slate-600 dark:text-slate-300 max-w-[300px] border-b border-slate-100/90 dark:border-slate-800/70">
+                        {acc.role === 'admin' ? (
+                          <span>Akses Penuh Seluruh Sistem</span>
+                        ) : acc.role === 'guru' ? (
+                          <span>Kelas &amp; Mapel Sendiri</span>
+                        ) : operatorLabels.length === 0 ? (
+                          <span className="text-slate-400 dark:text-slate-500">
+                            Belum ada fitur aktif
+                          </span>
+                        ) : (
+                          <div className="space-y-1.5">
                             <button
                               type="button"
-                              onClick={() => handleDelete(acc)}
-                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/60 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
-                              title="Hapus Akun"
-                              aria-label={`Hapus akun ${acc.displayName}`}
+                              onClick={() => toggleExpandedOperator(acc.id)}
+                              aria-expanded={isExpanded}
+                              className="inline-flex items-center gap-1 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-teal-700 dark:hover:text-teal-400 transition-colors cursor-pointer"
+                              title="Klik untuk melihat rincian akses fitur operator"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <span>{summarizeOperatorFeatures(acc)}</span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+                                  isExpanded ? 'rotate-180 text-teal-600 dark:text-teal-400' : ''
+                                }`}
+                              />
                             </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Email Google Lengkap */}
-                    <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800">
-                      <Mail className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                      <span className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all leading-relaxed">
-                        {acc.email}
-                      </span>
-                    </div>
-
-                    {/* Peran & Status */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${roleBadgeClass}`}
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        {roleLabel}
-                      </span>
-
-                      {acc.active ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/70 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          Aktif
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/70 text-xs font-semibold text-rose-700 dark:text-rose-400">
-                          <XCircle className="w-3.5 h-3.5 shrink-0" />
-                          Nonaktif
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Rincian Akses Fitur */}
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/90 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                          Akses Fitur
-                          {acc.role === 'operator'
-                            ? ` (${operatorLabels.length}/${ALL_OPERATOR_FEATURES.length})`
-                            : ''}
-                        </p>
-                        {acc.role === 'operator' && operatorLabels.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => toggleExpandedOperator(acc.id)}
-                            aria-expanded={Boolean(expandedOperatorIds[acc.id])}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
-                          >
-                            <span>
-                              {expandedOperatorIds[acc.id] ? 'Ringkas' : 'Lihat Semua'}
-                            </span>
-                            <ChevronDown
-                              className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                expandedOperatorIds[acc.id] ? 'rotate-180' : ''
-                              }`}
-                            />
-                          </button>
+                            {isExpanded && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {operatorLabels.map((label) => (
+                                  <span
+                                    key={label}
+                                    className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-slate-800 text-[10.5px] font-medium text-slate-700 dark:text-slate-200"
+                                  >
+                                    {label}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         )}
-                      </div>
-                      {acc.role === 'admin' ? (
-                        <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                          Akses Penuh Seluruh Sistem SIAKAD
-                        </p>
-                      ) : acc.role === 'guru' ? (
-                        <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                          Ruang Kerja Mengajar (Kelas &amp; Mapel Sendiri)
-                        </p>
-                      ) : operatorLabels.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Belum ada fitur operator aktif
-                        </p>
-                      ) : expandedOperatorIds[acc.id] ? (
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {operatorLabels.map((label) => (
-                            <span
-                              key={label}
-                              className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                      </td>
+                      <td className="py-3 px-4 align-middle border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
+                        {acc.active ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            Aktif
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                            <XCircle className="w-3.5 h-3.5 shrink-0" />
+                            Nonaktif
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 align-middle text-right border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
+                        {canModifyTarget ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(acc)}
+                              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                              title="Edit Akun"
+                              aria-label={`Edit akun ${acc.displayName}`}
                             >
-                              {label}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => toggleExpandedOperator(acc.id)}
-                          className="w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-800 transition-colors cursor-pointer"
-                          title="Ketuk untuk melihat semua akses fitur operator"
-                        >
-                          <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
-                            {operatorLabels.join(' · ')}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Desktop Table */}
-            <div
-              ref={tableScrollRef}
-              className="hidden lg:block overflow-auto max-h-[max(18rem,calc(100dvh-8.5rem))] academic-scroll"
-            >
-              <table className="w-full text-left border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
-                  <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    <th className="py-3 px-4">Nama &amp; NIP</th>
-                    <th className="py-3 px-4">Email Google</th>
-                    <th className="py-3 px-4">Peran</th>
-                    <th className="py-3 px-4">Akses Fitur</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                  {accounts.map((acc) => {
-                    const isRoot = acc.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-                    const canModifyTarget = isTrueAdmin || acc.role !== 'admin';
-                    return (
-                      <tr
-                        key={acc.id}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors"
-                      >
-                        <td className="py-3.5 px-4">
-                          <p className="font-semibold text-slate-900 dark:text-slate-100">
-                            {acc.displayName}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                            {acc.nip ? `NIP ${acc.nip}` : 'Tanpa NIP'}
-                          </p>
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300 font-mono text-xs break-all">
-                          {acc.email}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                            <ShieldCheck
-                              className={`w-3.5 h-3.5 ${
-                                acc.role === 'admin'
-                                  ? 'text-teal-600 dark:text-teal-400'
-                                  : acc.role === 'operator'
-                                    ? 'text-indigo-600 dark:text-indigo-400'
-                                    : 'text-sky-600 dark:text-sky-400'
-                              }`}
-                            />
-                            {acc.role === 'admin'
-                              ? 'Administrator'
-                              : acc.role === 'operator'
-                                ? 'Operator'
-                                : 'Guru Pengampu'}
-                          </span>
-                        </td>
-                        <td
-                          className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-300 max-w-[300px]"
-                          title={
-                            acc.role === 'operator'
-                              ? getOperatorFeatureLabels(acc).join(', ')
-                              : undefined
-                          }
-                        >
-                          {acc.role === 'admin'
-                            ? 'Akses Penuh Seluruh Sistem'
-                            : acc.role === 'operator'
-                              ? summarizeOperatorFeatures(acc)
-                              : 'Kelas & Mapel Sendiri'}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          {acc.active ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Aktif
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 dark:text-rose-400 whitespace-nowrap">
-                              Nonaktif
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 text-right">
-                          {canModifyTarget ? (
-                            <div className="inline-flex items-center gap-1">
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            {!isRoot && (
                               <button
                                 type="button"
-                                onClick={() => openEditModal(acc)}
-                                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                                title="Edit Akun"
+                                onClick={() => handleDelete(acc)}
+                                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                                title="Hapus Akun"
+                                aria-label={`Hapus akun ${acc.displayName}`}
                               >
-                                <Edit3 className="w-4 h-4" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
-                              {!isRoot && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDelete(acc)}
-                                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                                  title="Hapus Akun"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                              Khusus Admin
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            Khusus Admin
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </AcademicTableViewport>
         )}
       </div>
 

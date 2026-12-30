@@ -16,6 +16,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { ModalOverlay, SUBTAB_TRANSITION } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableViewport } from './AcademicTable';
 import {
   BrowserBrandIcon,
   DeviceCategoryIcon,
@@ -570,154 +571,48 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              {/* Mobile Card List (< md) */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                {paginatedLoginLogs.map((log) => {
-                  const parsed = parseLoginDeviceInfo(log.deviceInfo);
-                  const roleBadgeClass =
-                    log.role === 'admin'
-                      ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
-                      : log.role === 'operator'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-                  const roleLabel =
-                    log.role === 'admin'
-                      ? 'Admin'
-                      : log.role === 'operator'
-                        ? 'Operator'
-                        : 'Guru Pengampu';
-                  const avatarToneClass =
-                    log.role === 'admin'
-                      ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/80'
-                      : log.role === 'operator'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/80'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700/80';
-
-                  return (
-                    <div
-                      key={log.id}
-                      className="p-3.5 sm:p-4 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${avatarToneClass}`}
-                          >
-                            {log.role === 'admin' ? (
-                              <Shield className="w-4 h-4" />
-                            ) : (
-                              <User className="w-4 h-4" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate leading-tight">
-                              {log.displayName}
-                            </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                              {log.email}
-                            </p>
-                          </div>
-                        </div>
-
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 whitespace-nowrap ${roleBadgeClass}`}
-                        >
-                          {roleLabel}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 grid grid-cols-2 gap-2">
-                        <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/40 min-w-0">
-                          <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center shrink-0">
-                            <OsBrandIcon
-                              brand={parsed.osBrand}
-                              deviceCategory={parsed.deviceCategory}
-                              className="w-4 h-4"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 leading-none">
-                              OS
-                            </p>
-                            <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5">
-                              {parsed.osLabel}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/40 min-w-0">
-                          <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-center shrink-0">
-                            <BrowserBrandIcon
-                              brand={parsed.browserBrand}
-                              className="w-4 h-4"
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500 leading-none">
-                              Browser
-                            </p>
-                            <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5">
-                              {parsed.browserLabel}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Clock className="w-3 h-3 shrink-0 text-slate-400 dark:text-slate-500" />
-                          {formatTimestampId(log.createdAt)}
-                        </span>
-                        {parsed.resolution && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
-                            <DeviceCategoryIcon
-                              category={parsed.deviceCategory}
-                              className="w-3 h-3"
-                            />
-                            {parsed.resolution}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Desktop Table (>= md) */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-3 px-4 font-semibold">Waktu Login</th>
-                      <th className="py-3 px-4 font-semibold">Pengguna</th>
-                      <th className="py-3 px-4 font-semibold">Peran</th>
-                      <th className="py-3 px-4 font-semibold">OS &amp; Browser</th>
+              <AcademicTableViewport height="auto">
+                <table className={`${ACADEMIC_TABLE_TOKENS.table} min-w-[680px] text-xs`}>
+                  <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                    <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                        Waktu Login
+                      </th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                        Pengguna
+                      </th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                        Peran
+                      </th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>
+                        OS &amp; Browser
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody>
                     {paginatedLoginLogs.map((log) => {
                       const parsed = parseLoginDeviceInfo(log.deviceInfo);
                       return (
-                        <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                          <td className="py-3 px-4 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
+                        <tr key={log.id} className={ACADEMIC_TABLE_TOKENS.row}>
+                          <td className="py-3 px-4 whitespace-nowrap font-mono tabular-nums text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70">
                             {formatTimestampId(log.createdAt)}
                           </td>
-                          <td className="py-3 px-4">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          <td className="py-3 px-4 border-b border-slate-100/90 dark:border-slate-800/70">
+                            <p className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
                               {log.displayName}
                             </p>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               {log.email}
                             </p>
                           </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
+                          <td className="py-3 px-4 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                                 log.role === 'admin'
-                                  ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                                  ? 'bg-teal-50/90 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
                                   : log.role === 'operator'
-                                    ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    ? 'bg-blue-50/90 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                                    : 'bg-slate-100/90 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                               }`}
                             >
                               {log.role === 'admin'
@@ -727,11 +622,11 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                                   : 'Guru Pengampu'}
                             </span>
                           </td>
-                          <td className="py-3 px-4">
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          <td className="py-3 px-4 border-b border-slate-100/90 dark:border-slate-800/70">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700 dark:text-slate-200">
                               <span
                                 title={`Sistem Operasi: ${parsed.osLabel}`}
-                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                                className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap"
                               >
                                 <OsBrandIcon
                                   brand={parsed.osBrand}
@@ -740,9 +635,10 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                                 />
                                 {parsed.osLabel}
                               </span>
+                              <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                               <span
                                 title={`Browser: ${parsed.browserLabel}`}
-                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                                className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap"
                               >
                                 <BrowserBrandIcon
                                   brand={parsed.browserBrand}
@@ -751,16 +647,19 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                                 {parsed.browserLabel}
                               </span>
                               {parsed.resolution && (
-                                <span
-                                  title={`Resolusi Layar: ${parsed.resolution}`}
-                                  className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap"
-                                >
-                                  <DeviceCategoryIcon
-                                    category={parsed.deviceCategory}
-                                    className="w-3 h-3 shrink-0"
-                                  />
-                                  {parsed.resolution}
-                                </span>
+                                <>
+                                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                                  <span
+                                    title={`Resolusi Layar: ${parsed.resolution}`}
+                                    className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                                  >
+                                    <DeviceCategoryIcon
+                                      category={parsed.deviceCategory}
+                                      className="w-3 h-3 shrink-0"
+                                    />
+                                    {parsed.resolution}
+                                  </span>
+                                </>
                               )}
                             </div>
                           </td>
@@ -769,9 +668,9 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </AcademicTableViewport>
 
-              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className={`${ACADEMIC_TABLE_TOKENS.footer} flex flex-wrap items-center justify-between gap-2 text-xs`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                     {(safeLoginPage - 1) * HISTORY_ITEMS_PER_PAGE + 1}–
@@ -791,7 +690,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                     disabled={safeLoginPage <= 1}
                     onClick={() => setLoginPage((p) => Math.max(1, p - 1))}
                     aria-label="Halaman sebelumnya"
-                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
@@ -814,7 +713,7 @@ export const ActivityHistoryPanel: React.FC<Props> = ({
                     disabled={safeLoginPage >= loginTotalPages}
                     onClick={() => setLoginPage((p) => Math.min(loginTotalPages, p + 1))}
                     aria-label="Halaman berikutnya"
-                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>

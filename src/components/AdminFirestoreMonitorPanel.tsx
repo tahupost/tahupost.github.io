@@ -25,6 +25,7 @@ import { User } from 'firebase/auth';
 import { SUBTAB_TRANSITION } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { InlineLoadingIndicator } from './SkeletonPrimitives';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableViewport } from './AcademicTable';
 import {
   CompressionSummarySnapshot,
   DailyTelemetryBucket,
@@ -1284,30 +1285,30 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-2.5 px-4 font-semibold">Waktu</th>
-                      <th className="py-2.5 px-4 font-semibold">Nama File</th>
-                      <th className="py-2.5 px-4 font-semibold">Jenis</th>
-                      <th className="py-2.5 px-4 font-semibold">Penyimpanan</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Asli</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Hasil</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Dihemat</th>
-                      <th className="py-2.5 px-4 font-semibold">Metode</th>
+              <AcademicTableViewport height="compact">
+                <table className={`${ACADEMIC_TABLE_TOKENS.table} min-w-[720px] text-xs`}>
+                  <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                    <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Waktu</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Nama File</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Jenis</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Penyimpanan</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 text-right whitespace-nowrap`}>Asli</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 text-right whitespace-nowrap`}>Hasil</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 text-right whitespace-nowrap`}>Dihemat</th>
+                      <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Metode</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <tbody>
                     {activeCompression.recentUploads.slice(0, 20).map((item) => (
                       <tr
                         key={item.id}
-                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                        className={ACADEMIC_TABLE_TOKENS.row}
                       >
-                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        <td className="py-2.5 px-4 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           {formatTimestampLocal(item.timestamp)}
                         </td>
-                        <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100 max-w-[220px] truncate">
+                        <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100 max-w-[220px] truncate border-b border-slate-100/90 dark:border-slate-800/70">
                           {item.fileName}
                           {item.dimensions && (
                             <span className="ml-1.5 text-[10px] font-mono text-slate-400">
@@ -1315,48 +1316,48 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 whitespace-nowrap">
+                        <td className="py-2.5 px-4 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                            className={`text-[11px] font-semibold ${
                               item.fileKind === 'image'
-                                ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
-                                : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                                ? 'text-teal-700 dark:text-teal-400'
+                                : 'text-blue-700 dark:text-blue-400'
                             }`}
                           >
                             {item.fileKind === 'image' ? 'Foto' : 'Dokumen'}
                           </span>
                         </td>
-                        <td className="py-2.5 px-4 whitespace-nowrap">
+                        <td className="py-2.5 px-4 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           {item.storageProvider === 'cloudinary' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
-                              <Lock className="w-2.5 h-2.5" />
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 dark:text-sky-400">
+                              <Lock className="w-3 h-3 shrink-0" />
                               Cloudinary Privat
                             </span>
                           ) : item.storageProvider === 'firestore' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
                               Firestore
                             </span>
                           ) : (
                             <span className="text-[11px] text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           {formatBytesId(item.originalBytes)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-teal-700 dark:text-teal-400 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-teal-700 dark:text-teal-400 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           {formatBytesId(item.compressedBytes)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           {formatBytesId(item.savedBytes)} ({item.savedPercent}%)
                         </td>
-                        <td className="py-2.5 px-4 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                           {item.method}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </AcademicTableViewport>
             )}
           </div>
         </section>
@@ -1732,12 +1733,12 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
             </div>
 
             {/* Top Operations Table */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col">
-              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Operasi Query Paling Aktif
                 </h3>
-                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                   Top {activeFirestore.byOperation.length}
                 </span>
               </div>
@@ -1746,46 +1747,46 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                   Belum ada operasi query tercatat.
                 </p>
               ) : (
-                <div className="overflow-x-auto flex-1">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="py-2 px-3.5 font-semibold">Operasi</th>
-                        <th className="py-2 px-3 font-semibold text-right">Call</th>
-                        <th className="py-2 px-3 font-semibold text-right">R</th>
-                        <th className="py-2 px-3 font-semibold text-right">W</th>
-                        <th className="py-2 px-3 font-semibold text-right">Cache</th>
+                <AcademicTableViewport height="compact" className="flex-1">
+                  <table className={`${ACADEMIC_TABLE_TOKENS.table} min-w-[380px] text-xs`}>
+                    <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                      <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                        <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 whitespace-nowrap`}>Operasi</th>
+                        <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3 text-right whitespace-nowrap`}>Call</th>
+                        <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3 text-right whitespace-nowrap`}>R</th>
+                        <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3 text-right whitespace-nowrap`}>W</th>
+                        <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3 text-right whitespace-nowrap`}>Cache</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <tbody>
                       {activeFirestore.byOperation.slice(0, 15).map((op) => (
                         <tr
                           key={`${op.feature}:${op.operation}`}
-                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                          className={ACADEMIC_TABLE_TOKENS.row}
                         >
-                          <td className="py-2 px-3.5">
-                            <p className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[190px]">
+                          <td className="py-2.5 px-3.5 border-b border-slate-100/90 dark:border-slate-800/70">
+                            <p className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[190px]">
                               {op.operation}
                             </p>
-                            <p className="text-[10px] text-slate-400">{op.feature}</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">{op.feature}</p>
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                             {formatNum(op.calls)}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                             {formatNum(op.reads)}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-indigo-600 dark:text-indigo-400 font-semibold">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400 font-semibold border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                             {formatNum(op.writes)}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 border-b border-slate-100/90 dark:border-slate-800/70 whitespace-nowrap">
                             {formatNum(op.cacheHits)}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </AcademicTableViewport>
               )}
             </div>
           </div>

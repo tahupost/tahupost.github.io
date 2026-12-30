@@ -19,6 +19,7 @@ import {
 import { GradingPolicySettings, getTodayIsoDate } from '../types/academic';
 import { saveGradingPolicySettings } from '../services/academicService';
 import { ButtonSpinner } from './SkeletonPrimitives';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableCard, AcademicTableViewport } from './AcademicTable';
 import {
   DEFAULT_GRADING_POLICY,
   MAX_CONFIGURABLE_LATE_DAYS,
@@ -679,8 +680,8 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
       </div>
 
       {/* Section 4: Live Simulation Preview */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <AcademicTableCard>
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
               Simulasi Penerapan Aturan Hari Ini ({formatLongDateWithDayId(todayIso)})
@@ -689,36 +690,36 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
               Pratinjau langsung kebijakan server sistem SIAKAD pada asesmen Formatif &amp; Sumatif.
             </p>
           </div>
-          <span className="text-[11px] font-mono font-semibold text-teal-700 dark:text-teal-400">
+          <span className="text-[11px] font-mono font-semibold tabular-nums text-teal-700 dark:text-teal-400">
             Susulan: {Number.isFinite(parsedDraft.susulanMinScore) ? parsedDraft.susulanMinScore : '-'}–
             {Number.isFinite(parsedDraft.susulanMaxScore) ? parsedDraft.susulanMaxScore : '-'} · Remedial:{' '}
             {Number.isFinite(parsedDraft.remedialMaxScore) ? parsedDraft.remedialMaxScore : '-'}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                <th className="py-2.5 px-4">Keterlambatan</th>
-                <th className="py-2.5 px-4">Contoh Tanggal Asesmen</th>
-                <th className="py-2.5 px-4">Status Pengeditan Guru</th>
-                <th className="py-2.5 px-4 text-right">Batas Nilai Maksimal</th>
+        <AcademicTableViewport height="auto">
+          <table className={`${ACADEMIC_TABLE_TOKENS.table} min-w-[560px] text-xs`}>
+            <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+              <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Keterlambatan</th>
+                <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Contoh Tanggal Asesmen</th>
+                <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 whitespace-nowrap`}>Status Pengeditan Guru</th>
+                <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-4 text-right whitespace-nowrap`}>Batas Nilai Maksimal</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {simulationRows.map((row) => (
-                <tr key={row.label} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                  <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                <tr key={row.label} className={ACADEMIC_TABLE_TOKENS.row}>
+                  <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                     {row.label}
                   </td>
-                  <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                  <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                     {formatLongDateWithDayId(row.sampleDate, true)}
                   </td>
-                  <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">
+                  <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70">
                     {row.status}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap border-b border-slate-100/90 dark:border-slate-800/70">
                     <span
                       className={
                         row.tone === 'rose'
@@ -741,8 +742,8 @@ export const AdminGradingPolicyPanel: React.FC<Props> = ({
               ))}
             </tbody>
           </table>
-        </div>
-      </div>
+        </AcademicTableViewport>
+      </AcademicTableCard>
 
       {/* Inline Validation Error */}
       {validationError && (

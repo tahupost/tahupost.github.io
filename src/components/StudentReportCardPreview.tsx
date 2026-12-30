@@ -517,7 +517,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
         )}
         <div
           ref={gridScrollRef}
-          className="overflow-auto max-h-[max(18rem,calc(100dvh-11.5rem-env(safe-area-inset-top,0px)))] academic-scroll bg-white text-slate-900"
+          className="overflow-auto max-h-[max(18rem,calc(100dvh-11.5rem-env(safe-area-inset-top,0px)))] academic-scroll siakad-table-scroll bg-white text-slate-900"
         >
           <table
             style={{
@@ -533,15 +533,15 @@ export const StudentReportCardPreview: React.FC<Props> = ({
                 <col key={idx} style={{ width: `${w}px` }} />
               ))}
             </colgroup>
-            <thead className="sticky top-0 z-20 bg-[#f8f9fa]">
-              <tr className="bg-[#f8f9fa]">
+            <thead className="sticky top-0 z-20 bg-[#f8fafc]">
+              <tr className="bg-[#f8fafc]">
                 <th
                   style={{
                     width: `${rowNumColWidth}px`,
                     minWidth: `${rowNumColWidth}px`,
                     maxWidth: `${rowNumColWidth}px`,
                   }}
-                  className="sticky left-0 z-30 bg-[#eef1f4] border-r border-b border-slate-300 px-1 py-1.5 text-[11px] font-mono text-slate-600 text-center sticky-col-shadow"
+                  className="sticky left-0 z-30 bg-[#f1f5f9] border-r border-b border-slate-200/90 px-1 py-1.5 text-[11px] font-mono text-slate-500 text-center sticky-col-shadow"
                 >
                   #
                 </th>
@@ -551,7 +551,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
                   return (
                     <th
                       key={colLetter}
-                      className="border-r border-b border-slate-300 px-1 py-1.5 text-center text-[11px] font-mono font-semibold bg-[#f8f9fa] text-slate-700"
+                      className="border-r border-b border-slate-200/90 px-1 py-1.5 text-center text-[11px] font-mono font-semibold bg-[#f8fafc] text-slate-600"
                     >
                       {colLetter}
                     </th>
@@ -575,10 +575,10 @@ export const StudentReportCardPreview: React.FC<Props> = ({
                         minWidth: `${rowNumColWidth}px`,
                         maxWidth: `${rowNumColWidth}px`,
                       }}
-                      className={`sticky left-0 z-10 border-r border-b border-slate-300 px-1 py-0.5 text-center text-[11px] font-mono font-semibold sticky-col-shadow ${
+                      className={`sticky left-0 z-10 border-r border-b border-slate-200/90 px-1 py-0.5 text-center text-[11px] font-mono font-semibold tabular-nums sticky-col-shadow transition-colors ${
                         isSearchMatchedRow
                           ? 'bg-teal-600 text-white'
-                          : 'bg-[#f8f9fa] text-slate-600'
+                          : 'bg-[#f8fafc] text-slate-500'
                       }`}
                     >
                       {rowNum}

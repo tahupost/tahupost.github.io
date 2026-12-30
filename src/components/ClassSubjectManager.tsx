@@ -21,6 +21,7 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { ModalOverlay } from './MotionPrimitives';
 import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { ACADEMIC_TABLE_TOKENS, AcademicTableViewport } from './AcademicTable';
 import {
   ClassCreatorInfo,
   GradeXMergeEntry,
@@ -1112,8 +1113,8 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     )}
                   </div>
                 ) : (
-                  <div className="p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
                           {studentRosterInfo.label || `Siswa terdaftar pada kelas ${selectedClass.name}`}
@@ -1125,7 +1126,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => onOpenMasterDashboard('students')}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 border border-teal-300 dark:border-teal-800 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer whitespace-nowrap"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 border border-teal-300 dark:border-teal-800 text-teal-800 dark:text-teal-300 text-xs font-semibold rounded-xl hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer whitespace-nowrap transition-colors"
                           >
                             <Database className="w-3.5 h-3.5" />
                             Kelola Siswa di Data Induk
@@ -1136,7 +1137,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => setBulkOpen(true)}
-                            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Upload className="w-3.5 h-3.5" />
                             Impor Banyak Siswa
@@ -1144,7 +1145,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={openNewStudent}
-                            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl hover:bg-slate-800 dark:hover:bg-teal-800 transition-colors cursor-pointer whitespace-nowrap"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 dark:bg-teal-700 text-white text-xs font-semibold rounded-xl hover:bg-slate-800 dark:hover:bg-teal-800 transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <UserPlus className="w-3.5 h-3.5" />
                             Tambah Siswa
@@ -1154,105 +1155,114 @@ export const ClassSubjectManager: React.FC<Props> = ({
                     </div>
 
                     {isLoadingChildren ? (
-                      <TableSkeleton rows={6} columns={5} />
+                      <div className="p-4 sm:p-5">
+                        <TableSkeleton rows={6} columns={5} />
+                      </div>
                     ) : students.length === 0 ? (
-                      <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
-                        <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                          Belum ada siswa pada kelas/mapel ini
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                          {studentRosterInfo.source === 'master'
-                            ? 'Admin belum mengisi daftar siswa induk untuk kelas/jurusan ini.'
-                            : 'Tambahkan siswa satu per satu atau tempel daftar nama siswa secara massal.'}
-                        </p>
+                      <div className="p-4 sm:p-5">
+                        <div className="py-10 text-center border border-dashed border-slate-200 dark:border-slate-700 rounded-2xl">
+                          <Users className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+                          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                            Belum ada siswa pada kelas/mapel ini
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            {studentRosterInfo.source === 'master'
+                              ? 'Admin belum mengisi daftar siswa induk untuk kelas/jurusan ini.'
+                              : 'Tambahkan siswa satu per satu atau tempel daftar nama siswa secara massal.'}
+                          </p>
+                        </div>
                       </div>
                     ) : (
-                      <div
-                        ref={tableScrollRef}
-                        className="overflow-auto max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] academic-scroll border border-slate-200 dark:border-slate-800 rounded-xl"
-                      >
-                        <table className="w-full text-left border-separate border-spacing-0 text-sm [&_th]:border-b [&_th]:border-slate-200 dark:[&_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800">
-                          <thead className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800">
-                            <tr className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                              <th className={`hidden sm:table-cell py-2.5 px-3 w-12 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>
+                      <AcademicTableViewport ref={tableScrollRef} height="docked">
+                        <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs sm:text-[13px]`}>
+                          <thead className={ACADEMIC_TABLE_TOKENS.thead}>
+                            <tr className={ACADEMIC_TABLE_TOKENS.theadRow}>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} hidden sm:table-cell py-2.5 px-3.5 w-12 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 0))}`}>
                                 No
                               </th>
-                              <th className={`py-2.5 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 transition-colors whitespace-nowrap ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 1))}`}>
                                 NIS
                               </th>
-                              <th className={`py-2.5 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 transition-colors whitespace-nowrap ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 2))}`}>
                                 Nama Lengkap
                               </th>
-                              <th className={`py-2.5 px-3 w-16 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>
+                              <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3 w-14 text-center transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 3))}`}>
                                 L/P
                               </th>
                               {studentRosterInfo.source === 'master' ? (
-                                <th className={`py-2.5 px-3 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
+                                <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 transition-colors whitespace-nowrap ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
                                   Kelas
                                 </th>
                               ) : (
-                                <th className={`py-2.5 px-3 text-right w-24 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
+                                <th className={`${ACADEMIC_TABLE_TOKENS.th} py-2.5 px-3.5 text-right w-24 transition-colors ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, 4))}`}>
                                   Aksi
                                 </th>
                               )}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          <tbody>
                             {students.map((stu, idx) => (
                               <tr
                                 key={stu.id}
-                                className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                                className={ACADEMIC_TABLE_TOKENS.row}
                               >
                                 <td
                                   onClick={() => selectCell(idx, 0, true)}
-                                  className={`hidden sm:table-cell py-2.5 px-3 font-mono text-xs text-slate-500 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
+                                  className={`hidden sm:table-cell py-2.5 px-3.5 font-mono text-xs tabular-nums text-slate-500 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 0))}`}
                                 >
                                   {idx + 1}
                                 </td>
                                 <td
                                   onClick={() => selectCell(idx, 1, true)}
-                                  className={`py-2.5 px-3 font-mono text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 1))}`}
+                                  className={`py-2.5 px-3.5 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors whitespace-nowrap ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 1))}`}
                                 >
                                   {stu.nis || '-'}
                                 </td>
                                 <td
                                   title={stu.name}
                                   onClick={() => selectCell(idx, 2, true)}
-                                  className={`py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
+                                  className={`py-2.5 px-3.5 font-medium text-slate-900 dark:text-slate-100 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
                                 >
                                   {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
                                 </td>
                                 <td
                                   onClick={() => selectCell(idx, 3, true)}
-                                  className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 3))}`}
+                                  className={`py-2.5 px-3 text-center text-xs text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 3))}`}
                                 >
                                   {stu.gender}
                                 </td>
                                 {studentRosterInfo.source === 'master' ? (
                                   <td
                                     onClick={() => selectCell(idx, 4, true)}
-                                    className={`py-2.5 px-3 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
+                                    className={`py-2.5 px-3.5 text-xs text-slate-600 dark:text-slate-300 border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors whitespace-nowrap ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
                                   >
                                     {stu.className || stu.majorName || selectedClass.name}
                                   </td>
                                 ) : (
                                   <td
                                     onClick={() => selectCell(idx, 4, true)}
-                                    className={`py-2.5 px-3 text-right cursor-pointer transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
+                                    className={`py-2.5 px-3.5 text-right border-b border-slate-100/90 dark:border-slate-800/70 cursor-pointer transition-colors whitespace-nowrap ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 4))}`}
                                   >
                                     <div className="inline-flex items-center gap-0.5">
                                       <button
                                         type="button"
-                                        onClick={() => openEditStudent(stu)}
-                                        className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openEditStudent(stu);
+                                        }}
+                                        className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                                        title="Edit Siswa"
                                       >
                                         <Edit3 className="w-3.5 h-3.5" />
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handleDeleteStudent(stu)}
-                                        className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleDeleteStudent(stu);
+                                        }}
+                                        className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                                        title="Hapus Siswa"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -1263,7 +1273,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
                             ))}
                           </tbody>
                         </table>
-                      </div>
+                      </AcademicTableViewport>
                     )}
                   </div>
                 )}

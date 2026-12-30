@@ -193,63 +193,49 @@ export const TableSkeleton: React.FC<TableSkeletonProps> = ({
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         {showToolbar && (
-          <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <SkeletonBox className="h-9 w-56 max-w-full rounded-xl" />
+          <div className="px-3.5 sm:px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <SkeletonBox className="h-9 w-52 max-w-full rounded-xl" />
               <SkeletonBox className="h-9 w-28 rounded-xl hidden sm:block" />
             </div>
-            <div className="flex items-center gap-2">
-              <SkeletonBox className="h-9 w-28 rounded-xl" />
-              <SkeletonBox className="h-9 w-32 rounded-xl" />
+            <div className="flex items-center gap-2 shrink-0">
+              <SkeletonBox className="h-8 w-24 rounded-lg" />
+              <SkeletonBox className="h-8 w-28 rounded-lg hidden sm:block" />
             </div>
           </div>
         )}
 
-        {/* Mobile Card Rows */}
-        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-          {Array.from({ length: Math.min(rows, 5) }).map((_, idx) => (
-            <div key={idx} className="p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="space-y-1.5 flex-1 min-w-0">
-                  <SkeletonBox className="h-4 w-40 max-w-full rounded" />
-                  <SkeletonBox className="h-3 w-24 rounded" />
-                </div>
-                <SkeletonBox className="h-6 w-14 rounded-lg shrink-0" />
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <SkeletonBox className="h-8 w-full rounded-lg" />
-                <SkeletonBox className="h-8 w-full rounded-lg" />
-                <SkeletonBox className="h-8 w-full rounded-lg" />
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Desktop Table Rows */}
-        <div className="hidden md:block overflow-hidden">
-          <div className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center gap-4">
-            <SkeletonBox className="h-3.5 w-8 rounded shrink-0" />
-            <SkeletonBox className="h-3.5 w-44 rounded shrink-0" />
-            {Array.from({ length: Math.max(2, columns - 2) }).map((_, cIdx) => (
-              <SkeletonBox key={cIdx} className="h-3.5 flex-1 rounded" />
+        {/* Unified Responsive Tabular Skeleton (Desktop, Tablet & Mobile) */}
+        <div className="overflow-hidden">
+          <div className="bg-[#f8fafc] dark:bg-[#111927] border-b border-slate-200/90 dark:border-slate-800 px-3.5 sm:px-4 py-2.5 flex items-center gap-3 sm:gap-4">
+            <SkeletonBox className="hidden sm:block h-3 w-7 rounded shrink-0" />
+            <SkeletonBox className="h-3 w-32 sm:w-44 rounded shrink-0" />
+            {Array.from({ length: Math.max(2, Math.min(4, columns - 2)) }).map((_, cIdx) => (
+              <SkeletonBox key={cIdx} className="h-3 flex-1 rounded" />
             ))}
+            {columns > 6 && (
+              <SkeletonBox className="hidden md:block h-3 flex-1 rounded" />
+            )}
           </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-slate-100/90 dark:divide-slate-800/70">
             {Array.from({ length: rows }).map((_, rIdx) => (
-              <div key={rIdx} className="px-4 py-3 flex items-center gap-4">
-                <SkeletonBox className="h-3.5 w-8 rounded shrink-0" />
-                <div className="w-44 shrink-0 space-y-1.5">
-                  <SkeletonBox className="h-3.5 w-36 rounded" />
-                  {variant !== 'attendance' && <SkeletonBox className="h-2.5 w-20 rounded" />}
+              <div key={rIdx} className="px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-center gap-3 sm:gap-4">
+                <SkeletonBox className="hidden sm:block h-3.5 w-7 rounded shrink-0" />
+                <div className="w-32 sm:w-44 shrink-0 space-y-1.5">
+                  <SkeletonBox className="h-3.5 w-4/5 rounded" />
+                  {variant !== 'attendance' && <SkeletonBox className="h-2.5 w-16 rounded" />}
                 </div>
-                {Array.from({ length: Math.max(2, columns - 2) }).map((_, cIdx) => (
+                {Array.from({ length: Math.max(2, Math.min(4, columns - 2)) }).map((_, cIdx) => (
                   <SkeletonBox
                     key={cIdx}
                     className={`h-7 flex-1 ${variant === 'evaluation' ? 'rounded-md' : 'rounded-lg'}`}
                   />
                 ))}
+                {columns > 6 && (
+                  <SkeletonBox className="hidden md:block h-7 flex-1 rounded-lg" />
+                )}
               </div>
             ))}
           </div>
@@ -464,16 +450,8 @@ export const GradesPageSkeleton: React.FC<GradesPageSkeletonProps> = ({
         <SkeletonBox className="h-9 w-36 rounded-xl shrink-0" />
       </div>
 
-      {/* Search + View Mode Switch Toolbar Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-          <SkeletonBox className="h-[44px] w-full sm:w-64 rounded-xl" />
-          <SkeletonBox className="h-[44px] w-full sm:w-80 rounded-[13px]" />
-        </div>
-      </div>
-
-      {/* Gradebook Table */}
-      <TableSkeleton variant="gradebook" rows={7} columns={6} />
+      {/* Unified Gradebook Card (Integrated Filter Strip + Table) */}
+      <TableSkeleton variant="gradebook" rows={7} columns={6} showToolbar />
     </div>
   );
 };
@@ -501,24 +479,41 @@ export const AttendancePageSkeleton: React.FC<AttendancePageSkeletonProps> = ({
       </div>
     </div>
 
-    {/* Legend & Search Bar Card */}
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        {Array.from({ length: 5 }).map((_, idx) => (
-          <div key={idx} className="inline-flex items-center gap-1.5">
-            <SkeletonBox className="w-6 h-6 rounded-md" />
-            <SkeletonBox className="h-3 w-10 rounded" />
-          </div>
-        ))}
-      </div>
-      <SkeletonBox className="h-10 w-full lg:w-64 rounded-xl" />
-    </div>
-
     {/* Compact Attendance Summary Chart Card */}
     <AttendanceSummaryChartSkeleton />
 
-    {/* Attendance Matrix Table */}
-    <TableSkeleton variant="attendance" rows={7} columns={6} />
+    {/* Unified Attendance Matrix Card (Integrated Legend + Search + Table) */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <div className="px-3.5 sm:px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div key={idx} className="inline-flex items-center gap-1.5">
+              <SkeletonBox className="w-6 h-6 rounded-md" />
+              <SkeletonBox className="h-3 w-10 rounded" />
+            </div>
+          ))}
+        </div>
+        <SkeletonBox className="h-9 w-full lg:w-64 rounded-xl" />
+      </div>
+      <div className="bg-[#f8fafc] dark:bg-[#111927] border-b border-slate-200/90 dark:border-slate-800 px-3.5 sm:px-4 py-2.5 flex items-center gap-3 sm:gap-4">
+        <SkeletonBox className="hidden sm:block h-3 w-7 rounded shrink-0" />
+        <SkeletonBox className="h-3 w-32 sm:w-44 rounded shrink-0" />
+        {Array.from({ length: 4 }).map((_, cIdx) => (
+          <SkeletonBox key={cIdx} className="h-3 flex-1 rounded" />
+        ))}
+      </div>
+      <div className="divide-y divide-slate-100/90 dark:divide-slate-800/70">
+        {Array.from({ length: 7 }).map((_, rIdx) => (
+          <div key={rIdx} className="px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-center gap-3 sm:gap-4">
+            <SkeletonBox className="hidden sm:block h-3.5 w-7 rounded shrink-0" />
+            <SkeletonBox className="h-3.5 w-32 sm:w-44 rounded shrink-0" />
+            {Array.from({ length: 4 }).map((_, cIdx) => (
+              <SkeletonBox key={cIdx} className="h-7 flex-1 rounded-lg" />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
   </div>
 );
 
@@ -669,36 +664,35 @@ export const ReportCardBodySkeleton: React.FC<ReportCardBodySkeletonProps> = ({
         <SkeletonBox className="h-2.5 w-full rounded-full" />
       </div>
 
-      {/* 3. Filter & Search Bar Card */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-          {!embedded && (
-            <SkeletonBox className="h-[44px] w-full sm:flex-1 sm:min-w-[170px] sm:max-w-xs rounded-xl" />
-          )}
-          <div className="flex items-center gap-1 p-1 rounded-[13px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 w-full max-w-full sm:w-[376px]">
-            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
-            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
-            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
-            <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+      {/* 3. Unified Report Card Table Card (Integrated Filter & Search Toolbar + Table) */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="px-3.5 sm:px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+            {!embedded && (
+              <SkeletonBox className="h-[44px] w-full sm:flex-1 sm:min-w-[170px] sm:max-w-xs rounded-xl" />
+            )}
+            <div className="flex items-center gap-1 p-1 rounded-[13px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 w-full max-w-full sm:w-[376px]">
+              <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+              <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+              <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+              <SkeletonBox className="h-[34px] flex-1 rounded-[8px]" />
+            </div>
           </div>
+          <SkeletonBox className="h-3.5 w-32 rounded shrink-0" />
         </div>
-        <SkeletonBox className="h-3.5 w-32 rounded shrink-0" />
-      </div>
 
-      {/* 4. Flush Report Card Table (Actual Bottom Position) */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
         {/* Multi-tier table header strip matching ReportCardDataTableView */}
-        <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 px-3.5 py-3 grid grid-cols-12 gap-2 items-center">
-          <SkeletonBox className="h-3.5 w-6 rounded col-span-1" />
-          <SkeletonBox className="h-3.5 w-28 max-w-full rounded col-span-4 sm:col-span-3" />
-          <SkeletonBox className="h-3.5 w-14 max-w-full rounded col-span-2" />
-          <SkeletonBox className="h-3.5 w-14 max-w-full rounded col-span-2" />
-          <SkeletonBox className="hidden sm:block h-3.5 w-14 max-w-full rounded col-span-2" />
-          <SkeletonBox className="h-3.5 w-14 max-w-full rounded col-span-3 sm:col-span-2 ml-auto" />
+        <div className="border-b border-slate-200/90 dark:border-slate-800 bg-[#f8fafc] dark:bg-[#111927] px-3.5 py-2.5 grid grid-cols-12 gap-2 items-center">
+          <SkeletonBox className="h-3 w-6 rounded col-span-1" />
+          <SkeletonBox className="h-3 w-28 max-w-full rounded col-span-4 sm:col-span-3" />
+          <SkeletonBox className="h-3 w-14 max-w-full rounded col-span-2" />
+          <SkeletonBox className="h-3 w-14 max-w-full rounded col-span-2" />
+          <SkeletonBox className="hidden sm:block h-3 w-14 max-w-full rounded col-span-2" />
+          <SkeletonBox className="h-3 w-14 max-w-full rounded col-span-3 sm:col-span-2 ml-auto" />
         </div>
 
         {/* Student rows */}
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="divide-y divide-slate-100/90 dark:divide-slate-800/70">
           {Array.from({ length: rows }).map((_, rIdx) => (
             <div key={rIdx} className="px-3.5 py-2.5 grid grid-cols-12 gap-2 items-center">
               <SkeletonBox className="h-3.5 w-5 rounded col-span-1" />
