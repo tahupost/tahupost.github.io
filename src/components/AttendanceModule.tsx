@@ -1910,6 +1910,7 @@ export const AttendanceModule: React.FC<Props> = ({
                   {cellEditMode && session ? (
                     <>
                       <button
+                        key="att-cell-cancel"
                         type="button"
                         disabled={savingCellAttendance}
                         onClick={() => setCellEditMode(false)}
@@ -1918,6 +1919,7 @@ export const AttendanceModule: React.FC<Props> = ({
                         Batal
                       </button>
                       <button
+                        key="att-cell-save"
                         type="submit"
                         disabled={savingCellAttendance}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -1929,6 +1931,7 @@ export const AttendanceModule: React.FC<Props> = ({
                   ) : session ? (
                     <>
                       <button
+                        key="att-cell-close"
                         type="button"
                         onClick={closeAttendanceCellPopup}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -1936,8 +1939,13 @@ export const AttendanceModule: React.FC<Props> = ({
                         Tutup
                       </button>
                       <button
+                        key="att-cell-edit"
                         type="button"
-                        onClick={() => startSingleCellEdit(student, session)}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          startSingleCellEdit(student, session);
+                        }}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -1946,6 +1954,7 @@ export const AttendanceModule: React.FC<Props> = ({
                     </>
                   ) : (
                     <button
+                      key="att-summary-close"
                       type="button"
                       onClick={closeAttendanceCellPopup}
                       className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"

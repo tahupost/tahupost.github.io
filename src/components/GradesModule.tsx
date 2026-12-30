@@ -6547,6 +6547,7 @@ export const GradesModule: React.FC<Props> = ({
                   {singleCellEditMode && selectedTableContext.activity ? (
                     <>
                       <button
+                        key="grade-cell-cancel"
                         type="button"
                         disabled={savingSingleCell}
                         onClick={() => {
@@ -6558,6 +6559,7 @@ export const GradesModule: React.FC<Props> = ({
                         Batal
                       </button>
                       <button
+                        key="grade-cell-save"
                         type="submit"
                         disabled={savingSingleCell}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 hover:border-teal-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -6569,6 +6571,7 @@ export const GradesModule: React.FC<Props> = ({
                   ) : selectedTableContext.activity ? (
                     <>
                       <button
+                        key="grade-cell-close"
                         type="button"
                         onClick={closeCellActionPopup}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -6576,9 +6579,12 @@ export const GradesModule: React.FC<Props> = ({
                         Tutup
                       </button>
                       <button
+                        key="grade-cell-edit"
                         type="button"
                         disabled={cellActLocked}
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
                           if (cellActLocked) return;
                           startSingleCellEdit(
                             selectedTableContext.student,
@@ -6603,6 +6609,7 @@ export const GradesModule: React.FC<Props> = ({
                   ) : (
                     <>
                       <button
+                        key="grade-summary-close"
                         type="button"
                         onClick={closeCellActionPopup}
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -6610,9 +6617,12 @@ export const GradesModule: React.FC<Props> = ({
                         Tutup
                       </button>
                       <button
+                        key="grade-summary-edit-all"
                         type="button"
                         disabled={allActivitiesLocked}
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
                           if (allActivitiesLocked) return;
                           setCellActionPopupOpen(false);
                           openStudentScoreEditor(selectedTableContext.student);

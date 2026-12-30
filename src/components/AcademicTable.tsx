@@ -550,7 +550,7 @@ const UnifiedStickyColumnShadow: React.FC<{
       ref={shadowRef}
       aria-hidden="true"
       style={{ opacity: 0 }}
-      className="pointer-events-none absolute top-0 left-0 z-[31] w-[14px] siakad-unified-sticky-shadow transition-opacity duration-150 will-change-transform"
+      className="pointer-events-none absolute top-0 left-0 z-[31] w-[8px] siakad-unified-sticky-shadow transition-opacity duration-150 will-change-transform"
     />
   );
 };
