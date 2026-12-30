@@ -630,16 +630,12 @@ function ReportCardDataTableView({
                   ? 'bg-[#effaf8] dark:bg-[#102728] group-hover:bg-[#e6f7f4] dark:group-hover:bg-[#133233]'
                   : isSubtle
                     ? 'bg-[#f8fafc] dark:bg-[#131d2d] group-hover:bg-[#f1f5f9] dark:group-hover:bg-[#182336]'
-                    : opts.zebraStriping && rIdx % 2 === 1
-                      ? 'bg-[#fafbfc] dark:bg-[#111927] group-hover:bg-[#f4f7fa] dark:group-hover:bg-[#172133]'
-                      : 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
+                    : 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
                 const bodyBaseBg = isPrimary
                   ? 'bg-teal-50/45 dark:bg-teal-950/25'
                   : isSubtle
                     ? 'bg-slate-50/55 dark:bg-slate-800/25'
-                    : opts.zebraStriping && rIdx % 2 === 1
-                      ? 'bg-slate-50/40 dark:bg-slate-800/15'
-                      : '';
+                    : '';
 
                 const groupTrail =
                   leaf.ancestorLabels.length > 0 ? leaf.ancestorLabels.join(' › ') : 'Umum';
@@ -881,8 +877,6 @@ function ReportCardDataTableView({
               </tr>
             ) : (
               table.rows.map((row, rIdx) => {
-                const isZebraOdd = opts.zebraStriping && rIdx % 2 === 1;
-
                 return (
                   <tr key={row.student.id} className={ACADEMIC_TABLE_TOKENS.row}>
                     {visibleLeafColumns.map((leaf, cIdx) => {
@@ -906,17 +900,13 @@ function ReportCardDataTableView({
                         ? 'bg-[#effaf8] dark:bg-[#102728] group-hover:bg-[#e6f7f4] dark:group-hover:bg-[#133233]'
                         : isSubtle
                           ? 'bg-[#f8fafc] dark:bg-[#131d2d] group-hover:bg-[#f1f5f9] dark:group-hover:bg-[#182336]'
-                          : isZebraOdd
-                            ? 'bg-[#fafbfc] dark:bg-[#111927] group-hover:bg-[#f4f7fa] dark:group-hover:bg-[#172133]'
-                            : 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
+                          : 'bg-white dark:bg-slate-900 group-hover:bg-[#f8fafc] dark:group-hover:bg-[#172133]';
 
                       const nonStickyBaseBg = isPrimary
                         ? 'bg-teal-50/45 dark:bg-teal-950/25'
                         : isSubtle
                           ? 'bg-slate-50/55 dark:bg-slate-800/25'
-                          : isZebraOdd
-                            ? 'bg-slate-50/40 dark:bg-slate-800/15'
-                            : '';
+                          : '';
 
                       const cellBgClass = isStickyCol
                         ? getOpaqueStickyCrosshairClasses(kind, stickyFallbackBg)
@@ -3176,15 +3166,6 @@ export const ReportCardModule: React.FC<Props> = ({
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={draftOptions.zebraStriping}
-                    onChange={(e) => updateDraftOptions({ zebraStriping: e.target.checked })}
-                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  Warna selang-seling baris (Zebra)
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
                     checked={draftOptions.headerUppercase}
                     onChange={(e) => updateDraftOptions({ headerUppercase: e.target.checked })}
                     className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
@@ -3895,6 +3876,7 @@ export const ReportCardModule: React.FC<Props> = ({
                     ariaLabel="Filter status ketuntasan siswa"
                     variant="surface"
                     size="sm"
+                    badgeOnlyWhenExpanded
                     value={statusFilter}
                     onChange={(next) => setStatusFilter(next)}
                     items={[

@@ -34,14 +34,14 @@ const PILL_SPRING = {
 
 const EXPAND_SPRING = {
   type: 'spring' as const,
-  stiffness: 410,
-  damping: 36,
-  mass: 0.76,
+  stiffness: 340,
+  damping: 34,
+  mass: 0.82,
   restDelta: 0.001,
   restSpeed: 0.001,
 };
 
-const WATCHDOG_MAX_MS = 560;
+const WATCHDOG_MAX_MS = 620;
 
 export type AdaptiveTabTone =
   | 'teal'
@@ -194,6 +194,8 @@ interface AdaptiveTabGroupProps<T extends string = string> {
   size?: 'sm' | 'md';
   /** Retained for backwards compatibility; all tracks use a consistent hairline border for uniform 4px concentric inset */
   bordered?: boolean;
+  /** When true, hide tab count/status badges on collapsed summary tabs during adaptive expanding and show only on the expanded tab */
+  badgeOnlyWhenExpanded?: boolean;
   className?: string;
   layoutGroupId?: string;
 }
@@ -257,6 +259,46 @@ function computeMinHostWidthForInlineLabels<T extends string>(
   const inactiveMinTotalW = (items.length - 1) * MIN_INACTIVE_LABEL_SLOT_PX;
   // 10px track chrome (4px*2 padding + 1px*2 border)
   return Math.ceil(10 + gapsW + maxActiveW + inactiveMinTotalW);
+}
+
+/**
+ * Computes the host width required for ALL tabs to render at full natural width
+ * (icon + untruncated label + badge) simultaneously with zero summary compression.
+ */
+function computeFullNaturalWidth<T extends string>(
+  items: readonly AdaptiveTabItem<T>[],
+): number {
+  if (items.length === 0) return 0;
+  const sumTabs = items.reduce(
+    (acc, item) => acc + estimateActiveTabWidth(item) + 10,
+    0,
+  );
+  const gapsW = (items.length - 1) * 4;
+  return Math.ceil(10 + gapsW + sumTabs);
+}
+
+/**
+ * Estimates how many leading characters of `label` fit visibly inside a button
+ * of width `buttonWidth` (accounting for icon, gap, padding, and truncation ellipsis).
+ */
+function estimateVisibleCharCount(
+  label: string,
+  buttonWidth: number,
+  chromePx: number,
+): number {
+  const chars = Array.from(label);
+  const avail = Math.max(0, buttonWidth - chromePx);
+  if (avail <= 2) return 0;
+  if (measureLabelTextPx(label) <= avail) return chars.length;
+  let count = 0;
+  for (let i = 1; i <= chars.length; i += 1) {
+    if (measureLabelTextPx(chars.slice(0, i).join('')) + 8 <= avail) {
+      count = i;
+    } else {
+      break;
+    }
+  }
+  return count;
 }
 
 /**
@@ -360,6 +402,7 @@ export function AdaptiveTabGroup<T extends string = string>({
   fullWidth = false,
   fitContent = false,
   compact = false,
+  badgeOnlyWhenExpanded = false,
   className = '',
 }: AdaptiveTabGroupProps<T>) {
   const isMultiTabResponsive = items.length >= 4 && expandMode === 'responsive';
@@ -378,10 +421,21 @@ export function AdaptiveTabGroup<T extends string = string>({
     return computeMinHostWidthForInlineLabels(items);
   }, [isMultiTabResponsive, itemsSignature]);
 
+  const fullNaturalWidth = useMemo(
+    () => computeFullNaturalWidth(items),
+    [itemsSignature, items.length],
+  );
+
   const [inlineLabelsFit, setInlineLabelsFit] = useState<boolean>(() => {
     if (!isMultiTabResponsive) return true;
     if (typeof window === 'undefined') return true;
     return window.innerWidth - 48 >= minHostWidthForInlineLabels;
+  });
+
+  const [allTabsFitFull, setAllTabsFitFull] = useState<boolean>(() => {
+    if (fitContent || items.length < 2) return true;
+    if (typeof window === 'undefined') return true;
+    return window.innerWidth - 48 >= fullNaturalWidth;
   });
 
   // Hide inactive labels ONLY when explicitly forced ('always') OR when a 4+ tab group's host
@@ -389,6 +443,10 @@ export function AdaptiveTabGroup<T extends string = string>({
   const isCompactExpand =
     items.length >= 4 &&
     (expandMode === 'always' || (isMultiTabResponsive && !inlineLabelsFit));
+
+  // True whenever tabs are actively compressed into summary form (icon-only or truncated labels)
+  const isAdaptiveExpanding =
+    !fitContent && (isCompactExpand || (items.length >= 2 && !allTabsFitFull));
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -416,11 +474,11 @@ export function AdaptiveTabGroup<T extends string = string>({
   const valueRef = useRef(value);
   valueRef.current = value;
 
-  // Dynamically measure parent container width for all 4+ tab responsive groups so they adopt
-  // 3-tab-style adaptive expanding (filling full width on mobile) whenever inactive slots fit
-  // readable labels, and gracefully show centered icons only on ultra-tight containers.
+  // Dynamically measure parent container width so we accurately detect both:
+  // 1) whether all tabs fit at full natural width vs adaptive-expanding summary mode
+  // 2) whether 4+ tab groups can show truncated inline summary labels vs icon-only
   useLayoutEffect(() => {
-    if (!isMultiTabResponsive) return;
+    if (fitContent || items.length < 2) return;
     const trackEl = trackRef.current;
     if (!trackEl) return;
 
@@ -428,12 +486,20 @@ export function AdaptiveTabGroup<T extends string = string>({
 
     const evaluateFit = () => {
       const available = measureAvailableHostWidth(trackEl);
-      setInlineLabelsFit((prev) => {
+      setAllTabsFitFull((prev) => {
         if (prev) {
-          return available >= minHostWidthForInlineLabels - hysteresisPx;
+          return available >= fullNaturalWidth - 8;
         }
-        return available >= minHostWidthForInlineLabels + hysteresisPx;
+        return available >= fullNaturalWidth + 8;
       });
+      if (isMultiTabResponsive) {
+        setInlineLabelsFit((prev) => {
+          if (prev) {
+            return available >= minHostWidthForInlineLabels - hysteresisPx;
+          }
+          return available >= minHostWidthForInlineLabels + hysteresisPx;
+        });
+      }
     };
 
     evaluateFit();
@@ -449,7 +515,7 @@ export function AdaptiveTabGroup<T extends string = string>({
       ro?.disconnect();
       window.removeEventListener('resize', evaluateFit);
     };
-  }, [isMultiTabResponsive, items.length, minHostWidthForInlineLabels]);
+  }, [fitContent, isMultiTabResponsive, items.length, fullNaturalWidth, minHostWidthForInlineLabels]);
 
   const clearWatchdog = useCallback(() => {
     if (watchdogTimerRef.current !== null) {
@@ -465,6 +531,17 @@ export function AdaptiveTabGroup<T extends string = string>({
       btn.style.width = '';
       btn.style.minWidth = '';
       btn.style.maxWidth = '';
+      const charEls = btn.querySelectorAll<HTMLElement>('[data-char-idx]');
+      charEls.forEach((el) => {
+        el.style.opacity = '';
+      });
+      const badgeEl = btn.querySelector<HTMLElement>('[data-tab-badge="true"]');
+      if (badgeEl) {
+        badgeEl.style.opacity = '';
+        badgeEl.style.maxWidth = '';
+        badgeEl.style.overflow = '';
+        badgeEl.style.transform = '';
+      }
     });
     trackRef.current?.removeAttribute('data-expanding');
   }, []);
@@ -573,8 +650,10 @@ export function AdaptiveTabGroup<T extends string = string>({
 
   useLayoutEffect(() => {
     const trackEl = trackRef.current;
-    const valueChanged = prevValueRef.current !== value;
-    const expandModeChanged = prevCompactExpandRef.current !== isCompactExpand;
+    const prevValue = prevValueRef.current;
+    const prevCompactExpand = prevCompactExpandRef.current;
+    const valueChanged = prevValue !== value;
+    const expandModeChanged = prevCompactExpand !== isCompactExpand;
     prevValueRef.current = value;
     prevCompactExpandRef.current = isCompactExpand;
 
@@ -664,20 +743,84 @@ export function AdaptiveTabGroup<T extends string = string>({
     isAnimatingRef.current = true;
 
     if (shouldAnimateWidths && trackEl) {
-      // Path B: Synchronized adaptive tab expand/collapse + pill spring glide in lockstep
+      // Path B: Synchronized adaptive tab expand/collapse + pill spring glide + smooth character-by-character reveal
       if (wasSlidingDirect) {
         for (const ctrl of activeControlsRef.current) ctrl.stop();
         activeControlsRef.current = [];
       }
       trackEl.setAttribute('data-expanding', 'true');
+
+      const inactiveChromePx = currentItems.length >= 4 || compact ? 36 : 40;
+
+      interface CharRevealPlan {
+        charEls: HTMLElement[];
+        startVis: number;
+        totalChars: number;
+        badgeEl: HTMLElement | null;
+        animateBadgeIn: boolean;
+      }
+      interface CharCollapsePlan {
+        charEls: HTMLElement[];
+        targetVis: number;
+        totalChars: number;
+      }
+
+      const expandPlans: CharRevealPlan[] = [];
+      const collapsePlans: CharCollapsePlan[] = [];
+
       for (const item of currentItems) {
         const btn = buttonRefs.current[item.id];
         const sw = startWidths[item.id];
+        const tw = targetWidths[item.id];
         if (!btn || !(sw > 0)) continue;
         btn.style.flex = '0 0 auto';
         btn.style.minWidth = '0px';
         btn.style.width = `${sw}px`;
         btn.style.maxWidth = `${sw}px`;
+
+        const charEls = Array.from(btn.querySelectorAll<HTMLElement>('[data-char-idx]'));
+        if (charEls.length > 0 && tw > sw + 1.5 && item.id === value) {
+          const badgeEl = btn.querySelector<HTMLElement>('[data-tab-badge="true"]');
+          const startVis = prevCompactExpand
+            ? 0
+            : estimateVisibleCharCount(
+                item.label,
+                sw,
+                inactiveChromePx + (!badgeOnlyWhenExpanded && item.badge ? 26 : 0),
+              );
+          const clampedStartVis = Math.min(charEls.length, Math.max(0, startVis));
+          for (let i = clampedStartVis; i < charEls.length; i += 1) {
+            charEls[i].style.opacity = '0';
+          }
+          const animateBadgeIn = Boolean(badgeEl && (prevCompactExpand || badgeOnlyWhenExpanded));
+          if (animateBadgeIn && badgeEl) {
+            badgeEl.style.opacity = '0';
+            badgeEl.style.maxWidth = '0px';
+            badgeEl.style.overflow = 'hidden';
+            badgeEl.style.transform = 'scale(0.85)';
+          }
+          expandPlans.push({
+            charEls,
+            startVis: clampedStartVis,
+            totalChars: charEls.length,
+            badgeEl,
+            animateBadgeIn,
+          });
+        } else if (charEls.length > 0 && sw > tw + 1.5 && item.id === prevValue && !isCompactExpand) {
+          const targetVis = estimateVisibleCharCount(
+            item.label,
+            tw,
+            inactiveChromePx + (!badgeOnlyWhenExpanded && item.badge ? 26 : 0),
+          );
+          const clampedTargetVis = Math.min(charEls.length, Math.max(0, targetVis));
+          if (clampedTargetVis < charEls.length) {
+            collapsePlans.push({
+              charEls,
+              targetVis: clampedTargetVis,
+              totalChars: charEls.length,
+            });
+          }
+        }
       }
       isWidthAnimatingRef.current = true;
 
@@ -695,6 +838,42 @@ export function AdaptiveTabGroup<T extends string = string>({
             const curW = sw + (tw - sw) * clamped;
             btn.style.width = `${curW}px`;
             btn.style.maxWidth = `${curW}px`;
+          }
+
+          for (const plan of expandPlans) {
+            const hiddenCount = plan.totalChars - plan.startVis;
+            if (hiddenCount > 0) {
+              const revealEndMax = 0.9;
+              const windowLen = Math.min(0.24, Math.max(0.1, 1.35 / hiddenCount));
+              const staggerSpan = Math.max(0.01, revealEndMax - 0.04 - windowLen);
+              for (let i = plan.startVis; i < plan.totalChars; i += 1) {
+                const k = i - plan.startVis;
+                const charStart =
+                  hiddenCount === 1
+                    ? 0.06
+                    : 0.04 + (k / (hiddenCount - 1)) * staggerSpan;
+                const alpha = Math.min(1, Math.max(0, (clamped - charStart) / windowLen));
+                plan.charEls[i].style.opacity = alpha.toFixed(3);
+              }
+            }
+            if (plan.animateBadgeIn && plan.badgeEl) {
+              const badgeProgress = Math.min(1, Math.max(0, (clamped - 0.6) / 0.4));
+              plan.badgeEl.style.opacity = badgeProgress.toFixed(3);
+              plan.badgeEl.style.maxWidth = `${(badgeProgress * 48).toFixed(1)}px`;
+              plan.badgeEl.style.transform = `scale(${(0.85 + 0.15 * badgeProgress).toFixed(3)})`;
+            }
+          }
+
+          for (const plan of collapsePlans) {
+            const fadeCount = plan.totalChars - plan.targetVis;
+            if (fadeCount > 0) {
+              for (let i = plan.targetVis; i < plan.totalChars; i += 1) {
+                const revIdx = plan.totalChars - 1 - i;
+                const fadeStart = fadeCount === 1 ? 0 : (revIdx / (fadeCount - 1)) * 0.4;
+                const alpha = 1 - Math.min(1, Math.max(0, (clamped - fadeStart) / 0.24));
+                plan.charEls[i].style.opacity = alpha.toFixed(3);
+              }
+            }
           }
 
           pillX.set(startPill.x + (targetPill.x - startPill.x) * clamped);
@@ -878,6 +1057,12 @@ export function AdaptiveTabGroup<T extends string = string>({
 
         const fallbackBgClass = isActive && !hasPill ? toneStyle.activePillSurface : '';
 
+        const showBadge =
+          !hideLabel &&
+          item.badge !== undefined &&
+          item.badge !== null &&
+          (!badgeOnlyWhenExpanded || !isAdaptiveExpanding || isActive);
+
         return (
           <button
             key={item.id}
@@ -912,16 +1097,27 @@ export function AdaptiveTabGroup<T extends string = string>({
                 className={
                   isActive
                     ? isCompactExpand
-                      ? 'min-w-0 truncate'
-                      : 'whitespace-nowrap group-data-[expanding=true]/track:min-w-0 group-data-[expanding=true]/track:truncate'
-                    : 'min-w-0 truncate'
+                      ? 'min-w-0 truncate group-data-[expanding=true]/track:text-clip'
+                      : 'whitespace-nowrap group-data-[expanding=true]/track:min-w-0 group-data-[expanding=true]/track:overflow-hidden group-data-[expanding=true]/track:text-clip'
+                    : 'min-w-0 truncate group-data-[expanding=true]/track:text-clip'
                 }
               >
-                {item.label}
+                {isAdaptiveExpanding
+                  ? Array.from(item.label).map((ch, idx) => (
+                      <span key={idx} data-char-idx={idx}>
+                        {ch}
+                      </span>
+                    ))
+                  : item.label}
               </span>
             )}
-            {!hideLabel && item.badge !== undefined && item.badge !== null && (
-              <span className="shrink-0 inline-flex">{item.badge}</span>
+            {showBadge && (
+              <span
+                data-tab-badge="true"
+                className="shrink-0 inline-flex items-center origin-left"
+              >
+                {item.badge}
+              </span>
             )}
           </button>
         );
