@@ -25,11 +25,11 @@ export const ACADEMIC_TABLE_TOKENS = {
 
   /** Standard fluid academic table element (edge-to-edge inside card, clean horizontal hairlines only) */
   table:
-    'w-full siakad-table border-separate border-spacing-0 text-left text-xs sm:text-[13px] [&_thead_th]:border-b [&_thead_th]:border-slate-200/85 dark:[&_thead_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100/90 dark:[&_tbody_td]:border-slate-800/70',
+    'w-full siakad-table border-separate border-spacing-0 text-left text-xs sm:text-[13px] [&_thead_th]:border-b [&_thead_th]:border-slate-200 dark:[&_thead_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800',
 
   /** Fixed-layout table variant for ReportCard multi-tier column trees */
   tableFixed:
-    'w-max min-w-full table-fixed siakad-table border-separate border-spacing-0 text-left text-xs sm:text-[13px] [&_thead_th]:border-b [&_thead_th]:border-slate-200/85 dark:[&_thead_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100/90 dark:[&_tbody_td]:border-slate-800/70',
+    'w-max min-w-full table-fixed siakad-table border-separate border-spacing-0 text-left text-xs sm:text-[13px] [&_thead_th]:border-b [&_thead_th]:border-slate-200 dark:[&_thead_th]:border-slate-800 [&_tbody_td]:border-b [&_tbody_td]:border-slate-100 dark:[&_tbody_td]:border-slate-800',
 
   /** Minimalist, airy opaque sticky thead surface (zero bleed-through while scrolling) */
   thead: 'sticky top-0 z-20 bg-[#f8fafc] dark:bg-[#111927]',
@@ -50,8 +50,8 @@ export const ACADEMIC_TABLE_TOKENS = {
   /** Whisper-subtle vertical separator reserved for logical group boundaries only */
   groupSep: 'border-r border-slate-200/70 dark:border-slate-800/80',
 
-  /** Crisp hairline right edge of sticky identity columns */
-  stickySep: 'border-r border-slate-200/85 dark:border-slate-800/90',
+  /** Crisp opaque hairline right edge of sticky identity columns */
+  stickySep: 'border-r border-slate-200 dark:border-slate-800',
 
   /** Smooth, restrained body row hover */
   row: 'group hover:bg-slate-50/75 dark:hover:bg-slate-800/35 transition-colors duration-150',
@@ -433,6 +433,128 @@ const VIEWPORT_HEIGHT_CLASS: Record<AcademicTableViewportHeight, string> = {
  * Applies smooth touch scrolling, desktop-only seamless floating overlay pill scrollbars
  * (with zero white track), and ref forwarding for SIAKAD's card-container docking hook.
  */
+/**
+ * Single continuous vertical shadow overlay for sticky identity columns across all
+ * AcademicTableViewport instances. Casts ONE razor-straight shadow from the top of the
+ * sticky header down to the bottom of the visible table — eliminating per-row wavy shadows
+ * and shadow bleed between row borders.
+ */
+const UnifiedStickyColumnShadow: React.FC<{
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+}> = ({ scrollRef }) => {
+  const shadowRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+
+    let rafId: number | null = null;
+
+    const findVisibleStickyAnchor = (): HTMLElement | null => {
+      const candidates = scrollEl.querySelectorAll<HTMLElement>('.sticky-col-shadow');
+      for (let i = 0; i < candidates.length; i += 1) {
+        const el = candidates[i];
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          return el;
+        }
+      }
+      return null;
+    };
+
+    const updateShadow = () => {
+      const shadowEl = shadowRef.current;
+      if (!shadowEl || !scrollEl.isConnected) return;
+
+      const isScrolledX = scrollEl.scrollLeft > 1;
+      const anchor = findVisibleStickyAnchor();
+      if (!anchor || !isScrolledX) {
+        shadowEl.style.opacity = '0';
+        return;
+      }
+
+      const computedPos = window.getComputedStyle(anchor).position;
+      if (computedPos !== 'sticky') {
+        shadowEl.style.opacity = '0';
+        return;
+      }
+
+      const rectScale = getRectZoomScale();
+      const scrollRect = scrollEl.getBoundingClientRect();
+      const anchorRect = anchor.getBoundingClientRect();
+      const rightX = (anchorRect.right - scrollRect.left) / rectScale;
+
+      if (rightX <= 2 || rightX >= scrollEl.clientWidth - 2) {
+        shadowEl.style.opacity = '0';
+        return;
+      }
+
+      const tableEl = scrollEl.querySelector<HTMLElement>('table');
+      const visibleH = tableEl
+        ? Math.min(scrollEl.clientHeight, tableEl.offsetHeight)
+        : scrollEl.clientHeight;
+
+      shadowEl.style.transform = `translate3d(${rightX.toFixed(1)}px, 0, 0)`;
+      shadowEl.style.height = `${Math.max(0, visibleH).toFixed(1)}px`;
+      shadowEl.style.opacity = '1';
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        updateShadow();
+      });
+    };
+
+    scrollEl.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate);
+    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleUpdate);
+
+    let resizeObserver: ResizeObserver | null = null;
+    let observedTable: Element | null = scrollEl.querySelector('table');
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(scheduleUpdate);
+      resizeObserver.observe(scrollEl);
+      if (observedTable) resizeObserver.observe(observedTable);
+    }
+
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(() => {
+        const nextTable = scrollEl.querySelector('table');
+        if (resizeObserver && nextTable !== observedTable) {
+          if (observedTable) resizeObserver.unobserve(observedTable);
+          observedTable = nextTable;
+          if (observedTable) resizeObserver.observe(observedTable);
+        }
+        scheduleUpdate();
+      });
+      mutationObserver.observe(scrollEl, { childList: true, subtree: true });
+    }
+
+    updateShadow();
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      scrollEl.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleUpdate);
+    };
+  }, [scrollRef]);
+
+  return (
+    <div
+      ref={shadowRef}
+      aria-hidden="true"
+      style={{ opacity: 0 }}
+      className="pointer-events-none absolute top-0 left-0 z-[31] w-[14px] siakad-unified-sticky-shadow transition-opacity duration-150 will-change-transform"
+    />
+  );
+};
+
 export const AcademicTableViewport = React.forwardRef<
   HTMLDivElement,
   AcademicTableViewportProps
@@ -455,10 +577,12 @@ export const AcademicTableViewport = React.forwardRef<
     <div className={`relative min-w-0 ${wrapperClassName}`}>
       <div
         ref={setRefs}
+        data-academic-viewport="true"
         className={`overflow-auto academic-scroll ${VIEWPORT_HEIGHT_CLASS[height]} ${className}`}
       >
         {children}
       </div>
+      <UnifiedStickyColumnShadow scrollRef={internalRef} />
       <FloatingTableScrollbars scrollRef={internalRef} />
     </div>
   );
