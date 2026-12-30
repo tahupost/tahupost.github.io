@@ -31,7 +31,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import type { AdminViewMode, OperatorViewMode } from '../context/AuthContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
@@ -56,6 +56,14 @@ import {
 } from '../utils/indonesianDegrees';
 import { DegreePicker } from './DegreePicker';
 import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
+import { SeamlessSelect } from './SeamlessSelect';
+
+const NOTIF_PILL_SPRING = {
+  type: 'spring' as const,
+  stiffness: 450,
+  damping: 35,
+  mass: 0.72,
+};
 
 export interface HeaderAccountControlsProps {
   staffProfile: StaffAccount | null;
@@ -828,34 +836,70 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 </div>
               </div>
 
-              {/* Filter Tabs */}
+              {/* Filter Tabs (Concentric radius + silky spring glide + SIAKAD semantic tones) */}
               <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
-                <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/80">
-                  {(
-                    [
-                      { id: 'all', label: 'Semua' },
-                      { id: 'admin', label: 'Admin' },
-                      { id: 'system', label: 'Sistem' },
-                      { id: 'unread', label: 'Baru' },
-                    ] as const
-                  ).map((tab) => {
-                    const active = notifFilter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setNotifFilter(tab.id)}
-                        className={`h-7 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <LayoutGroup id="header-notif-filter-tabs">
+                  <div
+                    role="tablist"
+                    aria-label="Filter Notifikasi"
+                    className="grid grid-cols-4 gap-1 p-[3px] rounded-[11px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85"
+                  >
+                    {(
+                      [
+                        {
+                          id: 'all',
+                          label: 'Semua',
+                          activeText: 'text-teal-800 dark:text-teal-200',
+                          pillSurface: 'bg-[#dff7f1] dark:bg-teal-400/16',
+                        },
+                        {
+                          id: 'admin',
+                          label: 'Admin',
+                          activeText: 'text-blue-800 dark:text-blue-200',
+                          pillSurface: 'bg-[#dfecff] dark:bg-blue-400/16',
+                        },
+                        {
+                          id: 'system',
+                          label: 'Sistem',
+                          activeText: 'text-amber-800 dark:text-amber-200',
+                          pillSurface: 'bg-[#fef5d6] dark:bg-amber-400/16',
+                        },
+                        {
+                          id: 'unread',
+                          label: 'Baru',
+                          activeText: 'text-rose-800 dark:text-rose-200',
+                          pillSurface: 'bg-[#ffe9ec] dark:bg-rose-400/16',
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const active = notifFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setNotifFilter(tab.id)}
+                          className={`relative h-7 rounded-[7px] text-[11px] font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap select-none flex items-center justify-center ${
+                            active
+                              ? tab.activeText
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="header-notif-filter-active-pill"
+                              transition={NOTIF_PILL_SPRING}
+                              aria-hidden="true"
+                              className={`absolute inset-0 rounded-[7px] shadow-xs transition-colors duration-200 ${tab.pillSurface}`}
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </LayoutGroup>
               </div>
 
               {/* Notifications List */}
@@ -1086,42 +1130,60 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
                       Mode
                     </span>
-                    <div
-                      role="group"
-                      aria-label="Pengalih Mode Admin dan Guru"
-                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 shrink-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSwitchAdminViewMode('admin');
-                          setProfileOpen(false);
-                        }}
-                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          adminViewMode === 'admin'
-                            ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
+                    <LayoutGroup id="profile-admin-mode-switch">
+                      <div
+                        role="group"
+                        aria-label="Pengalih Mode Admin dan Guru"
+                        className="inline-flex items-center gap-0.5 p-[3px] rounded-[11px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 shrink-0"
                       >
-                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>Admin</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSwitchAdminViewMode('guru');
-                          setProfileOpen(false);
-                        }}
-                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          adminViewMode === 'guru'
-                            ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>Guru</span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSwitchAdminViewMode('admin');
+                            setProfileOpen(false);
+                          }}
+                          className={`relative h-7 px-2.5 rounded-[7px] inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                            adminViewMode === 'admin'
+                              ? 'text-teal-800 dark:text-teal-200'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {adminViewMode === 'admin' && (
+                            <motion.span
+                              layoutId="profile-admin-mode-pill"
+                              transition={NOTIF_PILL_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-[7px] bg-[#dff7f1] dark:bg-teal-400/16 shadow-xs transition-colors duration-200"
+                            />
+                          )}
+                          <ShieldCheck className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                          <span className="relative z-10">Admin</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSwitchAdminViewMode('guru');
+                            setProfileOpen(false);
+                          }}
+                          className={`relative h-7 px-2.5 rounded-[7px] inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                            adminViewMode === 'guru'
+                              ? 'text-amber-800 dark:text-amber-200'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {adminViewMode === 'guru' && (
+                            <motion.span
+                              layoutId="profile-admin-mode-pill"
+                              transition={NOTIF_PILL_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-[7px] bg-[#fef5d6] dark:bg-amber-400/16 shadow-xs transition-colors duration-200"
+                            />
+                          )}
+                          <UserCheck className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                          <span className="relative z-10">Guru</span>
+                        </button>
+                      </div>
+                    </LayoutGroup>
                   </div>
                 )}
 
@@ -1130,42 +1192,60 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-300 shrink-0">
                       Mode
                     </span>
-                    <div
-                      role="group"
-                      aria-label="Pengalih Mode Operator dan Guru"
-                      className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 shrink-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSwitchOperatorViewMode('operator');
-                          setProfileOpen(false);
-                        }}
-                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          operatorViewMode === 'operator'
-                            ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
+                    <LayoutGroup id="profile-operator-mode-switch">
+                      <div
+                        role="group"
+                        aria-label="Pengalih Mode Operator dan Guru"
+                        className="inline-flex items-center gap-0.5 p-[3px] rounded-[11px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85 shrink-0"
                       >
-                        <Database className="w-3.5 h-3.5 shrink-0" />
-                        <span>Operator</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSwitchOperatorViewMode('guru');
-                          setProfileOpen(false);
-                        }}
-                        className={`h-7 px-2.5 rounded-md inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                          operatorViewMode === 'guru'
-                            ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>Guru</span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSwitchOperatorViewMode('operator');
+                            setProfileOpen(false);
+                          }}
+                          className={`relative h-7 px-2.5 rounded-[7px] inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                            operatorViewMode === 'operator'
+                              ? 'text-blue-800 dark:text-blue-200'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {operatorViewMode === 'operator' && (
+                            <motion.span
+                              layoutId="profile-operator-mode-pill"
+                              transition={NOTIF_PILL_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-[7px] bg-[#dfecff] dark:bg-blue-400/16 shadow-xs transition-colors duration-200"
+                            />
+                          )}
+                          <Database className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                          <span className="relative z-10">Operator</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSwitchOperatorViewMode('guru');
+                            setProfileOpen(false);
+                          }}
+                          className={`relative h-7 px-2.5 rounded-[7px] inline-flex items-center gap-1 text-[11.5px] font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
+                            operatorViewMode === 'guru'
+                              ? 'text-amber-800 dark:text-amber-200'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {operatorViewMode === 'guru' && (
+                            <motion.span
+                              layoutId="profile-operator-mode-pill"
+                              transition={NOTIF_PILL_SPRING}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-[7px] bg-[#fef5d6] dark:bg-amber-400/16 shadow-xs transition-colors duration-200"
+                            />
+                          )}
+                          <UserCheck className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                          <span className="relative z-10">Guru</span>
+                        </button>
+                      </div>
+                    </LayoutGroup>
                   </div>
                 )}
 
@@ -1698,46 +1778,44 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               >
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label
-                      htmlFor="notif-category"
-                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                    >
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Kategori
-                    </label>
-                    <select
-                      id="notif-category"
+                    </span>
+                    <SeamlessSelect
+                      ariaLabel="Pilih Kategori Notifikasi"
+                      size="compact"
+                      variant="surface"
                       value={composeCategory}
-                      onChange={(e) => setComposeCategory(e.target.value as NotificationCategory)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs font-medium focus:outline-none focus:border-teal-600"
-                    >
-                      <option value="info">Informasi</option>
-                      <option value="policy">Kebijakan</option>
-                      <option value="warning">Peringatan</option>
-                      <option value="urgent">Penting / Mendesak</option>
-                    </select>
+                      onChange={(val) => setComposeCategory(val as NotificationCategory)}
+                      disabled={composeSaving}
+                      options={[
+                        { value: 'info', label: 'Informasi' },
+                        { value: 'policy', label: 'Kebijakan' },
+                        { value: 'warning', label: 'Peringatan' },
+                        { value: 'urgent', label: 'Penting / Mendesak' },
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-1">
-                    <label
-                      htmlFor="notif-target"
-                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                    >
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Target Penerima
-                    </label>
-                    <select
-                      id="notif-target"
+                    </span>
+                    <SeamlessSelect
+                      ariaLabel="Pilih Target Penerima Notifikasi"
+                      size="compact"
+                      variant="surface"
                       value={composeTarget}
-                      onChange={(e) =>
-                        setComposeTarget(e.target.value as NotificationTargetAudience)
-                      }
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs font-medium focus:outline-none focus:border-teal-600"
-                    >
-                      <option value="all">Semua Pengguna</option>
-                      <option value="guru">Khusus Guru</option>
-                      <option value="operator">Khusus Operator</option>
-                      <option value="admin">Khusus Admin</option>
-                      <option value="email">Email Tertentu</option>
-                    </select>
+                      onChange={(val) => setComposeTarget(val as NotificationTargetAudience)}
+                      disabled={composeSaving}
+                      options={[
+                        { value: 'all', label: 'Semua Pengguna' },
+                        { value: 'guru', label: 'Khusus Guru' },
+                        { value: 'operator', label: 'Khusus Operator' },
+                        { value: 'admin', label: 'Khusus Admin' },
+                        { value: 'email', label: 'Email Tertentu' },
+                      ]}
+                    />
                   </div>
                 </div>
 
