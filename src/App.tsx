@@ -62,6 +62,9 @@ import {
   EvaluationPageSkeleton,
   ExcelMapperPageSkeleton,
   GradesPageSkeleton,
+  HeaderDesktopContextSkeleton,
+  HeaderIconButtonSkeleton,
+  HeaderMobileBrandSkeleton,
   HistoryPageSkeleton,
   InlineLoadingIndicator,
   MasterDataPageSkeleton,
@@ -309,6 +312,7 @@ function AcademicWorkspace() {
     setOperatorViewMode,
     logout,
     refreshProfile,
+    profileRefreshing,
   } = useAuth();
 
   const canManageMasterClasses = isAdmin || (isOperator && operatorFeatures.includes('master_classes'));
@@ -2554,98 +2558,110 @@ function AcademicWorkspace() {
 
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
           <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
-            <button
-              data-app-mobile-only="true"
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden shrink-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-              aria-label="Menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
-            <button
-              data-app-mobile-only="true"
-              type="button"
-              onClick={() => navigateToTab('overview')}
-              className="lg:hidden inline-flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
-              aria-label="SIAKAD Presisi - Beranda"
-            >
-              <span className="w-[38px] h-[38px] aspect-square rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-[1.03]">
-                <GraduationCap className="w-[18px] h-[18px] shrink-0" />
-              </span>
-              <span className="flex flex-col justify-center min-w-0">
-                <span className="font-bold font-display text-sm leading-tight tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-                  SIAKAD Presisi
-                </span>
-                <span className="text-[11px] leading-tight text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {navItems.find((n) => n.id === activeTab)?.label || 'Ringkasan'}
-                </span>
-              </span>
-            </button>
-
-            {/* Desktop Class & Subject Contextual Switcher */}
-            {canUseTeachingWorkspace ? (
-              <div data-app-desktop-only="true" className="hidden lg:flex items-center gap-2">
-                <SeamlessSelect
-                  ariaLabel="Pilih Kelas"
-                  variant="subtle"
-                  size="compact"
-                  value={selectedClassId}
-                  onChange={handleSelectClass}
-                  loading={isInitialClassesPending}
-                  placeholder={isInitialClassesPending ? 'Memuat kelas...' : 'Belum ada kelas'}
-                  className="min-w-[180px] max-w-[270px] [&>button]:h-[38px]"
-                  options={resolvedClasses.map((c) => ({
-                    value: c.id,
-                    label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
-                  }))}
-                />
-
-                <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 select-none">
-                  /
-                </span>
-
-                <SeamlessSelect
-                  ariaLabel="Pilih Mata Pelajaran"
-                  variant="subtle"
-                  size="compact"
-                  value={selectedSubjectId}
-                  onChange={handleSelectSubject}
-                  loading={isTeachingContextPending}
-                  disabled={resolvedSubjects.length === 0}
-                  placeholder={isTeachingContextPending ? 'Memuat mapel...' : 'Belum ada mapel'}
-                  className="min-w-[188px] max-w-[250px] [&>button]:h-[38px]"
-                  options={resolvedSubjects.map((sub) => ({
-                    value: sub.id,
-                    label: `Mapel: ${sub.name}`,
-                  }))}
-                />
-              </div>
+            {isInitialClassesPending ? (
+              <>
+                <HeaderMobileBrandSkeleton />
+                <HeaderDesktopContextSkeleton canUseTeachingWorkspace={canUseTeachingWorkspace} />
+              </>
             ) : (
-              <span data-app-desktop-only="true" className="hidden lg:inline font-bold font-display text-sm text-slate-700 dark:text-slate-200 truncate">
-                {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
-              </span>
+              <>
+                <button
+                  data-app-mobile-only="true"
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="lg:hidden shrink-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                  aria-label="Menu"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+
+                <button
+                  data-app-mobile-only="true"
+                  type="button"
+                  onClick={() => navigateToTab('overview')}
+                  className="lg:hidden inline-flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
+                  aria-label="SIAKAD Presisi - Beranda"
+                >
+                  <span className="w-9 h-9 aspect-square rounded-xl bg-teal-700 text-white shadow-xs flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-[1.03]">
+                    <GraduationCap className="w-5 h-5 shrink-0" />
+                  </span>
+                  <span className="flex flex-col justify-center min-w-0">
+                    <span className="font-bold font-display text-sm leading-tight tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                      SIAKAD Presisi
+                    </span>
+                    <span className="text-[11px] leading-tight text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {navItems.find((n) => n.id === activeTab)?.label || 'Ringkasan'}
+                    </span>
+                  </span>
+                </button>
+
+                {/* Desktop Class & Subject Contextual Switcher */}
+                {canUseTeachingWorkspace ? (
+                  <div data-app-desktop-only="true" className="hidden lg:flex items-center gap-2">
+                    <SeamlessSelect
+                      ariaLabel="Pilih Kelas"
+                      variant="subtle"
+                      size="compact"
+                      value={selectedClassId}
+                      onChange={handleSelectClass}
+                      loading={isInitialClassesPending}
+                      placeholder={isInitialClassesPending ? 'Memuat kelas...' : 'Belum ada kelas'}
+                      className="min-w-[180px] max-w-[270px] [&>button]:h-[38px]"
+                      options={resolvedClasses.map((c) => ({
+                        value: c.id,
+                        label: `Kelas: ${c.name} (${c.academicYear} · ${c.semester || 'Ganjil'})`,
+                      }))}
+                    />
+
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 select-none">
+                      /
+                    </span>
+
+                    <SeamlessSelect
+                      ariaLabel="Pilih Mata Pelajaran"
+                      variant="subtle"
+                      size="compact"
+                      value={selectedSubjectId}
+                      onChange={handleSelectSubject}
+                      loading={isTeachingContextPending}
+                      disabled={resolvedSubjects.length === 0}
+                      placeholder={isTeachingContextPending ? 'Memuat mapel...' : 'Belum ada mapel'}
+                      className="min-w-[188px] max-w-[250px] [&>button]:h-[38px]"
+                      options={resolvedSubjects.map((sub) => ({
+                        value: sub.id,
+                        label: `Mapel: ${sub.name}`,
+                      }))}
+                    />
+                  </div>
+                ) : (
+                  <span data-app-desktop-only="true" className="hidden lg:inline font-bold font-display text-sm text-slate-700 dark:text-slate-200 truncate">
+                    {navItems.find((n) => n.id === activeTab)?.label || 'SIAKAD Presisi'}
+                  </span>
+                )}
+              </>
             )}
           </div>
 
           {/* Right: Fullscreen App Toggle + Notifications + Profile Avatar */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {!isPwaApp && (
-              <button
-                type="button"
-                onClick={() => void toggleFullscreen()}
-                className="w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
-                aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <Maximize2 className="w-4 h-4 shrink-0" />
-                )}
-              </button>
-            )}
+            {!isPwaApp &&
+              (isInitialClassesPending ? (
+                <HeaderIconButtonSkeleton label="Memuat tombol layar penuh" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  className="w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                  title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+                  aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Maximize2 className="w-4 h-4 shrink-0" />
+                  )}
+                </button>
+              ))}
 
             <HeaderAccountControls
               staffProfile={staffProfile}
@@ -2668,6 +2684,8 @@ function AcademicWorkspace() {
               gradingPolicy={standaloneGradingPolicy}
               onLogout={logout}
               onRefreshProfile={refreshProfile}
+              isHeaderLoading={isInitialClassesPending}
+              profileRefreshing={profileRefreshing}
               onOpenGradingPolicy={
                 canManageGradingPolicy ? () => setStandalonePolicyModalOpen(true) : undefined
               }

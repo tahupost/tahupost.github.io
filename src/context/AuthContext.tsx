@@ -85,6 +85,7 @@ interface AuthContextValue {
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  profileRefreshing: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -145,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [adminViewMode, setAdminViewModeState] = useState<AdminViewMode>('admin');
   const [operatorViewMode, setOperatorViewModeState] = useState<OperatorViewMode>('operator');
+  const [profileRefreshing, setProfileRefreshing] = useState(false);
 
   const isConfigured = isFirebaseConfigured && !firebaseInitError && Boolean(auth && db);
 
@@ -359,7 +361,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshProfile = async () => {
-    if (firebaseUser) {
+    if (!firebaseUser) return;
+    if (authStatus === 'authorized') {
+      setProfileRefreshing(true);
+      try {
+        await resolveStaffProfile(firebaseUser);
+      } finally {
+        setProfileRefreshing(false);
+      }
+    } else {
       setAuthStatus('loading');
       await resolveStaffProfile(firebaseUser);
     }
@@ -478,6 +488,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogle,
         logout,
         refreshProfile,
+        profileRefreshing,
       }}
     >
       {children}

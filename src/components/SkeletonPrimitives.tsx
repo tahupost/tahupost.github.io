@@ -1889,3 +1889,142 @@ export const SharedStudentPageSkeleton: React.FC<SharedStudentPageSkeletonProps>
     </main>
   </div>
 );
+
+/* ==================== HEADER & ACCOUNT CONTROLS SKELETONS ==================== */
+
+/** Exact 1-to-1 mobile header left skeleton: hamburger (38x38) + app icon (36x36) + 2-line brand & breadcrumb */
+export const HeaderMobileBrandSkeleton: React.FC = () => (
+  <div
+    data-app-mobile-only="true"
+    role="status"
+    aria-busy="true"
+    aria-label="Memuat navigasi header"
+    className="lg:hidden flex items-center gap-2 sm:gap-2.5 min-w-0"
+  >
+    <SkeletonBox className="w-[38px] h-[38px] aspect-square rounded-xl shrink-0" />
+    <div className="inline-flex items-center gap-2.5 min-w-0">
+      <SkeletonBox className="w-9 h-9 aspect-square rounded-xl shrink-0" />
+      <div className="flex flex-col justify-center min-w-0 gap-1.5">
+        <SkeletonBox className="h-[14px] w-[104px] max-w-full rounded" />
+        <SkeletonBox className="h-[11px] w-[68px] max-w-full rounded" />
+      </div>
+    </div>
+  </div>
+);
+
+/** Exact 1-to-1 desktop header left skeleton matching Kelas / Mapel contextual switchers or active title */
+export const HeaderDesktopContextSkeleton: React.FC<{ canUseTeachingWorkspace?: boolean }> = ({
+  canUseTeachingWorkspace = true,
+}) =>
+  canUseTeachingWorkspace ? (
+    <div
+      data-app-desktop-only="true"
+      role="status"
+      aria-busy="true"
+      aria-label="Memuat pilihan kelas dan mata pelajaran"
+      className="hidden lg:flex items-center gap-2"
+    >
+      <SkeletonBox className="h-[38px] w-[212px] rounded-xl shrink-0" />
+      <span aria-hidden="true" className="text-slate-300 dark:text-slate-700 select-none">
+        /
+      </span>
+      <SkeletonBox className="h-[38px] w-[204px] rounded-xl shrink-0" />
+    </div>
+  ) : (
+    <div
+      data-app-desktop-only="true"
+      role="status"
+      aria-busy="true"
+      aria-label="Memuat judul halaman"
+      className="hidden lg:flex items-center"
+    >
+      <SkeletonBox className="h-4 w-36 rounded" />
+    </div>
+  );
+
+/** Exact 1-to-1 skeleton for 38x38 square header icon controls (Fullscreen & Notification Bell) */
+export const HeaderIconButtonSkeleton: React.FC<{ label?: string }> = ({
+  label = 'Memuat kontrol header',
+}) => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label={label}
+    className="w-[38px] h-[38px] aspect-square rounded-xl overflow-hidden shrink-0"
+  >
+    <SkeletonBox className="w-full h-full rounded-xl" />
+  </div>
+);
+
+/** Exact 1-to-1 skeleton for rightmost 38x38 circular profile avatar + outer bottom-right connectivity dot */
+export const HeaderProfileAvatarSkeleton: React.FC = () => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label="Memuat profil akun"
+    className="relative block w-[38px] h-[38px] aspect-square rounded-full shrink-0"
+  >
+    <SkeletonBox className="w-full h-full rounded-full" />
+    <SkeletonBox className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900" />
+  </div>
+);
+
+/** Exact 1-to-1 skeleton for notification list items inside HeaderAccountControls popover */
+export const NotificationListSkeleton: React.FC<{ rows?: number; className?: string }> = ({
+  rows = 3,
+  className = '',
+}) => {
+  const titleWidths = ['w-44', 'w-36', 'w-48', 'w-40'];
+  const messageWidths = ['w-4/5', 'w-3/5', 'w-11/12', 'w-2/3'];
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Memuat daftar notifikasi"
+      className={`divide-y divide-slate-100 dark:divide-slate-800/80 ${className}`}
+    >
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="px-4 py-3 flex items-start gap-3">
+          <SkeletonBox className="w-8 h-8 rounded-xl shrink-0" />
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <SkeletonBox
+                className={`h-3.5 ${titleWidths[idx % titleWidths.length]} max-w-[85%] rounded`}
+              />
+              {idx === 0 && <SkeletonBox className="w-2 h-2 mt-1 rounded-full shrink-0" />}
+            </div>
+            <div className="space-y-1.5">
+              <SkeletonBox className="h-3 w-full rounded" />
+              <SkeletonBox className={`h-3 ${messageWidths[idx % messageWidths.length]} rounded`} />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <SkeletonBox className="h-2.5 w-32 rounded" />
+              {idx === 0 && <SkeletonBox className="h-2.5 w-14 rounded" />}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Exact 1-to-1 skeleton for identity header inside the profile popover while profile refreshes */
+export const ProfilePopoverIdentitySkeleton: React.FC = () => (
+  <div
+    role="status"
+    aria-busy="true"
+    aria-label="Memuat informasi profil"
+    className="px-4 py-3.5 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80"
+  >
+    <div className="relative w-10 h-10 rounded-full shrink-0">
+      <SkeletonBox className="w-full h-full rounded-full" />
+      <SkeletonBox className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950" />
+    </div>
+    <div className="min-w-0 flex-1 space-y-1.5">
+      <SkeletonBox className="h-3.5 w-32 max-w-full rounded" />
+      <SkeletonBox className="h-3 w-36 max-w-full rounded" />
+      <SkeletonBox className="h-2.5 w-24 rounded" />
+    </div>
+  </div>
+);
+

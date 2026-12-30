@@ -57,6 +57,13 @@ import {
 import { DegreePicker } from './DegreePicker';
 import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
+import {
+  HeaderIconButtonSkeleton,
+  HeaderProfileAvatarSkeleton,
+  NotificationListSkeleton,
+  ProfilePopoverIdentitySkeleton,
+  SkeletonBox,
+} from './SkeletonPrimitives';
 
 const NOTIF_PILL_SPRING = {
   type: 'spring' as const,
@@ -88,6 +95,8 @@ export interface HeaderAccountControlsProps {
   onRefreshProfile: () => Promise<void>;
   onOpenGradingPolicy?: () => void;
   onOpenUnlockPanel?: () => void;
+  isHeaderLoading?: boolean;
+  profileRefreshing?: boolean;
 }
 
 type UnifiedNotificationSource = 'admin' | 'system';
@@ -275,6 +284,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   onRefreshProfile,
   onOpenGradingPolicy,
   onOpenUnlockPanel,
+  isHeaderLoading = false,
+  profileRefreshing = false,
 }) => {
   const userEmail = (staffProfile?.email || firebaseUser?.email || '').trim().toLowerCase();
   const displayName =
@@ -288,8 +299,20 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const activeAvatarUrl = customPhoto || googlePhoto;
 
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const [avatarLoaded, setAvatarLoaded] = useState(() => !activeAvatarUrl);
+  const avatarImgRef = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
     setAvatarLoadFailed(false);
+    if (!activeAvatarUrl) {
+      setAvatarLoaded(true);
+      return;
+    }
+    const imgEl = avatarImgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      setAvatarLoaded(true);
+    } else {
+      setAvatarLoaded(false);
+    }
   }, [activeAvatarUrl]);
 
   // Popover open states
@@ -302,6 +325,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [adminNotifications, setAdminNotifications] = useState<SystemNotification[]>([]);
   const [teacherOverrides, setTeacherOverrides] = useState<GradingLockOverride[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [hasLoadedNotifsOnce, setHasLoadedNotifsOnce] = useState(false);
+  const [notifForceRefreshing, setNotifForceRefreshing] = useState(false);
   const [notifFilter, setNotifFilter] = useState<NotificationFilterTab>('all');
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(userEmail));
   const [deletingNotifId, setDeletingNotifId] = useState<string | null>(null);
@@ -342,6 +367,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     async (forceRefresh = false) => {
       if (!userEmail || !staffProfile) return;
       setNotifLoading(true);
+      if (forceRefresh) setNotifForceRefreshing(true);
       try {
         const [notifs, overrides] = await Promise.all([
           listSystemNotifications({
@@ -359,6 +385,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         console.warn('Gagal memuat notifikasi:', err);
       } finally {
         setNotifLoading(false);
+        setNotifForceRefreshing(false);
+        setHasLoadedNotifsOnce(true);
       }
     },
     [userEmail, staffProfile, isActualAdmin],
@@ -368,6 +396,23 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     if (!userEmail || !staffProfile) return;
     void fetchNotifications(false);
   }, [userEmail, staffProfile?.role, isActualAdmin, fetchNotifications]);
+
+  const showNotifButtonSkeleton = isHeaderLoading || (!hasLoadedNotifsOnce && notifLoading);
+  const showAvatarButtonSkeleton = isHeaderLoading || profileRefreshing;
+
+  useEffect(() => {
+    if (isHeaderLoading) {
+      setNotifOpen(false);
+      setProfileOpen(false);
+    }
+  }, [isHeaderLoading]);
+
+  const handleAvatarImgRef = useCallback((el: HTMLImageElement | null) => {
+    avatarImgRef.current = el;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setAvatarLoaded(true);
+    }
+  }, []);
 
   // Close popovers on outside click or Escape
   useEffect(() => {
@@ -491,6 +536,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     onOpenGradingPolicy,
     onOpenUnlockPanel,
   ]);
+
+  const showNotifListSkeleton =
+    notifLoading && (!hasLoadedNotifsOnce || unifiedNotifications.length === 0 || notifForceRefreshing);
 
   const unreadCount = useMemo(() => {
     return unifiedNotifications.filter((item) => item.persistentUnread || !readIds.has(item.id))
@@ -737,36 +785,40 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     <>
       {/* Notification Bell Button + Popover */}
       <div ref={notifContainerRef} className="relative flex items-center shrink-0">
-        <button
-          type="button"
-          onClick={() => {
-            setProfileOpen(false);
-            setNotifOpen((prev) => {
-              const next = !prev;
-              if (next) void fetchNotifications(false);
-              return next;
-            });
-          }}
-          className={`relative w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
-            notifOpen
-              ? 'border-teal-600/60 dark:border-teal-500/60 bg-teal-50/70 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
-              : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }`}
-          title={unreadCount > 0 ? `Notifikasi (${unreadCount} belum dibaca)` : 'Notifikasi'}
-          aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
-          aria-expanded={notifOpen}
-          aria-haspopup="dialog"
-        >
-          <Bell className="w-4 h-4 shrink-0" />
-          {unreadCount > 0 && (
-            <span
-              aria-hidden="true"
-              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums ring-2 ring-white dark:ring-slate-900 flex items-center justify-center shadow-xs"
-            >
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          )}
-        </button>
+        {showNotifButtonSkeleton ? (
+          <HeaderIconButtonSkeleton label="Memuat notifikasi" />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              setNotifOpen((prev) => {
+                const next = !prev;
+                if (next) void fetchNotifications(false);
+                return next;
+              });
+            }}
+            className={`relative w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
+              notifOpen
+                ? 'border-teal-600/60 dark:border-teal-500/60 bg-teal-50/70 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title={unreadCount > 0 ? `Notifikasi (${unreadCount} belum dibaca)` : 'Notifikasi'}
+            aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : 'Notifikasi'}
+            aria-expanded={notifOpen}
+            aria-haspopup="dialog"
+          >
+            <Bell className="w-4 h-4 shrink-0" />
+            {unreadCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none tabular-nums ring-2 ring-white dark:ring-slate-900 flex items-center justify-center shadow-xs"
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
+          </button>
+        )}
 
         <AnimatePresence>
           {notifOpen && (
@@ -904,10 +956,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
               {/* Notifications List */}
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800/80">
-                {notifLoading && unifiedNotifications.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Memuat notifikasi...
-                  </div>
+                {showNotifListSkeleton ? (
+                  <NotificationListSkeleton rows={3} />
                 ) : filteredNotifications.length === 0 ? (
                   <div className="px-5 py-9 text-center space-y-2">
                     <div className="w-10 h-10 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 flex items-center justify-center">
@@ -1009,47 +1059,63 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
       {/* Rightmost Profile Avatar Button + Seamless Popover */}
       <div ref={profileContainerRef} className="relative flex items-center shrink-0">
-        <button
-          type="button"
-          onClick={() => {
-            setNotifOpen(false);
-            setProfileOpen((prev) => !prev);
-          }}
-          className={`relative block w-[38px] h-[38px] aspect-square rounded-full transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
-            profileOpen
-              ? 'ring-2 ring-teal-600/80 dark:ring-teal-400/80'
-              : 'ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-slate-300 dark:hover:ring-slate-600'
-          }`}
-          title={`${displayName} · ${isOnline ? 'Online' : 'Offline'}`}
-          aria-label={`Menu profil ${displayName}, status ${isOnline ? 'terhubung internet' : 'offline'}`}
-          aria-expanded={profileOpen}
-          aria-haspopup="menu"
-        >
-          <span className="w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
-            {activeAvatarUrl && !avatarLoadFailed ? (
-              <img
-                src={activeAvatarUrl}
-                alt={displayName}
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarLoadFailed(true)}
-                className="w-full h-full object-cover block"
-              />
-            ) : (
-              <span className="text-xs font-bold tracking-tight select-none leading-none">
-                {getInitials(displayName)}
-              </span>
-            )}
-          </span>
-
-          {/* Live Internet Connectivity Indicator (Outer Bottom-Right of Avatar Circle, out of vertical flow) */}
-          <span
-            aria-hidden="true"
-            title={isOnline ? 'Terhubung ke internet' : 'Tidak ada akses internet'}
-            className={`pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${
-              isOnline ? 'bg-emerald-500' : 'bg-rose-500'
+        {showAvatarButtonSkeleton ? (
+          <HeaderProfileAvatarSkeleton />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setNotifOpen(false);
+              setProfileOpen((prev) => !prev);
+            }}
+            className={`relative block w-[38px] h-[38px] aspect-square rounded-full transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+              profileOpen
+                ? 'ring-2 ring-teal-600/80 dark:ring-teal-400/80'
+                : 'ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-slate-300 dark:hover:ring-slate-600'
             }`}
-          />
-        </button>
+            title={`${displayName} · ${isOnline ? 'Online' : 'Offline'}`}
+            aria-label={`Menu profil ${displayName}, status ${isOnline ? 'terhubung internet' : 'offline'}`}
+            aria-expanded={profileOpen}
+            aria-haspopup="menu"
+          >
+            <span className="relative w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
+              {activeAvatarUrl && !avatarLoadFailed ? (
+                <>
+                  {!avatarLoaded && (
+                    <SkeletonBox className="absolute inset-0 w-full h-full rounded-full" />
+                  )}
+                  <img
+                    ref={handleAvatarImgRef}
+                    src={activeAvatarUrl}
+                    alt={displayName}
+                    referrerPolicy="no-referrer"
+                    onLoad={() => setAvatarLoaded(true)}
+                    onError={() => {
+                      setAvatarLoadFailed(true);
+                      setAvatarLoaded(true);
+                    }}
+                    className={`w-full h-full object-cover block transition-opacity duration-200 ${
+                      avatarLoaded ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                </>
+              ) : (
+                <span className="text-xs font-bold tracking-tight select-none leading-none">
+                  {getInitials(displayName)}
+                </span>
+              )}
+            </span>
+
+            {/* Live Internet Connectivity Indicator (Outer Bottom-Right of Avatar Circle, out of vertical flow) */}
+            <span
+              aria-hidden="true"
+              title={isOnline ? 'Terhubung ke internet' : 'Tidak ada akses internet'}
+              className={`pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${
+                isOnline ? 'bg-emerald-500' : 'bg-rose-500'
+              }`}
+            />
+          </button>
+        )}
 
         <AnimatePresence>
           {profileOpen && (
@@ -1063,53 +1129,69 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden"
             >
               {/* Identity Header: Full Name + Degrees & Smaller Thinner Email */}
-              <div className="px-4 py-3.5 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80">
-                <div className="relative w-10 h-10 rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700">
-                  <span className="w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
-                    {activeAvatarUrl && !avatarLoadFailed ? (
-                      <img
-                        src={activeAvatarUrl}
-                        alt={displayName}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-xs font-bold select-none">
-                        {getInitials(displayName)}
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 ${
-                      isOnline ? 'bg-emerald-500' : 'bg-rose-500'
-                    }`}
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-bold font-display text-slate-900 dark:text-slate-100 leading-snug truncate">
-                    {displayName}
-                  </p>
-                  <p className="text-[11.5px] font-light text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {userEmail}
-                  </p>
-                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      {roleDisplayLabel}
+              {profileRefreshing ? (
+                <ProfilePopoverIdentitySkeleton />
+              ) : (
+                <div className="px-4 py-3.5 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80">
+                  <div className="relative w-10 h-10 rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700">
+                    <span className="relative w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
+                      {activeAvatarUrl && !avatarLoadFailed ? (
+                        <>
+                          {!avatarLoaded && (
+                            <SkeletonBox className="absolute inset-0 w-full h-full rounded-full" />
+                          )}
+                          <img
+                            src={activeAvatarUrl}
+                            alt={displayName}
+                            referrerPolicy="no-referrer"
+                            onLoad={() => setAvatarLoaded(true)}
+                            onError={() => {
+                              setAvatarLoadFailed(true);
+                              setAvatarLoaded(true);
+                            }}
+                            className={`w-full h-full object-cover transition-opacity duration-200 ${
+                              avatarLoaded ? 'opacity-100' : 'opacity-0'
+                            }`}
+                          />
+                        </>
+                      ) : (
+                        <span className="text-xs font-bold select-none">
+                          {getInitials(displayName)}
+                        </span>
+                      )}
                     </span>
-                    <span aria-hidden="true">·</span>
                     <span
-                      className={
-                        isOnline
-                          ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                          : 'text-rose-600 dark:text-rose-400 font-medium'
-                      }
-                    >
-                      {isOnline ? 'Online' : 'Offline'}
-                    </span>
-                  </p>
+                      aria-hidden="true"
+                      className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 ${
+                        isOnline ? 'bg-emerald-500' : 'bg-rose-500'
+                      }`}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13.5px] font-bold font-display text-slate-900 dark:text-slate-100 leading-snug truncate">
+                      {displayName}
+                    </p>
+                    <p className="text-[11.5px] font-light text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {userEmail}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
+                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                        {roleDisplayLabel}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={
+                          isOnline
+                            ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                            : 'text-rose-600 dark:text-rose-400 font-medium'
+                        }
+                      >
+                        {isOnline ? 'Online' : 'Offline'}
+                      </span>
+                    </p>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Action Menu Segment */}
               <div className="p-2 space-y-1">
@@ -1358,7 +1440,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 {/* Avatar Upload / Reset to Google Photo */}
                 <div className="flex items-center gap-4">
                   <div className="relative w-16 h-16 rounded-full shrink-0 ring-2 ring-slate-200 dark:ring-slate-700 overflow-hidden bg-teal-700 text-white flex items-center justify-center">
-                    {(profilePhotoDraft || googlePhoto) ? (
+                    {profilePhotoProcessing ? (
+                      <SkeletonBox className="w-full h-full rounded-full" />
+                    ) : profilePhotoDraft || googlePhoto ? (
                       <img
                         src={profilePhotoDraft || googlePhoto}
                         alt={formattedProfileFullName || displayName}
