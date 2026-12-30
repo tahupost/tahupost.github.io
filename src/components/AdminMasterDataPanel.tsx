@@ -1094,7 +1094,10 @@ export const AdminMasterDataPanel: React.FC<Props> = ({
       </div>
 
       {/* Main Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+      <div
+        data-academic-table-card="true"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+      >
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <AdaptiveTabGroup
             layoutGroupId="master-data-tabs"

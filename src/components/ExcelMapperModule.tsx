@@ -46,7 +46,8 @@ import {
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { SeamlessSelect } from './SeamlessSelect';
-import { AdaptiveTabGroup, ScrollableTabStrip } from './AdaptiveTabGroup';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { FloatingTableScrollbars } from './AcademicTable';
 import {
   CardSkeleton,
   DetailSkeleton,
@@ -2916,6 +2917,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
           {/* Right: Precision Visual Excel / Google Sheets Grid with Real Merged Cells */}
           <div
             ref={previewBoxRef}
+            data-academic-table-card="true"
+            data-flex-dock-card="true"
             className="lg:col-span-7 lg:sticky lg:top-[calc(5rem+env(safe-area-inset-top,0px))] flex flex-col max-h-[max(20rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(24rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
           >
             <div className="shrink-0 p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
@@ -3067,10 +3070,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 rowNumColWidth + scaledWidths.reduce((sum, w) => sum + w, 0);
 
               return (
-                <div
-                  ref={gridScrollRef}
-                  className="flex-1 min-h-0 overflow-auto academic-scroll siakad-table-scroll bg-white text-slate-900"
-                >
+                <div className="relative flex-1 min-h-0 flex flex-col">
+                  <div
+                    ref={gridScrollRef}
+                    className="flex-1 min-h-0 overflow-auto academic-scroll bg-white text-slate-900"
+                  >
                   <table
                     style={{
                       width: `${totalTableWidth}px`,
@@ -3324,32 +3328,36 @@ export const ExcelMapperModule: React.FC<Props> = ({
                         )}
                     </tbody>
                   </table>
+                  </div>
+                  <FloatingTableScrollbars scrollRef={gridScrollRef} />
                 </div>
               );
             })()}
 
-            {/* Excel / Google Sheets-style Horizontal Sheet Tab Bar (No Dropdown) */}
+            {/* Excel / Google Sheets-style Adaptive Sheet Tab Bar (Single Row, No Mobile Scroll) */}
             {sheetNames.length > 0 && (
-              <div
-                data-horizontal-strip="true"
-                className="shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 py-2 flex items-center gap-2.5"
-              >
+              <div className="shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 py-2 flex items-center gap-2.5">
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 hidden sm:inline">
                   Sheet:
                 </span>
-                <ScrollableTabStrip
-                  ariaLabel="Daftar Sheet Excel"
-                  className="flex-1 min-w-0"
-                  value={selectedSheet}
-                  onChange={(name) => void handleSheetChange(name)}
-                  items={sheetNames.map((name) => ({
-                    id: name,
-                    label: name,
-                    icon: FileSpreadsheet,
-                    tone: 'emerald' as const,
-                  }))}
-                />
-                <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                <div className="flex-1 min-w-0">
+                  <AdaptiveTabGroup
+                    layoutGroupId="excel-preview-sheet-tabs"
+                    ariaLabel="Daftar Sheet Excel"
+                    variant="surface"
+                    compact
+                    fullWidth
+                    value={selectedSheet}
+                    onChange={(name) => void handleSheetChange(name)}
+                    items={sheetNames.map((name) => ({
+                      id: name,
+                      label: name,
+                      icon: FileSpreadsheet,
+                      tone: 'emerald' as const,
+                    }))}
+                  />
+                </div>
+                <span className="hidden sm:inline text-[11px] font-mono text-slate-400 shrink-0">
                   {sheetNames.length} sheet
                 </span>
               </div>

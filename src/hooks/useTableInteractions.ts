@@ -54,12 +54,15 @@ function getOuterRemainingDown(scroller: HTMLElement | null): number {
   return Math.max(0, scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight));
 }
 
-const TABLE_HEADER_CLEARANCE_PX = 16;
+function getDashboardHeaderElement(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>('[data-app-header="true"]') ||
+    document.querySelector<HTMLElement>('header')
+  );
+}
 
 function getDashboardHeaderBottom(): number {
-  const header =
-    document.querySelector<HTMLElement>('[data-app-header="true"]') ||
-    document.querySelector<HTMLElement>('header');
+  const header = getDashboardHeaderElement();
   if (!header) return 0;
   const style = window.getComputedStyle(header);
   if (style.display === 'none' || style.visibility === 'hidden') {
@@ -70,6 +73,58 @@ function getDashboardHeaderBottom(): number {
     return 0;
   }
   return Math.max(0, rect.bottom / getRectZoomScale());
+}
+
+function getMobileNavElement(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-app-mobile-nav="true"]');
+}
+
+/**
+ * Measures the exact outer horizontal margin/padding of the card container on the current device
+ * (e.g. 14px mobile, 24px tablet, 32px desktop in dashboard; 16px/24px on shared student view)
+ * so top & bottom card docking clearance matches left & right card margins identically.
+ */
+function getCardOuterHorizontalGap(el: HTMLElement): number {
+  const mainEl = el.closest<HTMLElement>('[data-app-main="true"], main');
+  if (mainEl) {
+    const padLeft = parseFloat(window.getComputedStyle(mainEl).paddingLeft);
+    if (Number.isFinite(padLeft) && padLeft >= 8) {
+      return Math.round(padLeft);
+    }
+  }
+  const w = getEffectiveViewportWidth();
+  if (w < 640) return 14;
+  if (w < 1024) return 24;
+  return 32;
+}
+
+/**
+ * Returns the bottom viewport boundary in local CSS pixels:
+ * - On mobile/tablet where the sticky bottom nav bar is visible: top edge of `[data-app-mobile-nav="true"]`.
+ * - Inside a fullscreen scroller: bottom edge of the fullscreen scroller.
+ * - Otherwise (desktop / public shared view): bottom edge of the visual viewport.
+ */
+function getViewportBottomBoundary(el: HTMLElement): number {
+  const rectScale = getRectZoomScale();
+  const mobileNav = getMobileNavElement();
+  if (mobileNav) {
+    const style = window.getComputedStyle(mobileNav);
+    if (style.display !== 'none' && style.visibility !== 'hidden') {
+      const rect = mobileNav.getBoundingClientRect();
+      if (rect.height > 0 && rect.top > 0) {
+        return rect.top / rectScale;
+      }
+    }
+  }
+  const fullscreenScroller = el.closest<HTMLElement>('[data-fullscreen-scroller="true"]');
+  if (fullscreenScroller) {
+    const rect = fullscreenScroller.getBoundingClientRect();
+    if (rect.height > 0) {
+      return rect.bottom / rectScale;
+    }
+  }
+  const zoom = getRootCssZoom();
+  return (window.innerHeight || document.documentElement.clientHeight) / zoom;
 }
 
 let cachedWindowScrollScale = 1;
@@ -156,27 +211,26 @@ function scrollOuterVertically(tableContainer: HTMLElement, deltaLocalY: number)
 
 export interface StickyTableScrollOptions {
   /**
-   * Optional outer box ref whose top edge should dock at the clearance gap below the main
-   * dashboard `<header>` (used e.g. by the Excel export preview box so its title + formula bar
-   * stay cleanly visible below `<header>`).
+   * Optional explicit outer card container ref whose top and bottom edges should dock cleanly
+   * with symmetric horizontal-margin clearance below `<header>` (and above mobile sticky nav).
+   * When omitted, automatically resolves the nearest `[data-academic-table-card="true"]` ancestor.
    */
   anchorRef?: RefObject<HTMLElement | null>;
 }
 
 /**
- * Enforces two-phase sticky scrolling and strictly orthogonal (X or Y, never diagonal)
- * table scrolling:
- * 1) Before the table header (`<thead>`) or dock anchor reaches the clearance gap below the main
- *    dashboard `<header>`, vertical wheel or touch gestures scroll the outer container smoothly
- *    and clamp right at the clearance line without overlapping `<header>`.
- * 2) Once docked at the clearance gap, the table body scrolls vertically.
- *    - Scrolling back up past `scrollTop === 0` yields naturally to the outer container (preserving
- *      full native touch fling inertia on smartphones).
- *    - Reaching the bottom row clamps downward scroll so the header / preview top is never pushed
- *      above the clearance gap below `<header>`.
- * 3) Horizontal wheel / Shift+Wheel / touch gestures work anywhere on the table including `<thead>`.
- * 4) Tracks `data-scrolled-x="true"|"false"` on the scroll container so sticky column shadows only
- *    appear after horizontal scrolling begins.
+ * Enforces card-container-level two-phase sticky docking and strictly orthogonal (X or Y)
+ * academic table scrolling across desktop, tablet, and mobile:
+ * 1) Automatically docks the enclosing card container (`dockCardEl`) at `headerBottom + gapPx`,
+ *    where `gapPx` matches the card's exact outer left/right margin on the active device.
+ * 2) Dynamically caps the inner table scroll viewport (`max-height`) so when rows overflow
+ *    downward, the card's bottom edge locks at `bottomBoundary - gapPx` (using the sticky mobile
+ *    footer top edge on mobile, or viewport bottom on desktop). When rows do NOT overflow, the
+ *    card's bottom naturally shrinks to fit its content while its top still docks cleanly.
+ * 3) Scrolling back up past `scrollTop === 0` yields naturally to the outer page (preserving
+ *    native touch fling inertia on smartphones).
+ * 4) Horizontal wheel / Shift+Wheel / touch gestures work anywhere on the table including `<thead>`.
+ * 5) Tracks `data-scrolled-x="true"|"false"` on the scroll container for sticky column shadows.
  */
 export function useStickyTableScroll(
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -188,11 +242,19 @@ export function useStickyTableScroll(
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const anchorEl = anchorRef?.current || null;
+    const dockCardEl =
+      anchorRef?.current ||
+      el.closest<HTMLElement>('[data-academic-table-card="true"]') ||
+      el;
+    const hasOuterCard = dockCardEl !== el;
+    const isFlexDockCard = hasOuterCard && dockCardEl.dataset.flexDockCard === 'true';
 
     let wheelAxis: 'x' | 'y' | null = null;
     let wheelResetTimer: number | null = null;
     let momentumRafId: number | null = null;
+    let geometryRafId: number | null = null;
+    let appliedMaxHeight = '';
+    let appliedStickyTop = '';
 
     const cancelMomentum = () => {
       if (momentumRafId !== null) {
@@ -207,7 +269,7 @@ export function useStickyTableScroll(
 
       // Keep vertical overscroll chaining 'auto' at top (so fast upward touch flicks glide
       // smoothly with native browser inertia), and 'contain' once scrolled toward the bottom
-      // (so fast downward touch flicks at the last row never push the header past the gap).
+      // (so fast downward touch flicks at the last row never push the card past the top gap).
       const hasVerticalOverflow = el.scrollHeight > el.clientHeight + 1;
       const nearBottom =
         hasVerticalOverflow &&
@@ -216,7 +278,58 @@ export function useStickyTableScroll(
       el.style.overscrollBehaviorY = nearBottom ? 'contain' : 'auto';
     };
 
-    syncScrollAttributes();
+    const syncDockGeometry = () => {
+      if (!el.isConnected || !dockCardEl.isConnected) return;
+      if (dockCardEl.offsetHeight <= 0) return;
+
+      const gapPx = getCardOuterHorizontalGap(dockCardEl);
+      const headerBottom = getDashboardHeaderBottom();
+      const bottomBoundary = getViewportBottomBoundary(dockCardEl);
+      const targetDockTop = headerBottom + gapPx;
+      const availableCardHeight = Math.max(
+        220,
+        Math.floor(bottomBoundary - gapPx - targetDockTop),
+      );
+
+      if (isFlexDockCard) {
+        const nextCardMax = `${availableCardHeight}px`;
+        if (appliedMaxHeight !== nextCardMax) {
+          dockCardEl.style.maxHeight = nextCardMax;
+          appliedMaxHeight = nextCardMax;
+        }
+        const isSticky = window.getComputedStyle(dockCardEl).position === 'sticky';
+        const nextTop = isSticky ? `${Math.round(targetDockTop)}px` : '';
+        if (appliedStickyTop !== nextTop) {
+          dockCardEl.style.top = nextTop;
+          appliedStickyTop = nextTop;
+        }
+      } else if (hasOuterCard) {
+        const chromeHeight = Math.max(0, dockCardEl.offsetHeight - el.offsetHeight);
+        const nextTableMax = `${Math.max(140, Math.floor(availableCardHeight - chromeHeight))}px`;
+        if (appliedMaxHeight !== nextTableMax) {
+          el.style.maxHeight = nextTableMax;
+          appliedMaxHeight = nextTableMax;
+        }
+      } else {
+        const nextTableMax = `${availableCardHeight}px`;
+        if (appliedMaxHeight !== nextTableMax) {
+          el.style.maxHeight = nextTableMax;
+          appliedMaxHeight = nextTableMax;
+        }
+      }
+
+      syncScrollAttributes();
+    };
+
+    const scheduleDockGeometrySync = () => {
+      if (geometryRafId !== null) return;
+      geometryRafId = window.requestAnimationFrame(() => {
+        geometryRafId = null;
+        syncDockGeometry();
+      });
+    };
+
+    syncDockGeometry();
 
     const isInsideThead = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
@@ -226,6 +339,13 @@ export function useStickyTableScroll(
     const isInsideHorizontalStrip = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
       return Boolean(target.closest('[data-horizontal-strip="true"]'));
+    };
+
+    const isInsidePopupOrNativeScroll = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(
+        target.closest('[data-popup-scroll="true"], [data-popup-overlay="true"], textarea, select'),
+      );
     };
 
     const getOuterScrollTop = (scroller: HTMLElement | null): number => {
@@ -240,21 +360,21 @@ export function useStickyTableScroll(
     };
 
     const isAnchorCssSticky = (): boolean => {
-      if (!anchorEl) return false;
-      return window.getComputedStyle(anchorEl).position === 'sticky';
+      if (!hasOuterCard) return false;
+      return window.getComputedStyle(dockCardEl).position === 'sticky';
     };
 
     const getDockMetrics = () => {
-      const targetDockTop = getDashboardHeaderBottom() + TABLE_HEADER_CLEARANCE_PX;
-      const dockNode = anchorEl || el;
-      const anchorTop = dockNode.getBoundingClientRect().top / getRectZoomScale();
+      const gapPx = getCardOuterHorizontalGap(dockCardEl);
+      const targetDockTop = getDashboardHeaderBottom() + gapPx;
+      const anchorTop = dockCardEl.getBoundingClientRect().top / getRectZoomScale();
       const distanceToDock = anchorTop - targetDockTop;
       const outer = findOuterVerticalScroller(el);
       const remainingDown = getOuterRemainingDown(outer);
       return { distanceToDock, remainingDown, targetDockTop, anchorTop, outer };
     };
 
-    const isTableHeaderDocked = (): boolean => {
+    const isCardDocked = (): boolean => {
       const { distanceToDock, remainingDown } = getDockMetrics();
       if (distanceToDock <= 2) {
         return true;
@@ -329,7 +449,7 @@ export function useStickyTableScroll(
       const targetInThead = isInsideThead(e.target);
 
       // Cursor over sticky table header (`<thead>`): allow horizontal scrolling freely,
-      // and scroll outer vertically while clamping downward motion at the clearance gap.
+      // and scroll outer vertically while clamping downward motion at the card dock gap.
       if (targetInThead) {
         if (absX > absY) {
           e.preventDefault();
@@ -367,7 +487,7 @@ export function useStickyTableScroll(
         return;
       }
 
-      // Phase 1: before header / preview box docks at clearance gap below dashboard header
+      // Phase 1: before card container docks at clearance gap below dashboard header
       if (dy > 0) {
         const { distanceToDock, remainingDown } = getDockMetrics();
         if (distanceToDock < -0.5 && !isAnchorCssSticky()) {
@@ -395,7 +515,7 @@ export function useStickyTableScroll(
         return;
       }
 
-      // Reached bottom row: NEVER force table header / preview box past the clearance gap
+      // Reached bottom row: NEVER force card container past the top clearance gap
       if (dy > 0 && !canScrollDown) {
         e.preventDefault();
         scrollOuterDownClamped(dy);
@@ -476,7 +596,7 @@ export function useStickyTableScroll(
       // Vertical touch drag on `<thead>`
       if (touchState.inThead) {
         if (stepY > 0) {
-          // Scrolling down from header: dock cleanly up to clearance gap, never push past gap
+          // Scrolling down from header: dock card cleanly up to clearance gap, never push past gap
           if (e.cancelable) e.preventDefault();
           touchState.interceptedOuterDown = true;
           scrollOuterDownClamped(stepY);
@@ -493,7 +613,7 @@ export function useStickyTableScroll(
         return;
       }
 
-      // Phase 1: not yet docked below dashboard header -> move entire table + header and clamp at clearance gap
+      // Phase 1: not yet docked below dashboard header -> move entire card container and clamp at clearance gap
       if (stepY > 0 && !docked) {
         touchState.interceptedOuterDown = true;
         if (e.cancelable) e.preventDefault();
@@ -509,7 +629,7 @@ export function useStickyTableScroll(
 
       const canScrollDown = Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 1;
 
-      // At bottom row and continuing to scroll down: clamp so header never passes the clearance gap
+      // At bottom row and continuing to scroll down: clamp so card container never passes the clearance gap
       if (stepY > 0 && !canScrollDown) {
         if (e.cancelable) e.preventDefault();
         scrollOuterDownClamped(stepY);
@@ -550,7 +670,7 @@ export function useStickyTableScroll(
     const handleInnerScroll = () => {
       if (!el.isConnected) return;
       syncScrollAttributes();
-      if (el.scrollTop > 0 && !isTableHeaderDocked()) {
+      if (el.scrollTop > 0 && !isCardDocked()) {
         const { distanceToDock, remainingDown } = getDockMetrics();
         const overflowDelta = el.scrollTop;
         el.scrollTop = 0;
@@ -562,7 +682,7 @@ export function useStickyTableScroll(
     };
 
     // Outer-scroller clearance guard: even when the user initiates a fast wheel/touch fling
-    // above the table, never allow the table card to overshoot past the 16px gap below <header>.
+    // above the card, never allow the card container to overshoot past the top clearance gap below <header>.
     let lastOuterScrollTop = getOuterScrollTop(findOuterVerticalScroller(el));
     let isClampingOuter = false;
 
@@ -593,13 +713,14 @@ export function useStickyTableScroll(
       }
     };
 
-    // Optional outer chrome listeners (e.g. Excel preview box header, formula bar, sheet tabs)
-    // so dragging/wheeling over the preview box chrome shares the exact same docking + gap clamp.
+    // Outer card chrome listeners (toolbar, search/filter bar, footer, formula bar, sheet tabs)
+    // so dragging/wheeling over the card chrome shares the exact same card-container dock + gap clamp.
     const handleAnchorWheel = (e: WheelEvent) => {
-      if (!anchorEl || !el.isConnected) return;
+      if (!hasOuterCard || !el.isConnected) return;
       if (e.target instanceof Node && el.contains(e.target)) return;
+      if (isInsidePopupOrNativeScroll(e.target)) return;
       const zoom = getRootCssZoom();
-      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? anchorEl.clientHeight : 1 / zoom;
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? dockCardEl.clientHeight : 1 / zoom;
       if (isInsideHorizontalStrip(e.target)) {
         const absX = Math.abs(e.deltaX * unit);
         const absY = Math.abs(e.deltaY * unit);
@@ -619,14 +740,21 @@ export function useStickyTableScroll(
     };
 
     const handleAnchorTouchStart = (e: TouchEvent) => {
-      if (!anchorEl || !el.isConnected) return;
+      if (!hasOuterCard || !el.isConnected) return;
       if (e.target instanceof Node && el.contains(e.target)) return;
-      if (isInsideHorizontalStrip(e.target)) return;
+      if (isInsideHorizontalStrip(e.target) || isInsidePopupOrNativeScroll(e.target)) return;
+      if (e.target instanceof Element && e.target.closest('input')) return;
       beginTouch(e, true);
     };
 
     const handleAnchorTouchMove = (e: TouchEvent) => {
-      if (!anchorEl || !el.isConnected || !touchState.active || !touchState.inOuterChrome || e.touches.length !== 1) {
+      if (
+        !hasOuterCard ||
+        !el.isConnected ||
+        !touchState.active ||
+        !touchState.inOuterChrome ||
+        e.touches.length !== 1
+      ) {
         return;
       }
       const t = e.touches[0];
@@ -656,6 +784,21 @@ export function useStickyTableScroll(
 
     const fullscreenScroller = el.closest('[data-fullscreen-scroller="true"]');
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        scheduleDockGeometrySync();
+      });
+      resizeObserver.observe(dockCardEl);
+      if (hasOuterCard) {
+        resizeObserver.observe(el);
+      }
+      const headerEl = getDashboardHeaderElement();
+      if (headerEl) resizeObserver.observe(headerEl);
+      const mobileNavEl = getMobileNavElement();
+      if (mobileNavEl) resizeObserver.observe(mobileNavEl);
+    }
+
     el.addEventListener('wheel', handleWheel, { passive: false });
     el.addEventListener('touchstart', handleTouchStart, { passive: true });
     el.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -664,20 +807,22 @@ export function useStickyTableScroll(
     el.addEventListener('scroll', handleInnerScroll, { passive: true });
     window.addEventListener('scroll', handleOuterScroll, { passive: true });
     fullscreenScroller?.addEventListener('scroll', handleOuterScroll, { passive: true });
-    window.addEventListener('resize', syncScrollAttributes);
-    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, syncScrollAttributes);
+    window.addEventListener('resize', scheduleDockGeometrySync);
+    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleDockGeometrySync);
 
-    if (anchorEl && anchorEl !== el) {
-      anchorEl.addEventListener('wheel', handleAnchorWheel, { passive: false });
-      anchorEl.addEventListener('touchstart', handleAnchorTouchStart, { passive: true });
-      anchorEl.addEventListener('touchmove', handleAnchorTouchMove, { passive: false });
-      anchorEl.addEventListener('touchend', handleTouchEnd, { passive: true });
-      anchorEl.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    if (hasOuterCard) {
+      dockCardEl.addEventListener('wheel', handleAnchorWheel, { passive: false });
+      dockCardEl.addEventListener('touchstart', handleAnchorTouchStart, { passive: true });
+      dockCardEl.addEventListener('touchmove', handleAnchorTouchMove, { passive: false });
+      dockCardEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+      dockCardEl.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     }
 
     return () => {
       cancelMomentum();
+      if (geometryRafId !== null) window.cancelAnimationFrame(geometryRafId);
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+      resizeObserver?.disconnect();
       el.removeEventListener('wheel', handleWheel);
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
@@ -686,16 +831,22 @@ export function useStickyTableScroll(
       el.removeEventListener('scroll', handleInnerScroll);
       window.removeEventListener('scroll', handleOuterScroll);
       fullscreenScroller?.removeEventListener('scroll', handleOuterScroll);
-      window.removeEventListener('resize', syncScrollAttributes);
-      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, syncScrollAttributes);
+      window.removeEventListener('resize', scheduleDockGeometrySync);
+      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleDockGeometrySync);
       el.style.overscrollBehaviorY = '';
+      if (isFlexDockCard) {
+        dockCardEl.style.maxHeight = '';
+        dockCardEl.style.top = '';
+      } else {
+        el.style.maxHeight = '';
+      }
 
-      if (anchorEl && anchorEl !== el) {
-        anchorEl.removeEventListener('wheel', handleAnchorWheel);
-        anchorEl.removeEventListener('touchstart', handleAnchorTouchStart);
-        anchorEl.removeEventListener('touchmove', handleAnchorTouchMove);
-        anchorEl.removeEventListener('touchend', handleTouchEnd);
-        anchorEl.removeEventListener('touchcancel', handleTouchEnd);
+      if (hasOuterCard) {
+        dockCardEl.removeEventListener('wheel', handleAnchorWheel);
+        dockCardEl.removeEventListener('touchstart', handleAnchorTouchStart);
+        dockCardEl.removeEventListener('touchmove', handleAnchorTouchMove);
+        dockCardEl.removeEventListener('touchend', handleTouchEnd);
+        dockCardEl.removeEventListener('touchcancel', handleTouchEnd);
       }
     };
   }, [scrollRef, reattachKey, anchorRef]);

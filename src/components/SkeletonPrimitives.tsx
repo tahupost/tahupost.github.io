@@ -485,11 +485,11 @@ export const AttendancePageSkeleton: React.FC<AttendancePageSkeletonProps> = ({
     {/* Unified Attendance Matrix Card (Integrated Legend + Search + Table) */}
     <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       <div className="px-3.5 sm:px-4 py-3 border-b border-slate-100 dark:border-slate-800/80 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-nowrap items-center justify-between sm:justify-start gap-1.5 sm:gap-3.5 w-full lg:w-auto">
           {Array.from({ length: 5 }).map((_, idx) => (
-            <div key={idx} className="inline-flex items-center gap-1.5">
-              <SkeletonBox className="w-6 h-6 rounded-md" />
-              <SkeletonBox className="h-3 w-10 rounded" />
+            <div key={idx} className="inline-flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <SkeletonBox className="w-[18px] h-[18px] sm:w-6 sm:h-6 rounded-md sm:rounded-lg" />
+              <SkeletonBox className="h-3 w-7 sm:w-10 rounded" />
             </div>
           ))}
         </div>

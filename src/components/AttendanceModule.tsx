@@ -747,15 +747,15 @@ export const AttendanceModule: React.FC<Props> = ({
           <AcademicTableCard>
             {/* Integrated Legend, Search & Count Toolbar */}
             <div className={`${ACADEMIC_TABLE_TOKENS.toolbar} flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
-              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-xs">
+              <div className="flex flex-nowrap items-center justify-between sm:justify-start gap-1.5 sm:gap-3.5 w-full lg:w-auto text-[11px] sm:text-xs">
                 {(Object.keys(STATUS_CONFIG) as AttendanceStatus[]).map((code) => (
-                  <div key={code} className="inline-flex items-center gap-1.5">
+                  <div key={code} className="inline-flex items-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap">
                     <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-[11px] ${STATUS_CONFIG[code].cellClass.replace(/\bborder-\S+/g, '')}`}
+                      className={`w-[18px] h-[18px] sm:w-6 sm:h-6 rounded-md sm:rounded-lg flex items-center justify-center font-mono font-bold text-[10px] sm:text-[11px] shrink-0 ${STATUS_CONFIG[code].cellClass.replace(/\bborder-\S+/g, '')}`}
                     >
                       {code}
                     </span>
-                    <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    <span className="text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
                       {STATUS_CONFIG[code].label}
                     </span>
                   </div>

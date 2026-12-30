@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getRectZoomScale, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
 
 /**
  * Shared SIAKAD Academic Table Design System
@@ -55,10 +56,339 @@ export const ACADEMIC_TABLE_TOKENS = {
   /** Smooth, restrained body row hover */
   row: 'group hover:bg-slate-50/75 dark:hover:bg-slate-800/35 transition-colors duration-150',
 
-  /** Standard viewport max-height for main docked academic tables */
+  /** Fallback initial max-height for docked tables before dynamic card-dock geometry hydrates */
   dockedMaxHeight:
     'max-h-[max(16rem,calc(100dvh-10.75rem-env(safe-area-inset-top,0px)))] lg:max-h-[max(18rem,calc(100dvh-7.75rem-env(safe-area-inset-top,0px)))]',
 } as const;
+
+const MIN_THUMB_SIZE_PX = 32;
+const EDGE_INSET_PX = 5;
+const CORNER_INSET_PX = 14;
+
+function isDesktopFinePointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+export interface FloatingTableScrollbarsProps {
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+}
+
+/**
+ * Desktop-only seamless floating overlay pill scrollbars for SIAKAD tables.
+ * Renders ZERO background track or layout gutter — only subtle floating pill thumbs
+ * hovering directly over the table edges with smooth pointer dragging.
+ */
+export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = ({
+  scrollRef,
+}) => {
+  const [desktopPointer, setDesktopPointer] = useState<boolean>(() => isDesktopFinePointer());
+  const vThumbRef = useRef<HTMLDivElement | null>(null);
+  const hThumbRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const sync = () => setDesktopPointer(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!desktopPointer) return;
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+
+    let rafId: number | null = null;
+    let hideTimer: number | null = null;
+    let isHovered = false;
+    let isScrolling = false;
+    let activeDrag: {
+      axis: 'x' | 'y';
+      pointerId: number;
+      startClientPos: number;
+      startScrollPos: number;
+      maxScroll: number;
+      travel: number;
+    } | null = null;
+
+    const applyVisibility = (hasY: boolean, hasX: boolean) => {
+      const vEl = vThumbRef.current;
+      const hEl = hThumbRef.current;
+      const targetOpacity =
+        activeDrag || isScrolling ? '1' : isHovered ? '0.88' : '0.46';
+
+      if (vEl) {
+        if (!hasY) {
+          vEl.style.opacity = '0';
+          vEl.style.pointerEvents = 'none';
+        } else {
+          vEl.style.opacity = activeDrag?.axis === 'y' ? '1' : targetOpacity;
+          vEl.style.pointerEvents = 'auto';
+        }
+      }
+      if (hEl) {
+        if (!hasX) {
+          hEl.style.opacity = '0';
+          hEl.style.pointerEvents = 'none';
+        } else {
+          hEl.style.opacity = activeDrag?.axis === 'x' ? '1' : targetOpacity;
+          hEl.style.pointerEvents = 'auto';
+        }
+      }
+    };
+
+    const updateThumbs = () => {
+      if (!scrollEl.isConnected) return;
+      const cw = scrollEl.clientWidth;
+      const ch = scrollEl.clientHeight;
+      const sw = scrollEl.scrollWidth;
+      const sh = scrollEl.scrollHeight;
+
+      const hasY = ch > 0 && sh > ch + 2;
+      const hasX = cw > 0 && sw > cw + 2;
+
+      const vEl = vThumbRef.current;
+      if (vEl && hasY) {
+        const trackLen = Math.max(
+          MIN_THUMB_SIZE_PX,
+          ch - EDGE_INSET_PX - (hasX ? CORNER_INSET_PX : EDGE_INSET_PX),
+        );
+        const thumbH = Math.min(
+          trackLen,
+          Math.max(MIN_THUMB_SIZE_PX, Math.round((ch / sh) * trackLen)),
+        );
+        const maxScrollY = Math.max(1, sh - ch);
+        const maxTravelY = Math.max(0, trackLen - thumbH);
+        const ratioY = Math.min(1, Math.max(0, scrollEl.scrollTop / maxScrollY));
+        const offsetY = EDGE_INSET_PX + ratioY * maxTravelY;
+        vEl.style.height = `${thumbH}px`;
+        vEl.style.transform = `translate3d(0, ${offsetY.toFixed(1)}px, 0)`;
+      }
+
+      const hEl = hThumbRef.current;
+      if (hEl && hasX) {
+        const trackLen = Math.max(
+          MIN_THUMB_SIZE_PX,
+          cw - EDGE_INSET_PX - (hasY ? CORNER_INSET_PX : EDGE_INSET_PX),
+        );
+        const thumbW = Math.min(
+          trackLen,
+          Math.max(MIN_THUMB_SIZE_PX, Math.round((cw / sw) * trackLen)),
+        );
+        const maxScrollX = Math.max(1, sw - cw);
+        const maxTravelX = Math.max(0, trackLen - thumbW);
+        const ratioX = Math.min(1, Math.max(0, scrollEl.scrollLeft / maxScrollX));
+        const offsetX = EDGE_INSET_PX + ratioX * maxTravelX;
+        hEl.style.width = `${thumbW}px`;
+        hEl.style.transform = `translate3d(${offsetX.toFixed(1)}px, 0, 0)`;
+      }
+
+      applyVisibility(hasY, hasX);
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        updateThumbs();
+      });
+    };
+
+    const handleScroll = () => {
+      isScrolling = true;
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        isScrolling = false;
+        hideTimer = null;
+        scheduleUpdate();
+      }, 750);
+      scheduleUpdate();
+    };
+
+    const hostEl = scrollEl.parentElement || scrollEl;
+    const handlePointerEnter = () => {
+      isHovered = true;
+      scheduleUpdate();
+    };
+    const handlePointerLeave = () => {
+      isHovered = false;
+      scheduleUpdate();
+    };
+
+    const startThumbDrag = (axis: 'x' | 'y', e: PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const cw = scrollEl.clientWidth;
+      const ch = scrollEl.clientHeight;
+      const sw = scrollEl.scrollWidth;
+      const sh = scrollEl.scrollHeight;
+      const hasY = ch > 0 && sh > ch + 2;
+      const hasX = cw > 0 && sw > cw + 2;
+
+      if (axis === 'y' && hasY) {
+        const trackLen = Math.max(
+          MIN_THUMB_SIZE_PX,
+          ch - EDGE_INSET_PX - (hasX ? CORNER_INSET_PX : EDGE_INSET_PX),
+        );
+        const thumbH = Math.min(
+          trackLen,
+          Math.max(MIN_THUMB_SIZE_PX, Math.round((ch / sh) * trackLen)),
+        );
+        activeDrag = {
+          axis: 'y',
+          pointerId: e.pointerId,
+          startClientPos: e.clientY,
+          startScrollPos: scrollEl.scrollTop,
+          maxScroll: Math.max(1, sh - ch),
+          travel: Math.max(1, trackLen - thumbH),
+        };
+        vThumbRef.current?.setPointerCapture(e.pointerId);
+      } else if (axis === 'x' && hasX) {
+        const trackLen = Math.max(
+          MIN_THUMB_SIZE_PX,
+          cw - EDGE_INSET_PX - (hasY ? CORNER_INSET_PX : EDGE_INSET_PX),
+        );
+        const thumbW = Math.min(
+          trackLen,
+          Math.max(MIN_THUMB_SIZE_PX, Math.round((cw / sw) * trackLen)),
+        );
+        activeDrag = {
+          axis: 'x',
+          pointerId: e.pointerId,
+          startClientPos: e.clientX,
+          startScrollPos: scrollEl.scrollLeft,
+          maxScroll: Math.max(1, sw - cw),
+          travel: Math.max(1, trackLen - thumbW),
+        };
+        hThumbRef.current?.setPointerCapture(e.pointerId);
+      }
+      scheduleUpdate();
+    };
+
+    const handleThumbMove = (e: PointerEvent) => {
+      if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+      e.preventDefault();
+      const rectScale = getRectZoomScale();
+      const deltaPx =
+        ((activeDrag.axis === 'y' ? e.clientY : e.clientX) - activeDrag.startClientPos) /
+        rectScale;
+      const scrollDelta = (deltaPx / activeDrag.travel) * activeDrag.maxScroll;
+      if (activeDrag.axis === 'y') {
+        scrollEl.scrollTop = Math.min(
+          activeDrag.maxScroll,
+          Math.max(0, activeDrag.startScrollPos + scrollDelta),
+        );
+      } else {
+        scrollEl.scrollLeft = Math.min(
+          activeDrag.maxScroll,
+          Math.max(0, activeDrag.startScrollPos + scrollDelta),
+        );
+      }
+      scheduleUpdate();
+    };
+
+    const endThumbDrag = (e: PointerEvent) => {
+      if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
+      const axis = activeDrag.axis;
+      activeDrag = null;
+      try {
+        if (axis === 'y') vThumbRef.current?.releasePointerCapture(e.pointerId);
+        else hThumbRef.current?.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture was already released
+      }
+      scheduleUpdate();
+    };
+
+    const onVDown = (e: PointerEvent) => startThumbDrag('y', e);
+    const onHDown = (e: PointerEvent) => startThumbDrag('x', e);
+
+    const vEl = vThumbRef.current;
+    const hEl = hThumbRef.current;
+    vEl?.addEventListener('pointerdown', onVDown);
+    vEl?.addEventListener('pointermove', handleThumbMove);
+    vEl?.addEventListener('pointerup', endThumbDrag);
+    vEl?.addEventListener('pointercancel', endThumbDrag);
+    hEl?.addEventListener('pointerdown', onHDown);
+    hEl?.addEventListener('pointermove', handleThumbMove);
+    hEl?.addEventListener('pointerup', endThumbDrag);
+    hEl?.addEventListener('pointercancel', endThumbDrag);
+
+    scrollEl.addEventListener('scroll', handleScroll, { passive: true });
+    hostEl.addEventListener('pointerenter', handlePointerEnter);
+    hostEl.addEventListener('pointerleave', handlePointerLeave);
+    window.addEventListener('resize', scheduleUpdate);
+    window.addEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleUpdate);
+
+    let resizeObserver: ResizeObserver | null = null;
+    let observedChild: Element | null = scrollEl.firstElementChild;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => scheduleUpdate());
+      resizeObserver.observe(scrollEl);
+      if (observedChild) resizeObserver.observe(observedChild);
+    }
+
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(() => {
+        if (resizeObserver && scrollEl.firstElementChild !== observedChild) {
+          if (observedChild) resizeObserver.unobserve(observedChild);
+          observedChild = scrollEl.firstElementChild;
+          if (observedChild) resizeObserver.observe(observedChild);
+        }
+        scheduleUpdate();
+      });
+      mutationObserver.observe(scrollEl, { childList: true });
+    }
+
+    updateThumbs();
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      scrollEl.removeEventListener('scroll', handleScroll);
+      hostEl.removeEventListener('pointerenter', handlePointerEnter);
+      hostEl.removeEventListener('pointerleave', handlePointerLeave);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleUpdate);
+      vEl?.removeEventListener('pointerdown', onVDown);
+      vEl?.removeEventListener('pointermove', handleThumbMove);
+      vEl?.removeEventListener('pointerup', endThumbDrag);
+      vEl?.removeEventListener('pointercancel', endThumbDrag);
+      hEl?.removeEventListener('pointerdown', onHDown);
+      hEl?.removeEventListener('pointermove', handleThumbMove);
+      hEl?.removeEventListener('pointerup', endThumbDrag);
+      hEl?.removeEventListener('pointercancel', endThumbDrag);
+    };
+  }, [desktopPointer, scrollRef]);
+
+  if (!desktopPointer) return null;
+
+  return (
+    <>
+      <div
+        ref={vThumbRef}
+        aria-hidden="true"
+        style={{ opacity: 0, pointerEvents: 'none' }}
+        className="absolute top-0 right-[4px] z-[35] w-[6px] hover:w-[7px] rounded-full bg-slate-500/42 hover:bg-slate-600/68 active:bg-slate-700/78 dark:bg-slate-400/42 dark:hover:bg-slate-300/68 dark:active:bg-slate-200/80 shadow-[0_1px_4px_rgba(15,23,42,0.14)] dark:shadow-[0_1px_4px_rgba(0,0,0,0.45)] cursor-grab active:cursor-grabbing transition-[opacity,background-color,width] duration-150 select-none will-change-transform"
+      />
+      <div
+        ref={hThumbRef}
+        aria-hidden="true"
+        style={{ opacity: 0, pointerEvents: 'none' }}
+        className="absolute left-0 bottom-[4px] z-[35] h-[6px] hover:h-[7px] rounded-full bg-slate-500/42 hover:bg-slate-600/68 active:bg-slate-700/78 dark:bg-slate-400/42 dark:hover:bg-slate-300/68 dark:active:bg-slate-200/80 shadow-[0_1px_4px_rgba(15,23,42,0.14)] dark:shadow-[0_1px_4px_rgba(0,0,0,0.45)] cursor-grab active:cursor-grabbing transition-[opacity,background-color,height] duration-150 select-none will-change-transform"
+      />
+    </>
+  );
+};
 
 export interface AcademicTableCardProps {
   children: React.ReactNode;
@@ -67,13 +397,17 @@ export interface AcademicTableCardProps {
 
 /**
  * Unified single-elevation card container for SIAKAD academic tables.
- * Houses integrated toolbars, filter panels, flush tables, and footers inside one container.
+ * Houses integrated toolbars, filter panels, flush tables, and footers inside one container,
+ * and marks itself as the card-container scroll dock anchor (`data-academic-table-card="true"`).
  */
 export const AcademicTableCard: React.FC<AcademicTableCardProps> = ({
   children,
   className = '',
 }) => (
-  <div className={`${ACADEMIC_TABLE_TOKENS.card} ${className}`}>
+  <div
+    data-academic-table-card="true"
+    className={`${ACADEMIC_TABLE_TOKENS.card} ${className}`}
+  >
     {children}
   </div>
 );
@@ -84,6 +418,7 @@ export interface AcademicTableViewportProps {
   children: React.ReactNode;
   height?: AcademicTableViewportHeight;
   className?: string;
+  wrapperClassName?: string;
 }
 
 const VIEWPORT_HEIGHT_CLASS: Record<AcademicTableViewportHeight, string> = {
@@ -95,19 +430,38 @@ const VIEWPORT_HEIGHT_CLASS: Record<AcademicTableViewportHeight, string> = {
 
 /**
  * Scrollable viewport wrapper for SIAKAD academic tables.
- * Applies smooth touch scrolling, minimalist desktop scrollbars, and ref forwarding
- * for SIAKAD's two-phase sticky docking hook (`useStickyTableScroll`).
+ * Applies smooth touch scrolling, desktop-only seamless floating overlay pill scrollbars
+ * (with zero white track), and ref forwarding for SIAKAD's card-container docking hook.
  */
 export const AcademicTableViewport = React.forwardRef<
   HTMLDivElement,
   AcademicTableViewportProps
->(({ children, height = 'auto', className = '' }, ref) => (
-  <div
-    ref={ref}
-    className={`overflow-auto academic-scroll siakad-table-scroll ${VIEWPORT_HEIGHT_CLASS[height]} ${className}`}
-  >
-    {children}
-  </div>
-));
+>(({ children, height = 'auto', className = '', wrapperClassName = '' }, forwardedRef) => {
+  const internalRef = useRef<HTMLDivElement | null>(null);
+
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      internalRef.current = node;
+      if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+      } else if (forwardedRef) {
+        forwardedRef.current = node;
+      }
+    },
+    [forwardedRef],
+  );
+
+  return (
+    <div className={`relative min-w-0 ${wrapperClassName}`}>
+      <div
+        ref={setRefs}
+        className={`overflow-auto academic-scroll ${VIEWPORT_HEIGHT_CLASS[height]} ${className}`}
+      >
+        {children}
+      </div>
+      <FloatingTableScrollbars scrollRef={internalRef} />
+    </div>
+  );
+});
 
 AcademicTableViewport.displayName = 'AcademicTableViewport';

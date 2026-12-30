@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Eye, Info, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Award, Eye, FileSpreadsheet, Info, Loader2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
 import { TableSkeleton } from './SkeletonPrimitives';
 import { useDelayedLoading } from '../hooks/useDelayedLoading';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
+import { FloatingTableScrollbars } from './AcademicTable';
 import {
   AttendanceSession,
   SchoolExcelFormat,
@@ -389,6 +391,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
   return (
     <div
       ref={previewBoxRef}
+      data-academic-table-card="true"
       className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col"
     >
       {/* Top Toolbar */}
@@ -465,29 +468,24 @@ export const StudentReportCardPreview: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Sheet Switcher Bar */}
+      {/* Sheet Switcher Bar (Single Row Adaptive, No Mobile Scroll) */}
       {sheetNames.length > 1 && (
-        <div
-          data-horizontal-strip="true"
-          className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-1.5 overflow-x-auto academic-scroll"
-        >
-          {sheetNames.map((name) => {
-            const isActive = name === selectedSheet;
-            return (
-              <button
-                key={name}
-                type="button"
-                onClick={() => void handleSelectSheet(name)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                  isActive
-                    ? 'bg-teal-700 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/70 hover:bg-slate-200/80 dark:hover:bg-slate-800'
-                }`}
-              >
-                {name}
-              </button>
-            );
-          })}
+        <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <AdaptiveTabGroup
+            layoutGroupId="student-report-sheet-tabs"
+            ariaLabel="Daftar lembar nilai rapor"
+            variant="surface"
+            compact
+            fullWidth
+            value={selectedSheet}
+            onChange={(name) => void handleSelectSheet(name)}
+            items={sheetNames.map((name) => ({
+              id: name,
+              label: name,
+              icon: FileSpreadsheet,
+              tone: 'teal' as const,
+            }))}
+          />
         </div>
       )}
 
@@ -517,7 +515,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
         )}
         <div
           ref={gridScrollRef}
-          className="overflow-auto max-h-[max(18rem,calc(100dvh-11.5rem-env(safe-area-inset-top,0px)))] academic-scroll siakad-table-scroll bg-white text-slate-900"
+          className="overflow-auto max-h-[max(18rem,calc(100dvh-11.5rem-env(safe-area-inset-top,0px)))] academic-scroll bg-white text-slate-900"
         >
           <table
             style={{
@@ -658,6 +656,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
             </tbody>
           </table>
         </div>
+        <FloatingTableScrollbars scrollRef={gridScrollRef} />
       </div>
     </div>
   );

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INDICATOR_SPRING, ModalOverlay } from './MotionPrimitives';
-import { ScrollableTabStrip } from './AdaptiveTabGroup';
+import { AdaptiveTabGroup } from './AdaptiveTabGroup';
 import { DetailSkeleton } from './SkeletonPrimitives';
 import { ACADEMIC_TABLE_TOKENS, AcademicTableCard, AcademicTableViewport } from './AcademicTable';
 import {
@@ -515,7 +515,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                         key={bIdx}
                         className="my-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900"
                       >
-                        <div className="overflow-x-auto siakad-table-scroll">
+                        <AcademicTableViewport>
                           <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs`}>
                             <tbody>
                               {block.rows.map((row, rIdx) => (
@@ -543,7 +543,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                               ))}
                             </tbody>
                           </table>
-                        </div>
+                        </AcademicTableViewport>
                       </div>
                     );
                   })}
@@ -554,22 +554,28 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                 <AcademicTableCard>
                   {/* Integrated Sheet Selector & Search Toolbar */}
                   <div className={`${ACADEMIC_TABLE_TOKENS.toolbar} flex flex-wrap items-center justify-between gap-2.5`}>
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 px-1.5">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 px-1.5 shrink-0">
                         {parsed.formatLabel}
                       </span>
                       {parsed.sheets.length > 1 && (
-                        <ScrollableTabStrip
-                          ariaLabel="Daftar sheet dokumen"
-                          value={String(activeSheetIdx)}
-                          onChange={(next) => setActiveSheetIdx(Number(next))}
-                          items={parsed.sheets.map((sheet, sIdx) => ({
-                            id: String(sIdx),
-                            label: sheet.name,
-                            icon: FileSpreadsheet,
-                            tone: 'emerald' as const,
-                          }))}
-                        />
+                        <div className="flex-1 min-w-0">
+                          <AdaptiveTabGroup
+                            layoutGroupId="doc-preview-sheet-tabs"
+                            ariaLabel="Daftar sheet dokumen"
+                            variant="surface"
+                            compact
+                            fullWidth
+                            value={String(activeSheetIdx)}
+                            onChange={(next) => setActiveSheetIdx(Number(next))}
+                            items={parsed.sheets.map((sheet, sIdx) => ({
+                              id: String(sIdx),
+                              label: sheet.name,
+                              icon: FileSpreadsheet,
+                              tone: 'emerald' as const,
+                            }))}
+                          />
+                        </div>
                       )}
                     </div>
                     <div className="relative w-full sm:w-56">
@@ -783,7 +789,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                               key={tIdx}
                               className="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900"
                             >
-                              <div className="overflow-x-auto siakad-table-scroll">
+                              <AcademicTableViewport>
                                 <table className={`${ACADEMIC_TABLE_TOKENS.table} text-xs`}>
                                   <tbody>
                                     {tbl.map((row, rIdx) => (
@@ -811,7 +817,7 @@ export const DocumentPreviewModal: React.FC<Props> = ({ preview, onClose }) => {
                                     ))}
                                   </tbody>
                                 </table>
-                              </div>
+                              </AcademicTableViewport>
                             </div>
                           ))}
 

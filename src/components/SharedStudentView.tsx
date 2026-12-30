@@ -673,7 +673,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         className="h-[calc(4rem+env(safe-area-inset-top,0px)+1px)] shrink-0"
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+      <main data-app-main="true" className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
         {/* Subject Identity Header Card */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">

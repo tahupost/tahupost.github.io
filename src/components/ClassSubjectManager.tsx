@@ -885,7 +885,10 @@ export const ClassSubjectManager: React.FC<Props> = ({
           </div>
 
           {/* Right: Class Children (Subjects & Students) */}
-          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
+          <div
+            data-academic-table-card="true"
+            className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+          >
             {!selectedClass ? (
               <div className="p-12 text-center">
                 <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />

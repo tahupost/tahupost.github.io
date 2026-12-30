@@ -72,49 +72,6 @@
   touch-action: pan-x pan-y;
 }
 
-/* Minimalist unobtrusive scrollbar on desktop pointer devices for wide academic tables */
-@media (hover: hover) and (pointer: fine) {
-  .siakad-table-scroll {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.34) transparent;
-  }
-
-  .dark .siakad-table-scroll {
-    scrollbar-color: rgba(100, 116, 139, 0.38) transparent;
-  }
-
-  .siakad-table-scroll::-webkit-scrollbar {
-    display: block;
-    width: 6px;
-    height: 6px;
-  }
-
-  .siakad-table-scroll::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .siakad-table-scroll::-webkit-scrollbar-thumb {
-    background-color: rgba(148, 163, 184, 0.3);
-    border-radius: 9999px;
-  }
-
-  .siakad-table-scroll:hover::-webkit-scrollbar-thumb {
-    background-color: rgba(148, 163, 184, 0.52);
-  }
-
-  .dark .siakad-table-scroll::-webkit-scrollbar-thumb {
-    background-color: rgba(100, 116, 139, 0.34);
-  }
-
-  .dark .siakad-table-scroll:hover::-webkit-scrollbar-thumb {
-    background-color: rgba(100, 116, 139, 0.56);
-  }
-
-  .siakad-table-scroll::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-}
-
 @layer components {
   /* Seamless bottom edge when table renders flush inside a card without a tfoot */
   .siakad-table:not(:has(tfoot)) > tbody > tr:last-child > td {
