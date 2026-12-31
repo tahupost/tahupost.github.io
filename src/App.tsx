@@ -2796,6 +2796,15 @@ function AcademicWorkspace() {
                 ? () => setStandaloneUnlockModalOpen(true)
                 : undefined
             }
+            classes={resolvedClasses}
+            selectedClassId={selectedClassId}
+            selectedSubjectId={selectedSubjectId}
+            onRestoreComplete={(targetClassId, targetSubjectId) => {
+              if (targetClassId === selectedClassId && targetSubjectId === selectedSubjectId) {
+                void loadSubjectData(true);
+                void reloadSubjectDataAndSyncShare();
+              }
+            }}
           />
         </header>
 

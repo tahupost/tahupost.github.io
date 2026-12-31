@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   AlertTriangle,
+  ArchiveRestore,
   Bell,
   Camera,
   Check,
@@ -59,6 +60,7 @@ import {
   GradingPolicySettings,
   NotificationCategory,
   NotificationTargetAudience,
+  SchoolClass,
   StaffAccount,
   SystemNotification,
 } from '../types/academic';
@@ -66,6 +68,7 @@ import {
   formatIndonesianNameWithDegrees,
   parseIndonesianNameAndDegrees,
 } from '../utils/indonesianDegrees';
+import { BackupRestoreModal } from './BackupRestoreModal';
 import { DegreePicker } from './DegreePicker';
 import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
 import { SeamlessSelect } from './SeamlessSelect';
@@ -109,6 +112,10 @@ export interface HeaderAccountControlsProps {
   onOpenUnlockPanel?: () => void;
   isHeaderLoading?: boolean;
   profileRefreshing?: boolean;
+  classes?: SchoolClass[];
+  selectedClassId?: string;
+  selectedSubjectId?: string;
+  onRestoreComplete?: (targetClassId: string, targetSubjectId: string) => void;
 }
 
 type UnifiedNotificationSource = 'admin' | 'system';
@@ -301,6 +308,10 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   onOpenUnlockPanel,
   isHeaderLoading = false,
   profileRefreshing = false,
+  classes = [],
+  selectedClassId,
+  selectedSubjectId,
+  onRestoreComplete,
 }) => {
   const {
     syncStatus,
@@ -352,6 +363,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   // Popover open states
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [backupRestoreOpen, setBackupRestoreOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -1708,7 +1720,21 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                   </span>
                 </button>
 
-                {/* 4. Pengaturan Bantuan */}
+                {/* 4. Cadangkan & Pulihkan Data */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setBackupRestoreOpen(true);
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <ArchiveRestore className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span className="flex-1 truncate">Cadangkan &amp; Pulihkan</span>
+                </button>
+
+                {/* 5. Pengaturan Bantuan */}
                 <button
                   type="button"
                   role="menuitem"
@@ -2473,6 +2499,21 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
           </ModalOverlay>
         )}
       </AnimatePresence>
+
+      {/* Modal Cadangkan & Pulihkan Data Mandiri */}
+      <BackupRestoreModal
+        isOpen={backupRestoreOpen}
+        onClose={() => setBackupRestoreOpen(false)}
+        classes={classes}
+        defaultClassId={selectedClassId}
+        defaultSubjectId={selectedSubjectId}
+        currentUserUid={userUid}
+        currentUserEmail={userEmail}
+        currentUserName={displayName}
+        isAdmin={isActualAdmin}
+        isOnline={effectiveOnline}
+        onRestoreComplete={onRestoreComplete}
+      />
     </>
   );
 };

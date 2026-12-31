@@ -108,6 +108,7 @@ const ALLOWED_FEATURE_AREAS = new Set([
   'Riwayat',
   'Berbagi Laporan',
   'Preferensi',
+  'Cadangkan & Pulihkan',
 ]);
 
 // Confined JSON telemetry storage inside repo /data directory
@@ -2874,6 +2875,279 @@ async function startServer() {
       console.error('Shared Cloudinary asset proxy error:', err);
       res.status(502).json({ error: 'Gagal mengambil atau mendekode file lampiran.' });
     }
+  });
+
+  // ==================== TAMPER-PROOF BACKUP SEALING & VERIFICATION API ====================
+
+  const BACKUP_EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
+  const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+  const BACKUP_NONCE_RE = /^[a-f0-9]{16,64}$/;
+  const BACKUP_RATE_WINDOW_MS = 60_000;
+  const BACKUP_RATE_MAX = 30;
+  const backupRateByUid = new Map<string, number[]>();
+
+  function checkBackupRateLimit(uid: string): boolean {
+    const now = Date.now();
+    const list = backupRateByUid.get(uid) || [];
+    const recent = list.filter((ts) => now - ts < BACKUP_RATE_WINDOW_MS);
+    if (recent.length >= BACKUP_RATE_MAX) {
+      backupRateByUid.set(uid, recent);
+      return false;
+    }
+    recent.push(now);
+    backupRateByUid.set(uid, recent);
+    if (backupRateByUid.size > 500) {
+      for (const [key, timestamps] of backupRateByUid.entries()) {
+        if (timestamps.every((ts) => now - ts >= BACKUP_RATE_WINDOW_MS)) {
+          backupRateByUid.delete(key);
+        }
+      }
+    }
+    return true;
+  }
+
+  function resolveBackupSigningKey(): { key: Buffer; mode: 'configured' | 'derived' | 'ephemeral' } {
+    const explicitSecret = (process.env.BACKUP_SIGNING_SECRET || '').trim();
+    if (explicitSecret.length >= 16) {
+      return {
+        key: crypto
+          .createHmac('sha256', explicitSecret)
+          .update(`siakad-presisi-backup-v2:${FIREBASE_TARGET.projectId}`)
+          .digest(),
+        mode: 'configured',
+      };
+    }
+    const cloudSecret = (process.env.CLOUDINARY_API_SECRET || '').trim();
+    if (cloudSecret.length >= 16) {
+      return {
+        key: crypto
+          .createHmac('sha256', cloudSecret)
+          .update(`siakad-presisi-backup-v2:${FIREBASE_TARGET.projectId}:${FIREBASE_TARGET.databaseId}`)
+          .digest(),
+        mode: 'derived',
+      };
+    }
+    return { key: BACKUP_EPHEMERAL_FALLBACK_KEY, mode: 'ephemeral' };
+  }
+
+  function buildCanonicalBackupSealMessage(fields: {
+    schemaVersion: string;
+    guruId: string;
+    tahunAjaran: string;
+    semester: string;
+    kelasId: string;
+    mapelId: string;
+    dataSha256: string;
+    manifestSha256: string;
+    archiveStructureSha256: string;
+    nonce: string;
+    issuedAtMs: number;
+  }): string {
+    return [
+      'SIAKAD-PRESISI-BACKUP-SEAL-V2',
+      fields.schemaVersion,
+      fields.guruId,
+      fields.tahunAjaran,
+      fields.semester,
+      fields.kelasId,
+      fields.mapelId,
+      fields.dataSha256,
+      fields.manifestSha256,
+      fields.archiveStructureSha256,
+      fields.nonce,
+      String(fields.issuedAtMs),
+    ].join('\n');
+  }
+
+  function computeBackupSealHmac(canonicalMessage: string): { signature: string; mode: string } {
+    const { key, mode } = resolveBackupSigningKey();
+    const signature = crypto
+      .createHmac('sha256', key)
+      .update(canonicalMessage, 'utf8')
+      .digest('hex');
+    return { signature, mode };
+  }
+
+  function parseBackupSealRequestBody(body: Record<string, unknown>) {
+    const schemaVersion = sanitizeText(body.schemaVersion, 24);
+    const guruId = sanitizeText(body.guruId, 128);
+    const tahunAjaran = sanitizeText(body.tahunAjaran, 40);
+    const semester = sanitizeText(body.semester, 20);
+    const kelasId = sanitizeText(body.kelasId, 128);
+    const mapelId = sanitizeText(body.mapelId, 128);
+    const dataSha256 = sanitizeText(body.dataSha256, 64).toLowerCase();
+    const manifestSha256 = sanitizeText(body.manifestSha256, 64).toLowerCase();
+    const archiveStructureSha256 = sanitizeText(body.archiveStructureSha256, 64).toLowerCase();
+    const nonce = sanitizeText(body.nonce, 64).toLowerCase();
+    const issuedAtMs = Number(body.issuedAtMs);
+
+    if (
+      schemaVersion !== '2.0' ||
+      !SAFE_DOC_ID_RE.test(guruId) ||
+      !tahunAjaran ||
+      (semester !== 'Ganjil' && semester !== 'Genap') ||
+      !SAFE_DOC_ID_RE.test(kelasId) ||
+      !SAFE_DOC_ID_RE.test(mapelId) ||
+      !SHA256_HEX_RE.test(dataSha256) ||
+      !SHA256_HEX_RE.test(manifestSha256) ||
+      !SHA256_HEX_RE.test(archiveStructureSha256) ||
+      !BACKUP_NONCE_RE.test(nonce) ||
+      !Number.isFinite(issuedAtMs) ||
+      issuedAtMs <= 0
+    ) {
+      return null;
+    }
+
+    return {
+      schemaVersion,
+      guruId,
+      tahunAjaran,
+      semester,
+      kelasId,
+      mapelId,
+      dataSha256,
+      manifestSha256,
+      archiveStructureSha256,
+      nonce,
+      issuedAtMs,
+    };
+  }
+
+  app.post('/api/backup/sign', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+    if (!match) {
+      res.status(401).json({ error: 'Token otorisasi diperlukan untuk menyegel arsip backup.' });
+      return;
+    }
+
+    let verifiedUser: VerifiedFirebaseUser;
+    try {
+      verifiedUser = await verifyFirebaseIdToken(match[1].trim());
+    } catch {
+      res.status(401).json({ error: 'Token Firebase tidak valid atau kedaluwarsa.' });
+      return;
+    }
+
+    if (!(await verifyServerActiveStaff(verifiedUser))) {
+      res.status(403).json({ error: 'Akun staf tidak aktif.' });
+      return;
+    }
+
+    if (!checkBackupRateLimit(verifiedUser.uid)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan penyegelan backup. Coba sebentar lagi.' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const parsed = parseBackupSealRequestBody(body);
+    if (!parsed) {
+      res.status(400).json({ error: 'Payload integritas arsip backup tidak valid.' });
+      return;
+    }
+
+    const isAdmin = await verifyServerAdminAccess(verifiedUser);
+    if (!isAdmin && parsed.guruId !== verifiedUser.uid) {
+      res.status(403).json({ error: 'Anda tidak berwenang menyegel backup milik akun lain.' });
+      return;
+    }
+
+    const canonical = buildCanonicalBackupSealMessage(parsed);
+    const { signature, mode } = computeBackupSealHmac(canonical);
+    const commentFingerprint = crypto
+      .createHash('sha256')
+      .update(`${signature}:${parsed.archiveStructureSha256}`)
+      .digest('hex')
+      .slice(0, 32);
+
+    res.status(200).json({
+      ok: true,
+      alg: 'HMAC-SHA256',
+      signature,
+      commentSeal: `SIAKAD-PRESISI-SEAL-V2:${commentFingerprint}`,
+      keyMode: mode,
+    });
+  });
+
+  app.post('/api/backup/verify', async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization || '';
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+    if (!match) {
+      res.status(401).json({ error: 'Token otorisasi diperlukan untuk memverifikasi arsip backup.' });
+      return;
+    }
+
+    let verifiedUser: VerifiedFirebaseUser;
+    try {
+      verifiedUser = await verifyFirebaseIdToken(match[1].trim());
+    } catch {
+      res.status(401).json({ error: 'Token Firebase tidak valid atau kedaluwarsa.' });
+      return;
+    }
+
+    if (!(await verifyServerActiveStaff(verifiedUser))) {
+      res.status(403).json({ error: 'Akun staf tidak aktif.' });
+      return;
+    }
+
+    if (!checkBackupRateLimit(verifiedUser.uid)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan verifikasi backup. Coba sebentar lagi.' });
+      return;
+    }
+
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const parsed = parseBackupSealRequestBody(body);
+    const providedSignature = sanitizeText(body.signature, 64).toLowerCase();
+    const providedCommentSeal = sanitizeText(body.commentSeal, 128);
+
+    if (!parsed || !SHA256_HEX_RE.test(providedSignature)) {
+      res.status(200).json({
+        valid: false,
+        reason: 'Tanda tangan kriptografi atau metadata integritas tidak valid.',
+      });
+      return;
+    }
+
+    const isAdmin = await verifyServerAdminAccess(verifiedUser);
+    if (!isAdmin && parsed.guruId !== verifiedUser.uid) {
+      res.status(200).json({
+        valid: false,
+        reason: 'Arsip backup ini terikat ke akun guru lain dan tidak dapat dipulihkan oleh akun Anda.',
+      });
+      return;
+    }
+
+    const canonical = buildCanonicalBackupSealMessage(parsed);
+    const { signature: expectedSignature } = computeBackupSealHmac(canonical);
+    const expectedCommentFingerprint = crypto
+      .createHash('sha256')
+      .update(`${expectedSignature}:${parsed.archiveStructureSha256}`)
+      .digest('hex')
+      .slice(0, 32);
+    const expectedCommentSeal = `SIAKAD-PRESISI-SEAL-V2:${expectedCommentFingerprint}`;
+
+    const sigBufA = Buffer.from(providedSignature, 'hex');
+    const sigBufB = Buffer.from(expectedSignature, 'hex');
+    const sigValid =
+      sigBufA.length === sigBufB.length && crypto.timingSafeEqual(sigBufA, sigBufB);
+
+    const commentBufA = Buffer.from(providedCommentSeal, 'utf8');
+    const commentBufB = Buffer.from(expectedCommentSeal, 'utf8');
+    const commentValid =
+      commentBufA.length === commentBufB.length && crypto.timingSafeEqual(commentBufA, commentBufB);
+
+    if (!sigValid || !commentValid) {
+      res.status(200).json({
+        valid: false,
+        reason:
+          'Segel keamanan arsip tidak cocok. File backup terdeteksi pernah dibongkar, dimodifikasi, atau dikemas ulang sehingga dianggap korup.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      valid: true,
+    });
   });
 
   // ==================== LINK PREVIEW (OPENGRAPH CARD) ====================
