@@ -419,7 +419,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
       exit={isBaseLayer ? { opacity: 0 } : { opacity: 1 }}
       transition={isBaseLayer ? { duration: 0.16, ease: MOTION_EASE_OUT } : { duration: 0.13 }}
       onClick={isTopMost ? onBackdropClick : undefined}
-      className={`fixed inset-0 flex items-center justify-center text-slate-900 dark:text-slate-100 ${
+      className={`fixed inset-x-0 bottom-0 top-[var(--wco-titlebar-height,0px)] flex items-center justify-center text-slate-900 dark:text-slate-100 ${
         isTopMost ? 'pointer-events-auto' : 'pointer-events-none'
       } ${resolvedOverlayClasses}`}
     >

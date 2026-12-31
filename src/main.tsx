@@ -7,6 +7,7 @@ import {setPwaInstallabilityEnabled} from './utils/pwaControl';
 import {initStatusBarThemeSync} from './utils/statusBarSync';
 import {initPwaViewportGuard} from './utils/pwaViewportGuard';
 import {initGlobalZoomLock} from './utils/zoomLock';
+import {initWindowControlsOverlaySync} from './hooks/useWindowControlsOverlay';
 
 declare global {
   interface Window {
@@ -21,6 +22,7 @@ const initialRoute = resolveSharedRouteFromLocation(
 );
 setPwaInstallabilityEnabled(initialRoute.kind === 'app');
 
+initWindowControlsOverlaySync();
 initGlobalZoomLock();
 initPwaViewportGuard();
 createRoot(document.getElementById('root')!).render(<App />);

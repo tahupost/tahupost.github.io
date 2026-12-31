@@ -6,6 +6,17 @@
     --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-body: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --wco-titlebar-height: 0px;
+  }
+
+  .wco-drag-region {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+
+  .wco-no-drag {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
   }
 
   html {

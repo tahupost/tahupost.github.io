@@ -36,6 +36,7 @@ import { AdminTeacherClassesPanel } from './components/AdminTeacherClassesPanel'
 import { AttendanceModule } from './components/AttendanceModule';
 import { ClassSubjectManager } from './components/ClassSubjectManager';
 import { CombinedRecapModule } from './components/CombinedRecapModule';
+import { DesktopTitleBar } from './components/DesktopTitleBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
@@ -2407,14 +2408,14 @@ function AcademicWorkspace() {
       data-app-root="true"
       data-fullscreen-scroller={isFullscreen ? 'true' : undefined}
       className={`min-h-screen w-full flex bg-slate-50 lg:bg-white dark:bg-slate-950 lg:dark:bg-slate-900 text-slate-900 dark:text-slate-100 ${
-        isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden' : ''
+        isFullscreen ? 'fixed inset-x-0 bottom-0 top-[var(--wco-titlebar-height,0px)] z-50 overflow-y-auto overflow-x-hidden' : ''
       }`}
     >
       {/* Desktop Left Sidebar (Seamless L-Frame Chrome) */}
       <aside
         data-app-desktop-only="true"
         ref={desktopSidebarRef}
-        className={`hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh] lg:max-h-[100dvh] overflow-hidden overscroll-none flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`hidden lg:flex lg:sticky lg:top-[var(--wco-titlebar-height,0px)] lg:h-[calc(100dvh-var(--wco-titlebar-height,0px))] lg:max-h-[calc(100dvh-var(--wco-titlebar-height,0px))] overflow-hidden overscroll-none flex-col shrink-0 bg-white dark:bg-slate-900 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
         }`}
       >
@@ -2637,7 +2638,7 @@ function AcademicWorkspace() {
         <header
           data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className={`sticky top-0 z-[45] shrink-0 w-full max-w-full overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
+          className={`sticky top-[var(--wco-titlebar-height,0px)] z-[45] shrink-0 w-full max-w-full overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
             mainHeaderShadow
               ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)] lg:shadow-none'
               : 'shadow-none'
@@ -3629,14 +3630,14 @@ function AcademicWorkspace() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: MOTION_EASE_OUT }}
-            className="lg:hidden fixed inset-0 z-50 flex"
+            className="lg:hidden fixed inset-x-0 bottom-0 top-[var(--wco-titlebar-height,0px)] z-50 flex"
           >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+              className="fixed inset-x-0 bottom-0 top-[var(--wco-titlebar-height,0px)] bg-slate-950/50 backdrop-blur-xs"
               onClick={() => setMobileMenuOpen(false)}
             />
             <motion.div
@@ -3644,7 +3645,7 @@ function AcademicWorkspace() {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ duration: 0.24, ease: MOTION_EASE_OUT }}
-              className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full max-h-[100dvh] flex flex-col shadow-2xl overflow-hidden"
+              className="relative w-72 max-w-[82vw] bg-white dark:bg-slate-900 h-full max-h-full flex flex-col shadow-2xl overflow-hidden"
             >
               {/* Sticky Mobile Drawer Header */}
               <div
@@ -3909,6 +3910,7 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
+          <DesktopTitleBar />
           <DeleteConfirmProvider>
             <SharedStudentView shortId={route.shortId} />
           </DeleteConfirmProvider>
@@ -3921,6 +3923,7 @@ export default function App() {
     return (
       <MotionConfig reducedMotion="user">
         <ErrorBoundary>
+          <DesktopTitleBar />
           <NotFoundView
             reason={route.reason}
             requestedCode={route.requestedCode}
@@ -3934,6 +3937,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
+        <DesktopTitleBar />
         <SyncProvider>
           <AuthProvider>
             <DeleteConfirmProvider>

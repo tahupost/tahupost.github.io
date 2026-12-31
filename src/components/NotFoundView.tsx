@@ -145,7 +145,7 @@ export const NotFoundView: React.FC<Props> = ({
   const targetValue = isShareLink ? requestedCode || '' : requestedPath || '';
 
   return (
-    <div className="fixed inset-0 h-dvh w-screen overflow-hidden overscroll-none touch-none select-none bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))]">
+    <div className="fixed inset-0 h-dvh w-screen overflow-hidden overscroll-none touch-none select-none bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top,0px)+var(--wco-titlebar-height,0px))]">
       <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 text-center space-y-5 shadow-sm">
         <div className="flex items-center justify-center gap-2 text-slate-700 dark:text-slate-200">
           <div className="w-8 h-8 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
