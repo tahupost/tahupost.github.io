@@ -200,7 +200,11 @@ export async function detectCurrentDeviceInfoAsync(maxLength = 200): Promise<str
   }
 
   const osLabel = detectOsFromUserAgent(ua, maxTouchPoints, winPlatformVersionMajor);
-  const browserLabel = detectBrowserFromUserAgent(ua, isBraveBrowser);
+  const isDesktopRuntime =
+    typeof window !== 'undefined' && window.siakadDesktop?.isDesktop === true;
+  const browserLabel = isDesktopRuntime
+    ? 'SIAKAD Desktop'
+    : detectBrowserFromUserAgent(ua, isBraveBrowser);
   const screenInfo =
     typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0
       ? ` (${window.innerWidth}x${window.innerHeight})`

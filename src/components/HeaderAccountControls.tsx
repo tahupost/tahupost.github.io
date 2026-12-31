@@ -71,6 +71,7 @@ import {
   parseIndonesianNameAndDegrees,
 } from '../utils/indonesianDegrees';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isElectronDesktop } from '../utils/desktopBridge';
 import { BackupRestoreModal } from './BackupRestoreModal';
 import { DegreePicker } from './DegreePicker';
 import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
@@ -1141,7 +1142,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
       `Peran: ${roleLabel}`,
       `NIP: ${staffProfile?.nip || '-'}`,
       `Status Jaringan: ${isOnline ? 'Online' : 'Offline'}`,
-      `Mode Aplikasi: ${isPwaApp ? 'PWA Terpasang' : 'Browser Web'}`,
+      `Mode Aplikasi: ${isElectronDesktop() ? 'Aplikasi Desktop Windows' : isPwaApp ? 'PWA Terpasang' : 'Browser Web'}`,
     ].join('\n');
     try {
       await navigator.clipboard.writeText(text);
@@ -2318,7 +2319,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                             Mode Layar Penuh
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Memperluas ruang kerja tabel akademik pada browser
+                            {isElectronDesktop()
+                              ? 'Memperluas ruang kerja tabel akademik ke seluruh layar (F11)'
+                              : 'Memperluas ruang kerja tabel akademik pada browser'}
                           </p>
                         </div>
                       </div>

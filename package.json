@@ -8,8 +8,16 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist server.js electron/dist",
+    "lint": "tsc --noEmit",
+    "desktop:install": "npm --prefix electron install",
+    "desktop:lint": "npm --prefix electron run lint",
+    "desktop:dev": "npm --prefix electron run dev",
+    "desktop:build": "npm --prefix electron run build:code",
+    "desktop:dist:win": "npm --prefix electron run dist:win",
+    "desktop:dist:nsis": "npm --prefix electron run dist:win:nsis",
+    "desktop:dist:portable": "npm --prefix electron run dist:win:portable",
+    "desktop:test": "npm --prefix electron run test"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

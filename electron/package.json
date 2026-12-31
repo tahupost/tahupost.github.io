@@ -1,0 +1,33 @@
+{
+  "name": "siakad-presisi-desktop",
+  "productName": "SIAKAD Presisi",
+  "version": "1.0.0",
+  "description": "SIAKAD Presisi — Aplikasi Desktop Windows untuk Manajemen Penilaian, Daftar Hadir, Evaluasi Belajar, dan Ekspor Excel Sekolah",
+  "author": {
+    "name": "TahuPost",
+    "url": "https://guru.tahupost.net"
+  },
+  "homepage": "https://guru.tahupost.net",
+  "private": true,
+  "main": "dist/main/index.cjs",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "build:code": "node scripts/build.mjs",
+    "dev": "npm run build:code && electron .",
+    "dist:win": "npm run build:code && electron-builder --win --x64 --config electron-builder.yml",
+    "dist:win:nsis": "npm run build:code && electron-builder --win nsis --x64 --config electron-builder.yml",
+    "dist:win:portable": "npm run build:code && electron-builder --win portable --x64 --config electron-builder.yml",
+    "dist:dir": "npm run build:code && electron-builder --win --x64 --dir --config electron-builder.yml",
+    "test": "npm run build:code && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.3"
+  }
+}

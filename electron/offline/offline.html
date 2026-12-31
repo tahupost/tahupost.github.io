@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'self';"
+    />
+    <title>SIAKAD Presisi — Mode Offline</title>
+    <link rel="stylesheet" href="./offline.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="card" aria-labelledby="offline-title">
+        <div class="brand-row">
+          <div class="brand-badge" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" />
+              <path d="M22 10v6" />
+              <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />
+            </svg>
+          </div>
+          <div>
+            <p class="brand-name">SIAKAD Presisi Desktop</p>
+            <p class="brand-sub" id="runtime-version">Aplikasi Desktop Windows</p>
+          </div>
+        </div>
+
+        <div class="status-pill" id="network-pill">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="network-label">Server frontend belum dapat dijangkau</span>
+        </div>
+
+        <h1 id="offline-title">Koneksi ke Server Diperlukan untuk Pemuatan Awal</h1>
+        <p class="lead">
+          Aplikasi tidak dapat menjangkau server frontend SIAKAD Presisi dan belum memiliki salinan
+          frontend lokal terverifikasi di perangkat ini. Setelah koneksi tersedia satu kali, aplikasi
+          akan menyimpan salinan frontend terverifikasi secara otomatis agar tetap dapat dibuka saat
+          jaringan sedang offline.
+        </p>
+
+        <dl class="diag-grid">
+          <div class="diag-item">
+            <dt>Server Frontend</dt>
+            <dd id="remote-url">Memuat...</dd>
+          </div>
+          <div class="diag-item">
+            <dt>Status Cache Lokal</dt>
+            <dd id="cache-status">Belum tersedia</dd>
+          </div>
+          <div class="diag-item diag-full">
+            <dt>Detail Diagnostik</dt>
+            <dd id="error-detail">Menunggu koneksi internet...</dd>
+          </div>
+        </dl>
+
+        <div class="actions">
+          <button type="button" id="retry-btn" class="btn-primary">
+            Coba Hubungkan Ulang
+          </button>
+          <span class="hint" id="retry-feedback" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+    </main>
+    <script src="./offline.js"></script>
+  </body>
+</html>

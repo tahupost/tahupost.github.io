@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { isElectronDesktop } from './desktopBridge';
 
 /**
  * Manages browser PWA installability & Workbox Service Worker registration.
@@ -8,6 +9,9 @@ import { registerSW } from 'virtual:pwa-register';
  * browsers can validate and install the app reliably.
  * Shared student report links (`/?id=...` or `/xxxxxxxxxxxx`) and Not Found
  * routes keep PWA installability suppressed.
+ * When running inside the Electron Windows Desktop runtime, browser Service Worker
+ * registration is skipped so Electron's SHA-256 verified cache manager remains the
+ * sole offline cache source of truth.
  */
 
 let swRegistered = false;
@@ -31,6 +35,7 @@ function detachPromptSuppression() {
 
 export function registerAppServiceWorker(): void {
   if (typeof window === 'undefined' || swRegistered) return;
+  if (isElectronDesktop()) return;
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
 
   swRegistered = true;
@@ -48,15 +53,23 @@ export function registerAppServiceWorker(): void {
 
 export function setPwaInstallabilityEnabled(enabled: boolean) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  window.__SIAKAD_ENABLE_PWA__ = enabled;
+  const effectiveEnabled = enabled && !isElectronDesktop();
+  window.__SIAKAD_ENABLE_PWA__ = effectiveEnabled;
 
   const head = document.head;
 
-  if (!enabled) {
+  if (isElectronDesktop() && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+      .catch(() => {});
+  }
+
+  if (!effectiveEnabled) {
     window.__SIAKAD_DEFERRED_INSTALL_PROMPT__ = null;
     attachPromptSuppression();
 
-    // Remove manifest link and PWA capability metas on shared/not-found routes
+    // Remove manifest link and PWA capability metas on shared/not-found routes or Electron desktop
     head.querySelectorAll('link[rel="manifest"]').forEach((el) => el.remove());
     head
       .querySelectorAll(

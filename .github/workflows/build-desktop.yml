@@ -1,0 +1,61 @@
+name: Build Windows Desktop App
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish draft GitHub Release for desktop auto-updater"
+        required: false
+        default: "false"
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Electron desktop dependencies
+        working-directory: electron
+        run: npm install
+
+      - name: Typecheck & test Electron desktop modules
+        working-directory: electron
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build Windows NSIS Installer & Portable EXE
+        working-directory: electron
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ("${{ github.event_name }}" -eq "push" -or "${{ inputs.publish_release }}" -eq "true") {
+            npm run build:code
+            npx electron-builder --win --x64 --config electron-builder.yml --publish always
+          } else {
+            npm run dist:win
+          }
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: siakad-presisi-windows-x64
+          path: |
+            release/SIAKAD-Presisi-Setup-*.exe
+            release/SIAKAD-Presisi-Portable-*.exe
+            release/latest.yml
+            release/*.blockmap
+          if-no-files-found: error

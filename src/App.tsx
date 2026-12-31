@@ -36,12 +36,14 @@ import { AdminTeacherClassesPanel } from './components/AdminTeacherClassesPanel'
 import { AttendanceModule } from './components/AttendanceModule';
 import { ClassSubjectManager } from './components/ClassSubjectManager';
 import { CombinedRecapModule } from './components/CombinedRecapModule';
+import { DesktopUpdateBanner } from './components/DesktopUpdateBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExcelMapperModule } from './components/ExcelMapperModule';
 import { GradesModule } from './components/GradesModule';
 import { GradingLockOverridePanel } from './components/GradingLockOverridePanel';
 import { HeaderAccountControls } from './components/HeaderAccountControls';
 import { LoginView } from './components/LoginView';
+import { getDesktopBridge } from './utils/desktopBridge';
 import { ReportCardModule } from './components/ReportCardModule';
 import { SeamlessSelect } from './components/SeamlessSelect';
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
@@ -809,8 +811,22 @@ function AcademicWorkspace() {
 
   // Fullscreen & PWA display-mode listener
   useEffect(() => {
+    const desktopBridge = getDesktopBridge();
+    let unsubDesktopWindow: (() => void) | null = null;
+    if (desktopBridge) {
+      void desktopBridge
+        .getWindowState()
+        .then((st) => setIsFullscreen(Boolean(st.isFullScreen)))
+        .catch(() => {});
+      unsubDesktopWindow = desktopBridge.onWindowStateChanged((st) => {
+        setIsFullscreen(Boolean(st.isFullScreen));
+      });
+    }
+
     const handleFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      if (!desktopBridge) {
+        setIsFullscreen(Boolean(document.fullscreenElement));
+      }
     };
     const updatePwaMode = () => {
       const matchesDisplayMode = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(
@@ -826,6 +842,7 @@ function AcademicWorkspace() {
     window.addEventListener('appinstalled', updatePwaMode);
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => {
+      unsubDesktopWindow?.();
       standaloneMq?.removeEventListener?.('change', updatePwaMode);
       window.removeEventListener('appinstalled', updatePwaMode);
       document.removeEventListener('fullscreenchange', handleFsChange);
@@ -833,6 +850,16 @@ function AcademicWorkspace() {
   }, []);
 
   const toggleFullscreen = async () => {
+    const desktopBridge = getDesktopBridge();
+    if (desktopBridge) {
+      try {
+        const nextState = await desktopBridge.toggleFullscreen();
+        setIsFullscreen(Boolean(nextState.isFullScreen));
+        return;
+      } catch {
+        // fallback below
+      }
+    }
     try {
       if (!document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
@@ -3895,6 +3922,11 @@ function AcademicWorkspace() {
   );
 }
 
+function DesktopBannerHost() {
+  const { hasPendingWrites } = useSyncStatus();
+  return <DesktopUpdateBanner hasPendingWrites={hasPendingWrites} />;
+}
+
 export default function App() {
   const route =
     typeof window !== 'undefined'
@@ -3940,6 +3972,7 @@ export default function App() {
               <AcademicWorkspace />
             </DeleteConfirmProvider>
           </AuthProvider>
+          <DesktopBannerHost />
         </SyncProvider>
       </ErrorBoundary>
     </MotionConfig>

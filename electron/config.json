@@ -1,0 +1,48 @@
+{
+  "appId": "net.tahupost.siakad.presisi",
+  "appName": "SIAKAD Presisi",
+  "publisher": "TahuPost",
+  "remoteUrl": "https://guru.tahupost.net",
+  "fallbackRemoteUrls": [
+    "https://tahupost.github.io"
+  ],
+  "manifestPath": "/desktop-manifest.json",
+  "allowedNavigationOrigins": [
+    "https://guru.tahupost.net",
+    "https://tahupost.github.io"
+  ],
+  "allowedAuthHosts": [
+    "accounts.google.com",
+    "accounts.youtube.com",
+    "apis.google.com",
+    "*.firebaseapp.com",
+    "*.web.app",
+    "*.google.com",
+    "*.googleusercontent.com",
+    "*.gstatic.com"
+  ],
+  "allowedConnectHosts": [
+    "guru.tahupost.net",
+    "tahupost.github.io",
+    "*.onrender.com",
+    "*.googleapis.com",
+    "*.firebaseio.com",
+    "*.firebaseapp.com",
+    "*.web.app",
+    "*.google.com",
+    "*.gstatic.com",
+    "*.googleusercontent.com",
+    "res.cloudinary.com",
+    "api.cloudinary.com",
+    "fonts.googleapis.com",
+    "fonts.gstatic.com"
+  ],
+  "remoteProbeTimeoutMs": 7000,
+  "assetDownloadTimeoutMs": 15000,
+  "frontendUpdateCheckIntervalMs": 300000,
+  "runtimeAutoUpdate": {
+    "enabled": true,
+    "checkOnStartupDelayMs": 12000,
+    "autoDownload": false
+  }
+}

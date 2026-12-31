@@ -69,6 +69,7 @@ jobs:
             const required = [
               "index.html",
               "manifest.webmanifest",
+              "desktop-manifest.json",
               "sw.js",
               ".nojekyll",
               ".well-known/assetlinks.json",

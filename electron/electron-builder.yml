@@ -1,0 +1,60 @@
+appId: net.tahupost.siakad.presisi
+productName: SIAKAD Presisi
+copyright: Copyright © 2026 TahuPost
+asar: true
+compression: normal
+
+directories:
+  buildResources: build-resources
+  output: ../release
+
+files:
+  - dist/main/**
+  - dist/preload/**
+  - dist/offline/**
+  - dist/config.json
+  - package.json
+  - "!dist/lib/**"
+  - "!tests/**"
+  - "!scripts/**"
+
+extraResources:
+  - from: build-resources/icon.ico
+    to: icon.ico
+  - from: build-resources/icon.png
+    to: icon.png
+
+win:
+  icon: build-resources/icon.ico
+  requestedExecutionLevel: asInvoker
+  verifyUpdateCodeSignature: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  artifactName: SIAKAD-Presisi-Setup-${version}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SIAKAD Presisi
+  installerIcon: build-resources/icon.ico
+  uninstallerIcon: build-resources/icon.ico
+  installerHeaderIcon: build-resources/icon.ico
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: SIAKAD-Presisi-Portable-${version}-${arch}.${ext}
+
+publish:
+  provider: github
+  owner: tahupost
+  repo: tahupost.github.io
+  releaseType: release

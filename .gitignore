@@ -7,4 +7,6 @@ coverage/
 .env*
 !.env.example
 firebase-applet-config.json
-
+electron/dist/
+electron/node_modules/
+release/

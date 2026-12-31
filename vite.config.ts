@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
@@ -178,6 +179,88 @@ export default defineConfig(({mode}) => {
           navigateFallback: 'index.html',
         },
       }),
+      // Generates dist/desktop-manifest.json after Vite + VitePWA finish writing
+      // so the Electron desktop client can detect new frontend deployments,
+      // verify SHA-256 integrity of every asset, and atomically update its local fallback cache.
+      {
+        name: 'generate-desktop-manifest',
+        apply: 'build',
+        closeBundle(): void {
+          const distDir = path.resolve(rootDir, 'dist');
+          if (!fs.existsSync(distDir)) return;
+
+          let packageVersion = '1.0.0';
+          try {
+            const pkg = JSON.parse(
+              fs.readFileSync(path.resolve(rootDir, 'package.json'), 'utf-8'),
+            ) as { version?: string };
+            if (pkg.version) packageVersion = String(pkg.version).trim();
+          } catch {
+            packageVersion = '1.0.0';
+          }
+
+          const files: Array<{ path: string; sha256: string; size: number }> = [];
+          const walk = (dir: string): void => {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            for (const entry of entries) {
+              const fullPath = path.join(dir, entry.name);
+              const relPath = path.relative(distDir, fullPath).split(path.sep).join('/');
+              if (entry.isDirectory()) {
+                if (relPath === 'assets/aistudio' || relPath === '.well-known') continue;
+                walk(fullPath);
+                continue;
+              }
+              if (!entry.isFile()) continue;
+              if (
+                relPath === 'desktop-manifest.json' ||
+                relPath === 'sw.js' ||
+                relPath === 'registerSW.js' ||
+                relPath === '.nojekyll' ||
+                relPath === 'CNAME' ||
+                relPath === 'robots.txt' ||
+                relPath === '404.html' ||
+                relPath.endsWith('.map') ||
+                /^workbox-[^/]+\.js$/.test(relPath)
+              ) {
+                continue;
+              }
+              const buf = fs.readFileSync(fullPath);
+              const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+              files.push({ path: relPath, sha256, size: buf.byteLength });
+            }
+          };
+
+          walk(distDir);
+          files.sort((a, b) => a.path.localeCompare(b.path));
+
+          const compositeHash = crypto
+            .createHash('sha256')
+            .update(files.map((f) => `${f.path}:${f.sha256}:${f.size}`).join('\n'))
+            .digest('hex');
+          const shortHash = compositeHash.slice(0, 12);
+          const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+
+          const manifest = {
+            schemaVersion: 1,
+            appId: 'net.tahupost.siakad.presisi',
+            appName: 'SIAKAD Presisi',
+            packageVersion,
+            version: `${packageVersion}-${shortHash}`,
+            buildHash: compositeHash,
+            builtAt: new Date().toISOString(),
+            basePath: normalizedBase,
+            entry: 'index.html',
+            totalBytes,
+            files,
+          };
+
+          fs.writeFileSync(
+            path.resolve(distDir, 'desktop-manifest.json'),
+            `${JSON.stringify(manifest, null, 2)}\n`,
+            'utf-8',
+          );
+        },
+      },
     ],
     resolve: {
       alias: {

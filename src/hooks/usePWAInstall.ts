@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isElectronDesktop } from '../utils/desktopBridge';
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[];
@@ -8,6 +9,7 @@ export interface BeforeInstallPromptEvent extends Event {
 
 function checkIsStandalonePwa(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isElectronDesktop()) return true;
   const matchesDisplayMode = [
     'standalone',
     'fullscreen',
