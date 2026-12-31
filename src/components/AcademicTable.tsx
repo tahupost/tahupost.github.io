@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getRectZoomScale, PWA_VIEWPORT_SYNC_EVENT } from '../utils/pwaViewportGuard';
+import { useOrthogonalTableScroll } from '../hooks/useTableInteractions';
 
 /**
  * Shared SIAKAD Academic Table Design System
@@ -240,6 +241,7 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
           trackLen,
           Math.max(MIN_THUMB_SIZE_PX, Math.round((ch / sh) * trackLen)),
         );
+        scrollEl.dataset.thumbDragging = 'y';
         activeDrag = {
           axis: 'y',
           pointerId: e.pointerId,
@@ -258,6 +260,7 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
           trackLen,
           Math.max(MIN_THUMB_SIZE_PX, Math.round((cw / sw) * trackLen)),
         );
+        scrollEl.dataset.thumbDragging = 'x';
         activeDrag = {
           axis: 'x',
           pointerId: e.pointerId,
@@ -297,6 +300,7 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
       if (!activeDrag || e.pointerId !== activeDrag.pointerId) return;
       const axis = activeDrag.axis;
       activeDrag = null;
+      delete scrollEl.dataset.thumbDragging;
       try {
         if (axis === 'y') vThumbRef.current?.releasePointerCapture(e.pointerId);
         else hThumbRef.current?.releasePointerCapture(e.pointerId);
@@ -352,6 +356,7 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       if (hideTimer !== null) window.clearTimeout(hideTimer);
+      delete scrollEl.dataset.thumbDragging;
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
       scrollEl.removeEventListener('scroll', handleScroll);
@@ -560,6 +565,7 @@ export const AcademicTableViewport = React.forwardRef<
   AcademicTableViewportProps
 >(({ children, height = 'auto', className = '', wrapperClassName = '' }, forwardedRef) => {
   const internalRef = useRef<HTMLDivElement | null>(null);
+  useOrthogonalTableScroll(internalRef);
 
   const setRefs = useCallback(
     (node: HTMLDivElement | null) => {
