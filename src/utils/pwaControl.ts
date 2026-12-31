@@ -1,13 +1,15 @@
+import { registerSW } from 'virtual:pwa-register';
+
 /**
- * Dynamically enables or disables browser PWA installability (manifest link, web-app meta tags,
- * service worker registration, and `beforeinstallprompt` suppression).
+ * Manages browser PWA installability & Workbox Service Worker registration.
  *
- * PWA installability is ONLY enabled when an authorized user is inside the main application.
- * It stays disabled on the login/unauthenticated landing page, shared student report links,
- * and Not Found screens.
+ * PWA manifest, metadata, and Service Worker are enabled on the main application
+ * route (`/` — both login gate and authorized workspace) so PWABuilder.com and
+ * browsers can validate and install the app reliably.
+ * Shared student report links (`/?id=...` or `/xxxxxxxxxxxx`) and Not Found
+ * routes keep PWA installability suppressed.
  */
 
-let pwaEnabled = false;
 let swRegistered = false;
 let suppressListenerAttached = false;
 
@@ -27,17 +29,34 @@ function detachPromptSuppression() {
   suppressListenerAttached = false;
 }
 
+export function registerAppServiceWorker(): void {
+  if (typeof window === 'undefined' || swRegistered) return;
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+
+  swRegistered = true;
+  try {
+    registerSW({
+      immediate: true,
+      onRegisterError: () => {
+        swRegistered = false;
+      },
+    });
+  } catch {
+    swRegistered = false;
+  }
+}
+
 export function setPwaInstallabilityEnabled(enabled: boolean) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  pwaEnabled = enabled;
   window.__SIAKAD_ENABLE_PWA__ = enabled;
 
   const head = document.head;
 
   if (!enabled) {
+    window.__SIAKAD_DEFERRED_INSTALL_PROMPT__ = null;
     attachPromptSuppression();
 
-    // Remove manifest link and PWA capability metas so browsers do not offer PWA install
+    // Remove manifest link and PWA capability metas on shared/not-found routes
     head.querySelectorAll('link[rel="manifest"]').forEach((el) => el.remove());
     head
       .querySelectorAll(
@@ -47,7 +66,6 @@ export function setPwaInstallabilityEnabled(enabled: boolean) {
     return;
   }
 
-  // Enable PWA installability for authorized main-app session
   detachPromptSuppression();
 
   if (!head.querySelector('link[rel="manifest"]')) {
@@ -75,18 +93,5 @@ export function setPwaInstallabilityEnabled(enabled: boolean) {
     meta.content = content;
   }
 
-  if (!swRegistered && 'serviceWorker' in navigator && window.isSecureContext) {
-    swRegistered = true;
-    const register = () => {
-      if (!pwaEnabled) return;
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
-        swRegistered = false;
-      });
-    };
-    if (document.readyState === 'complete') {
-      register();
-    } else {
-      window.addEventListener('load', register, { once: true });
-    }
-  }
+  registerAppServiceWorker();
 }

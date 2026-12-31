@@ -10,6 +10,10 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="SIAKAD" />
     <script>
       (function () {
         try {
@@ -21,21 +25,31 @@
           root.style.setProperty('--status-bar-bg', initialColor);
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', initialColor);
+          var appleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (appleStatus) appleStatus.setAttribute('content', isDark ? 'black-translucent' : 'default');
 
           var pathname = window.location.pathname || '/';
           var params = new URLSearchParams(window.location.search || '');
           var isRootPath = pathname === '/' || pathname.toLowerCase() === '/index.html';
+          var isMainAppRoute = isRootPath && !params.has('id') && !params.has('notfound');
 
-          // PWA starts disabled on initial HTML load (login page, shared report links, Not Found)
-          // and is enabled dynamically only after the user is authorized in the main workspace.
-          window.__SIAKAD_ENABLE_PWA__ = false;
+          // Expose PWA manifest & Service Worker on the main app route so PWABuilder and browsers
+          // always validate installability cleanly, while keeping shared/404 views prompt-free.
+          window.__SIAKAD_ENABLE_PWA__ = isMainAppRoute;
+          window.__SIAKAD_DEFERRED_INSTALL_PROMPT__ = null;
 
-          var blockInitialPrompt = function (e) {
+          window.addEventListener('beforeinstallprompt', function (e) {
+            e.preventDefault();
             if (!window.__SIAKAD_ENABLE_PWA__) {
-              e.preventDefault();
+              return;
             }
-          };
-          window.addEventListener('beforeinstallprompt', blockInitialPrompt);
+            window.__SIAKAD_DEFERRED_INSTALL_PROMPT__ = e;
+            window.dispatchEvent(new CustomEvent('siakad-pwa-install-ready'));
+          });
+
+          window.addEventListener('appinstalled', function () {
+            window.__SIAKAD_DEFERRED_INSTALL_PROMPT__ = null;
+          });
 
           if (!isRootPath || params.has('id') || params.has('notfound')) {
             var trimmedPath = pathname.replace(/^\/+|\/+$/g, '');

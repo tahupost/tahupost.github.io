@@ -796,16 +796,14 @@ function AcademicWorkspace() {
     syncStatusBarWithHeader();
   }, [darkMode]);
 
-  // Enable browser PWA install option ONLY when an authorized user is logged into the main app
+  // Keep PWA installability active on the main app route (login & workspace) and sync status bar
   useEffect(() => {
-    const allowPwa = authReady && authStatus === 'authorized';
-    setPwaInstallabilityEnabled(allowPwa);
+    setPwaInstallabilityEnabled(true);
     const rafId = window.requestAnimationFrame(() => {
       syncStatusBarWithHeader();
     });
     return () => {
       window.cancelAnimationFrame(rafId);
-      setPwaInstallabilityEnabled(false);
     };
   }, [authReady, authStatus]);
 
@@ -3904,9 +3902,7 @@ export default function App() {
       : { kind: 'app' as const };
 
   useEffect(() => {
-    if (route.kind !== 'app') {
-      setPwaInstallabilityEnabled(false);
-    }
+    setPwaInstallabilityEnabled(route.kind === 'app');
   }, [route.kind]);
 
   if (route.kind === 'shared') {

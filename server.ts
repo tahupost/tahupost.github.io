@@ -3588,10 +3588,42 @@ export class ErrorOverlay {
     app.use(vite.middlewares);
   } else {
     const distDir = path.join(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        dotfiles: 'allow',
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (normalized.endsWith('.webmanifest') || normalized.endsWith('/manifest.json')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+            res.setHeader('Access-Control-Allow-Origin', '*');
+          } else if (
+            /\/(?:sw|registerSW)\.js$/i.test(normalized) ||
+            /\/workbox-[^/]+\.js$/i.test(normalized)
+          ) {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Service-Worker-Allowed', '/');
+          } else if (
+            normalized.includes('/screenshots/') ||
+            /\/(?:pwa-[^/]+\.png|apple-touch-icon\.png|favicon\.svg)$/i.test(normalized) ||
+            normalized.includes('/.well-known/')
+          ) {
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            if (normalized.endsWith('.json')) {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            }
+          }
+        },
+      }),
+    );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) {
         next();
+        return;
+      }
+      if (req.path.startsWith('/.well-known/')) {
+        res.status(404).end();
         return;
       }
       res.sendFile(path.join(distDir, 'index.html'));

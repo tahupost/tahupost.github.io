@@ -12,6 +12,7 @@ import {
   CloudOff,
   Copy,
   Database,
+  Download,
   HardDrive,
   HelpCircle,
   Info,
@@ -27,6 +28,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Sun,
   Trash2,
   UserCheck,
@@ -68,6 +70,7 @@ import {
   formatIndonesianNameWithDegrees,
   parseIndonesianNameAndDegrees,
 } from '../utils/indonesianDegrees';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { BackupRestoreModal } from './BackupRestoreModal';
 import { DegreePicker } from './DegreePicker';
 import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
@@ -420,6 +423,28 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     text: string;
   } | null>(null);
   const syncSectionRef = useRef<HTMLDivElement | null>(null);
+
+  // In-app PWA install state & iOS Safari guide modal
+  const { isInstallable, isInstalled, isIOS, install: installPwaApp } = usePWAInstall();
+  const [iosInstallModalOpen, setIosInstallModalOpen] = useState(false);
+  const [installingPwa, setInstallingPwa] = useState(false);
+  const showInstallPwaAction = !isPwaApp && !isInstalled && (isInstallable || isIOS);
+
+  const handleInstallPwaClick = useCallback(async () => {
+    setProfileOpen(false);
+    if (isIOS) {
+      setHelpModalOpen(false);
+      setIosInstallModalOpen(true);
+      return;
+    }
+    if (!isInstallable || installingPwa) return;
+    setInstallingPwa(true);
+    try {
+      await installPwaApp();
+    } finally {
+      setInstallingPwa(false);
+    }
+  }, [isIOS, isInstallable, installingPwa, installPwaApp]);
 
   useEffect(() => {
     if (!helpModalOpen || !focusSyncSection) return;
@@ -1815,6 +1840,21 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                   <span className="flex-1 truncate">Cadangkan &amp; Pulihkan</span>
                 </button>
 
+                {showInstallPwaAction && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={installingPwa}
+                    onClick={() => void handleInstallPwaClick()}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100/80 dark:hover:bg-teal-950/65 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span className="flex-1 truncate">
+                      {installingPwa ? 'Memasang Aplikasi...' : 'Pasang Aplikasi SIAKAD'}
+                    </span>
+                  </button>
+                )}
+
                 {/* 5. Pengaturan Bantuan */}
                 <button
                   type="button"
@@ -2292,6 +2332,31 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                     </div>
                   )}
 
+                  {showInstallPwaAction && (
+                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Smartphone className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                        <div>
+                          <p className="font-semibold text-slate-800 dark:text-slate-200">
+                            Pasang Aplikasi SIAKAD
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Akses lebih cepat dari layar utama &amp; dukungan mode offline
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={installingPwa}
+                        onClick={() => void handleInstallPwaClick()}
+                        className="h-8 px-3 rounded-lg border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>{installingPwa ? 'Memasang...' : 'Pasang'}</span>
+                      </button>
+                    </div>
+                  )}
+
                   <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {effectiveOnline ? (
@@ -2600,6 +2665,66 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         isOnline={effectiveOnline}
         onRestoreComplete={onRestoreComplete}
       />
+
+      {/* Modal Panduan Instalasi iOS Safari */}
+      <AnimatePresence>
+        {iosInstallModalOpen && (
+          <ModalOverlay
+            key="ios-pwa-install-guide-modal"
+            onBackdropClick={() => setIosInstallModalOpen(false)}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold font-display text-slate-900 dark:text-slate-100 leading-tight">
+                    Pasang SIAKAD di iPhone / iPad
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    Tambahkan ke Layar Utama lewat Safari
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIosInstallModalOpen(false)}
+                aria-label="Tutup panduan pasang aplikasi"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p>
+                <strong className="text-slate-900 dark:text-slate-100">1.</strong> Ketuk tombol{' '}
+                <strong className="text-slate-900 dark:text-slate-100">Bagikan (Share)</strong> di bar navigasi Safari.
+              </p>
+              <p>
+                <strong className="text-slate-900 dark:text-slate-100">2.</strong> Gulir ke bawah lalu pilih{' '}
+                <strong className="text-slate-900 dark:text-slate-100">Tambah ke Layar Utama (Add to Home Screen)</strong>.
+              </p>
+              <p>
+                <strong className="text-slate-900 dark:text-slate-100">3.</strong> Ketuk{' '}
+                <strong className="text-slate-900 dark:text-slate-100">Tambah (Add)</strong> untuk memasang SIAKAD Presisi sebagai aplikasi mandiri.
+              </p>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIosInstallModalOpen(false)}
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Mengerti
+              </button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </>
   );
 };
