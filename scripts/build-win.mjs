@@ -67,7 +67,7 @@ function runCommand(cmd, args, cwd) {
 
 function ensureReleaseIgnored() {
   try {
-    execFileSync('git', ['check-ignore', '-q', 'release'], { cwd: repoRoot });
+    execFileSync('git', ['check-ignore', '-q', 'release/probe.exe'], { cwd: repoRoot });
   } catch {
     throw new Error(
       'Keamanan build gagal: direktori `release/` belum masuk `.gitignore`. Tambahkan `release/` ke `.gitignore` agar file .exe tidak ikut ter-commit.',

@@ -126,7 +126,7 @@ function resolveGithubRepoFromOrigin() {
 }
 
 function verifyGitignoreAndNoTrackedExe() {
-  const ignoredCheck = execStatus('git', ['check-ignore', '-q', 'release']);
+  const ignoredCheck = execStatus('git', ['check-ignore', '-q', 'release/probe.exe']);
   if (!ignoredCheck.ok) {
     throw new Error(
       'Keamanan gagal: direktori `release/` tidak ada di `.gitignore`. Publikasi dibatalkan.',
