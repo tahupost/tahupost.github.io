@@ -99,6 +99,7 @@ import {
   prepareActivityDocument,
 } from '../lib/fileCompression';
 import { trackFileCompression } from '../lib/firestoreUsageTracker';
+import { prefetchPrivateActivityAsset } from '../lib/cloudinaryClient';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import {
   getBodyCellCrosshairClass,
@@ -1703,6 +1704,16 @@ export const GradesModule: React.FC<Props> = ({
           chunkCount: docData.docFileChunkCount || 0,
           storageProvider: docData.docFileStorageProvider,
         });
+        if (docData.docFileStorageProvider === 'cloudinary' && docData.docFileCloudinaryPublicId) {
+          prefetchPrivateActivityAsset({
+            classId,
+            subjectId: subject.id,
+            activityId: act.id,
+            kind: 'document',
+            publicId: docData.docFileCloudinaryPublicId,
+            version: docData.docFileCloudinaryVersion,
+          });
+        }
       }
       if (docData?.docLinkUrl && isSafeHttpUrl(docData.docLinkUrl)) {
         setActLinkInput(docData.docLinkUrl);
@@ -2294,6 +2305,16 @@ export const GradesModule: React.FC<Props> = ({
     try {
       const data = await getActivityDocumentation(classId, subject.id, act.id);
       setDocDetails(data);
+      if (data?.docFileStorageProvider === 'cloudinary' && data.docFileCloudinaryPublicId) {
+        prefetchPrivateActivityAsset({
+          classId,
+          subjectId: subject.id,
+          activityId: act.id,
+          kind: 'document',
+          publicId: data.docFileCloudinaryPublicId,
+          version: data.docFileCloudinaryVersion,
+        });
+      }
       if (data && (data.docPhotoCloudinaryPublicId || data.docPhotoDataUrl)) {
         try {
           const loaded = await loadActivityPhotoDisplayUrl(classId, subject.id, act.id, data);
@@ -2324,6 +2345,16 @@ export const GradesModule: React.FC<Props> = ({
       try {
         const data = await getActivityDocumentation(classId, subject.id, act.id);
         setDetailDoc(data);
+        if (data?.docFileStorageProvider === 'cloudinary' && data.docFileCloudinaryPublicId) {
+          prefetchPrivateActivityAsset({
+            classId,
+            subjectId: subject.id,
+            activityId: act.id,
+            kind: 'document',
+            publicId: data.docFileCloudinaryPublicId,
+            version: data.docFileCloudinaryVersion,
+          });
+        }
         if (data && (data.docPhotoCloudinaryPublicId || data.docPhotoDataUrl)) {
           try {
             const loaded = await loadActivityPhotoDisplayUrl(classId, subject.id, act.id, data);

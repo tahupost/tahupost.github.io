@@ -46,6 +46,7 @@ import {
   deletePrivateFileFromCloudinary,
   fetchPrivateActivityAssetBlob,
   uploadPrivateFileToCloudinary,
+  warmActivityAssetCache,
 } from '../lib/cloudinaryClient';
 import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
@@ -1809,6 +1810,22 @@ export async function saveActivity(
         nextPhotoVersion = Math.max(0, Math.floor(uploadedCloudinaryPhoto.version));
         nextPhotoFormat = uploadedCloudinaryPhoto.format.slice(0, 20);
         nextPhotoMimeType = uploadedCloudinaryPhoto.mimeType.slice(0, FIELD_LIMITS.docFileMimeMax);
+        if (input.docPhotoDataUrl) {
+          void fetch(input.docPhotoDataUrl)
+            .then((r) => r.blob())
+            .then((blob) => {
+              warmActivityAssetCache({
+                scope: 'private',
+                publicId: nextPhotoPublicId,
+                version: nextPhotoVersion,
+                kind: 'photo',
+                blob,
+                contentType: nextPhotoMimeType || blob.type || 'image/webp',
+                decompressedFromGzip: false,
+              });
+            })
+            .catch(() => {});
+        }
       } else if (isNewPhotoUpload && input.docPhotoDataUrl) {
         // Fallback to Firestore when Cloudinary is not yet configured
         if (oldCloudinaryPhotoId) shouldDeleteOldCloudinaryPhoto = true;
@@ -1869,6 +1886,25 @@ export async function saveActivity(
         nextFileVersion = Math.max(0, Math.floor(uploadedCloudinaryDoc.version));
         nextFileFormat = uploadedCloudinaryDoc.format.slice(0, 20);
         if (prevChunkCount > 0) pruneAllFirestoreChunks = true;
+        if (input.docFile.chunks.length > 0) {
+          void decodeActivityDocumentChunks(
+            input.docFile.chunks,
+            input.docFile.encoding,
+            nextFileMimeType || 'application/octet-stream',
+          )
+            .then((blob) => {
+              warmActivityAssetCache({
+                scope: 'private',
+                publicId: nextFilePublicId,
+                version: nextFileVersion,
+                kind: 'document',
+                blob,
+                contentType: nextFileMimeType || blob.type || 'application/octet-stream',
+                decompressedFromGzip: input.docFile?.encoding === 'gzip',
+              });
+            })
+            .catch(() => {});
+        }
       } else if (isNewDocUpload && input.docFile) {
         // Fallback to Firestore fileChunks when Cloudinary is not yet configured
         if (oldCloudinaryDocId) shouldDeleteOldCloudinaryDoc = true;
@@ -2199,7 +2235,10 @@ export async function loadActivityPhotoDisplayUrl(
   activityId: string,
   docData: Pick<
     ActivityDocumentation,
-    'docPhotoDataUrl' | 'docPhotoStorageProvider' | 'docPhotoCloudinaryPublicId'
+    | 'docPhotoDataUrl'
+    | 'docPhotoStorageProvider'
+    | 'docPhotoCloudinaryPublicId'
+    | 'docPhotoCloudinaryVersion'
   > | null,
 ): Promise<{ url: string; revoke: () => void; provider: StorageProviderKind } | null> {
   if (!docData) return null;
@@ -2210,6 +2249,8 @@ export async function loadActivityPhotoDisplayUrl(
       activityId,
       kind: 'photo',
       disposition: 'inline',
+      publicId: docData.docPhotoCloudinaryPublicId,
+      version: docData.docPhotoCloudinaryVersion,
     });
     const url = URL.createObjectURL(blob);
     return {
@@ -2240,6 +2281,7 @@ export async function downloadActivityDocumentBlob(
     | 'docFileChunkCount'
     | 'docFileStorageProvider'
     | 'docFileCloudinaryPublicId'
+    | 'docFileCloudinaryVersion'
   >,
   disposition: 'inline' | 'attachment' = 'attachment',
 ): Promise<{
@@ -2252,7 +2294,7 @@ export async function downloadActivityDocumentBlob(
     throw new Error('Dokumen lampiran tidak ditemukan pada aktivitas ini.');
   }
 
-  // Private Cloudinary path: server verifies Firebase auth, streams signed file, and auto-decompresses GZIP
+  // Private Cloudinary path: instant 2-tier cache + direct res.cloudinary.com CDN + browser GZIP decode
   if (docMeta.docFileStorageProvider === 'cloudinary' && docMeta.docFileCloudinaryPublicId) {
     const { blob, decompressedFromGzip } = await fetchPrivateActivityAssetBlob({
       classId,
@@ -2260,6 +2302,8 @@ export async function downloadActivityDocumentBlob(
       activityId,
       kind: 'document',
       disposition,
+      publicId: docMeta.docFileCloudinaryPublicId,
+      version: docMeta.docFileCloudinaryVersion,
     });
     return {
       blob,
@@ -8066,21 +8110,34 @@ export async function updateOwnStaffProfile(input: {
   email: string;
   displayName: string;
   nip: string;
-  photoDataUrl: string;
-}): Promise<{ displayName: string; nip: string; photoDataUrl: string }> {
+  photoUrl: string;
+  photoCloudinaryPublicId: string;
+}): Promise<{
+  displayName: string;
+  nip: string;
+  photoUrl: string;
+  photoCloudinaryPublicId: string;
+}> {
   requireUid();
   const emailNorm = input.email.trim().toLowerCase().slice(0, FIELD_LIMITS.emailMax);
   const path = `staffAccounts/${emailNorm}`;
   const ref = doc(db, 'staffAccounts', emailNorm);
   const cleanDisplayName = input.displayName.trim().slice(0, FIELD_LIMITS.displayNameMax);
   const cleanNip = input.nip.trim().slice(0, FIELD_LIMITS.nipMax);
-  const cleanPhotoDataUrl = (input.photoDataUrl || '').trim().slice(0, FIELD_LIMITS.avatarPhotoMax);
+  const rawPhotoUrl = (input.photoUrl || '').trim().slice(0, FIELD_LIMITS.photoUrlMax);
+  const cleanPhotoUrl =
+    !rawPhotoUrl || rawPhotoUrl.startsWith('https://res.cloudinary.com/') ? rawPhotoUrl : '';
+  const cleanPhotoPublicId = cleanPhotoUrl
+    ? (input.photoCloudinaryPublicId || '').trim().slice(0, FIELD_LIMITS.cloudinaryPublicIdMax)
+    : '';
 
   try {
     await updateDoc(ref, {
       displayName: cleanDisplayName,
       nip: cleanNip,
-      photoDataUrl: cleanPhotoDataUrl,
+      photoUrl: cleanPhotoUrl,
+      photoCloudinaryPublicId: cleanPhotoPublicId,
+      photoDataUrl: '',
       updatedAt: serverTimestamp(),
     });
     trackFirestoreWrite('Auth & Profil', 'updateOwnStaffProfile', 1, path);
@@ -8092,7 +8149,9 @@ export async function updateOwnStaffProfile(input: {
               ...item,
               displayName: cleanDisplayName,
               nip: cleanNip,
-              photoDataUrl: cleanPhotoDataUrl,
+              photoUrl: cleanPhotoUrl,
+              photoCloudinaryPublicId: cleanPhotoPublicId,
+              photoDataUrl: '',
             }
           : item,
       ),
@@ -8104,7 +8163,8 @@ export async function updateOwnStaffProfile(input: {
     return {
       displayName: cleanDisplayName,
       nip: cleanNip,
-      photoDataUrl: cleanPhotoDataUrl,
+      photoUrl: cleanPhotoUrl,
+      photoCloudinaryPublicId: cleanPhotoPublicId,
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);

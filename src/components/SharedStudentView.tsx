@@ -36,7 +36,10 @@ import {
   getPublicSharedAcademicLink,
   listPublicSchoolReportCardFormats,
 } from '../services/academicService';
-import { fetchSharedActivityAssetBlob } from '../lib/cloudinaryClient';
+import {
+  fetchSharedActivityAssetBlob,
+  prefetchSharedActivityAsset,
+} from '../lib/cloudinaryClient';
 import { formatBytesId } from '../lib/fileCompression';
 import { syncStatusBarWithHeader } from '../utils/statusBarSync';
 import { NotFoundView } from './NotFoundView';
@@ -180,6 +183,17 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
     setSelectedDocActivity(act);
 
     const meta = link?.activityDocsMeta?.[act.id];
+    // Silently warm attached document in background so clicking Preview/Download is instantaneous
+    if (link && meta?.docFileCloudinaryPublicId) {
+      prefetchSharedActivityAsset({
+        shortId: link.shortId,
+        activityId: act.id,
+        kind: 'document',
+        publicId: meta.docFileCloudinaryPublicId,
+        version: meta.docFileCloudinaryVersion,
+      });
+    }
+
     if (link && meta?.photoCloudinaryPublicId) {
       setLoadingSharedPhoto(true);
       try {
@@ -188,6 +202,8 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
           activityId: act.id,
           kind: 'photo',
           disposition: 'inline',
+          publicId: meta.photoCloudinaryPublicId,
+          version: meta.photoCloudinaryVersion,
         });
         const objUrl = URL.createObjectURL(blob);
         sharedPhotoRevokeRef.current = () => URL.revokeObjectURL(objUrl);
@@ -222,6 +238,8 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
         activityId: act.id,
         kind: 'document',
         disposition: mode === 'preview' ? 'inline' : 'attachment',
+        publicId: meta.docFileCloudinaryPublicId,
+        version: meta.docFileCloudinaryVersion,
       });
 
       if (mode === 'preview') {

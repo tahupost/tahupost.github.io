@@ -156,13 +156,22 @@ service cloud.firestore {
         'email', 'displayName', 'nip', 'role', 'active',
         'canAccessAllClasses', 'allowedClassIds', 'createdBy', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'email', 'displayName', 'nip', 'photoDataUrl', 'role', 'active',
-        'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures',
+        'email', 'displayName', 'nip', 'photoUrl', 'photoCloudinaryPublicId', 'photoDataUrl',
+        'role', 'active', 'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures',
         'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       isValidEmailId(data.email) &&
       data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
       data.nip is string && data.nip.size() <= 40 &&
+      (!('photoUrl' in data) || (
+        data.photoUrl is string &&
+        data.photoUrl.size() <= 500 &&
+        (data.photoUrl == '' || data.photoUrl.matches('^https://res\\.cloudinary\\.com/.*'))
+      )) &&
+      (!('photoCloudinaryPublicId' in data) || (
+        data.photoCloudinaryPublicId is string &&
+        data.photoCloudinaryPublicId.size() <= 240
+      )) &&
       (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 150000)) &&
       data.role in ['admin', 'guru', 'operator'] &&
       data.active is bool &&
@@ -934,8 +943,9 @@ service cloud.firestore {
               )
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'nip', 'photoDataUrl', 'role', 'active',
-              'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures', 'updatedAt'
+              'displayName', 'nip', 'photoUrl', 'photoCloudinaryPublicId', 'photoDataUrl',
+              'role', 'active', 'canAccessAllClasses', 'allowedClassIds', 'operatorFeatures',
+              'updatedAt'
             ])
           ) || (
             isActiveStaff() &&
@@ -945,7 +955,8 @@ service cloud.firestore {
             incoming().canAccessAllClasses == existing().canAccessAllClasses &&
             incoming().allowedClassIds == existing().allowedClassIds &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'nip', 'photoDataUrl', 'updatedAt'
+              'displayName', 'nip', 'photoUrl', 'photoCloudinaryPublicId', 'photoDataUrl',
+              'updatedAt'
             ])
           )
         );

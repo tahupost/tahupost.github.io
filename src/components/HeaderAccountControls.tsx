@@ -35,6 +35,11 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import type { AdminViewMode, OperatorViewMode } from '../context/AuthContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
+  buildOptimizedAvatarUrl,
+  deleteProfilePhotoFromCloudinary,
+  uploadProfilePhotoToCloudinary,
+} from '../lib/cloudinaryClient';
+import {
   createSystemNotification,
   deleteSystemNotification,
   listGradingLockOverridesForTeacher,
@@ -200,7 +205,9 @@ function saveReadNotificationIds(email: string | null | undefined, ids: Set<stri
   }
 }
 
-async function compressAvatarFileToDataUrl(file: File): Promise<string> {
+async function compressAvatarFileToUploadPayload(
+  file: File,
+): Promise<{ dataUrl: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
@@ -208,7 +215,7 @@ async function compressAvatarFileToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Format gambar tidak didukung.'));
       img.onload = () => {
-        const size = 240;
+        const size = 256;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
@@ -223,16 +230,17 @@ async function compressAvatarFileToDataUrl(file: File): Promise<string> {
         ctx.clearRect(0, 0, size, size);
         ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
 
+        const maxDataUrlChars = 480_000;
         const qualities = [0.84, 0.72, 0.58];
         for (const q of qualities) {
           const webp = canvas.toDataURL('image/webp', q);
-          if (webp.startsWith('data:image/webp') && webp.length <= FIELD_LIMITS.avatarPhotoMax) {
-            resolve(webp);
+          if (webp.startsWith('data:image/webp') && webp.length <= maxDataUrlChars) {
+            resolve({ dataUrl: webp, mimeType: 'image/webp' });
             return;
           }
           const jpeg = canvas.toDataURL('image/jpeg', q);
-          if (jpeg.length <= FIELD_LIMITS.avatarPhotoMax) {
-            resolve(jpeg);
+          if (jpeg.length <= maxDataUrlChars) {
+            resolve({ dataUrl: jpeg, mimeType: 'image/jpeg' });
             return;
           }
         }
@@ -294,9 +302,16 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     userEmail ||
     'Pengguna SIAKAD';
 
-  const customPhoto = staffProfile?.photoDataUrl?.trim() || '';
+  const savedCloudinaryPhotoUrl = staffProfile?.photoUrl?.trim() || '';
+  const savedCloudinaryPublicId = staffProfile?.photoCloudinaryPublicId?.trim() || '';
+  const legacyPhotoDataUrl = !savedCloudinaryPhotoUrl
+    ? staffProfile?.photoDataUrl?.trim() || ''
+    : '';
   const googlePhoto = firebaseUser?.photoURL?.trim() || '';
-  const activeAvatarUrl = customPhoto || googlePhoto;
+  const activeAvatarUrl =
+    buildOptimizedAvatarUrl(savedCloudinaryPhotoUrl, 96) || legacyPhotoDataUrl || googlePhoto;
+  const modalExistingAvatarUrl =
+    buildOptimizedAvatarUrl(savedCloudinaryPhotoUrl, 160) || legacyPhotoDataUrl;
 
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const [avatarLoaded, setAvatarLoaded] = useState(() => !activeAvatarUrl);
@@ -347,6 +362,11 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [profileDegrees, setProfileDegrees] = useState<string[]>([]);
   const [profileNip, setProfileNip] = useState('');
   const [profilePhotoDraft, setProfilePhotoDraft] = useState('');
+  const [profilePhotoPendingUpload, setProfilePhotoPendingUpload] = useState<{
+    dataBase64: string;
+    mimeType: string;
+  } | null>(null);
+  const [profilePhotoResetToGoogle, setProfilePhotoResetToGoogle] = useState(false);
   const [profilePhotoProcessing, setProfilePhotoProcessing] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -649,7 +669,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     setProfileBaseName(parsed.baseName);
     setProfileDegrees(parsed.degrees);
     setProfileNip(staffProfile?.nip || '');
-    setProfilePhotoDraft(customPhoto);
+    setProfilePhotoDraft(modalExistingAvatarUrl);
+    setProfilePhotoPendingUpload(null);
+    setProfilePhotoResetToGoogle(false);
     setProfileError(null);
     setProfileSuccessMsg(null);
     setProfileOpen(false);
@@ -667,8 +689,13 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     setProfileError(null);
     setProfilePhotoProcessing(true);
     try {
-      const compressed = await compressAvatarFileToDataUrl(file);
-      setProfilePhotoDraft(compressed);
+      const compressed = await compressAvatarFileToUploadPayload(file);
+      setProfilePhotoDraft(compressed.dataUrl);
+      setProfilePhotoPendingUpload({
+        dataBase64: compressed.dataUrl,
+        mimeType: compressed.mimeType,
+      });
+      setProfilePhotoResetToGoogle(false);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Gagal memproses foto profil.');
     } finally {
@@ -703,13 +730,51 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
     setProfileSaving(true);
     try {
+      let nextPhotoUrl = savedCloudinaryPhotoUrl;
+      let nextPhotoPublicId = savedCloudinaryPublicId;
+
+      if (profilePhotoPendingUpload) {
+        const uploaded = await uploadProfilePhotoToCloudinary({
+          dataBase64: profilePhotoPendingUpload.dataBase64,
+          mimeType: profilePhotoPendingUpload.mimeType,
+          previousPublicId: savedCloudinaryPublicId,
+        });
+        if (!uploaded.ok) {
+          setProfileError(uploaded.error);
+          return;
+        }
+        nextPhotoUrl = uploaded.result.url;
+        nextPhotoPublicId = uploaded.result.publicId;
+      } else if (profilePhotoResetToGoogle) {
+        nextPhotoUrl = '';
+        nextPhotoPublicId = '';
+        if (savedCloudinaryPublicId) {
+          void deleteProfilePhotoFromCloudinary(savedCloudinaryPublicId);
+        }
+      } else if (!savedCloudinaryPhotoUrl && legacyPhotoDataUrl) {
+        // Automatically migrate legacy Firestore base64 avatar to Cloudinary on profile save
+        const mimeMatch = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(legacyPhotoDataUrl);
+        const uploaded = await uploadProfilePhotoToCloudinary({
+          dataBase64: legacyPhotoDataUrl,
+          mimeType: mimeMatch ? mimeMatch[1].toLowerCase() : 'image/webp',
+          previousPublicId: savedCloudinaryPublicId,
+        });
+        if (uploaded.ok) {
+          nextPhotoUrl = uploaded.result.url;
+          nextPhotoPublicId = uploaded.result.publicId;
+        }
+      }
+
       await updateOwnStaffProfile({
         email: userEmail,
         displayName: formattedProfileFullName,
         nip: profileNip,
-        photoDataUrl: profilePhotoDraft,
+        photoUrl: nextPhotoUrl,
+        photoCloudinaryPublicId: nextPhotoPublicId,
       });
       await onRefreshProfile();
+      setProfilePhotoPendingUpload(null);
+      setProfilePhotoResetToGoogle(false);
       setEditProfileOpen(false);
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Gagal menyimpan perubahan profil.');
@@ -1088,6 +1153,10 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                     ref={handleAvatarImgRef}
                     src={activeAvatarUrl}
                     alt={displayName}
+                    width={38}
+                    height={38}
+                    decoding="async"
+                    fetchPriority="high"
                     referrerPolicy="no-referrer"
                     onLoad={() => setAvatarLoaded(true)}
                     onError={() => {
@@ -1143,6 +1212,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                           <img
                             src={activeAvatarUrl}
                             alt={displayName}
+                            width={40}
+                            height={40}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onLoad={() => setAvatarLoaded(true)}
                             onError={() => {
@@ -1460,7 +1532,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                       Foto Profil
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Default menggunakan foto akun Google Anda.
+                      Default menggunakan foto akun Google Anda. Foto baru diunggah ke Cloudinary agar ringan dan cepat dimuat.
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <input
@@ -1483,7 +1555,11 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                         <button
                           type="button"
                           disabled={profileSaving}
-                          onClick={() => setProfilePhotoDraft('')}
+                          onClick={() => {
+                            setProfilePhotoDraft('');
+                            setProfilePhotoPendingUpload(null);
+                            setProfilePhotoResetToGoogle(true);
+                          }}
                           className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3 shrink-0" />

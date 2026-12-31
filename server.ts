@@ -414,6 +414,84 @@ async function verifyServerPrivileges(
   return { isAdmin, canMonitorDb };
 }
 
+const activeStaffVerificationCache = new Map<string, { active: boolean; expiresAt: number }>();
+const ACTIVE_STAFF_CACHE_TTL_MS = 2 * 60 * 1000;
+
+async function verifyServerActiveStaff(user: VerifiedFirebaseUser): Promise<boolean> {
+  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+    return true;
+  }
+  const cacheKey = `${user.uid}|${user.email}|${user.authTime}`;
+  const cached = activeStaffVerificationCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.active;
+  }
+  let active = false;
+  try {
+    const staffDoc = await fetchFirestoreDocWithUserToken(
+      `staffAccounts/${encodeURIComponent(user.email)}`,
+      user.rawToken,
+    );
+    if (staffDoc?.fields && staffDoc.fields.active?.booleanValue !== false) {
+      active = true;
+    } else {
+      const adminDoc = await fetchFirestoreDocWithUserToken(
+        `admins/${encodeURIComponent(user.uid)}`,
+        user.rawToken,
+      );
+      if (adminDoc && adminDoc.fields) {
+        active = true;
+      }
+    }
+  } catch {
+    active = false;
+  }
+  activeStaffVerificationCache.set(cacheKey, {
+    active,
+    expiresAt: Date.now() + ACTIVE_STAFF_CACHE_TTL_MS,
+  });
+  if (activeStaffVerificationCache.size > 500) {
+    const firstKey = activeStaffVerificationCache.keys().next().value;
+    if (firstKey) activeStaffVerificationCache.delete(firstKey);
+  }
+  return active;
+}
+
+const firestoreDocMetaCache = new Map<string, { doc: FirestoreRestDoc | null; expiresAt: number }>();
+const FIRESTORE_META_CACHE_TTL_MS = 45_000;
+
+async function fetchFirestoreDocCached(
+  cacheKey: string,
+  docRelativePath: string,
+  userIdToken?: string,
+  ttlMs = FIRESTORE_META_CACHE_TTL_MS,
+): Promise<FirestoreRestDoc | null> {
+  const now = Date.now();
+  const cached = firestoreDocMetaCache.get(cacheKey);
+  if (cached && now < cached.expiresAt) {
+    return cached.doc;
+  }
+  const doc = await fetchFirestoreDocWithUserToken(docRelativePath, userIdToken);
+  // Cache positive hits for full TTL, negative hits briefly (5s) so newly saved docs appear promptly
+  firestoreDocMetaCache.set(cacheKey, {
+    doc,
+    expiresAt: now + (doc ? ttlMs : 5_000),
+  });
+  if (firestoreDocMetaCache.size > 400) {
+    const firstKey = firestoreDocMetaCache.keys().next().value;
+    if (firstKey) firestoreDocMetaCache.delete(firstKey);
+  }
+  return doc;
+}
+
+function invalidateFirestoreDocMetaCacheBySubstr(substr: string): void {
+  for (const key of firestoreDocMetaCache.keys()) {
+    if (key.includes(substr)) {
+      firestoreDocMetaCache.delete(key);
+    }
+  }
+}
+
 async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<boolean> {
   const priv = await verifyServerPrivileges(user);
   return priv.isAdmin;
@@ -900,6 +978,8 @@ function toFiniteNonNegative(val: unknown): number {
 
 async function scanSiakadCloudinaryResources(
   resourceType: 'image' | 'raw',
+  deliveryType: 'authenticated' | 'upload' = 'authenticated',
+  prefix = 'siakad-docs/',
 ): Promise<{ count: number; bytes: number; truncated: boolean }> {
   let count = 0;
   let bytes = 0;
@@ -911,8 +991,8 @@ async function scanSiakadCloudinaryResources(
     pages += 1;
     const res = (await cloudinary.api.resources({
       resource_type: resourceType,
-      type: 'authenticated',
-      prefix: 'siakad-docs/',
+      type: deliveryType,
+      prefix,
       max_results: 500,
       ...(nextCursor ? { next_cursor: nextCursor } : {}),
     })) as {
@@ -959,10 +1039,11 @@ async function fetchLiveCloudinaryUsageSnapshot(
 
   liveCloudinaryUsageInFlight = (async () => {
     try {
-      const [usageRes, imgRes, rawRes] = await Promise.allSettled([
+      const [usageRes, imgRes, rawRes, avatarRes] = await Promise.allSettled([
         cloudinary.api.usage() as Promise<Record<string, unknown>>,
-        scanSiakadCloudinaryResources('image'),
-        scanSiakadCloudinaryResources('raw'),
+        scanSiakadCloudinaryResources('image', 'authenticated', 'siakad-docs/'),
+        scanSiakadCloudinaryResources('raw', 'authenticated', 'siakad-docs/'),
+        scanSiakadCloudinaryResources('image', 'upload', 'siakad-avatars/'),
       ]);
 
       const usage = usageRes.status === 'fulfilled' ? usageRes.value : null;
@@ -974,8 +1055,17 @@ async function fetchLiveCloudinaryUsageSnapshot(
         rawRes.status === 'fulfilled'
           ? rawRes.value
           : { count: 0, bytes: 0, truncated: false };
+      const avatars =
+        avatarRes.status === 'fulfilled'
+          ? avatarRes.value
+          : { count: 0, bytes: 0, truncated: false };
 
-      if (!usage && imgRes.status === 'rejected' && rawRes.status === 'rejected') {
+      if (
+        !usage &&
+        imgRes.status === 'rejected' &&
+        rawRes.status === 'rejected' &&
+        avatarRes.status === 'rejected'
+      ) {
         return liveCloudinaryUsageCache?.snapshot || null;
       }
 
@@ -985,8 +1075,8 @@ async function fetchLiveCloudinaryUsageSnapshot(
       const transformObj = (usage?.transformations || {}) as Record<string, unknown>;
       const objectsObj = (usage?.objects || {}) as Record<string, unknown>;
 
-      const siakadTotalFiles = img.count + raw.count;
-      const siakadTotalBytes = img.bytes + raw.bytes;
+      const siakadTotalFiles = img.count + raw.count + avatars.count;
+      const siakadTotalBytes = img.bytes + raw.bytes + avatars.bytes;
       const accountStorageBytes = toFiniteNonNegative(storageObj.usage);
 
       const snapshot: LiveCloudinaryUsageSnapshot = {
@@ -1132,6 +1222,127 @@ function resolveSafeDocumentExtAndMime(fileName: string): { ext: string; mime: s
   return { ext, mime: SAFE_DOC_MIME_BY_EXT[ext] };
 }
 
+const MAX_AVATAR_UPLOAD_BYTES = 512 * 1024; // 512 KB compressed avatar limit
+
+// Bounded in-memory LRU buffer cache for Cloudinary assets (makes repeat proxy fetches <2ms)
+const ASSET_BUFFER_CACHE_MAX_TOTAL_BYTES = 24 * 1024 * 1024; // 24 MB
+const ASSET_BUFFER_CACHE_MAX_ITEM_BYTES = 2.5 * 1024 * 1024; // 2.5 MB per file
+const ASSET_BUFFER_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const cloudinaryAssetBufferCache = new Map<
+  string,
+  { buffer: Buffer; expiresAt: number }
+>();
+let cloudinaryAssetBufferCacheBytes = 0;
+
+function getAssetBufferCacheKey(params: {
+  publicId: string;
+  resourceType: 'image' | 'raw';
+  version?: number;
+}): string {
+  return `${params.resourceType}:${params.publicId}:v${params.version || 0}`;
+}
+
+function getCachedCloudinaryBuffer(key: string): Buffer | null {
+  const entry = cloudinaryAssetBufferCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    cloudinaryAssetBufferCache.delete(key);
+    cloudinaryAssetBufferCacheBytes = Math.max(
+      0,
+      cloudinaryAssetBufferCacheBytes - entry.buffer.byteLength,
+    );
+    return null;
+  }
+  // Refresh LRU recency
+  cloudinaryAssetBufferCache.delete(key);
+  cloudinaryAssetBufferCache.set(key, entry);
+  return entry.buffer;
+}
+
+function putCachedCloudinaryBuffer(key: string, buffer: Buffer): void {
+  if (buffer.byteLength <= 0 || buffer.byteLength > ASSET_BUFFER_CACHE_MAX_ITEM_BYTES) {
+    return;
+  }
+  const existing = cloudinaryAssetBufferCache.get(key);
+  if (existing) {
+    cloudinaryAssetBufferCacheBytes = Math.max(
+      0,
+      cloudinaryAssetBufferCacheBytes - existing.buffer.byteLength,
+    );
+    cloudinaryAssetBufferCache.delete(key);
+  }
+  while (
+    cloudinaryAssetBufferCacheBytes + buffer.byteLength > ASSET_BUFFER_CACHE_MAX_TOTAL_BYTES &&
+    cloudinaryAssetBufferCache.size > 0
+  ) {
+    const oldestKey = cloudinaryAssetBufferCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldestVal = cloudinaryAssetBufferCache.get(oldestKey);
+    cloudinaryAssetBufferCache.delete(oldestKey);
+    if (oldestVal) {
+      cloudinaryAssetBufferCacheBytes = Math.max(
+        0,
+        cloudinaryAssetBufferCacheBytes - oldestVal.buffer.byteLength,
+      );
+    }
+  }
+  cloudinaryAssetBufferCache.set(key, {
+    buffer,
+    expiresAt: Date.now() + ASSET_BUFFER_CACHE_TTL_MS,
+  });
+  cloudinaryAssetBufferCacheBytes += buffer.byteLength;
+}
+
+function evictCachedCloudinaryBuffersByPublicId(publicId: string): void {
+  for (const [key, entry] of cloudinaryAssetBufferCache.entries()) {
+    if (key.includes(`:${publicId}:`)) {
+      cloudinaryAssetBufferCache.delete(key);
+      cloudinaryAssetBufferCacheBytes = Math.max(
+        0,
+        cloudinaryAssetBufferCacheBytes - entry.buffer.byteLength,
+      );
+    }
+  }
+}
+
+function isValidImageMagicBytes(buf: Buffer): boolean {
+  if (buf.byteLength < 12) return false;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function computeUserAvatarPrefix(uid: string): string {
+  const uidHash = crypto.createHash('sha256').update(uid).digest('hex').slice(0, 20);
+  return `siakad-avatars/${uidHash}/`;
+}
+
 function uploadBufferToCloudinaryPrivate(params: {
   buffer: Buffer;
   publicId: string;
@@ -1165,6 +1376,100 @@ function uploadBufferToCloudinaryPrivate(params: {
   });
 }
 
+function uploadProfilePhotoBufferToCloudinary(params: {
+  buffer: Buffer;
+  publicId: string;
+}): Promise<{ publicId: string; version: number; format: string; bytes: number; url: string }> {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        resource_type: 'image',
+        type: 'upload',
+        public_id: params.publicId,
+        format: 'webp',
+        overwrite: true,
+        invalidate: true,
+        use_filename: false,
+        unique_filename: false,
+        transformation: [
+          {
+            width: 320,
+            height: 320,
+            crop: 'fill',
+            gravity: 'face',
+            quality: 'auto:good',
+          },
+        ],
+      },
+      (err, result) => {
+        if (err || !result) {
+          reject(err || new Error('Cloudinary avatar upload failed.'));
+          return;
+        }
+        const publicId = String(result.public_id || params.publicId);
+        const version = Number(result.version) || 0;
+        const format = String(result.format || 'webp');
+        const canonicalUrl = cloudinary.url(publicId, {
+          resource_type: 'image',
+          type: 'upload',
+          secure: true,
+          ...(version > 0 ? { version } : {}),
+          format,
+        });
+        resolve({
+          publicId,
+          version,
+          format,
+          bytes: Number(result.bytes) || params.buffer.byteLength,
+          url: canonicalUrl,
+        });
+      },
+    );
+    stream.end(params.buffer);
+  });
+}
+
+function buildSignedCloudinaryCdnUrl(params: {
+  publicId: string;
+  resourceType: 'image' | 'raw';
+  format?: string;
+  version?: number;
+  optimizeImage?: boolean;
+}): string {
+  if (!CLOUDINARY_PUBLIC_ID_RE.test(params.publicId) || params.publicId.includes('..')) {
+    throw new Error('Public ID Cloudinary tidak valid.');
+  }
+  const url = cloudinary.url(params.publicId, {
+    resource_type: params.resourceType,
+    type: 'authenticated',
+    sign_url: true,
+    secure: true,
+    ...(params.version && params.version > 0 ? { version: params.version } : {}),
+    ...(params.resourceType === 'image'
+      ? {
+          ...(params.format && !params.optimizeImage ? { format: params.format } : {}),
+          ...(params.optimizeImage
+            ? {
+                transformation: [
+                  {
+                    width: 1600,
+                    crop: 'limit',
+                    fetch_format: 'auto',
+                    quality: 'auto:good',
+                  },
+                ],
+              }
+            : {}),
+        }
+      : {}),
+  });
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com') {
+    throw new Error('URL CDN Cloudinary tidak valid.');
+  }
+  return url;
+}
+
 async function fetchPrivateCloudinaryBuffer(params: {
   publicId: string;
   resourceType: 'image' | 'raw';
@@ -1174,36 +1479,45 @@ async function fetchPrivateCloudinaryBuffer(params: {
   if (!CLOUDINARY_PUBLIC_ID_RE.test(params.publicId) || params.publicId.includes('..')) {
     throw new Error('Public ID Cloudinary tidak valid.');
   }
-  const expiresAt = Math.floor(Date.now() / 1000) + 120;
-  const formatArg = params.resourceType === 'raw' ? '' : (params.format || 'webp');
-  const signedDownloadUrl = cloudinary.utils.private_download_url(params.publicId, formatArg, {
-    resource_type: params.resourceType,
-    type: 'authenticated',
-    expires_at: expiresAt,
-  });
 
-  // Strict SSRF host guard: must hit official Cloudinary endpoints only
-  const parsedPrimary = new URL(signedDownloadUrl);
-  if (parsedPrimary.protocol !== 'https:' || parsedPrimary.hostname !== 'api.cloudinary.com') {
-    throw new Error('URL unduhan Cloudinary tidak valid.');
+  const cacheKey = getAssetBufferCacheKey(params);
+  const cached = getCachedCloudinaryBuffer(cacheKey);
+  if (cached) {
+    return cached;
   }
 
-  let upstream = await fetch(signedDownloadUrl, { redirect: 'follow' });
-
-  // Secondary signed authenticated delivery fallback for image resources if needed
-  if (!upstream.ok && params.resourceType === 'image') {
-    const deliveryUrl = cloudinary.url(params.publicId, {
-      resource_type: 'image',
-      type: 'authenticated',
-      sign_url: true,
-      secure: true,
-      ...(params.version && params.version > 0 ? { version: params.version } : {}),
-      ...(params.format ? { format: params.format } : {}),
+  // Primary: fast global edge CDN (res.cloudinary.com) with signed authenticated delivery
+  let upstream: globalThis.Response | null = null;
+  try {
+    const cdnUrl = buildSignedCloudinaryCdnUrl({
+      publicId: params.publicId,
+      resourceType: params.resourceType,
+      format: params.format,
+      version: params.version,
+      optimizeImage: false,
     });
-    const parsedDelivery = new URL(deliveryUrl);
-    if (parsedDelivery.protocol === 'https:' && parsedDelivery.hostname === 'res.cloudinary.com') {
-      upstream = await fetch(deliveryUrl, { redirect: 'follow' });
+    upstream = await fetch(cdnUrl, { redirect: 'follow' });
+  } catch {
+    upstream = null;
+  }
+
+  // Fallback: signed api.cloudinary.com private download endpoint if edge CDN rejects
+  if (!upstream || !upstream.ok) {
+    const expiresAt = Math.floor(Date.now() / 1000) + 120;
+    const formatArg = params.resourceType === 'raw' ? '' : params.format || 'webp';
+    const signedDownloadUrl = cloudinary.utils.private_download_url(params.publicId, formatArg, {
+      resource_type: params.resourceType,
+      type: 'authenticated',
+      expires_at: expiresAt,
+    });
+
+    // Strict SSRF host guard: must hit official Cloudinary endpoints only
+    const parsedFallback = new URL(signedDownloadUrl);
+    if (parsedFallback.protocol !== 'https:' || parsedFallback.hostname !== 'api.cloudinary.com') {
+      throw new Error('URL unduhan Cloudinary tidak valid.');
     }
+
+    upstream = await fetch(signedDownloadUrl, { redirect: 'follow' });
   }
 
   if (!upstream.ok) {
@@ -1211,7 +1525,9 @@ async function fetchPrivateCloudinaryBuffer(params: {
   }
 
   const arrBuf = await upstream.arrayBuffer();
-  return Buffer.from(arrBuf);
+  const buf = Buffer.from(arrBuf);
+  putCachedCloudinaryBuffer(cacheKey, buf);
+  return buf;
 }
 
 function recordCloudinaryBandwidthUsage(bytes: number): void {
@@ -1817,6 +2133,17 @@ async function startServer() {
         resourceType,
       });
 
+      // Pre-warm server RAM buffer cache so immediate subsequent reads return in <2ms
+      putCachedCloudinaryBuffer(
+        getAssetBufferCacheKey({
+          publicId: uploaded.publicId,
+          resourceType,
+          version: uploaded.version,
+        }),
+        buffer,
+      );
+      invalidateFirestoreDocMetaCacheBySubstr(`/${activityId}`);
+
       const monthKey = getCurrentMonthKey();
       const monthBucket = getOrCreateCloudinaryMonthBucket(monthKey);
       metricsStore.cloudinary.activeStorageBytes += uploaded.bytes;
@@ -1828,7 +2155,7 @@ async function startServer() {
       monthBucket.uploads += 1;
       metricsStore.updatedAt = new Date().toISOString();
       pruneMetricsStoreMaps();
-      await persistMetricsStoreAsync();
+      void persistMetricsStoreAsync();
       invalidateLiveCloudinaryUsageCache();
 
       res.status(200).json({
@@ -1844,6 +2171,165 @@ async function startServer() {
       res.status(502).json({
         error: 'Gagal mengunggah file ke Cloudinary. Periksa kredensial dan koneksi server Cloudinary.',
       });
+    }
+  });
+
+  // Authenticated profile photo upload to Cloudinary public edge CDN (strictly scoped per user UID)
+  app.post('/api/cloudinary/profile-photo', uploadJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({
+        error:
+          'Cloudinary belum dikonfigurasi di server. Tambahkan CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, dan CLOUDINARY_API_SECRET.',
+        code: 'CLOUDINARY_NOT_CONFIGURED',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const prevUpload = lastCloudinaryUploadByUid.get(verifiedUser.uid) || 0;
+    if (now - prevUpload < 400) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan unggah foto. Coba lagi sebentar.' });
+      return;
+    }
+    lastCloudinaryUploadByUid.set(verifiedUser.uid, now);
+
+    const isActiveStaff = await verifyServerActiveStaff(verifiedUser);
+    if (!isActiveStaff) {
+      res.status(403).json({ error: 'Hanya akun staf aktif yang diizinkan mengunggah foto profil.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Payload foto profil tidak valid.' });
+      return;
+    }
+
+    const rawMime = sanitizeText(body.mimeType, 80).toLowerCase();
+    const rawDataBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+    const previousPublicId = sanitizeText(body.previousPublicId, 240);
+
+    if (!ALLOWED_PHOTO_MIMES.has(rawMime) || !rawDataBase64) {
+      res.status(400).json({ error: 'Format foto profil harus WebP, JPEG, atau PNG.' });
+      return;
+    }
+
+    const commaIdx = rawDataBase64.indexOf(',');
+    const pureBase64 =
+      rawDataBase64.startsWith('data:') && commaIdx !== -1
+        ? rawDataBase64.slice(commaIdx + 1)
+        : rawDataBase64;
+    const buffer = Buffer.from(pureBase64, 'base64');
+
+    if (buffer.byteLength <= 0 || buffer.byteLength > MAX_AVATAR_UPLOAD_BYTES) {
+      res.status(400).json({ error: 'Ukuran foto profil tidak valid atau melebihi batas 512 KB.' });
+      return;
+    }
+    if (!isValidImageMagicBytes(buffer)) {
+      res.status(400).json({ error: 'Isi file bukan gambar WebP, JPEG, atau PNG yang valid.' });
+      return;
+    }
+
+    const userPrefix = computeUserAvatarPrefix(verifiedUser.uid);
+    const uniqueSuffix = `${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const publicId = `${userPrefix}avatar_${uniqueSuffix}`;
+
+    try {
+      const uploaded = await uploadProfilePhotoBufferToCloudinary({
+        buffer,
+        publicId,
+      });
+
+      // Clean up old avatar asynchronously if it belongs strictly to this user
+      if (
+        previousPublicId &&
+        previousPublicId !== uploaded.publicId &&
+        previousPublicId.startsWith(userPrefix) &&
+        CLOUDINARY_PUBLIC_ID_RE.test(previousPublicId) &&
+        !previousPublicId.includes('..')
+      ) {
+        void cloudinary.uploader
+          .destroy(previousPublicId, {
+            resource_type: 'image',
+            type: 'upload',
+            invalidate: true,
+          })
+          .catch(() => {});
+      }
+
+      const monthKey = getCurrentMonthKey();
+      const monthBucket = getOrCreateCloudinaryMonthBucket(monthKey);
+      metricsStore.cloudinary.activeStorageBytes += uploaded.bytes;
+      metricsStore.cloudinary.totalUploadedBytes += uploaded.bytes;
+      metricsStore.cloudinary.totalUploadedOriginalBytes += Math.max(buffer.byteLength, uploaded.bytes);
+      metricsStore.cloudinary.totalUploadedFiles += 1;
+      monthBucket.uploadedBytes += uploaded.bytes;
+      monthBucket.originalBytes += Math.max(buffer.byteLength, uploaded.bytes);
+      monthBucket.uploads += 1;
+      metricsStore.updatedAt = new Date().toISOString();
+      pruneMetricsStoreMaps();
+      void persistMetricsStoreAsync();
+      invalidateLiveCloudinaryUsageCache();
+
+      res.status(200).json({
+        storageProvider: 'cloudinary',
+        publicId: uploaded.publicId,
+        version: uploaded.version,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+        url: uploaded.url,
+      });
+    } catch (err) {
+      console.error('Cloudinary profile photo upload error:', err);
+      res.status(502).json({
+        error: 'Gagal mengunggah foto profil ke Cloudinary. Silakan coba lagi.',
+      });
+    }
+  });
+
+  // Authenticated profile photo delete on Cloudinary (strictly confined to caller's own UID prefix)
+  app.post('/api/cloudinary/profile-photo/delete', apiJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(200).json({ ok: true, skipped: true });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    const publicId = sanitizeText(body?.publicId, 240);
+    const userPrefix = computeUserAvatarPrefix(verifiedUser.uid);
+
+    if (
+      !publicId ||
+      !publicId.startsWith(userPrefix) ||
+      !CLOUDINARY_PUBLIC_ID_RE.test(publicId) ||
+      publicId.includes('..')
+    ) {
+      res.status(400).json({ error: 'Public ID foto profil tidak valid.' });
+      return;
+    }
+
+    try {
+      await cloudinary.uploader.destroy(publicId, {
+        resource_type: 'image',
+        type: 'upload',
+        invalidate: true,
+      });
+      metricsStore.cloudinary.totalDeletedFiles += 1;
+      metricsStore.updatedAt = new Date().toISOString();
+      void persistMetricsStoreAsync();
+      invalidateLiveCloudinaryUsageCache();
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      console.error('Cloudinary profile photo delete error:', err);
+      res.status(502).json({ error: 'Gagal menghapus foto profil lama di Cloudinary.' });
     }
   });
 
@@ -1898,6 +2384,9 @@ async function startServer() {
         invalidate: true,
       });
 
+      evictCachedCloudinaryBuffersByPublicId(publicId);
+      invalidateFirestoreDocMetaCacheBySubstr(`classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}`);
+
       if (storedBytes > 0) {
         metricsStore.cloudinary.activeStorageBytes = Math.max(
           0,
@@ -1907,7 +2396,7 @@ async function startServer() {
       }
       metricsStore.cloudinary.totalDeletedFiles += 1;
       metricsStore.updatedAt = new Date().toISOString();
-      await persistMetricsStoreAsync();
+      void persistMetricsStoreAsync();
       invalidateLiveCloudinaryUsageCache();
 
       res.status(200).json({ ok: true });
@@ -1917,7 +2406,105 @@ async function startServer() {
     }
   });
 
-  // Private asset proxy for authenticated Teachers/Admins (fetches signed Cloudinary file + auto-decompresses GZIP)
+  // Fast Direct-CDN signed URL resolver for authenticated Teachers/Admins (eliminates double-hop proxy download)
+  app.get('/api/cloudinary/asset-url', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
+
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({ error: 'Layanan Cloudinary belum dikonfigurasi di server.' });
+      return;
+    }
+
+    const classId = sanitizeText(req.query.classId, 128);
+    const subjectId = sanitizeText(req.query.subjectId, 128);
+    const activityId = sanitizeText(req.query.activityId, 128);
+    const kind = req.query.kind === 'photo' ? 'photo' : req.query.kind === 'document' ? 'document' : null;
+
+    if (
+      !kind ||
+      !SAFE_DOC_ID_RE.test(classId) ||
+      !SAFE_DOC_ID_RE.test(subjectId) ||
+      !SAFE_DOC_ID_RE.test(activityId)
+    ) {
+      res.status(400).json({ error: 'Parameter akses file tidak valid.' });
+      return;
+    }
+
+    const docPath = `classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}/activityDocs/${encodeURIComponent(activityId)}`;
+    const docSnap = await fetchFirestoreDocCached(
+      `act:${verifiedUser.uid}:${docPath}`,
+      docPath,
+      verifiedUser.rawToken,
+    );
+    if (!docSnap || !docSnap.fields) {
+      res.status(403).json({ error: 'Dokumentasi aktivitas tidak ditemukan atau akses ditolak.' });
+      return;
+    }
+
+    const fields = docSnap.fields;
+    try {
+      if (kind === 'photo') {
+        const publicId = getFsStr(fields, 'docPhotoCloudinaryPublicId');
+        const format = getFsStr(fields, 'docPhotoCloudinaryFormat') || 'webp';
+        const version = getFsNum(fields, 'docPhotoCloudinaryVersion');
+        const mimeType = getFsStr(fields, 'docPhotoMimeType') || 'image/webp';
+        if (!publicId) {
+          res.status(404).json({ error: 'Foto Cloudinary tidak tersedia pada aktivitas ini.' });
+          return;
+        }
+        const safeMime = ALLOWED_PHOTO_MIMES.has(mimeType.toLowerCase()) ? mimeType : 'image/webp';
+        const cdnUrl = buildSignedCloudinaryCdnUrl({
+          publicId,
+          resourceType: 'image',
+          format,
+          version,
+          optimizeImage: true,
+        });
+        res.status(200).json({
+          url: cdnUrl,
+          publicId,
+          version,
+          format,
+          mimeType: safeMime,
+          encoding: 'none',
+          fileName: `foto_${activityId}.${format}`,
+        });
+        return;
+      }
+
+      const publicId = getFsStr(fields, 'docFileCloudinaryPublicId');
+      const version = getFsNum(fields, 'docFileCloudinaryVersion');
+      const encoding = getFsStr(fields, 'docFileEncoding') || 'none';
+      const fileName = getFsStr(fields, 'docFileName') || 'dokumen';
+      const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
+      if (!publicId || !resolvedDoc) {
+        res.status(404).json({ error: 'Dokumen Cloudinary tidak tersedia pada aktivitas ini.' });
+        return;
+      }
+      const cdnUrl = buildSignedCloudinaryCdnUrl({
+        publicId,
+        resourceType: 'raw',
+        version,
+        optimizeImage: false,
+      });
+      res.status(200).json({
+        url: cdnUrl,
+        publicId,
+        version,
+        format: resolvedDoc.ext,
+        mimeType: resolvedDoc.mime,
+        encoding,
+        fileName,
+      });
+    } catch (err) {
+      console.error('Private Cloudinary signed CDN URL error:', err);
+      res.status(502).json({ error: 'Gagal membuat tautan cepat Cloudinary.' });
+    }
+  });
+
+  // Private asset proxy for authenticated Teachers/Admins (Edge CDN primary + RAM LRU cache + auto-decompress GZIP)
   app.get('/api/cloudinary/asset', async (req: Request, res: Response) => {
     const verifiedUser = await authenticateBearerUser(req, res);
     if (!verifiedUser) return;
@@ -1943,8 +2530,10 @@ async function startServer() {
       return;
     }
 
-    const docSnap = await fetchFirestoreDocWithUserToken(
-      `classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}/activityDocs/${encodeURIComponent(activityId)}`,
+    const docPath = `classes/${encodeURIComponent(classId)}/subjects/${encodeURIComponent(subjectId)}/activityDocs/${encodeURIComponent(activityId)}`;
+    const docSnap = await fetchFirestoreDocCached(
+      `act:${verifiedUser.uid}:${docPath}`,
+      docPath,
       verifiedUser.rawToken,
     );
     if (!docSnap || !docSnap.fields) {
@@ -1963,6 +2552,13 @@ async function startServer() {
           res.status(404).json({ error: 'Foto Cloudinary tidak tersedia pada aktivitas ini.' });
           return;
         }
+        const etag = `"${publicId}:v${version || 0}"`;
+        if (req.headers['if-none-match'] === etag) {
+          res.setHeader('ETag', etag);
+          res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+          res.status(304).end();
+          return;
+        }
         const safeMime = ALLOWED_PHOTO_MIMES.has(mimeType.toLowerCase()) ? mimeType : 'image/webp';
         const rawBuf = await fetchPrivateCloudinaryBuffer({
           publicId,
@@ -1973,7 +2569,8 @@ async function startServer() {
         recordCloudinaryBandwidthUsage(rawBuf.byteLength);
 
         res.setHeader('Content-Type', safeMime);
-        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
         res.setHeader('Content-Disposition', encodeContentDisposition('inline', `foto_${activityId}.${format}`));
         res.status(200).send(rawBuf);
         return;
@@ -1981,6 +2578,7 @@ async function startServer() {
 
       // kind === 'document'
       const publicId = getFsStr(fields, 'docFileCloudinaryPublicId');
+      const version = getFsNum(fields, 'docFileCloudinaryVersion');
       const encoding = getFsStr(fields, 'docFileEncoding') || 'none';
       const fileName = getFsStr(fields, 'docFileName') || 'dokumen';
       const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
@@ -1989,9 +2587,18 @@ async function startServer() {
         return;
       }
 
+      const etag = `"${publicId}:v${version || 0}"`;
+      if (req.headers['if-none-match'] === etag) {
+        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+        res.status(304).end();
+        return;
+      }
+
       const rawBuf = await fetchPrivateCloudinaryBuffer({
         publicId,
         resourceType: 'raw',
+        version,
       });
       recordCloudinaryBandwidthUsage(rawBuf.byteLength);
 
@@ -2000,7 +2607,8 @@ async function startServer() {
         requestedDisposition === 'inline' && INLINE_PREVIEWABLE_MIMES.has(resolvedDoc.mime);
 
       res.setHeader('Content-Type', resolvedDoc.mime);
-      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
       res.setHeader('X-Decompressed-From-Gzip', decompressed ? 'true' : 'false');
       res.setHeader(
         'Content-Disposition',
@@ -2010,6 +2618,124 @@ async function startServer() {
     } catch (err) {
       console.error('Private Cloudinary asset proxy error:', err);
       res.status(502).json({ error: 'Gagal mengambil atau mendekode file dari Cloudinary.' });
+    }
+  });
+
+  // Fast Direct-CDN signed URL resolver for Shared Student Reports (strictly gated by enabled sharedAcademicLinks/{shortId})
+  app.get('/api/cloudinary/shared-asset-url', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({ error: 'Layanan penyimpanan file Cloudinary belum aktif.' });
+      return;
+    }
+
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+    const now = Date.now();
+    const rateEntry = sharedAssetRateByIp.get(clientIp);
+    if (!rateEntry || now - rateEntry.windowStart > 60_000) {
+      sharedAssetRateByIp.set(clientIp, { windowStart: now, count: 1 });
+    } else if (rateEntry.count >= 90) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan akses file. Coba lagi 1 menit lagi.' });
+      return;
+    } else {
+      rateEntry.count += 1;
+    }
+    if (sharedAssetRateByIp.size > 1000) {
+      const firstKey = sharedAssetRateByIp.keys().next().value;
+      if (firstKey) sharedAssetRateByIp.delete(firstKey);
+    }
+
+    const shortId = sanitizeText(req.query.shortId, 20).toLowerCase();
+    const activityId = sanitizeText(req.query.activityId, 128);
+    const kind = req.query.kind === 'photo' ? 'photo' : req.query.kind === 'document' ? 'document' : null;
+
+    if (!kind || !SHORT_SHARE_ID_RE.test(shortId) || !SAFE_DOC_ID_RE.test(activityId)) {
+      res.status(400).json({ error: 'Parameter tautan berbagi tidak valid.' });
+      return;
+    }
+
+    const sharedSnap = await fetchFirestoreDocCached(
+      `share:${shortId}`,
+      `sharedAcademicLinks/${encodeURIComponent(shortId)}`,
+    );
+    if (!sharedSnap || !sharedSnap.fields) {
+      res.status(404).json({ error: 'Tautan laporan tidak ditemukan atau sudah dinonaktifkan guru.' });
+      return;
+    }
+
+    const rootFields = sharedSnap.fields;
+    const enabled = getFsBool(rootFields, 'enabled');
+    const visFields = rootFields.visibility?.mapValue?.fields;
+    const canViewGrades = getFsBool(visFields, 'grades') || getFsBool(visFields, 'combined');
+    if (!enabled || !canViewGrades) {
+      res.status(403).json({ error: 'Akses dokumentasi aktivitas tidak diaktifkan pada tautan ini.' });
+      return;
+    }
+
+    const docsMetaMap = rootFields.activityDocsMeta?.mapValue?.fields;
+    const actMeta = docsMetaMap?.[activityId]?.mapValue?.fields;
+    if (!actMeta) {
+      res.status(404).json({ error: 'Lampiran tidak ditemukan untuk aktivitas tersebut.' });
+      return;
+    }
+
+    try {
+      if (kind === 'photo') {
+        const publicId = getFsStr(actMeta, 'photoCloudinaryPublicId');
+        const format = getFsStr(actMeta, 'photoCloudinaryFormat') || 'webp';
+        const version = getFsNum(actMeta, 'photoCloudinaryVersion');
+        const mimeType = getFsStr(actMeta, 'photoMimeType') || 'image/webp';
+        if (!publicId) {
+          res.status(404).json({ error: 'Foto tidak tersedia untuk aktivitas ini.' });
+          return;
+        }
+        const safeMime = ALLOWED_PHOTO_MIMES.has(mimeType.toLowerCase()) ? mimeType : 'image/webp';
+        const cdnUrl = buildSignedCloudinaryCdnUrl({
+          publicId,
+          resourceType: 'image',
+          format,
+          version,
+          optimizeImage: true,
+        });
+        res.status(200).json({
+          url: cdnUrl,
+          publicId,
+          version,
+          format,
+          mimeType: safeMime,
+          encoding: 'none',
+          fileName: `foto_${activityId}.${format}`,
+        });
+        return;
+      }
+
+      const publicId = getFsStr(actMeta, 'docFileCloudinaryPublicId');
+      const version = getFsNum(actMeta, 'docFileCloudinaryVersion');
+      const encoding = getFsStr(actMeta, 'docFileEncoding') || 'none';
+      const fileName = getFsStr(actMeta, 'docFileName') || 'dokumen';
+      const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
+      if (!publicId || !resolvedDoc) {
+        res.status(404).json({ error: 'Dokumen tidak tersedia untuk aktivitas ini.' });
+        return;
+      }
+      const cdnUrl = buildSignedCloudinaryCdnUrl({
+        publicId,
+        resourceType: 'raw',
+        version,
+        optimizeImage: false,
+      });
+      res.status(200).json({
+        url: cdnUrl,
+        publicId,
+        version,
+        format: resolvedDoc.ext,
+        mimeType: resolvedDoc.mime,
+        encoding,
+        fileName,
+      });
+    } catch (err) {
+      console.error('Shared Cloudinary signed CDN URL error:', err);
+      res.status(502).json({ error: 'Gagal membuat tautan cepat lampiran.' });
     }
   });
 
@@ -2047,7 +2773,8 @@ async function startServer() {
     }
 
     // Firestore rules only allow reading sharedAcademicLinks/{shortId} when enabled == true
-    const sharedSnap = await fetchFirestoreDocWithUserToken(
+    const sharedSnap = await fetchFirestoreDocCached(
+      `share:${shortId}`,
       `sharedAcademicLinks/${encodeURIComponent(shortId)}`,
     );
     if (!sharedSnap || !sharedSnap.fields) {
@@ -2081,6 +2808,13 @@ async function startServer() {
           res.status(404).json({ error: 'Foto tidak tersedia untuk aktivitas ini.' });
           return;
         }
+        const etag = `"${publicId}:v${version || 0}"`;
+        if (req.headers['if-none-match'] === etag) {
+          res.setHeader('ETag', etag);
+          res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+          res.status(304).end();
+          return;
+        }
         const safeMime = ALLOWED_PHOTO_MIMES.has(mimeType.toLowerCase()) ? mimeType : 'image/webp';
         const rawBuf = await fetchPrivateCloudinaryBuffer({
           publicId,
@@ -2091,13 +2825,15 @@ async function startServer() {
         recordCloudinaryBandwidthUsage(rawBuf.byteLength);
 
         res.setHeader('Content-Type', safeMime);
-        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
         res.setHeader('Content-Disposition', encodeContentDisposition('inline', `foto_${activityId}.${format}`));
         res.status(200).send(rawBuf);
         return;
       }
 
       const publicId = getFsStr(actMeta, 'docFileCloudinaryPublicId');
+      const version = getFsNum(actMeta, 'docFileCloudinaryVersion');
       const encoding = getFsStr(actMeta, 'docFileEncoding') || 'none';
       const fileName = getFsStr(actMeta, 'docFileName') || 'dokumen';
       const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
@@ -2106,9 +2842,18 @@ async function startServer() {
         return;
       }
 
+      const etag = `"${publicId}:v${version || 0}"`;
+      if (req.headers['if-none-match'] === etag) {
+        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        res.status(304).end();
+        return;
+      }
+
       const rawBuf = await fetchPrivateCloudinaryBuffer({
         publicId,
         resourceType: 'raw',
+        version,
       });
       recordCloudinaryBandwidthUsage(rawBuf.byteLength);
 
@@ -2117,7 +2862,8 @@ async function startServer() {
         requestedDisposition === 'inline' && INLINE_PREVIEWABLE_MIMES.has(resolvedDoc.mime);
 
       res.setHeader('Content-Type', resolvedDoc.mime);
-      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
       res.setHeader('X-Decompressed-From-Gzip', decompressed ? 'true' : 'false');
       res.setHeader(
         'Content-Disposition',

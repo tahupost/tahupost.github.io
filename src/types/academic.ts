@@ -172,6 +172,8 @@ export interface StaffAccount {
   email: string;
   displayName: string;
   nip: string;
+  photoUrl?: string;
+  photoCloudinaryPublicId?: string;
   photoDataUrl?: string;
   role: StaffRole;
   active: boolean;
@@ -1356,6 +1358,7 @@ export const FIELD_LIMITS = {
   deviceInfoMax: 200,
   providerMax: 40,
   avatarPhotoMax: 150000,
+  photoUrlMax: 500,
   notificationTitleMax: 120,
   notificationMessageMax: 800,
 };
