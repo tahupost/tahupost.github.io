@@ -179,7 +179,9 @@ function verifyGithubAuthAndPermissions(repoFullName) {
   }
 
   const perms = repoInfo.permissions;
-  const isGithubActionsToken = process.env.GITHUB_ACTIONS === 'true' && !perms;
+  // In GitHub Actions, GET /repos returns user-level flags (push: false) for installation GITHUB_TOKEN
+  // even when the workflow explicitly grants `permissions: contents: write`.
+  const isGithubActionsToken = process.env.GITHUB_ACTIONS === 'true';
   const canPublish =
     isGithubActionsToken || Boolean(perms?.push || perms?.maintain || perms?.admin);
   if (!canPublish) {
