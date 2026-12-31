@@ -1261,7 +1261,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               initial={DROPDOWN_MOTION.initial}
               animate={DROPDOWN_MOTION.animate}
               exit={DROPDOWN_MOTION.exit}
-              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+var(--wco-titlebar-height,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(23rem,calc(100vw-1.5rem))] sm:w-[24.5rem] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col max-h-[min(32rem,76dvh)]"
+              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(23rem,calc(100vw-1.5rem))] sm:w-[24.5rem] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col max-h-[min(32rem,76dvh)]"
             >
               {/* Popover Header */}
               <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
@@ -1572,7 +1572,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               initial={DROPDOWN_MOTION.initial}
               animate={DROPDOWN_MOTION.animate}
               exit={DROPDOWN_MOTION.exit}
-              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+var(--wco-titlebar-height,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-env(safe-area-inset-top,0px)-var(--wco-titlebar-height,0px)-4.5rem)] sm:max-h-[calc(100dvh-var(--wco-titlebar-height,0px)-5.5rem)] overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)]"
+              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-env(safe-area-inset-top,0px)-4.5rem)] sm:max-h-[calc(100dvh-5.5rem)] overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)]"
             >
               {/* Identity Header: Full Name + Degrees & Smaller Thinner Email + Compact Sync Status Box */}
               {profileRefreshing ? (
@@ -2416,12 +2416,6 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                     <strong className="text-slate-900 dark:text-slate-100">3. Indikator Sinkronisasi:</strong>{' '}
                     Titik hijau menandakan online &amp; tersinkron, titik kuning berkedip menandakan sedang mengirim antrean data ke server, dan titik merah menandakan mode offline.
                   </p>
-                  {isPwaApp && (
-                    <p>
-                      <strong className="text-slate-900 dark:text-slate-100">4. Tampilan Aplikasi Desktop Bersih:</strong>{' '}
-                      Pada aplikasi desktop Chrome/Edge di Windows, klik ikon panah/sembunyikan bilah judul di kanan atas jendela bila bilah ekstensi atau menu browser masih tampil agar hanya menyisakan title bar SIAKAD dan kontrol jendela Windows.
-                    </p>
-                  )}
                 </div>
               </div>
 

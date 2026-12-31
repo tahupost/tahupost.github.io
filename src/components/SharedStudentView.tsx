@@ -637,7 +637,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       {/* Top Bar */}
       <header
         data-app-header="true"
-        className={`fixed top-[var(--wco-titlebar-height,0px)] inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-shadow duration-200 ${
+        className={`fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 transition-shadow duration-200 ${
           headerShadow
             ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)]'
             : 'shadow-none'
@@ -688,7 +688,7 @@ export const SharedStudentView: React.FC<Props> = ({ shortId }) => {
       </header>
       <div
         aria-hidden="true"
-        className="h-[calc(4rem+env(safe-area-inset-top,0px)+var(--wco-titlebar-height,0px)+1px)] shrink-0"
+        className="h-[calc(4rem+env(safe-area-inset-top,0px)+1px)] shrink-0"
       />
 
       <main

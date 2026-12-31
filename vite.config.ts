@@ -78,7 +78,7 @@ export default defineConfig(({mode}) => {
           start_url: normalizedBase,
           scope: normalizedBase,
           display: 'standalone',
-          display_override: ['window-controls-overlay', 'standalone', 'minimal-ui'],
+          display_override: ['standalone', 'minimal-ui'],
           orientation: 'any',
           background_color: '#f8fafc',
           theme_color: '#ffffff',
