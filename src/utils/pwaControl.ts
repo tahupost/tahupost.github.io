@@ -71,7 +71,7 @@ export function setPwaInstallabilityEnabled(enabled: boolean) {
   if (!head.querySelector('link[rel="manifest"]')) {
     const manifestLink = document.createElement('link');
     manifestLink.rel = 'manifest';
-    manifestLink.href = '/manifest.webmanifest';
+    manifestLink.href = `${import.meta.env.BASE_URL}manifest.webmanifest`;
     head.appendChild(manifestLink);
   }
 

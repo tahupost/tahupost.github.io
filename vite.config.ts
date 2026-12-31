@@ -21,8 +21,13 @@ export default defineConfig(({mode}) => {
   const pickFirebase = (envKey: string, jsonKey: string): string =>
     env[envKey] || process.env[envKey] || localFirebaseConfig[jsonKey] || '';
 
+  const rawBase = (env.VITE_BASE_PATH || process.env.VITE_BASE_PATH || '/').trim() || '/';
+  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const withBase = (assetPath: string) =>
+    `${normalizedBase}${assetPath.replace(/^\/+/, '')}`;
+
   return {
-    base: '/',
+    base: normalizedBase,
     define: {
       'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(pickFirebase('VITE_FIREBASE_API_KEY', 'apiKey')),
       'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(pickFirebase('VITE_FIREBASE_AUTH_DOMAIN', 'authDomain')),
@@ -36,27 +41,42 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
+      // Copies src/assets, 404.html, and CNAME into dist/ via writeBundle BEFORE VitePWA
+      // generates sw.js so clean CI builds precache everything deterministically.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        writeBundle(): void {
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const root404 = path.resolve(rootDir, '404.html');
+          if (fs.existsSync(distDir) && fs.existsSync(root404)) {
+            fs.copyFileSync(root404, path.resolve(distDir, '404.html'));
+          }
+          const rootCname = path.resolve(rootDir, 'CNAME');
+          if (fs.existsSync(distDir) && fs.existsSync(rootCname)) {
+            fs.copyFileSync(rootCname, path.resolve(distDir, 'CNAME'));
+          }
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: [
-          'favicon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'screenshots/wide.jpg',
-          'screenshots/narrow.jpg',
-        ],
+        includeAssets: [],
+        includeManifestIcons: false,
         manifest: {
-          id: '/',
+          id: normalizedBase,
           name: 'SIAKAD Presisi',
           short_name: 'SIAKAD',
           description:
             'SIAKAD Presisi — Sistem informasi akademik sekolah untuk kelola data induk, asesmen, daftar hadir, evaluasi belajar, nilai rapor, dan ekspor Excel.',
           lang: 'id',
           dir: 'ltr',
-          start_url: '/',
-          scope: '/',
+          start_url: normalizedBase,
+          scope: normalizedBase,
           display: 'standalone',
           display_override: ['standalone', 'minimal-ui'],
           orientation: 'any',
@@ -64,21 +84,28 @@ export default defineConfig(({mode}) => {
           theme_color: '#ffffff',
           categories: ['education', 'productivity'],
           prefer_related_applications: false,
+          launch_handler: {
+            client_mode: ['focus-existing', 'auto'],
+          },
+          handle_links: 'preferred',
+          edge_side_panel: {
+            preferred_width: 420,
+          },
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: withBase('pwa-192x192.png'),
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: withBase('pwa-512x512.png'),
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: withBase('pwa-maskable-512x512.png'),
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -86,14 +113,14 @@ export default defineConfig(({mode}) => {
           ],
           screenshots: [
             {
-              src: '/screenshots/wide.jpg',
+              src: withBase('screenshots/wide.jpg'),
               sizes: '1376x768',
               type: 'image/jpeg',
               form_factor: 'wide',
               label: 'Dashboard Nilai Akademik SIAKAD Presisi (Desktop)',
             },
             {
-              src: '/screenshots/narrow.jpg',
+              src: withBase('screenshots/narrow.jpg'),
               sizes: '768x1376',
               type: 'image/jpeg',
               form_factor: 'narrow',
@@ -107,11 +134,12 @@ export default defineConfig(({mode}) => {
           clientsClaim: true,
           skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/404\.html$/, /^\/\.well-known\//],
+          globIgnores: ['assets/aistudio/**'],
+          navigateFallback: withBase('index.html'),
+          navigateFallbackDenylist: [/^\/api\//, /\/404\.html$/, /\/\.well-known\//],
           runtimeCaching: [
             {
-              urlPattern: /^\/api\/.*/i,
+              urlPattern: /\/api\/.*/i,
               handler: 'NetworkOnly',
             },
             {
@@ -150,32 +178,6 @@ export default defineConfig(({mode}) => {
           navigateFallback: 'index.html',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(rootDir, 'dist');
-          const srcAssets = path.resolve(rootDir, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-          const root404 = path.resolve(rootDir, '404.html');
-          if (fs.existsSync(distDir) && fs.existsSync(root404)) {
-            fs.copyFileSync(root404, path.resolve(distDir, '404.html'));
-          }
-          const rootCname = path.resolve(rootDir, 'CNAME');
-          if (fs.existsSync(distDir) && fs.existsSync(rootCname)) {
-            fs.copyFileSync(rootCname, path.resolve(distDir, 'CNAME'));
-          }
-        },
-      },
     ],
     resolve: {
       alias: {

@@ -36,8 +36,21 @@ jobs:
           else
             echo "::warning::VITE_API_BASE_URL is empty! Set VITE_API_BASE_URL in GitHub Repository Variables/Secrets (or github-pages environment) to your https://<service>.onrender.com URL."
           fi
+      - name: Resolve Pages base path
+        id: pages_base
+        env:
+          EXPLICIT_BASE_PATH: ${{ vars.VITE_BASE_PATH || '' }}
+        run: |
+          if [ -n "$EXPLICIT_BASE_PATH" ]; then
+            echo "base_path=$EXPLICIT_BASE_PATH" >> "$GITHUB_OUTPUT"
+          elif [ -f CNAME ] && [ -s CNAME ]; then
+            echo "base_path=/" >> "$GITHUB_OUTPUT"
+          else
+            echo "base_path=/${{ github.event.repository.name }}/" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build static bundle
         env:
+          VITE_BASE_PATH: ${{ steps.pages_base.outputs.base_path }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN || vars.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID || vars.VITE_FIREBASE_PROJECT_ID }}
@@ -47,6 +60,58 @@ jobs:
           VITE_FIREBASE_FIRESTORE_DATABASE_ID: ${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID || vars.VITE_FIREBASE_FIRESTORE_DATABASE_ID }}
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL || vars.VITE_API_BASE_URL }}
         run: npm run build
+      - name: Verify PWA build & GitHub Pages artifacts
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const distDir = path.resolve("dist");
+            const required = [
+              "index.html",
+              "manifest.webmanifest",
+              "sw.js",
+              ".nojekyll",
+              ".well-known/assetlinks.json",
+              "robots.txt",
+              "404.html"
+            ];
+            for (const rel of required) {
+              const full = path.join(distDir, rel);
+              if (!fs.existsSync(full)) {
+                throw new Error("Missing required dist artifact: " + rel);
+              }
+            }
+            const html = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
+            if (!html.includes("manifest.webmanifest")) {
+              throw new Error("dist/index.html is missing manifest.webmanifest link");
+            }
+            const manifest = JSON.parse(fs.readFileSync(path.join(distDir, "manifest.webmanifest"), "utf8"));
+            if (!manifest.name || !manifest.short_name || !manifest.start_url || !manifest.id) {
+              throw new Error("Invalid manifest.webmanifest core identity fields");
+            }
+            if (!Array.isArray(manifest.icons) || manifest.icons.length < 3) {
+              throw new Error("manifest.webmanifest must include 192x192, 512x512, and maskable icons");
+            }
+            if (!Array.isArray(manifest.screenshots) || manifest.screenshots.length < 2) {
+              throw new Error("manifest.webmanifest must include wide and narrow screenshots");
+            }
+            const basePrefix = "${{ steps.pages_base.outputs.base_path }}";
+            const stripBase = (src) => {
+              let clean = src.startsWith(basePrefix) ? src.slice(basePrefix.length) : src;
+              return clean.replace(/^\/+/, "");
+            };
+            for (const asset of [...manifest.icons, ...manifest.screenshots]) {
+              const rel = stripBase(asset.src);
+              if (!fs.existsSync(path.join(distDir, rel))) {
+                throw new Error("Manifest referenced asset not found in dist: " + asset.src);
+              }
+            }
+            const sw = fs.readFileSync(path.join(distDir, "sw.js"), "utf8");
+            if (!sw.includes("precacheAndRoute") || !sw.includes("NavigationRoute")) {
+              throw new Error("dist/sw.js is missing Workbox precache or NavigationRoute");
+            }
+            console.log("Verified PWA & GitHub Pages artifacts cleanly.");
+          '
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

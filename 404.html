@@ -68,9 +68,9 @@
           return;
         }
 
-        // Do not hijack missing static asset requests
+        // Do not hijack missing static asset or .well-known verification requests
         var assetExtRegex = /\.(?:js|mjs|cjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|json|webmanifest|xml|txt|pdf|xlsx)$/i;
-        if (assetExtRegex.test(pathname)) {
+        if (assetExtRegex.test(pathname) || pathname.indexOf('/.well-known/') === 0) {
           root.setAttribute('data-show-fallback', 'true');
           lockScrollAndZoom();
           return;
