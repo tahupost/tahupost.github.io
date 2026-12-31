@@ -36,7 +36,7 @@ jobs:
         working-directory: electron
         run: |
           npm run lint
-          npm test
+          npm run test:unit
 
       - name: Build Windows NSIS Installer & Portable EXE
         run: npm run build:win

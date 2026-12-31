@@ -166,7 +166,7 @@ test('Electron E2E: remote load, security isolation, live frontend update withou
   const remoteUrl = `http://127.0.0.1:${port}`;
 
   const harnessPath = path.join(electronRoot, 'dist', 'e2e-harness.tmp.cjs');
-  const esbuild = (await import(path.join(electronRoot, 'node_modules', 'esbuild', 'lib', 'main.js'))).default;
+  const esbuild = require(path.join(electronRoot, 'node_modules', 'esbuild'));
   const harnessTs = path.join(workDir, 'harness.ts');
   fs.writeFileSync(
     harnessTs,
@@ -516,7 +516,7 @@ app.whenReady().then(async () => {
     'utf-8',
   );
 
-  const esbuild = (await import(path.join(electronRoot, 'node_modules', 'esbuild', 'lib', 'main.js'))).default;
+  const esbuild = require(path.join(electronRoot, 'node_modules', 'esbuild'));
   await esbuild.build({
     entryPoints: [harnessTs],
     outfile: harnessPath,

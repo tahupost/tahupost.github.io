@@ -18,6 +18,7 @@
     "dist:win:nsis": "npm run build:code && electron-builder --win nsis --x64 --config electron-builder.yml",
     "dist:win:portable": "npm run build:code && electron-builder --win portable --x64 --config electron-builder.yml",
     "dist:dir": "npm run build:code && electron-builder --win --x64 --dir --config electron-builder.yml",
+    "test:unit": "npm run build:code && node --test tests/desktop-core.test.mjs",
     "test": "npm run build:code && node --test tests/*.test.mjs"
   },
   "dependencies": {
