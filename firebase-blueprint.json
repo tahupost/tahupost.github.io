@@ -1969,6 +1969,27 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserNotificationReadState": {
+      "title": "UserNotificationReadState",
+      "description": "Daftar ID notifikasi yang sudah dibaca per pengguna untuk sinkronisasi real-time lintas perangkat, browser, dan jaringan.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "readIds": {
+          "type": "array",
+          "description": "Daftar ID notifikasi yang telah dibaca (maksimal 200 item terbaru, masing-masing maks 120 karakter)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "readIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -2083,6 +2104,10 @@
     "/users/{userId}/excelExportFavorites/{formatId}": {
       "schema": { "$ref": "#/entities/ExcelExportFavorite" },
       "description": "Daftar format Excel patokan favorit milik masing-masing pengguna SIAKAD."
+    },
+    "/users/{userId}/notificationState/{stateId}": {
+      "schema": { "$ref": "#/entities/UserNotificationReadState" },
+      "description": "Status notifikasi yang sudah dibaca per akun pengguna (dokumen readState) agar badge dan indikator notifikasi sinkron otomatis lintas perangkat, browser, dan jaringan."
     },
     "/gradingLockOverrides/{overrideId}": {
       "schema": { "$ref": "#/entities/GradingLockOverride" },

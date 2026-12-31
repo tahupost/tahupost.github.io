@@ -7,6 +7,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -8326,6 +8327,197 @@ export async function deleteSystemNotification(notificationId: string): Promise<
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+function sanitizeNotificationReadIds(rawIds: Iterable<string>): string[] {
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawIds) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().slice(0, FIELD_LIMITS.notificationReadIdLengthMax);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    deduped.push(clean);
+  }
+  return deduped.slice(-FIELD_LIMITS.notificationReadIdsMax);
+}
+
+export function subscribeSystemNotifications(
+  params: {
+    isAdmin: boolean;
+    role: StaffRole;
+    email: string;
+  },
+  onUpdate: (notifications: SystemNotification[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const uid = auth?.currentUser?.uid;
+  if (!uid) {
+    return () => {};
+  }
+
+  const emailNorm = (params.email || '').trim().toLowerCase();
+  const colRef = collection(db, SYSTEM_NOTIFICATIONS_COLLECTION);
+  const path = SYSTEM_NOTIFICATIONS_COLLECTION;
+
+  if (params.isAdmin) {
+    let firstSnap = true;
+    return onSnapshot(
+      query(colRef, limit(40)),
+      (snap) => {
+        if (firstSnap) {
+          trackFirestoreRead('Notifikasi', 'subscribeSystemNotificationsAdmin', snap.size, path);
+          firstSnap = false;
+        }
+        const items = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<SystemNotification, 'id'>) }))
+          .sort(
+            (a, b) =>
+              resolveNotificationTimestampMs(b.createdAt) -
+              resolveNotificationTimestampMs(a.createdAt),
+          );
+        onUpdate(items);
+      },
+      (err) => {
+        console.warn('Firestore systemNotifications listener error:', err);
+        onError?.(err);
+      },
+    );
+  }
+
+  const buckets = new Map<string, SystemNotification[]>();
+  const readyKeys = new Set<string>();
+  const queries: Array<{ key: string; q: ReturnType<typeof query> }> = [
+    { key: 'all', q: query(colRef, where('targetAudience', '==', 'all'), limit(25)) },
+    { key: 'role', q: query(colRef, where('targetAudience', '==', params.role), limit(20)) },
+  ];
+  if (emailNorm) {
+    queries.push({
+      key: 'email',
+      q: query(
+        colRef,
+        where('targetAudience', '==', 'email'),
+        where('targetEmail', '==', emailNorm),
+        limit(15),
+      ),
+    });
+  }
+
+  const emitMerged = () => {
+    if (readyKeys.size < queries.length) return;
+    const merged = new Map<string, SystemNotification>();
+    buckets.forEach((list) => {
+      list.forEach((item) => merged.set(item.id, item));
+    });
+    const sorted = Array.from(merged.values()).sort(
+      (a, b) =>
+        resolveNotificationTimestampMs(b.createdAt) -
+        resolveNotificationTimestampMs(a.createdAt),
+    );
+    onUpdate(sorted);
+  };
+
+  const unsubscribers = queries.map(({ key, q }) => {
+    let firstSnap = true;
+    return onSnapshot(
+      q,
+      (snap) => {
+        if (firstSnap) {
+          trackFirestoreRead('Notifikasi', `subscribeSystemNotifications_${key}`, snap.size, path);
+          firstSnap = false;
+        }
+        buckets.set(
+          key,
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SystemNotification, 'id'>) })),
+        );
+        readyKeys.add(key);
+        emitMerged();
+      },
+      (err) => {
+        console.warn(`Firestore systemNotifications (${key}) listener error:`, err);
+        buckets.set(key, []);
+        readyKeys.add(key);
+        emitMerged();
+        onError?.(err);
+      },
+    );
+  });
+
+  return () => {
+    unsubscribers.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {
+        // ignore cleanup error
+      }
+    });
+  };
+}
+
+export function subscribeUserNotificationReadState(
+  userId: string,
+  onUpdate: (state: { exists: boolean; readIds: string[] }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const cleanUid = (userId || '').trim();
+  if (!cleanUid || !auth?.currentUser?.uid || auth.currentUser.uid !== cleanUid) {
+    return () => {};
+  }
+  const path = `users/${cleanUid}/notificationState/readState`;
+  const ref = doc(db, 'users', cleanUid, 'notificationState', 'readState');
+  let firstSnap = true;
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (firstSnap) {
+        trackFirestoreRead('Notifikasi', 'subscribeUserNotificationReadState', 1, path);
+        firstSnap = false;
+      }
+      if (!snap.exists()) {
+        onUpdate({ exists: false, readIds: [] });
+        return;
+      }
+      const data = snap.data() as { readIds?: unknown } | undefined;
+      const rawList = Array.isArray(data?.readIds)
+        ? data.readIds.filter((item): item is string => typeof item === 'string')
+        : [];
+      onUpdate({
+        exists: true,
+        readIds: sanitizeNotificationReadIds(rawList),
+      });
+    },
+    (err) => {
+      console.warn('Firestore notification readState listener error:', err);
+      onError?.(err);
+    },
+  );
+}
+
+export async function saveUserNotificationReadIds(
+  userId: string,
+  readIds: Iterable<string>,
+): Promise<string[]> {
+  const uid = requireUid();
+  if (uid !== userId.trim()) {
+    throw new Error('Tidak dapat memperbarui status notifikasi pengguna lain.');
+  }
+  const path = `users/${uid}/notificationState/readState`;
+  const ref = doc(db, 'users', uid, 'notificationState', 'readState');
+  const cleanIds = sanitizeNotificationReadIds(readIds);
+
+  try {
+    await setDoc(ref, {
+      userId: uid,
+      readIds: cleanIds,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Notifikasi', 'saveUserNotificationReadIds', 1, path);
+    return cleanIds;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 
 
 

@@ -44,6 +44,9 @@ import {
   deleteSystemNotification,
   listGradingLockOverridesForTeacher,
   listSystemNotifications,
+  saveUserNotificationReadIds,
+  subscribeSystemNotifications,
+  subscribeUserNotificationReadState,
   updateOwnStaffProfile,
 } from '../services/academicService';
 import {
@@ -198,7 +201,7 @@ function loadReadNotificationIds(email?: string | null): Set<string> {
 function saveReadNotificationIds(email: string | null | undefined, ids: Set<string>): void {
   if (typeof window === 'undefined') return;
   try {
-    const trimmed = Array.from(ids).slice(-250);
+    const trimmed = Array.from(ids).slice(-FIELD_LIMITS.notificationReadIdsMax);
     window.localStorage.setItem(getReadNotifsStorageKey(email), JSON.stringify(trimmed));
   } catch {
     // ignore storage errors
@@ -295,6 +298,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   isHeaderLoading = false,
   profileRefreshing = false,
 }) => {
+  const userUid = (firebaseUser?.uid || '').trim();
   const userEmail = (staffProfile?.email || firebaseUser?.email || '').trim().toLowerCase();
   const displayName =
     staffProfile?.displayName?.trim() ||
@@ -336,15 +340,20 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Notifications state
+  // Notifications state (real-time synced across devices via Firestore)
   const [adminNotifications, setAdminNotifications] = useState<SystemNotification[]>([]);
   const [teacherOverrides, setTeacherOverrides] = useState<GradingLockOverride[]>([]);
   const [notifLoading, setNotifLoading] = useState(false);
   const [hasLoadedNotifsOnce, setHasLoadedNotifsOnce] = useState(false);
+  const [hasLoadedReadStateOnce, setHasLoadedReadStateOnce] = useState(false);
   const [notifForceRefreshing, setNotifForceRefreshing] = useState(false);
   const [notifFilter, setNotifFilter] = useState<NotificationFilterTab>('all');
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(userEmail));
   const [deletingNotifId, setDeletingNotifId] = useState<string | null>(null);
+  const latestReadIdsRef = useRef<Set<string>>(readIds);
+  const pendingLocalReadIdsRef = useRef<Set<string>>(new Set());
+  const persistReadTimerRef = useRef<number | null>(null);
+  const migratedLegacyReadIdsRef = useRef<boolean>(false);
 
   // Admin broadcast modal
   const [composeOpen, setComposeOpen] = useState(false);
@@ -378,10 +387,94 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [copiedDiagnostic, setCopiedDiagnostic] = useState(false);
   const [refreshingSync, setRefreshingSync] = useState(false);
 
-  // Sync read IDs when user email changes
   useEffect(() => {
-    setReadIds(loadReadNotificationIds(userEmail));
-  }, [userEmail]);
+    latestReadIdsRef.current = readIds;
+  }, [readIds]);
+
+  const flushReadIdsToCloud = useCallback(
+    async (idsToSave: Set<string>, targetUid: string) => {
+      if (!targetUid) return;
+      const snapshotList = Array.from(idsToSave).slice(-FIELD_LIMITS.notificationReadIdsMax);
+      try {
+        await saveUserNotificationReadIds(targetUid, snapshotList);
+        snapshotList.forEach((id) => pendingLocalReadIdsRef.current.delete(id));
+      } catch (err) {
+        console.warn('Gagal menyinkronkan status baca notifikasi ke cloud:', err);
+      }
+    },
+    [],
+  );
+
+  const scheduleCloudReadIdsSync = useCallback(
+    (nextSet: Set<string>) => {
+      latestReadIdsRef.current = nextSet;
+      saveReadNotificationIds(userEmail, nextSet);
+      if (!userUid) return;
+      if (persistReadTimerRef.current !== null) {
+        window.clearTimeout(persistReadTimerRef.current);
+      }
+      persistReadTimerRef.current = window.setTimeout(() => {
+        persistReadTimerRef.current = null;
+        void flushReadIdsToCloud(latestReadIdsRef.current, userUid);
+      }, 220);
+    },
+    [userEmail, userUid, flushReadIdsToCloud],
+  );
+
+  // Real-time cross-device sync for user's notification read state (Firestore is source of truth)
+  useEffect(() => {
+    pendingLocalReadIdsRef.current.clear();
+    migratedLegacyReadIdsRef.current = false;
+    const localWarmCache = loadReadNotificationIds(userEmail);
+    setReadIds(localWarmCache);
+    latestReadIdsRef.current = localWarmCache;
+
+    if (!userUid || !staffProfile) {
+      setHasLoadedReadStateOnce(true);
+      return;
+    }
+
+    setHasLoadedReadStateOnce(!isOnline);
+    const unsub = subscribeUserNotificationReadState(
+      userUid,
+      ({ exists, readIds: remoteIds }) => {
+        if (exists) {
+          const merged = new Set<string>(remoteIds);
+          pendingLocalReadIdsRef.current.forEach((id) => merged.add(id));
+          setReadIds(merged);
+          latestReadIdsRef.current = merged;
+          saveReadNotificationIds(userEmail, merged);
+        } else if (!migratedLegacyReadIdsRef.current && localWarmCache.size > 0) {
+          migratedLegacyReadIdsRef.current = true;
+          const seeded = new Set<string>(localWarmCache);
+          pendingLocalReadIdsRef.current.forEach((id) => seeded.add(id));
+          setReadIds(seeded);
+          latestReadIdsRef.current = seeded;
+          void flushReadIdsToCloud(seeded, userUid);
+        } else {
+          const next = new Set<string>(pendingLocalReadIdsRef.current);
+          setReadIds(next);
+          latestReadIdsRef.current = next;
+          saveReadNotificationIds(userEmail, next);
+        }
+        setHasLoadedReadStateOnce(true);
+      },
+      () => {
+        setHasLoadedReadStateOnce(true);
+      },
+    );
+
+    return () => {
+      unsub();
+      if (persistReadTimerRef.current !== null) {
+        window.clearTimeout(persistReadTimerRef.current);
+        persistReadTimerRef.current = null;
+        if (pendingLocalReadIdsRef.current.size > 0) {
+          void flushReadIdsToCloud(latestReadIdsRef.current, userUid);
+        }
+      }
+    };
+  }, [userUid, userEmail, staffProfile?.id, isOnline, flushReadIdsToCloud]);
 
   const fetchNotifications = useCallback(
     async (forceRefresh = false) => {
@@ -412,12 +505,59 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     [userEmail, staffProfile, isActualAdmin],
   );
 
+  // Real-time cross-device subscription for admin broadcasts + initial load of teacher lock overrides
   useEffect(() => {
-    if (!userEmail || !staffProfile) return;
-    void fetchNotifications(false);
-  }, [userEmail, staffProfile?.role, isActualAdmin, fetchNotifications]);
+    if (!userEmail || !staffProfile || !userUid) return;
+    setNotifLoading(true);
+    let overridesDone = false;
+    let notifsDone = false;
 
-  const showNotifButtonSkeleton = isHeaderLoading || (!hasLoadedNotifsOnce && notifLoading);
+    const finishInitialIfReady = () => {
+      if (notifsDone) {
+        setHasLoadedNotifsOnce(true);
+      }
+      if (notifsDone && overridesDone) {
+        setNotifLoading(false);
+      }
+    };
+
+    const unsubNotifs = subscribeSystemNotifications(
+      {
+        isAdmin: isActualAdmin,
+        role: staffProfile.role,
+        email: userEmail,
+      },
+      (notifs) => {
+        setAdminNotifications(notifs);
+        notifsDone = true;
+        finishInitialIfReady();
+      },
+      () => {
+        notifsDone = true;
+        finishInitialIfReady();
+      },
+    );
+
+    void listGradingLockOverridesForTeacher(userEmail, false)
+      .then((overrides) => {
+        const now = Date.now();
+        setTeacherOverrides(overrides.filter((o) => o.active && o.expiresAtMs > now));
+      })
+      .catch(() => {})
+      .finally(() => {
+        overridesDone = true;
+        finishInitialIfReady();
+      });
+
+    return () => {
+      unsubNotifs();
+    };
+  }, [userUid, userEmail, staffProfile?.role, isActualAdmin]);
+
+  const showNotifButtonSkeleton =
+    isHeaderLoading ||
+    (!hasLoadedNotifsOnce && notifLoading) ||
+    (Boolean(userUid) && isOnline && !hasLoadedReadStateOnce);
   const showAvatarButtonSkeleton = isHeaderLoading || profileRefreshing;
 
   useEffect(() => {
@@ -584,23 +724,30 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         if (prev.has(id)) return prev;
         const next = new Set(prev);
         next.add(id);
-        saveReadNotificationIds(userEmail, next);
+        pendingLocalReadIdsRef.current.add(id);
+        scheduleCloudReadIdsSync(next);
         return next;
       });
     },
-    [userEmail],
+    [scheduleCloudReadIdsSync],
   );
 
   const markAllAsRead = useCallback(() => {
     setReadIds((prev) => {
+      let changed = false;
       const next = new Set(prev);
       unifiedNotifications.forEach((item) => {
-        if (!item.persistentUnread) next.add(item.id);
+        if (!item.persistentUnread && !next.has(item.id)) {
+          next.add(item.id);
+          pendingLocalReadIdsRef.current.add(item.id);
+          changed = true;
+        }
       });
-      saveReadNotificationIds(userEmail, next);
+      if (!changed) return prev;
+      scheduleCloudReadIdsSync(next);
       return next;
     });
-  }, [unifiedNotifications, userEmail]);
+  }, [unifiedNotifications, scheduleCloudReadIdsSync]);
 
   const handleDeleteAdminNotification = async (rawId: string) => {
     const docId = rawId.replace(/^admin_/, '');
@@ -848,8 +995,30 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
   return (
     <>
-      {/* Notification Bell Button + Popover */}
-      <div ref={notifContainerRef} className="relative flex items-center shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Grouped Utility Controls: Fullscreen + Notification Bell */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {!isPwaApp &&
+            (isHeaderLoading ? (
+              <HeaderIconButtonSkeleton label="Memuat tombol layar penuh" />
+            ) : (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                className="w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+                aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Maximize2 className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            ))}
+
+          {/* Notification Bell Button + Popover */}
+          <div ref={notifContainerRef} className="relative flex items-center shrink-0">
         {showNotifButtonSkeleton ? (
           <HeaderIconButtonSkeleton label="Memuat notifikasi" />
         ) : (
@@ -1121,9 +1290,16 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
           )}
         </AnimatePresence>
       </div>
+        </div>
 
-      {/* Rightmost Profile Avatar Button + Seamless Popover */}
-      <div ref={profileContainerRef} className="relative flex items-center shrink-0">
+        {/* Clean visual separator between utility controls and account profile avatar */}
+        <span
+          aria-hidden="true"
+          className="h-5 w-px bg-slate-200/90 dark:bg-slate-700/80 rounded-full shrink-0"
+        />
+
+        {/* Rightmost Profile Avatar Button + Seamless Popover */}
+        <div ref={profileContainerRef} className="relative flex items-center shrink-0">
         {showAvatarButtonSkeleton ? (
           <HeaderProfileAvatarSkeleton />
         ) : (
@@ -1466,6 +1642,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
       </div>
 
       {/* Modal Edit Profil Pengguna */}

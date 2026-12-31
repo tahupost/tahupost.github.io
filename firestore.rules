@@ -1662,6 +1662,50 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['formatName', 'fileName', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(formatId) && isSignedIn() && request.auth.uid == userId && isActiveStaff();
       }
+
+      function isValidUserNotificationReadState(data, ownerUid) {
+        return data.keys().hasAll(['userId', 'readIds', 'updatedAt']) &&
+          data.keys().hasOnly(['userId', 'readIds', 'updatedAt']) &&
+          isValidId(data.userId) &&
+          data.userId == ownerUid &&
+          data.readIds is list &&
+          data.readIds.size() <= 200 &&
+          (
+            data.readIds.size() == 0 ||
+            (data.readIds[0] is string && data.readIds[0].size() >= 1 && data.readIds[0].size() <= 120)
+          ) &&
+          data.updatedAt is timestamp;
+      }
+
+      match /notificationState/{stateId} {
+        allow get: if isValidId(userId) &&
+          stateId == 'readState' &&
+          isSignedIn() &&
+          request.auth.uid == userId &&
+          isActiveStaff();
+        allow list: if false;
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          stateId == 'readState' &&
+          request.auth.uid == userId &&
+          isActiveStaff() &&
+          isValidUserNotificationReadState(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          stateId == 'readState' &&
+          request.auth.uid == userId &&
+          isActiveStaff() &&
+          isValidUserNotificationReadState(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['readIds', 'updatedAt']);
+        allow delete: if isValidId(userId) &&
+          stateId == 'readState' &&
+          isSignedIn() &&
+          request.auth.uid == userId &&
+          isActiveStaff();
+      }
     }
 
     match /gradingLockOverrides/{overrideId} {

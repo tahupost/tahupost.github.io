@@ -1899,9 +1899,9 @@ export const HeaderMobileBrandSkeleton: React.FC = () => (
     role="status"
     aria-busy="true"
     aria-label="Memuat navigasi header"
-    className="lg:hidden flex items-center gap-2 sm:gap-2.5 min-w-0"
+    className="lg:hidden flex items-center gap-1.5 sm:gap-2.5 min-w-0"
   >
-    <SkeletonBox className="w-[38px] h-[38px] aspect-square rounded-xl shrink-0" />
+    <SkeletonBox className="-ml-1 sm:ml-0 w-[38px] h-[38px] aspect-square rounded-xl shrink-0" />
     <div className="inline-flex items-center gap-2.5 min-w-0">
       <SkeletonBox className="w-9 h-9 aspect-square rounded-xl shrink-0" />
       <div className="flex flex-col justify-center min-w-0 gap-1.5">

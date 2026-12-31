@@ -14,9 +14,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
-  Maximize2,
   Menu,
-  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
@@ -63,7 +61,6 @@ import {
   ExcelMapperPageSkeleton,
   GradesPageSkeleton,
   HeaderDesktopContextSkeleton,
-  HeaderIconButtonSkeleton,
   HeaderMobileBrandSkeleton,
   HistoryPageSkeleton,
   InlineLoadingIndicator,
@@ -2557,7 +2554,7 @@ function AcademicWorkspace() {
           </svg>
 
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
-          <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
+          <div className="flex flex-1 items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
             {isInitialClassesPending ? (
               <>
                 <HeaderMobileBrandSkeleton />
@@ -2569,7 +2566,7 @@ function AcademicWorkspace() {
                   data-app-mobile-only="true"
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="lg:hidden shrink-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                  className="lg:hidden shrink-0 -ml-1 sm:ml-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
                   aria-label="Menu"
                 >
                   <Menu className="w-5 h-5" />
@@ -2642,60 +2639,39 @@ function AcademicWorkspace() {
             )}
           </div>
 
-          {/* Right: Fullscreen App Toggle + Notifications + Profile Avatar */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!isPwaApp &&
-              (isInitialClassesPending ? (
-                <HeaderIconButtonSkeleton label="Memuat tombol layar penuh" />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void toggleFullscreen()}
-                  className="w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                  title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
-                  aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <Maximize2 className="w-4 h-4 shrink-0" />
-                  )}
-                </button>
-              ))}
-
-            <HeaderAccountControls
-              staffProfile={staffProfile}
-              firebaseUser={firebaseUser}
-              isOnline={isOnline}
-              isAdmin={isAdmin}
-              isActualAdmin={isActualAdmin}
-              isOperator={isOperator}
-              isActualOperator={isActualOperator}
-              showOperatorViewSwitcher={showOperatorViewSwitcher}
-              adminViewMode={adminViewMode}
-              onSwitchAdminViewMode={handleSwitchAdminViewMode}
-              operatorViewMode={operatorViewMode}
-              onSwitchOperatorViewMode={handleSwitchOperatorViewMode}
-              darkMode={darkMode}
-              onToggleDarkMode={() => setDarkMode((d) => !d)}
-              isFullscreen={isFullscreen}
-              isPwaApp={isPwaApp}
-              onToggleFullscreen={() => void toggleFullscreen()}
-              gradingPolicy={standaloneGradingPolicy}
-              onLogout={logout}
-              onRefreshProfile={refreshProfile}
-              isHeaderLoading={isInitialClassesPending}
-              profileRefreshing={profileRefreshing}
-              onOpenGradingPolicy={
-                canManageGradingPolicy ? () => setStandalonePolicyModalOpen(true) : undefined
-              }
-              onOpenUnlockPanel={
-                canManageGradingLockOverrides
-                  ? () => setStandaloneUnlockModalOpen(true)
-                  : undefined
-              }
-            />
-          </div>
+          {/* Right: Grouped Utility Icons (Fullscreen + Notifications) separated cleanly from Profile Avatar */}
+          <HeaderAccountControls
+            staffProfile={staffProfile}
+            firebaseUser={firebaseUser}
+            isOnline={isOnline}
+            isAdmin={isAdmin}
+            isActualAdmin={isActualAdmin}
+            isOperator={isOperator}
+            isActualOperator={isActualOperator}
+            showOperatorViewSwitcher={showOperatorViewSwitcher}
+            adminViewMode={adminViewMode}
+            onSwitchAdminViewMode={handleSwitchAdminViewMode}
+            operatorViewMode={operatorViewMode}
+            onSwitchOperatorViewMode={handleSwitchOperatorViewMode}
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            isFullscreen={isFullscreen}
+            isPwaApp={isPwaApp}
+            onToggleFullscreen={() => void toggleFullscreen()}
+            gradingPolicy={standaloneGradingPolicy}
+            onLogout={logout}
+            onRefreshProfile={refreshProfile}
+            isHeaderLoading={isInitialClassesPending}
+            profileRefreshing={profileRefreshing}
+            onOpenGradingPolicy={
+              canManageGradingPolicy ? () => setStandalonePolicyModalOpen(true) : undefined
+            }
+            onOpenUnlockPanel={
+              canManageGradingLockOverrides
+                ? () => setStandaloneUnlockModalOpen(true)
+                : undefined
+            }
+          />
         </header>
 
         {/* Recessed Workspace Canvas (Seamless Rounded Inner Sheet on Desktop) */}

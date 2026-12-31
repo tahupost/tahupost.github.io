@@ -203,6 +203,12 @@ export interface SystemNotification {
   updatedAt?: unknown;
 }
 
+export interface UserNotificationReadState {
+  userId: string;
+  readIds: string[];
+  updatedAt?: unknown;
+}
+
 export type AcademicSemester = 'Ganjil' | 'Genap';
 
 export type GradeLevel = 'X' | 'XI' | 'XII' | 'Lainnya';
@@ -1361,6 +1367,8 @@ export const FIELD_LIMITS = {
   photoUrlMax: 500,
   notificationTitleMax: 120,
   notificationMessageMax: 800,
+  notificationReadIdsMax: 200,
+  notificationReadIdLengthMax: 120,
 };
 
 export function createClientId(prefix: string): string {
