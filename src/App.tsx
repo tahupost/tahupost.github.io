@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Award,
   BookOpen,
   CalendarCheck2,
   ClipboardList,
+  CloudUpload,
   Database,
   FileSpreadsheet,
   FolderKanban,
@@ -13,6 +15,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -77,10 +80,12 @@ import {
   useAuth,
 } from './context/AuthContext';
 import { DeleteConfirmProvider } from './context/DeleteConfirmContext';
+import { SyncProvider, useSyncStatus } from './context/SyncContext';
 import { isFirestoreOfflineError } from './lib/firebase';
 import {
   ClassCreatorInfo,
   DEFAULT_GRADING_POLICY_SETTINGS,
+  StudentGradeRecordMeta,
   ensureSubjectTeacherDisplayName,
   getCachedGradingPolicySettings,
   getGradingPolicySettings,
@@ -95,13 +100,18 @@ import {
   listMasterMajors,
   listMasterMergeRules,
   listMasterStudents,
-  listMasterStudentsByClassIds,
   listMasterSubjects,
   listStudentGrades,
   listStudents,
   listSubjects,
   saveUserLastContext,
   sortClassesNewestFirst,
+  subscribeActivities,
+  subscribeAttendanceSessions,
+  subscribeChapters,
+  subscribeMasterStudentsByClassIds,
+  subscribeStudentGrades,
+  subscribeStudents,
   syncActiveSharedAcademicLink,
   updateSubjectCombinedWeights,
 } from './services/academicService';
@@ -346,9 +356,10 @@ function AcademicWorkspace() {
   const [mainHeaderShadow, setMainHeaderShadow] = useState(false);
   const [mobileFooterShadow, setMobileFooterShadow] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true,
-  );
+  const { syncStatus, isOnline, hasPendingWrites, sharedDeviceMode, clearLocalCache } =
+    useSyncStatus();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [isPwaApp, setIsPwaApp] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const matchesDisplayMode = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some(
@@ -377,7 +388,28 @@ function AcademicWorkspace() {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [activities, setActivities] = useState<LearningActivity[]>([]);
   const [grades, setGrades] = useState<Record<string, Record<string, number | null>>>({});
+  const [gradeRecordMeta, setGradeRecordMeta] = useState<Record<string, StudentGradeRecordMeta>>(
+    {},
+  );
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
+  const [pendingLegacyStudentIds, setPendingLegacyStudentIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [pendingMasterStudentIds, setPendingMasterStudentIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [pendingGradeStudentIds, setPendingGradeStudentIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [pendingAttendanceSessionIds, setPendingAttendanceSessionIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const pendingStudentIds = useMemo(() => {
+    const merged = new Set<string>();
+    pendingLegacyStudentIds.forEach((id) => merged.add(id));
+    pendingMasterStudentIds.forEach((id) => merged.add(id));
+    return merged;
+  }, [pendingLegacyStudentIds, pendingMasterStudentIds]);
   const [loadedSlices, setLoadedSlices] = useState<{
     subjectKey: string;
     grades: boolean;
@@ -727,19 +759,29 @@ function AcademicWorkspace() {
     };
   }, [authStatus, standalonePolicyModalOpen, standaloneUnlockModalOpen]);
 
-  // Live internet connectivity state for avatar indicator & offline system notice
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    setIsOnline(navigator.onLine);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, []);
+  // Perform logout with optional shared-device local cache cleanup
+  const performLogout = useCallback(async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const canSafelyClearCache = sharedDeviceMode && !hasPendingWrites;
+      await logout();
+      setLogoutConfirmOpen(false);
+      if (canSafelyClearCache) {
+        await clearLocalCache({ reloadAfter: true });
+      }
+    } finally {
+      setLoggingOut(false);
+    }
+  }, [loggingOut, sharedDeviceMode, hasPendingWrites, logout, clearLocalCache]);
+
+  const handleRequestLogout = useCallback(async () => {
+    if (syncStatus === 'syncing' || hasPendingWrites) {
+      setLogoutConfirmOpen(true);
+      return;
+    }
+    await performLogout();
+  }, [syncStatus, hasPendingWrites, performLogout]);
 
   // Theme sync
   useEffect(() => {
@@ -1078,81 +1120,165 @@ function AcademicWorkspace() {
     void loadClassChildren();
   }, [loadClassChildren]);
 
-  // Selective subject data loader: only queries the slices required by the active tab
-  // (all backed by TTL cache, so switching tabs after loading costs 0 Firestore reads).
+  // Real-time onSnapshot listener for legacy students so offline writes appear immediately
+  // via Firestore latency compensation and carry per-row pending-write metadata.
+  const selectedClassNeedsLegacyStudents = useMemo(() => {
+    const cls = classes.find((c) => c.id === selectedClassId);
+    return Boolean(cls && !cls.masterClassId);
+  }, [classes, selectedClassId]);
+
+  useEffect(() => {
+    if (authStatus !== 'authorized' || !selectedClassId || !selectedClassNeedsLegacyStudents) {
+      setPendingLegacyStudentIds(new Set());
+      return;
+    }
+    const unsub = subscribeStudents(selectedClassId, (payload) => {
+      setLegacyStudents(payload.students);
+      setPendingLegacyStudentIds(payload.pendingIds);
+    });
+    return () => unsub();
+  }, [authStatus, selectedClassId, selectedClassNeedsLegacyStudents]);
+
+  // Live onSnapshot subscriptions for chapters, activities, grades, and attendance sessions.
+  // Enables instant offline latency compensation & per-document hasPendingWrites badges.
+  useEffect(() => {
+    if (authStatus !== 'authorized' || !selectedClassId || !selectedSubjectId) {
+      activeSubjectLoadKeyRef.current = '';
+      setChapters([]);
+      setActivities([]);
+      setGrades({});
+      setGradeRecordMeta({});
+      setSessions([]);
+      setPendingGradeStudentIds(new Set());
+      setPendingAttendanceSessionIds(new Set());
+      setLoadedSlices({ subjectKey: '', grades: false, attendance: false });
+      setLoadingSubjectData(false);
+      return;
+    }
+
+    const subjectKey = `${selectedClassId}:${selectedSubjectId}`;
+    activeSubjectLoadKeyRef.current = subjectKey;
+    setChapters([]);
+    setActivities([]);
+    setGrades({});
+    setGradeRecordMeta({});
+    setSessions([]);
+    setPendingGradeStudentIds(new Set());
+    setPendingAttendanceSessionIds(new Set());
+    setLoadedSlices({ subjectKey, grades: false, attendance: false });
+    setLoadingSubjectData(true);
+
+    let chaptersReady = false;
+    let activitiesReady = false;
+    let gradesReady = false;
+    let attendanceReady = false;
+
+    const markReadyState = () => {
+      if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+      const gReady = chaptersReady && activitiesReady && gradesReady;
+      setLoadedSlices({
+        subjectKey,
+        grades: gReady,
+        attendance: attendanceReady,
+      });
+      if (gReady && attendanceReady) {
+        setLoadingSubjectData(false);
+      }
+    };
+
+    const handleSubError = (err: unknown) => {
+      if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+      if (!isFirestoreOfflineError(err)) {
+        setDataLoadError('Gagal memuat data nilai dan kehadiran.');
+      }
+      setLoadingSubjectData(false);
+    };
+
+    const unsubChapters = subscribeChapters(
+      selectedClassId,
+      selectedSubjectId,
+      (payload) => {
+        if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+        setChapters(payload.chapters);
+        chaptersReady = true;
+        markReadyState();
+      },
+      handleSubError,
+    );
+
+    const unsubActivities = subscribeActivities(
+      selectedClassId,
+      selectedSubjectId,
+      (payload) => {
+        if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+        setActivities(payload.activities);
+        activitiesReady = true;
+        markReadyState();
+      },
+      handleSubError,
+    );
+
+    const unsubGrades = subscribeStudentGrades(
+      selectedClassId,
+      selectedSubjectId,
+      (payload) => {
+        if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+        setGrades(payload.grades);
+        setGradeRecordMeta(payload.recordMeta);
+        setPendingGradeStudentIds(payload.pendingIds);
+        gradesReady = true;
+        markReadyState();
+      },
+      handleSubError,
+    );
+
+    const unsubAttendance = subscribeAttendanceSessions(
+      selectedClassId,
+      selectedSubjectId,
+      (payload) => {
+        if (activeSubjectLoadKeyRef.current !== subjectKey) return;
+        setSessions(payload.sessions);
+        setPendingAttendanceSessionIds(payload.pendingIds);
+        attendanceReady = true;
+        markReadyState();
+      },
+      handleSubError,
+    );
+
+    return () => {
+      unsubChapters();
+      unsubActivities();
+      unsubGrades();
+      unsubAttendance();
+    };
+  }, [authStatus, selectedClassId, selectedSubjectId]);
+
+  // Manual refresh helper (non-blocking during normal saves since onSnapshot is live;
+  // only fetches from server when explicitly forced while online).
   const loadSubjectData = useCallback(
     async (forceRefresh = false) => {
-      if (authStatus !== 'authorized' || !selectedClassId || !selectedSubjectId) {
-        activeSubjectLoadKeyRef.current = '';
-        setChapters([]);
-        setActivities([]);
-        setGrades({});
-        setSessions([]);
-        return;
-      }
+      if (authStatus !== 'authorized' || !selectedClassId || !selectedSubjectId) return;
+      if (!forceRefresh) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
       const subjectKey = `${selectedClassId}:${selectedSubjectId}`;
-      const switchedSubject = activeSubjectLoadKeyRef.current !== subjectKey;
-      if (switchedSubject) {
-        activeSubjectLoadKeyRef.current = subjectKey;
-        setChapters([]);
-        setActivities([]);
-        setGrades({});
-        setSessions([]);
-        setLoadedSlices({ subjectKey, grades: false, attendance: false });
-      }
-
-      const needAll =
-        activeTab === 'overview' ||
-        activeTab === 'combined' ||
-        activeTab === 'reportCard' ||
-        activeTab === 'excel' ||
-        Boolean(shareModalTarget);
-      const needGradesSlice = needAll || activeTab === 'grades';
-      // GradesModule also requires attendance sessions for Susulan (Sakit/Izin) checks and share sync
-      const needAttendanceSlice = needAll || activeTab === 'attendance' || activeTab === 'grades';
-
-      if (!needGradesSlice && !needAttendanceSlice && !forceRefresh) {
-        return;
-      }
-
       setLoadingSubjectData(true);
       try {
         const [chList, actList, gradeMap, sessList] = await Promise.all([
-          needGradesSlice || forceRefresh
-            ? listChapters(selectedClassId, selectedSubjectId, forceRefresh)
-            : Promise.resolve(null),
-          needGradesSlice || forceRefresh
-            ? listActivities(selectedClassId, selectedSubjectId, forceRefresh)
-            : Promise.resolve(null),
-          needGradesSlice || forceRefresh
-            ? listStudentGrades(selectedClassId, selectedSubjectId, forceRefresh)
-            : Promise.resolve(null),
-          needAttendanceSlice || forceRefresh
-            ? listAttendanceSessions(selectedClassId, selectedSubjectId, forceRefresh)
-            : Promise.resolve(null),
+          listChapters(selectedClassId, selectedSubjectId, true),
+          listActivities(selectedClassId, selectedSubjectId, true),
+          listStudentGrades(selectedClassId, selectedSubjectId, true),
+          listAttendanceSessions(selectedClassId, selectedSubjectId, true),
         ]);
         if (activeSubjectLoadKeyRef.current !== subjectKey) return;
-        if (chList !== null) setChapters(chList);
-        if (actList !== null) setActivities(actList);
-        if (gradeMap !== null) setGrades(gradeMap);
-        if (sessList !== null) setSessions(sessList);
-        setLoadedSlices((prev) => ({
-          subjectKey,
-          grades:
-            prev.subjectKey === subjectKey
-              ? prev.grades || (chList !== null && actList !== null && gradeMap !== null)
-              : chList !== null && actList !== null && gradeMap !== null,
-          attendance:
-            prev.subjectKey === subjectKey ? prev.attendance || sessList !== null : sessList !== null,
-        }));
+        setChapters(chList);
+        setActivities(actList);
+        setGrades(gradeMap);
+        setSessions(sessList);
+        setLoadedSlices({ subjectKey, grades: true, attendance: true });
       } catch (err) {
-        if (activeSubjectLoadKeyRef.current === subjectKey) {
-          setDataLoadError(
-            isFirestoreOfflineError(err)
-              ? 'Koneksi ke Cloud Firestore sedang terputus. Periksa internet lalu muat ulang data.'
-              : 'Gagal memuat data nilai dan kehadiran.',
-          );
+        if (activeSubjectLoadKeyRef.current === subjectKey && !isFirestoreOfflineError(err)) {
+          setDataLoadError('Gagal memuat ulang data nilai dan kehadiran.');
         }
       } finally {
         if (activeSubjectLoadKeyRef.current === subjectKey) {
@@ -1160,17 +1286,12 @@ function AcademicWorkspace() {
         }
       }
     },
-    [authStatus, selectedClassId, selectedSubjectId, activeTab, shareModalTarget],
+    [authStatus, selectedClassId, selectedSubjectId],
   );
-
-  useEffect(() => {
-    void loadSubjectData();
-  }, [loadSubjectData]);
 
   const reloadSubjectDataAndSyncShare = useCallback(async () => {
     pendingShareSyncRef.current = true;
-    await loadSubjectData(false);
-  }, [loadSubjectData]);
+  }, []);
 
   // Dynamically resolve class & subject labels from Master Data by stable ID
   // so Master Class / Major / Subject renames never break or hide workspace links.
@@ -1285,26 +1406,30 @@ function AcademicWorkspace() {
   ]);
 
   useEffect(() => {
-    if (authStatus !== 'authorized' || !neededMasterClassIdsKey) return;
-    let cancelled = false;
+    if (authStatus !== 'authorized' || !neededMasterClassIdsKey) {
+      setPendingMasterStudentIds(new Set());
+      return;
+    }
     const classIds = neededMasterClassIdsKey.split(',').filter(Boolean);
-    void listMasterStudentsByClassIds(classIds, canManageMasterStudents)
-      .then((fetched) => {
-        if (cancelled) return;
+    const unsub = subscribeMasterStudentsByClassIds(
+      classIds,
+      canManageMasterStudents,
+      (payload) => {
         setMasterStudents((prev) => {
           const fetchedClassSet = new Set(classIds);
           const kept = prev.filter((s) => !fetchedClassSet.has(s.masterClassId));
           const byId = new Map<string, MasterStudent>();
           kept.forEach((s) => byId.set(s.id, s));
-          fetched.forEach((s) => byId.set(s.id, s));
+          payload.students.forEach((s) => byId.set(s.id, s));
           return Array.from(byId.values()).sort(
             (a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'),
           );
         });
-      })
-      .catch(() => {});
+        setPendingMasterStudentIds(payload.pendingIds);
+      },
+    );
     return () => {
-      cancelled = true;
+      unsub();
     };
   }, [authStatus, neededMasterClassIdsKey, canManageMasterStudents]);
 
@@ -1718,7 +1843,7 @@ function AcademicWorkspace() {
     hasCombinedScope && hasGradesLoaded && hasAttendanceLoaded && siblingRecapReady;
 
   useEffect(() => {
-    if (!pendingShareSyncRef.current || !selectedClass || !selectedSubject) return;
+    if (!pendingShareSyncRef.current || !selectedClass || !selectedSubject || !isOnline) return;
     pendingShareSyncRef.current = false;
     void syncActiveSharedAcademicLink({
       schoolClass: selectedClass,
@@ -2495,7 +2620,7 @@ function AcademicWorkspace() {
           )}
           <button
             type="button"
-            onClick={() => void logout()}
+            onClick={() => void handleRequestLogout()}
             title="Keluar"
             className={`w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl transition-colors cursor-pointer ${
               sidebarCollapsed ? 'justify-center px-0' : ''
@@ -2659,7 +2784,7 @@ function AcademicWorkspace() {
             isPwaApp={isPwaApp}
             onToggleFullscreen={() => void toggleFullscreen()}
             gradingPolicy={standaloneGradingPolicy}
-            onLogout={logout}
+            onLogout={handleRequestLogout}
             onRefreshProfile={refreshProfile}
             isHeaderLoading={isInitialClassesPending}
             profileRefreshing={profileRefreshing}
@@ -3019,6 +3144,7 @@ function AcademicWorkspace() {
                       : undefined
                   }
                   isLoadingChildren={isClassChildrenPending}
+                  pendingStudentIds={pendingStudentIds}
                 />
               )}
 
@@ -3062,6 +3188,8 @@ function AcademicWorkspace() {
                     canManageGradingLockOverrides={canManageGradingLockOverrides}
                     currentUserEmail={staffProfile?.email || firebaseUser?.email || ''}
                     currentUserName={staffProfile?.displayName || firebaseUser?.displayName || ''}
+                    pendingGradeStudentIds={pendingGradeStudentIds}
+                    gradeRecordMeta={gradeRecordMeta}
                     onOpenShareModal={
                       canUseTeachingShare
                         ? () =>
@@ -3190,6 +3318,7 @@ function AcademicWorkspace() {
                     isInitialLoading={isAttendanceInitialLoading}
                     isRefreshing={isAttendanceRefreshing}
                     onReload={reloadSubjectDataAndSyncShare}
+                    pendingAttendanceSessionIds={pendingAttendanceSessionIds}
                     onOpenShareModal={
                       selectedSubject && canUseTeachingShare
                         ? () =>
@@ -3644,7 +3773,10 @@ function AcademicWorkspace() {
                 )}
                 <button
                   type="button"
-                  onClick={() => void logout()}
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void handleRequestLogout();
+                  }}
                   className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
@@ -3693,6 +3825,65 @@ function AcademicWorkspace() {
         }
         onClose={() => setShareModalTarget(null)}
       />
+
+      {/* Modal Pengaman Logout saat masih ada antrean sinkronisasi (hasPendingWrites) */}
+      <AnimatePresence>
+        {logoutConfirmOpen && (
+          <ModalOverlay
+            key="logout-pending-sync-guard-modal"
+            onBackdropClick={() => {
+              if (!loggingOut) setLogoutConfirmOpen(false);
+            }}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+          >
+            <div className="p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  {syncStatus === 'syncing' ? (
+                    <CloudUpload className="w-5 h-5 animate-pulse" />
+                  ) : (
+                    <AlertTriangle className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Masih Ada Data Belum Tersinkronisasi
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    {syncStatus === 'syncing'
+                      ? 'Sistem sedang mengirim data sementara ke server. Keluar sekarang berisiko menunda pengiriman perubahan terakhir Anda.'
+                      : 'Anda sedang dalam mode offline dan masih terdapat antrean perubahan lokal di perangkat yang belum terkirim ke server.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 px-3.5 py-2.5 text-[11.5px] text-amber-800 dark:text-amber-200 leading-relaxed">
+                Disarankan menunggu hingga status kembali <span className="font-semibold">Online (Hijau)</span> sebelum keluar agar seluruh nilai dan absensi tercatat di server.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={() => setLogoutConfirmOpen(false)}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  Tunggu Sinkronisasi
+                </button>
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={() => void performLogout()}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {loggingOut && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Tetap Keluar
+                </button>
+              </div>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -3738,11 +3929,13 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
-        <AuthProvider>
-          <DeleteConfirmProvider>
-            <AcademicWorkspace />
-          </DeleteConfirmProvider>
-        </AuthProvider>
+        <SyncProvider>
+          <AuthProvider>
+            <DeleteConfirmProvider>
+              <AcademicWorkspace />
+            </DeleteConfirmProvider>
+          </AuthProvider>
+        </SyncProvider>
       </ErrorBoundary>
     </MotionConfig>
   );

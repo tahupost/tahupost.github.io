@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardList,
+  CloudUpload,
   Download,
   Edit3,
   Eye,
@@ -83,9 +84,12 @@ import {
   listGradingLockOverridesForTeacher,
   loadActivityPhotoDisplayUrl,
   removeActivityAttachment,
+  GradeConflictItem,
+  StudentGradeRecordMeta,
   saveActivity,
   saveChapter,
   saveStudentGradesBatch,
+  saveStudentGradesWithConflictCheck,
   updateActivityAssessmentCategory,
 } from '../services/academicService';
 import { areNumberMapsEqual } from '../lib/firestoreCache';
@@ -182,6 +186,8 @@ interface Props {
   currentUserName?: string;
   isInitialLoading?: boolean;
   isRefreshing?: boolean;
+  pendingGradeStudentIds?: Set<string>;
+  gradeRecordMeta?: Record<string, StudentGradeRecordMeta>;
 }
 
 export const GradesModule: React.FC<Props> = ({
@@ -202,6 +208,8 @@ export const GradesModule: React.FC<Props> = ({
   currentUserName = '',
   isInitialLoading = false,
   isRefreshing = false,
+  pendingGradeStudentIds,
+  gradeRecordMeta = {},
 }) => {
   const showTableSkeleton = useDelayedLoading(isInitialLoading, 160);
   const effectiveCanManageGradingPolicy = canManageGradingPolicy ?? isAdmin;
@@ -254,6 +262,24 @@ export const GradesModule: React.FC<Props> = ({
   const [missingSidebarScrolled, setMissingSidebarScrolled] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [gradeEditorBaseline, setGradeEditorBaseline] = useState<
+    Record<string, { updatedAtMs: number; scores: Record<string, number | null> }>
+  >({});
+  const [gradeConflictState, setGradeConflictState] = useState<{
+    title: string;
+    conflicts: GradeConflictItem[];
+    pendingUpdates: {
+      studentId: string;
+      studentName?: string;
+      scores: Record<string, number | null>;
+      baselineScores: Record<string, number | null>;
+      expectedUpdatedAtMs: number;
+      exists: boolean;
+    }[];
+    successMessage: string;
+    source: 'activity_modal' | 'student_modal' | 'single_cell';
+  } | null>(null);
+  const [resolvingGradeConflict, setResolvingGradeConflict] = useState(false);
 
   useEffect(() => {
     if (!saveMessage) return;
@@ -1154,10 +1180,16 @@ export const GradesModule: React.FC<Props> = ({
       return;
     }
     const initial: Record<string, string> = {};
+    const baseline: Record<string, { updatedAtMs: number; scores: Record<string, number | null> }> = {};
     students.forEach((stu) => {
       const v = grades[stu.id]?.[act.id];
       initial[stu.id] = typeof v === 'number' ? String(v) : '';
+      baseline[stu.id] = {
+        updatedAtMs: gradeRecordMeta[stu.id]?.updatedAtMs ?? 0,
+        scores: { ...(grades[stu.id] || {}) },
+      };
     });
+    setGradeEditorBaseline(baseline);
     setModalScoresDraft(initial);
     setModalSearch('');
     setScoreModalError(null);
@@ -1183,7 +1215,14 @@ export const GradesModule: React.FC<Props> = ({
 
     setScoreModalError(null);
     const violations: string[] = [];
-    const updates: { studentId: string; scores: Record<string, number | null>; exists: boolean }[] = [];
+    const updates: {
+      studentId: string;
+      studentName?: string;
+      scores: Record<string, number | null>;
+      baselineScores: Record<string, number | null>;
+      expectedUpdatedAtMs: number;
+      exists: boolean;
+    }[] = [];
 
     students.forEach((stu) => {
       const raw = (modalScoresDraft[stu.id] ?? '').trim();
@@ -1194,14 +1233,16 @@ export const GradesModule: React.FC<Props> = ({
           parsed = Math.min(100, Math.max(0, n));
         }
       }
-      const prevVal = grades[stu.id]?.[scoreModalActivity.id] ?? null;
+      const baselineEntry = gradeEditorBaseline[stu.id];
+      const baseScores = baselineEntry?.scores ?? grades[stu.id] ?? {};
+      const prevVal = baseScores[scoreModalActivity.id] ?? null;
       if (prevVal !== parsed) {
         if (parsed !== null && parsed > effectiveCap) {
           violations.push(`${stu.name} (${parsed} > maks. ${effectiveCap})`);
           return;
         }
         const nextScores: Record<string, number | null> = {
-          ...(grades[stu.id] || {}),
+          ...baseScores,
         };
         if (parsed === null) {
           delete nextScores[scoreModalActivity.id];
@@ -1210,8 +1251,11 @@ export const GradesModule: React.FC<Props> = ({
         }
         updates.push({
           studentId: stu.id,
+          studentName: stu.name,
           scores: nextScores,
-          exists: Boolean(grades[stu.id]),
+          baselineScores: baseScores,
+          expectedUpdatedAtMs: baselineEntry?.updatedAtMs ?? gradeRecordMeta[stu.id]?.updatedAtMs ?? 0,
+          exists: Boolean(grades[stu.id] || baselineEntry?.updatedAtMs),
         });
       }
     });
@@ -1226,9 +1270,22 @@ export const GradesModule: React.FC<Props> = ({
     setSavingModalScores(true);
     try {
       if (updates.length > 0) {
-        await saveStudentGradesBatch(classId, subject.id, updates);
-        setSaveMessage(`Nilai kolom "${scoreModalActivity.title}" berhasil diperbarui (${updates.length} siswa).`);
-        await onReload();
+        const successMsg = `Nilai kolom "${scoreModalActivity.title}" berhasil diperbarui (${updates.length} siswa).`;
+        const res = await saveStudentGradesWithConflictCheck(classId, subject.id, updates);
+        if (res.status === 'conflict' && res.conflicts && res.conflicts.length > 0) {
+          setGradeConflictState({
+            title: `Konflik Nilai · ${scoreModalActivity.title}`,
+            conflicts: res.conflicts,
+            pendingUpdates: updates,
+            successMessage: successMsg,
+            source: 'activity_modal',
+          });
+          return;
+        }
+        if (res.status === 'saved') {
+          setSaveMessage(successMsg);
+          void onReload();
+        }
       }
       setScoreModalActivity(null);
     } finally {
@@ -1243,6 +1300,12 @@ export const GradesModule: React.FC<Props> = ({
       const v = grades[stu.id]?.[act.id];
       initial[act.id] = typeof v === 'number' ? String(v) : '';
     });
+    setGradeEditorBaseline({
+      [stu.id]: {
+        updatedAtMs: gradeRecordMeta[stu.id]?.updatedAtMs ?? 0,
+        scores: { ...(grades[stu.id] || {}) },
+      },
+    });
     setModalScoresDraft(initial);
     setScoreModalError(null);
     setScoreModalActivity(null);
@@ -1254,7 +1317,8 @@ export const GradesModule: React.FC<Props> = ({
     if (!scoreModalStudent) return;
 
     setScoreModalError(null);
-    const currentScores = grades[scoreModalStudent.id] || {};
+    const baselineEntry = gradeEditorBaseline[scoreModalStudent.id];
+    const currentScores = baselineEntry?.scores ?? grades[scoreModalStudent.id] ?? {};
     const nextScores: Record<string, number | null> = {
       ...currentScores,
     };
@@ -1310,16 +1374,34 @@ export const GradesModule: React.FC<Props> = ({
         setScoreModalStudent(null);
         return;
       }
-      await saveStudentGradesBatch(classId, subject.id, [
+      const updates = [
         {
           studentId: scoreModalStudent.id,
+          studentName: scoreModalStudent.name,
           scores: nextScores,
-          exists: Boolean(grades[scoreModalStudent.id]),
+          baselineScores: currentScores,
+          expectedUpdatedAtMs:
+            baselineEntry?.updatedAtMs ?? gradeRecordMeta[scoreModalStudent.id]?.updatedAtMs ?? 0,
+          exists: Boolean(grades[scoreModalStudent.id] || baselineEntry?.updatedAtMs),
         },
-      ]);
-      setSaveMessage(`Nilai siswa ${scoreModalStudent.name} berhasil disimpan.`);
+      ];
+      const successMsg = `Nilai siswa ${scoreModalStudent.name} berhasil disimpan.`;
+      const res = await saveStudentGradesWithConflictCheck(classId, subject.id, updates);
+      if (res.status === 'conflict' && res.conflicts && res.conflicts.length > 0) {
+        setGradeConflictState({
+          title: `Konflik Nilai · ${scoreModalStudent.name}`,
+          conflicts: res.conflicts,
+          pendingUpdates: updates,
+          successMessage: successMsg,
+          source: 'student_modal',
+        });
+        return;
+      }
+      if (res.status === 'saved') {
+        setSaveMessage(successMsg);
+        void onReload();
+      }
       setScoreModalStudent(null);
-      await onReload();
     } finally {
       setSavingModalScores(false);
     }
@@ -1370,6 +1452,12 @@ export const GradesModule: React.FC<Props> = ({
     const policy = getActivityPolicy(activity, Date.now());
     if (policy.isLockedForTeacher) return;
     const currentVal = grades[student.id]?.[activity.id];
+    setGradeEditorBaseline({
+      [student.id]: {
+        updatedAtMs: gradeRecordMeta[student.id]?.updatedAtMs ?? 0,
+        scores: { ...(grades[student.id] || {}) },
+      },
+    });
     setSingleCellScoreDraft(typeof currentVal === 'number' ? String(currentVal) : '');
     setSingleCellError(null);
     setSingleCellEditMode(true);
@@ -1407,7 +1495,8 @@ export const GradesModule: React.FC<Props> = ({
       return;
     }
 
-    const currentScores = grades[student.id] || {};
+    const baselineEntry = gradeEditorBaseline[student.id];
+    const currentScores = baselineEntry?.scores ?? grades[student.id] ?? {};
     const nextScores: Record<string, number | null> = { ...currentScores };
     if (parsed === null) {
       delete nextScores[activity.id];
@@ -1422,20 +1511,70 @@ export const GradesModule: React.FC<Props> = ({
 
     setSavingSingleCell(true);
     try {
-      await saveStudentGradesBatch(classId, subject.id, [
+      const updates = [
         {
           studentId: student.id,
+          studentName: student.name,
           scores: nextScores,
-          exists: Boolean(grades[student.id]),
+          baselineScores: currentScores,
+          expectedUpdatedAtMs:
+            baselineEntry?.updatedAtMs ?? gradeRecordMeta[student.id]?.updatedAtMs ?? 0,
+          exists: Boolean(grades[student.id] || baselineEntry?.updatedAtMs),
         },
-      ]);
-      setSaveMessage(
-        `Nilai ${student.name} pada "${activity.title}" berhasil diperbarui.`,
-      );
-      await onReload();
+      ];
+      const successMsg = `Nilai ${student.name} pada "${activity.title}" berhasil diperbarui.`;
+      const res = await saveStudentGradesWithConflictCheck(classId, subject.id, updates);
+      if (res.status === 'conflict' && res.conflicts && res.conflicts.length > 0) {
+        setGradeConflictState({
+          title: `Konflik Nilai · ${student.name}`,
+          conflicts: res.conflicts,
+          pendingUpdates: updates,
+          successMessage: successMsg,
+          source: 'single_cell',
+        });
+        return;
+      }
+      if (res.status === 'saved') {
+        setSaveMessage(successMsg);
+        void onReload();
+      }
       setSingleCellEditMode(false);
     } finally {
       setSavingSingleCell(false);
+    }
+  };
+
+  const handleUseServerGradeData = () => {
+    if (!gradeConflictState) return;
+    const { source } = gradeConflictState;
+    setGradeConflictState(null);
+    if (source === 'activity_modal') setScoreModalActivity(null);
+    if (source === 'student_modal') setScoreModalStudent(null);
+    if (source === 'single_cell') setSingleCellEditMode(false);
+    setSaveMessage('Data nilai terbaru dari server dipertahankan.');
+  };
+
+  const handleOverwriteWithLocalGradeData = async () => {
+    if (!gradeConflictState || resolvingGradeConflict) return;
+    setResolvingGradeConflict(true);
+    try {
+      const { pendingUpdates, successMessage, source } = gradeConflictState;
+      const res = await saveStudentGradesWithConflictCheck(
+        classId,
+        subject.id,
+        pendingUpdates,
+        { forceOverwrite: true },
+      );
+      setGradeConflictState(null);
+      if (source === 'activity_modal') setScoreModalActivity(null);
+      if (source === 'student_modal') setScoreModalStudent(null);
+      if (source === 'single_cell') setSingleCellEditMode(false);
+      if (res.status === 'saved') {
+        setSaveMessage(successMessage);
+        void onReload();
+      }
+    } finally {
+      setResolvingGradeConflict(false);
     }
   };
 
@@ -3063,6 +3202,15 @@ export const GradesModule: React.FC<Props> = ({
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                                 {student.name}
+                                {pendingGradeStudentIds?.has(student.id) && (
+                                  <span
+                                    title="Perubahan nilai tersimpan sementara di perangkat, menunggu sinkronisasi ke server"
+                                    className="inline-flex items-center gap-1 ml-1.5 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/70 text-[10px] font-semibold align-middle"
+                                  >
+                                    <CloudUpload className="w-3 h-3 animate-pulse" />
+                                    Antrean
+                                  </span>
+                                )}
                               </h3>
                               {student.nis && (
                                 <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
@@ -4103,12 +4251,26 @@ export const GradesModule: React.FC<Props> = ({
                             <td
                               className={`sticky left-0 sm:left-[40px] z-10 py-2.5 px-3 sm:px-3.5 ${ACADEMIC_TABLE_TOKENS.stickySep} w-[132px] min-w-[132px] max-w-[144px] sm:w-[196px] sm:min-w-[196px] sm:max-w-[216px] sticky-col-shadow select-none transition-colors ${getStickyCellBgClass(kind1)}`}
                             >
-                              <p
-                                title={stu.name}
-                                className="font-semibold text-slate-900 dark:text-slate-100 truncate leading-snug"
-                              >
-                                {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
-                              </p>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <p
+                                  title={
+                                    pendingGradeStudentIds?.has(stu.id)
+                                      ? `${stu.name} — Tersimpan sementara di perangkat, menunggu sinkronisasi`
+                                      : stu.name
+                                  }
+                                  className="font-semibold text-slate-900 dark:text-slate-100 truncate leading-snug"
+                                >
+                                  {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
+                                </p>
+                                {pendingGradeStudentIds?.has(stu.id) && (
+                                  <span
+                                    title="Perubahan nilai tersimpan sementara di perangkat, menunggu sinkronisasi ke server"
+                                    className="inline-flex items-center justify-center shrink-0 text-amber-500 dark:text-amber-400"
+                                  >
+                                    <CloudUpload className="w-3.5 h-3.5 animate-pulse" />
+                                  </span>
+                                )}
+                              </div>
                               {stu.nis?.trim() && (
                                 <p className="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums truncate mt-0.5 leading-none">
                                   {stu.nis}
@@ -7124,6 +7286,147 @@ export const GradesModule: React.FC<Props> = ({
               }
               onBackToTable={() => setUnlockModalOpen(false)}
             />
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Deteksi Konflik Perubahan Nilai (Transaksi Ringan) */}
+      <AnimatePresence>
+        {gradeConflictState && (
+          <ModalOverlay
+            key="grade-conflict-resolution-modal"
+            onBackdropClick={() => {
+              if (!resolvingGradeConflict) setGradeConflictState(null);
+            }}
+            panelClassName="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {gradeConflictState.title}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    Data nilai di server telah diperbarui lebih baru dari versi yang sedang Anda buka. Pilih data yang ingin dipertahankan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={resolvingGradeConflict}
+                onClick={() => setGradeConflictState(null)}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                aria-label="Tutup dialog konflik"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              {gradeConflictState.conflicts.map((conflict) => {
+                const activityTitleMap = new Map(activities.map((a) => [a.id, a.title]));
+                const allKeys = Array.from(
+                  new Set([
+                    ...Object.keys(conflict.serverScores || {}),
+                    ...Object.keys(conflict.localScores || {}),
+                  ]),
+                ).filter(
+                  (actId) =>
+                    (conflict.serverScores?.[actId] ?? null) !==
+                    (conflict.localScores?.[actId] ?? null),
+                );
+                const serverTimeLabel = conflict.serverUpdatedAtMs
+                  ? new Intl.DateTimeFormat('id-ID', {
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }).format(new Date(conflict.serverUpdatedAtMs))
+                  : 'Baru saja';
+
+                return (
+                  <div
+                    key={conflict.studentId}
+                    className="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {conflict.studentName ||
+                          students.find((s) => s.id === conflict.studentId)?.name ||
+                          'Siswa'}
+                      </p>
+                      <span className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300 shrink-0">
+                        Server · {serverTimeLabel}
+                      </span>
+                    </div>
+                    {conflict.serverUpdatedBy && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Diperbarui terakhir oleh ID pengguna:{' '}
+                        <span className="font-mono text-slate-700 dark:text-slate-300">
+                          {conflict.serverUpdatedBy.slice(0, 14)}
+                          {conflict.serverUpdatedBy.length > 14 ? '…' : ''}
+                        </span>
+                      </p>
+                    )}
+
+                    {allKeys.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {allKeys.slice(0, 6).map((actId) => {
+                          const sVal = conflict.serverScores?.[actId];
+                          const lVal = conflict.localScores?.[actId];
+                          return (
+                            <div
+                              key={actId}
+                              className="flex items-center justify-between gap-2 text-[11px] bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-lg px-2.5 py-1.5"
+                            >
+                              <span className="text-slate-700 dark:text-slate-300 truncate font-medium">
+                                {activityTitleMap.get(actId) || 'Asesmen'}
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                                  Server: {typeof sVal === 'number' ? sVal : '—'}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-bold">
+                                  Anda: {typeof lVal === 'number' ? lVal : '—'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {allKeys.length > 6 && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            +{allKeys.length - 6} kolom penilaian lainnya berbeda.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={resolvingGradeConflict}
+                onClick={handleUseServerGradeData}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Gunakan Data Server
+              </button>
+              <button
+                type="button"
+                disabled={resolvingGradeConflict}
+                onClick={() => void handleOverwriteWithLocalGradeData()}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {resolvingGradeConflict && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Timpa dengan Data Saya
+              </button>
+            </div>
           </ModalOverlay>
         )}
       </AnimatePresence>

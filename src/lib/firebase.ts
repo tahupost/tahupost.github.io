@@ -2,14 +2,27 @@ import { FirebaseApp, initializeApp } from 'firebase/app';
 import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   Firestore,
+  clearIndexedDbPersistence,
   doc,
-  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  terminate,
 } from 'firebase/firestore';
+import { clearAllFirestoreCache } from './firestoreCache';
 import { trackFirestoreRead } from './firestoreUsageTracker';
+import {
+  OFFLINE_SAVED_TOAST_MESSAGE,
+  emitSyncToast,
+  hasAnyPendingWritesRuntime,
+  markWriteQueued,
+  markWriteSettled,
+  recordSuccessfulServerSync,
+  reportNetworkFailure,
+} from './syncRuntime';
 
 const firebaseConfig = {
   apiKey: (import.meta.env.VITE_FIREBASE_API_KEY || '').trim(),
@@ -30,25 +43,45 @@ let dbInstance: Firestore | null = null;
 let authInstance: Auth | null = null;
 let providerInstance: GoogleAuthProvider | null = null;
 let initError: string | null = null;
+let persistentCacheEnabled = false;
 
 function createFirestoreInstance(app: FirebaseApp, databaseId?: string): Firestore {
   const targetDbId = databaseId || undefined;
   try {
-    // Use experimentalForceLongPolling + shorter 20s hanging-GET timeout so proxies,
-    // mobile networks, and iframe environments do not fail on the initial WebChannel stream
-    // handshake ('Could not reach Cloud Firestore backend [code=unavailable]').
-    // Keep memoryLocalCache to avoid IndexedDB primary-lease contention in multi-tab/iframe.
-    return initializeFirestore(
+    // Multi-tab IndexedDB persistent cache + long-polling options for proxy/mobile resilience.
+    // Never call disableNetwork() automatically — let the Firestore SDK manage auto-reconnect.
+    const instance = initializeFirestore(
       app,
       {
         experimentalForceLongPolling: true,
         experimentalLongPollingOptions: { timeoutSeconds: 20 },
-        localCache: memoryLocalCache(),
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
       },
       targetDbId,
     );
-  } catch {
-    return targetDbId ? getFirestore(app, targetDbId) : getFirestore(app);
+    persistentCacheEnabled = true;
+    return instance;
+  } catch (persistentErr) {
+    console.warn(
+      'IndexedDB persistent cache tidak tersedia di lingkungan browser ini, beralih ke cache memori:',
+      persistentErr,
+    );
+    persistentCacheEnabled = false;
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 20 },
+          localCache: memoryLocalCache(),
+        },
+        targetDbId,
+      );
+    } catch {
+      return targetDbId ? getFirestore(app, targetDbId) : getFirestore(app);
+    }
   }
 }
 
@@ -71,6 +104,7 @@ if (isFirebaseConfigured) {
 }
 
 export const firebaseInitError = initError;
+export const isPersistentCacheActive = persistentCacheEnabled;
 export const db = dbInstance as Firestore;
 export const auth = authInstance as Auth;
 export const googleProvider = providerInstance as GoogleAuthProvider;
@@ -158,6 +192,149 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export interface SafeSaveDocOptions {
+  timeoutMs?: number;
+  silentToast?: boolean;
+  onQueuedOffline?: () => void;
+}
+
+export interface SafeSaveDocResult<T> {
+  queuedOffline: boolean;
+  value?: T;
+}
+
+/**
+ * Anti-hang Firestore write helper for offline & slow networks.
+ * When offline or when server confirmation exceeds timeoutMs (default 2.5s),
+ * lets the Firestore SDK keep the write queued in IndexedDB in the background,
+ * releases UI loading immediately, and shows the offline-queued toast.
+ */
+export async function safeSaveDoc<T>(
+  writeFn: () => Promise<T>,
+  options: SafeSaveDocOptions = {},
+): Promise<SafeSaveDocResult<T>> {
+  const timeoutMs = options.timeoutMs ?? 2500;
+  const writeId = `w_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  markWriteQueued(writeId);
+
+  const writePromise = Promise.resolve().then(() => writeFn());
+
+  // Always attach settlement tracking so background queued writes resolve cleanly
+  const trackedPromise = writePromise.then(
+    (val) => {
+      markWriteSettled(writeId, true);
+      return val;
+    },
+    (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+      }
+      markWriteSettled(writeId, false);
+      throw err;
+    },
+  );
+
+  if (isBrowserOffline) {
+    // Prevent unhandled rejection when running purely in background queue
+    trackedPromise.catch((err) => {
+      console.warn('Antrean tulis latar belakang mengalami kendala:', err);
+    });
+    options.onQueuedOffline?.();
+    if (!options.silentToast) {
+      emitSyncToast(OFFLINE_SAVED_TOAST_MESSAGE, 'offline_queued');
+    }
+    return { queuedOffline: true };
+  }
+
+  let timerId: number | null = null;
+  const TIMEOUT_SENTINEL = Symbol('SAFE_SAVE_TIMEOUT');
+
+  try {
+    const raceResult = await Promise.race([
+      trackedPromise,
+      new Promise<typeof TIMEOUT_SENTINEL>((resolve) => {
+        timerId = window.setTimeout(() => resolve(TIMEOUT_SENTINEL), timeoutMs);
+      }),
+    ]);
+
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+      timerId = null;
+    }
+
+    if (raceResult === TIMEOUT_SENTINEL) {
+      // Keep write running in background (Firestore IndexedDB queue will auto-sync)
+      trackedPromise.catch((err) => {
+        console.warn('Tulis Firestore yang sempat tertunda selesai dengan error:', err);
+      });
+      options.onQueuedOffline?.();
+      if (!options.silentToast) {
+        emitSyncToast(OFFLINE_SAVED_TOAST_MESSAGE, 'offline_queued');
+      }
+      return { queuedOffline: true };
+    }
+
+    return { queuedOffline: false, value: raceResult };
+  } catch (err) {
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+      timerId = null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Safe IndexedDB persistence cleaner.
+ * Refuses to clear if there are still pending writes in the local queue.
+ */
+export async function safeClearIndexedDbPersistence(options?: {
+  hasPendingWrites?: boolean;
+}): Promise<{ cleared: boolean; reason?: string }> {
+  const hasPending =
+    options?.hasPendingWrites === true || hasAnyPendingWritesRuntime();
+  if (hasPending) {
+    return {
+      cleared: false,
+      reason:
+        'Tidak dapat menghapus cache lokal karena masih ada perubahan yang menunggu sinkronisasi ke server.',
+    };
+  }
+
+  clearAllFirestoreCache();
+
+  if (!dbInstance) {
+    return { cleared: true };
+  }
+
+  try {
+    await terminate(dbInstance);
+    await clearIndexedDbPersistence(dbInstance);
+    return { cleared: true };
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'failed-precondition') {
+      return {
+        cleared: false,
+        reason:
+          'Tutup tab SIAKAD lainnya terlebih dahulu sebelum menghapus cache IndexedDB lokal.',
+      };
+    }
+    return {
+      cleared: false,
+      reason:
+        err instanceof Error
+          ? err.message
+          : 'Gagal membersihkan cache IndexedDB lokal.',
+    };
+  }
+}
+
 let connectionTestedThisSession = false;
 
 export async function testConnection(): Promise<void> {
@@ -167,9 +344,11 @@ export async function testConnection(): Promise<void> {
   try {
     trackFirestoreRead('Auth & Profil', 'testConnection', 1, 'test/connection');
     await getDocFromServer(doc(dbInstance, 'test', 'connection'));
+    recordSuccessfulServerSync();
   } catch (error) {
     if (isFirestoreOfflineError(error)) {
       connectionTestedThisSession = false;
+      reportNetworkFailure();
       console.warn(
         'Koneksi awal ke Cloud Firestore belum merespons. Aplikasi akan mencoba menghubungkan ulang saat jaringan tersedia.',
       );
@@ -179,12 +358,8 @@ export async function testConnection(): Promise<void> {
 
 if (typeof window !== 'undefined' && dbInstance) {
   window.addEventListener('online', () => {
-    if (!dbInstance) return;
-    void enableNetwork(dbInstance)
-      .then(() => testConnection())
-      .catch(() => {
-        // Ignore transient reconnect error; next operation will retry
-      });
+    // Let the Firestore SDK handle auto-reconnect natively; only run a lightweight check
+    void testConnection();
   });
 }
 

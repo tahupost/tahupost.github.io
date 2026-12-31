@@ -7,8 +7,11 @@ import {
   Camera,
   Check,
   CheckCheck,
+  ChevronRight,
+  CloudOff,
   Copy,
   Database,
+  HardDrive,
   HelpCircle,
   Info,
   KeyRound,
@@ -33,6 +36,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import type { AdminViewMode, OperatorViewMode } from '../context/AuthContext';
+import { useSyncStatus } from '../context/SyncContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
   buildOptimizedAvatarUrl,
@@ -298,6 +302,17 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   isHeaderLoading = false,
   profileRefreshing = false,
 }) => {
+  const {
+    syncStatus,
+    isOnline: syncOnline,
+    hasPendingWrites,
+    lastSyncedAt,
+    sharedDeviceMode,
+    setSharedDeviceMode,
+    clearLocalCache,
+    clearingCache,
+  } = useSyncStatus();
+  const effectiveOnline = isOnline && syncOnline;
   const userUid = (firebaseUser?.uid || '').trim();
   const userEmail = (staffProfile?.email || firebaseUser?.email || '').trim().toLowerCase();
   const displayName =
@@ -386,6 +401,80 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [copiedDiagnostic, setCopiedDiagnostic] = useState(false);
   const [refreshingSync, setRefreshingSync] = useState(false);
+  const [focusSyncSection, setFocusSyncSection] = useState(false);
+  const [cacheClearFeedback, setCacheClearFeedback] = useState<{
+    type: 'error' | 'success';
+    text: string;
+  } | null>(null);
+  const syncSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!helpModalOpen || !focusSyncSection) return;
+    const rafId = window.setTimeout(() => {
+      syncSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+    const clearHighlight = window.setTimeout(() => {
+      setFocusSyncSection(false);
+    }, 1800);
+    return () => {
+      window.clearTimeout(rafId);
+      window.clearTimeout(clearHighlight);
+    };
+  }, [helpModalOpen, focusSyncSection]);
+
+  const openSyncSettingsSection = useCallback(() => {
+    setProfileOpen(false);
+    setCacheClearFeedback(null);
+    setFocusSyncSection(true);
+    setHelpModalOpen(true);
+  }, []);
+
+  const formatLastSyncedAtId = (ts: number | null): string => {
+    if (!ts) return 'Belum tercatat';
+    try {
+      const d = new Date(ts);
+      const now = new Date();
+      const sameDay =
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate();
+      const timeStr = d.toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      if (sameDay) return `Hari ini, ${timeStr}`;
+      return d.toLocaleString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return 'Baru saja';
+    }
+  };
+
+  const syncDotClass =
+    syncStatus === 'online'
+      ? 'bg-emerald-500'
+      : syncStatus === 'syncing'
+        ? 'bg-amber-400 animate-pulse'
+        : 'bg-rose-500';
+
+  const syncStatusShortLabel =
+    syncStatus === 'online'
+      ? 'Online'
+      : syncStatus === 'syncing'
+        ? 'Menyinkronkan...'
+        : 'Mode Offline';
+
+  const syncBoxCopy =
+    syncStatus === 'online'
+      ? 'Online · Semua data telah terkirim ke server dan antrean sementara sudah kosong.'
+      : syncStatus === 'syncing'
+        ? 'Menyinkronkan · Mengirim data sementara ke server. Mohon jangan tutup halaman dulu.'
+        : 'Mode Offline · Perubahan disimpan sementara di perangkat dan akan dikirim otomatis saat internet kembali.';
 
   useEffect(() => {
     latestReadIdsRef.current = readIds;
@@ -1314,8 +1403,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 ? 'ring-2 ring-teal-600/80 dark:ring-teal-400/80'
                 : 'ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-slate-300 dark:hover:ring-slate-600'
             }`}
-            title={`${displayName} · ${isOnline ? 'Online' : 'Offline'}`}
-            aria-label={`Menu profil ${displayName}, status ${isOnline ? 'terhubung internet' : 'offline'}`}
+            title={`${displayName} · ${syncStatusShortLabel}`}
+            aria-label={`Menu profil ${displayName}, status ${syncStatusShortLabel}`}
             aria-expanded={profileOpen}
             aria-haspopup="menu"
           >
@@ -1351,13 +1440,11 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               )}
             </span>
 
-            {/* Live Internet Connectivity Indicator (Outer Bottom-Right of Avatar Circle, out of vertical flow) */}
+            {/* Live Firestore Sync & Connectivity Indicator (Outer Bottom-Right of Avatar Circle, out of vertical flow) */}
             <span
               aria-hidden="true"
-              title={isOnline ? 'Terhubung ke internet' : 'Tidak ada akses internet'}
-              className={`pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${
-                isOnline ? 'bg-emerald-500' : 'bg-rose-500'
-              }`}
+              title={syncStatusShortLabel}
+              className={`pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${syncDotClass}`}
             />
           </button>
         )}
@@ -1373,71 +1460,83 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               exit={DROPDOWN_MOTION.exit}
               className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden"
             >
-              {/* Identity Header: Full Name + Degrees & Smaller Thinner Email */}
+              {/* Identity Header: Full Name + Degrees & Smaller Thinner Email + Compact Sync Status Box */}
               {profileRefreshing ? (
                 <ProfilePopoverIdentitySkeleton />
               ) : (
-                <div className="px-4 py-3.5 flex items-center gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80">
-                  <div className="relative w-10 h-10 rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700">
-                    <span className="relative w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
-                      {activeAvatarUrl && !avatarLoadFailed ? (
-                        <>
-                          {!avatarLoaded && (
-                            <SkeletonBox className="absolute inset-0 w-full h-full rounded-full" />
-                          )}
-                          <img
-                            src={activeAvatarUrl}
-                            alt={displayName}
-                            width={40}
-                            height={40}
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onLoad={() => setAvatarLoaded(true)}
-                            onError={() => {
-                              setAvatarLoadFailed(true);
-                              setAvatarLoaded(true);
-                            }}
-                            className={`w-full h-full object-cover transition-opacity duration-200 ${
-                              avatarLoaded ? 'opacity-100' : 'opacity-0'
-                            }`}
-                          />
-                        </>
-                      ) : (
-                        <span className="text-xs font-bold select-none">
-                          {getInitials(displayName)}
-                        </span>
-                      )}
-                    </span>
+                <div className="px-4 py-3.5 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800/80 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="relative w-10 h-10 rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700">
+                      <span className="relative w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
+                        {activeAvatarUrl && !avatarLoadFailed ? (
+                          <>
+                            {!avatarLoaded && (
+                              <SkeletonBox className="absolute inset-0 w-full h-full rounded-full" />
+                            )}
+                            <img
+                              src={activeAvatarUrl}
+                              alt={displayName}
+                              width={40}
+                              height={40}
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              onLoad={() => setAvatarLoaded(true)}
+                              onError={() => {
+                                setAvatarLoadFailed(true);
+                                setAvatarLoaded(true);
+                              }}
+                              className={`w-full h-full object-cover transition-opacity duration-200 ${
+                                avatarLoaded ? 'opacity-100' : 'opacity-0'
+                              }`}
+                            />
+                          </>
+                        ) : (
+                          <span className="text-xs font-bold select-none">
+                            {getInitials(displayName)}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 ${syncDotClass}`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13.5px] font-bold font-display text-slate-900 dark:text-slate-100 leading-snug truncate">
+                        {displayName}
+                      </p>
+                      <p className="text-[11.5px] font-light text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {userEmail}
+                      </p>
+                      <p className="text-[10.5px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 truncate">
+                        {roleDisplayLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Compact Clickable Sync Status Box (navigates to Settings > Sinkronisasi & Mode Offline) */}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={openSyncSettingsSection}
+                    title="Buka pengaturan Sinkronisasi & Mode Offline"
+                    className={`w-full text-left rounded-xl border px-2.5 py-2 transition-colors cursor-pointer flex items-start gap-2 group ${
+                      syncStatus === 'online'
+                        ? 'bg-emerald-50/85 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/75 dark:hover:bg-emerald-950/55'
+                        : syncStatus === 'syncing'
+                          ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200/90 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 hover:bg-amber-100/75 dark:hover:bg-amber-950/60'
+                          : 'bg-rose-50/85 dark:bg-rose-950/35 border-rose-200/80 dark:border-rose-800/60 text-rose-900 dark:text-rose-200 hover:bg-rose-100/75 dark:hover:bg-rose-950/55'
+                    }`}
+                  >
                     <span
                       aria-hidden="true"
-                      className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 ${
-                        isOnline ? 'bg-emerald-500' : 'bg-rose-500'
-                      }`}
+                      className={`mt-1 w-2 h-2 rounded-full shrink-0 ${syncDotClass}`}
                     />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13.5px] font-bold font-display text-slate-900 dark:text-slate-100 leading-snug truncate">
-                      {displayName}
-                    </p>
-                    <p className="text-[11.5px] font-light text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {userEmail}
-                    </p>
-                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {roleDisplayLabel}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        className={
-                          isOnline
-                            ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                            : 'text-rose-600 dark:text-rose-400 font-medium'
-                        }
-                      >
-                        {isOnline ? 'Online' : 'Offline'}
-                      </span>
-                    </p>
-                  </div>
+                    <span className="flex-1 text-[10.5px] leading-snug font-medium">
+                      {syncBoxCopy}
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-60 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
                 </div>
               )}
 
@@ -1904,10 +2003,129 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               data-popup-scroll="true"
               className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-5 text-xs"
             >
+              {/* Sinkronisasi & Mode Offline */}
+              <div
+                ref={syncSectionRef}
+                className={`space-y-2 rounded-2xl transition-all duration-300 ${
+                  focusSyncSection
+                    ? 'ring-2 ring-teal-500/70 ring-offset-2 dark:ring-offset-slate-900 p-2 -m-2 bg-teal-50/40 dark:bg-teal-950/20'
+                    : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <HardDrive className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                    Sinkronisasi &amp; Mode Offline
+                  </h4>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                      syncStatus === 'online'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                        : syncStatus === 'syncing'
+                          ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                          : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${syncDotClass}`} />
+                    {syncStatusShortLabel}
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+                  <div className="px-3.5 py-3 bg-slate-50/70 dark:bg-slate-950/50 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Terakhir tersinkron ke server
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                        {formatLastSyncedAtId(lastSyncedAt)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Data akademik yang diubah saat offline atau jaringan lambat disimpan aman di antrean lokal perangkat (IndexedDB), lalu dikirim otomatis ke server dan antrean dikosongkan begitu koneksi kembali normal.
+                    </p>
+                  </div>
+
+                  {/* Toggle Perangkat Bersama / Sekolah */}
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-800 dark:text-slate-200">
+                        Perangkat Bersama / Sekolah
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Otomatis hapus cache lokal saat Keluar (jika antrean kosong)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={sharedDeviceMode}
+                      onClick={() => setSharedDeviceMode(!sharedDeviceMode)}
+                      className={`w-10 h-5.5 rounded-full p-0.5 transition-colors duration-200 flex items-center shrink-0 cursor-pointer ${
+                        sharedDeviceMode ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                          sharedDeviceMode ? 'translate-x-4.5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Hapus Cache Lokal (Auto-disabled when hasPendingWrites is true) */}
+                  <div className="px-3.5 py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-800 dark:text-slate-200">
+                          Hapus Cache Lokal
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {hasPendingWrites
+                            ? 'Dinonaktifkan sementara: masih ada data lokal menunggu dikirim ke server.'
+                            : 'Bersihkan salinan cache IndexedDB di browser ini dan muat ulang.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={hasPendingWrites || clearingCache}
+                        onClick={async () => {
+                          setCacheClearFeedback(null);
+                          const res = await clearLocalCache({ reloadAfter: true });
+                          if (!res.cleared) {
+                            setCacheClearFeedback({
+                              type: 'error',
+                              text:
+                                res.reason ||
+                                'Cache lokal belum dapat dihapus saat ini.',
+                            });
+                          }
+                        }}
+                        className="h-8 px-3 rounded-lg border border-rose-200 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100/80 dark:hover:bg-rose-950/60 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{clearingCache ? 'Menghapus...' : 'Hapus Cache Lokal'}</span>
+                      </button>
+                    </div>
+                    {cacheClearFeedback && (
+                      <p
+                        className={`text-[11px] font-medium px-2.5 py-1.5 rounded-lg ${
+                          cacheClearFeedback.type === 'error'
+                            ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60'
+                            : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60'
+                        }`}
+                      >
+                        {cacheClearFeedback.text}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Preferensi Cepat */}
               <div className="space-y-2">
                 <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100">
-                  Preferensi Tampilan &amp; Sinkronisasi
+                  Preferensi Tampilan &amp; Akun
                 </h4>
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
                   <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
@@ -1964,25 +2182,25 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
                   <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      {isOnline ? (
+                      {effectiveOnline ? (
                         <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       ) : (
-                        <WifiOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <CloudOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                       )}
                       <div>
                         <p className="font-semibold text-slate-800 dark:text-slate-200">
-                          Status Koneksi &amp; Profil
+                          Segarkan Profil &amp; Notifikasi
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {isOnline
-                            ? 'Terhubung ke internet · sinkronisasi aktif'
-                            : 'Mode offline · menunggu koneksi internet'}
+                          {effectiveOnline
+                            ? 'Perbarui data akun dan notifikasi terbaru dari server'
+                            : 'Menunggu koneksi internet kembali aktif'}
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
-                      disabled={refreshingSync || !isOnline}
+                      disabled={refreshingSync || !effectiveOnline}
                       onClick={async () => {
                         setRefreshingSync(true);
                         try {
@@ -2018,8 +2236,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                     Jika asesmen telah melewati batas hari edit, hubungi Administrator sekolah untuk pengajuan buka kunci sementara. Status izin akan muncul otomatis di ikon notifikasi.
                   </p>
                   <p>
-                    <strong className="text-slate-900 dark:text-slate-100">3. Indikator Koneksi:</strong>{' '}
-                    Titik hijau pada avatar profil menandakan koneksi internet aktif, sedangkan titik merah menandakan perangkat sedang offline.
+                    <strong className="text-slate-900 dark:text-slate-100">3. Indikator Sinkronisasi:</strong>{' '}
+                    Titik hijau menandakan online &amp; tersinkron, titik kuning berkedip menandakan sedang mengirim antrean data ke server, dan titik merah menandakan mode offline.
                   </p>
                 </div>
               </div>

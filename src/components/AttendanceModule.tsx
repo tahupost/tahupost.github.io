@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CalendarPlus,
   CheckCheck,
+  CloudUpload,
   Edit3,
   FileText,
   Info,
@@ -77,6 +78,7 @@ interface Props {
   isRefreshing?: boolean;
   onReload: () => Promise<void>;
   onOpenShareModal?: () => void;
+  pendingAttendanceSessionIds?: Set<string>;
 }
 
 const STATUS_CONFIG: Record<
@@ -153,6 +155,7 @@ export const AttendanceModule: React.FC<Props> = ({
   isRefreshing = false,
   onReload,
   onOpenShareModal,
+  pendingAttendanceSessionIds,
 }) => {
   const showAttendanceSkeleton = useDelayedLoading(isInitialLoading, 160);
   const { requestDelete } = useDeleteConfirm();
@@ -916,12 +919,22 @@ export const AttendanceModule: React.FC<Props> = ({
                               openAttendanceDetail(sess);
                             }
                           }}
-                          title={`Klik untuk melihat detail Pertemuan ${sess.meetingNumber} (${sess.dayName}, ${formatShortDateId(sess.date)})`}
+                          title={
+                            pendingAttendanceSessionIds?.has(sess.id)
+                              ? `Pertemuan ${sess.meetingNumber} (${sess.dayName}, ${formatShortDateId(sess.date)}) · Tersimpan sementara di perangkat, menunggu sinkronisasi`
+                              : `Klik untuk melihat detail Pertemuan ${sess.meetingNumber} (${sess.dayName}, ${formatShortDateId(sess.date)})`
+                          }
                           className={`group/th py-2 px-2 min-w-[76px] ${isLastSession ? ACADEMIC_TABLE_TOKENS.groupSep : ''} text-center align-middle cursor-pointer select-none transition-colors hover:bg-teal-50/70 dark:hover:bg-teal-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500 ${getHeaderCrosshairClass(isColumnInCrosshair(activeCell, colIdx))}`}
                         >
                           <div className="flex flex-col items-center gap-0.5 leading-tight">
-                            <span className="text-[11.5px] font-bold text-slate-800 dark:text-slate-100 group-hover/th:text-teal-700 dark:group-hover/th:text-teal-300 transition-colors leading-none">
+                            <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-slate-800 dark:text-slate-100 group-hover/th:text-teal-700 dark:group-hover/th:text-teal-300 transition-colors leading-none">
                               P{sess.meetingNumber}
+                              {pendingAttendanceSessionIds?.has(sess.id) && (
+                                <CloudUpload
+                                  className="w-3 h-3 text-amber-500 dark:text-amber-400 animate-pulse shrink-0"
+                                  aria-label="Menunggu sinkronisasi"
+                                />
+                              )}
                             </span>
                             <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-tight whitespace-nowrap">
                               {sess.dayName}
@@ -1015,6 +1028,7 @@ export const AttendanceModule: React.FC<Props> = ({
                           {sortedSessions.map((sess, sIdx) => {
                             const st = sess.records?.[stu.id];
                             const izinNote = st === 'I' ? sess.notes?.[stu.id]?.trim() : '';
+                            const isSessionPending = Boolean(pendingAttendanceSessionIds?.has(sess.id));
                             const colIdx = 2 + sIdx;
                             const isLastSession = sIdx === sortedSessions.length - 1;
                             return (
@@ -1027,15 +1041,26 @@ export const AttendanceModule: React.FC<Props> = ({
                                   <span
                                     className={`relative inline-flex items-center justify-center w-7 h-7 rounded-lg font-mono text-xs font-bold ${STATUS_CONFIG[st].cellClass.replace(/\bborder-\S+/g, '')}`}
                                     title={
-                                      izinNote
-                                        ? `${STATUS_CONFIG[st].label}: ${izinNote}`
-                                        : STATUS_CONFIG[st].label
+                                      [
+                                        izinNote
+                                          ? `${STATUS_CONFIG[st].label}: ${izinNote}`
+                                          : STATUS_CONFIG[st].label,
+                                        isSessionPending ? 'Menunggu sinkronisasi server' : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')
                                     }
                                   >
                                     {st}
                                     {izinNote && (
                                       <span
                                         className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-600 dark:bg-sky-400 ring-2 ring-white dark:ring-slate-900"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    {isSessionPending && (
+                                      <span
+                                        className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white dark:ring-slate-900 animate-pulse"
                                         aria-hidden="true"
                                       />
                                     )}

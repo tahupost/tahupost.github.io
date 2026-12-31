@@ -10,6 +10,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -22,7 +23,13 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isFirestoreOfflineError,
+  safeSaveDoc,
 } from '../lib/firebase';
+import {
+  reportSnapshotSyncMeta,
+  unregisterSnapshotSyncSource,
+} from '../lib/syncRuntime';
 import {
   CACHE_TTL,
   areNumberMapsEqual,
@@ -230,25 +237,29 @@ async function recordDataChange(params: {
       beforeData: sanitizeAuditSnapshot(item.beforeData),
       afterData: sanitizeAuditSnapshot(item.afterData),
     }));
-    await setDoc(doc(db, 'changeLogs', id), {
-      actorUid: actor.uid.slice(0, 128),
-      actorEmail: actor.email,
-      actorName: actor.displayName || 'Pengguna',
-      actorRole: actor.role,
-      action: params.action,
-      entityType: params.entityType,
-      entityLabel: (params.entityLabel || params.entityType).trim().slice(0, FIELD_LIMITS.logLabelMax) || 'Data',
-      summary: (params.summary || params.action).trim().slice(0, FIELD_LIMITS.logSummaryMax) || 'Perubahan data',
-      targetCollectionPath: params.targetCollectionPath.slice(0, FIELD_LIMITS.logPathMax),
-      targetDocId: params.targetDocId.slice(0, 128),
-      beforeData: sanitizeAuditSnapshot(params.beforeData),
-      afterData: sanitizeAuditSnapshot(params.afterData),
-      batchItems: cleanBatch,
-      undone: false,
-      undoneBy: '',
-      undoneAt: null,
-      createdAt: serverTimestamp(),
-    });
+    await safeSaveDoc(
+      () =>
+        setDoc(doc(db, 'changeLogs', id), {
+          actorUid: actor.uid.slice(0, 128),
+          actorEmail: actor.email,
+          actorName: actor.displayName || 'Pengguna',
+          actorRole: actor.role,
+          action: params.action,
+          entityType: params.entityType,
+          entityLabel: (params.entityLabel || params.entityType).trim().slice(0, FIELD_LIMITS.logLabelMax) || 'Data',
+          summary: (params.summary || params.action).trim().slice(0, FIELD_LIMITS.logSummaryMax) || 'Perubahan data',
+          targetCollectionPath: params.targetCollectionPath.slice(0, FIELD_LIMITS.logPathMax),
+          targetDocId: params.targetDocId.slice(0, 128),
+          beforeData: sanitizeAuditSnapshot(params.beforeData),
+          afterData: sanitizeAuditSnapshot(params.afterData),
+          batchItems: cleanBatch,
+          undone: false,
+          undoneBy: '',
+          undoneAt: null,
+          createdAt: serverTimestamp(),
+        }),
+      { silentToast: true, timeoutMs: 2000 },
+    );
     trackFirestoreWrite('Riwayat', 'recordDataChange', 1, `changeLogs/${id}`);
     invalidateCachePrefix('changeLogs:');
     return id;
@@ -1143,25 +1154,30 @@ export async function saveStudent(
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     if (input.id) {
-      if (!skipAudit && !beforeData) {
+      if (!skipAudit && !beforeData && isBrowserOnline) {
         trackFirestoreRead('Kelas & Mapel', 'getStudentForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
-      await updateDoc(ref, {
-        ...payload,
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Kelas & Mapel', 'updateStudent', 1, path);
     } else {
-      await setDoc(ref, {
-        classId,
-        ...payload,
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        setDoc(ref, {
+          classId,
+          ...payload,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Kelas & Mapel', 'createStudent', 1, path);
     }
     patchCachedValue<Student[]>(`students:${classId}`, (prev) => {
@@ -1177,7 +1193,7 @@ export async function saveStudent(
       );
     });
     if (!skipAudit) {
-      await recordDataChange({
+      void recordDataChange({
         action: input.id ? 'update' : 'create',
         entityType: 'student',
         entityLabel: `Siswa ${payload.name}`,
@@ -1233,7 +1249,7 @@ export async function bulkImportStudents(
         afterData: itemData,
       });
     });
-    await batch.commit();
+    await safeSaveDoc(() => batch.commit());
     trackFirestoreWrite('Kelas & Mapel', 'bulkImportStudents', targetRows.length, path);
     patchCachedValue<Student[]>(`students:${classId}`, (prev) =>
       [...prev, ...createdStudents].sort(
@@ -1241,7 +1257,7 @@ export async function bulkImportStudents(
       ),
     );
     if (!skipAudit && batchItems.length > 0) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'batch',
         entityType: 'student',
         entityLabel: `Impor ${batchItems.length} Siswa`,
@@ -1266,18 +1282,19 @@ export async function deleteStudent(classId: string, studentId: string, skipAudi
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
-    if (!skipAudit && !beforeData) {
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!skipAudit && !beforeData && isBrowserOnline) {
       trackFirestoreRead('Kelas & Mapel', 'getStudentForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await deleteDoc(ref);
+    await safeSaveDoc(() => deleteDoc(ref));
     trackFirestoreDelete('Kelas & Mapel', 'deleteStudent', 1, path);
     patchCachedValue<Student[]>(`students:${classId}`, (prev) =>
       prev.filter((s) => s.id !== studentId),
     );
     if (!skipAudit && beforeData) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'delete',
         entityType: 'student',
         entityLabel: `Siswa ${String(beforeData.name || studentId)}`,
@@ -1349,26 +1366,31 @@ export async function saveChapter(
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     if (input.id) {
-      if (!skipAudit && !beforeData) {
+      if (!skipAudit && !beforeData && isBrowserOnline) {
         trackFirestoreRead('Penilaian', 'getChapterForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
-      await updateDoc(ref, {
-        ...payload,
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Penilaian', 'updateChapter', 1, path);
     } else {
-      await setDoc(ref, {
-        classId,
-        subjectId,
-        ...payload,
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        setDoc(ref, {
+          classId,
+          subjectId,
+          ...payload,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Penilaian', 'createChapter', 1, path);
     }
     patchCachedValue<Chapter[]>(`chapters:${classId}:${subjectId}`, (prev) => {
@@ -1383,7 +1405,7 @@ export async function saveChapter(
       return [...prev.filter((c) => c.id !== id), nextItem].sort((a, b) => a.orderIndex - b.orderIndex);
     });
     if (!skipAudit) {
-      await recordDataChange({
+      void recordDataChange({
         action: input.id ? 'update' : 'create',
         entityType: 'chapter',
         entityLabel: `Bab ${payload.title}`,
@@ -1415,18 +1437,19 @@ export async function deleteChapter(
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
-    if (!skipAudit && !beforeData) {
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!skipAudit && !beforeData && isBrowserOnline) {
       trackFirestoreRead('Penilaian', 'getChapterForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await deleteDoc(ref);
+    await safeSaveDoc(() => deleteDoc(ref));
     trackFirestoreDelete('Penilaian', 'deleteChapter', 1, path);
     patchCachedValue<Chapter[]>(`chapters:${classId}:${subjectId}`, (prev) =>
       prev.filter((c) => c.id !== chapterId),
     );
     if (!skipAudit && beforeData) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'delete',
         entityType: 'chapter',
         entityLabel: `Bab ${String(beforeData.title || chapterId)}`,
@@ -1690,8 +1713,9 @@ export async function saveActivity(
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     if (input.id) {
-      if (!skipAudit && !beforeData) {
+      if (!skipAudit && !beforeData && isBrowserOnline) {
         trackFirestoreRead('Penilaian', 'getActivityForAudit', 1, path);
         const snap = await getDoc(actRef);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
@@ -1712,17 +1736,19 @@ export async function saveActivity(
       } else if (!cleanObjectiveText) {
         updateBody.objectiveText = deleteField();
       }
-      await updateDoc(actRef, updateBody);
+      await safeSaveDoc(() => updateDoc(actRef, updateBody));
       trackFirestoreWrite('Penilaian', 'updateActivity', 1, path);
     } else {
-      await setDoc(actRef, {
-        classId,
-        subjectId,
-        ...actPayload,
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        setDoc(actRef, {
+          classId,
+          subjectId,
+          ...actPayload,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Penilaian', 'createActivity', 1, path);
     }
 
@@ -1987,18 +2013,26 @@ export async function saveActivity(
         nextLinkUrl.length > 0;
 
       if (docExists) {
-        await updateDoc(docRef, {
-          ...docBodyFields,
-          updatedAt: serverTimestamp(),
-        });
+        await safeSaveDoc(
+          () =>
+            updateDoc(docRef, {
+              ...docBodyFields,
+              updatedAt: serverTimestamp(),
+            }),
+          { silentToast: true },
+        );
         trackFirestoreWrite('Penilaian', 'updateActivityDoc', 1, docRef.path);
       } else if (hasAnyDocPayload) {
-        await setDoc(docRef, {
-          activityId: id,
-          ...docBodyFields,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await safeSaveDoc(
+          () =>
+            setDoc(docRef, {
+              activityId: id,
+              ...docBodyFields,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+          { silentToast: true },
+        );
         trackFirestoreWrite('Penilaian', 'createActivityDoc', 1, docRef.path);
       }
 
@@ -2723,7 +2757,7 @@ export async function deleteActivity(
       }
     }
 
-    await deleteDoc(ref);
+    await safeSaveDoc(() => deleteDoc(ref));
     trackFirestoreDelete('Penilaian', 'deleteActivity', 1, path);
 
     patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
@@ -2732,7 +2766,7 @@ export async function deleteActivity(
     invalidateCacheKey(`activityDoc:${classId}:${subjectId}:${activityId}`);
     invalidateCacheKey(`activityDocChunks:${classId}:${subjectId}:${activityId}`);
     if (!skipAudit && beforeData) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'delete',
         entityType: 'activity',
         entityLabel: `Aktivitas ${String(beforeData.title || activityId)}`,
@@ -2901,7 +2935,8 @@ export async function saveStudentGradesBatch(
   if (effectiveUpdates.length === 0) return;
 
   try {
-    // Only read from Firestore for audit if cache missed for an existing doc (saves N reads on warm cache)
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    // Only read from Firestore for audit if cache missed for an existing doc AND browser is online
     const beforeSnapshots = !skipAudit
       ? await Promise.all(
           effectiveUpdates.map(async (item) => {
@@ -2912,6 +2947,7 @@ export async function saveStudentGradesBatch(
                 scores: item.beforeScores,
               } as Record<string, unknown>;
             }
+            if (!isBrowserOnline) return null;
             const ref = doc(db, 'classes', classId, 'subjects', subjectId, 'studentGrades', item.studentId);
             trackFirestoreRead('Penilaian', 'getGradeForAudit', 1, ref.path);
             const snap = await getDoc(ref);
@@ -2975,7 +3011,7 @@ export async function saveStudentGradesBatch(
           });
         }
       });
-      await batch.commit();
+      await safeSaveDoc(() => batch.commit());
       trackFirestoreWrite('Penilaian', 'saveStudentGradesBatch', chunk.length, path);
     }
 
@@ -2998,7 +3034,7 @@ export async function saveStudentGradesBatch(
     });
 
     if (!skipAudit && batchItems.length > 0) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'batch',
         entityType: 'studentGrades',
         entityLabel: `Nilai ${batchItems.length} Siswa`,
@@ -3011,6 +3047,234 @@ export async function saveStudentGradesBatch(
       });
     }
   } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export interface StudentGradeRecordMeta {
+  updatedAtMs: number;
+  updatedBy: string;
+}
+
+export interface GradeConflictItem {
+  studentId: string;
+  studentName?: string;
+  serverScores: Record<string, number | null>;
+  serverUpdatedAtMs: number;
+  serverUpdatedBy: string;
+  localScores: Record<string, number | null>;
+  baselineScores: Record<string, number | null>;
+}
+
+export interface SaveGradesWithConflictResult {
+  status: 'saved' | 'queued_offline' | 'conflict';
+  conflicts?: GradeConflictItem[];
+}
+
+function resolveDocTimestampMs(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val === 'object' && val !== null) {
+    const rec = val as { toMillis?: () => number; seconds?: number };
+    if (typeof rec.toMillis === 'function') return rec.toMillis();
+    if (typeof rec.seconds === 'number') return rec.seconds * 1000;
+  }
+  return 0;
+}
+
+/**
+ * Lightweight conflict-aware grade saver using Firestore runTransaction when online.
+ * Compares server updatedAt & updatedBy against the baseline captured when the teacher
+ * opened the grade editor. Falls back seamlessly to offline IndexedDB queue when offline.
+ */
+export async function saveStudentGradesWithConflictCheck(
+  classId: string,
+  subjectId: string,
+  updates: {
+    studentId: string;
+    studentName?: string;
+    scores: Record<string, number | null>;
+    baselineScores: Record<string, number | null>;
+    expectedUpdatedAtMs: number;
+    exists: boolean;
+    remedialMeta?: Record<string, StudentGradeSpecialEntry>;
+  }[],
+  options: {
+    forceOverwrite?: boolean;
+    skipAudit?: boolean;
+  } = {},
+): Promise<SaveGradesWithConflictResult> {
+  if (updates.length === 0) return { status: 'saved' };
+
+  const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (!isBrowserOnline) {
+    await saveStudentGradesBatch(classId, subjectId, updates, options.skipAudit);
+    return { status: 'queued_offline' };
+  }
+
+  const uid = requireUid();
+  const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
+  const cacheKey = `studentGrades:${classId}:${subjectId}`;
+  const metaCacheKey = `studentGradesMeta:${classId}:${subjectId}`;
+
+  const prepared = updates.map((item) => {
+    const cleanScores: Record<string, number | null> = {};
+    Object.entries(item.scores).forEach(([k, v]) => {
+      if (typeof v === 'number' && !Number.isNaN(v)) {
+        cleanScores[k] = Math.min(100, Math.max(0, v));
+      }
+    });
+    const cleanMeta =
+      item.remedialMeta !== undefined ? sanitizeSpecialMetaMap(item.remedialMeta) : undefined;
+    return {
+      ...item,
+      cleanScores,
+      cleanMeta,
+    };
+  });
+
+  try {
+    const conflicts: GradeConflictItem[] = [];
+    const batchItems: DataChangeBatchItem[] = [];
+
+    const txResult = await runTransaction(db, async (tx) => {
+      const serverSnaps = await Promise.all(
+        prepared.map(async (item) => {
+          const ref = doc(
+            db,
+            'classes',
+            classId,
+            'subjects',
+            subjectId,
+            'studentGrades',
+            item.studentId,
+          );
+          const snap = await tx.get(ref);
+          return { item, ref, snap };
+        }),
+      );
+
+      trackFirestoreRead('Penilaian', 'transactionCheckGrades', serverSnaps.length, path);
+
+      if (!options.forceOverwrite) {
+        for (const { item, snap } of serverSnaps) {
+          if (!snap.exists()) continue;
+          const data = snap.data() as StudentGradeRecord;
+          const serverUpdatedAtMs = resolveDocTimestampMs(data.updatedAt);
+          const serverUpdatedBy = typeof data.updatedBy === 'string' ? data.updatedBy : '';
+          const serverScores = (data.scores || {}) as Record<string, number | null>;
+
+          const serverIsNewer =
+            serverUpdatedAtMs > 0 &&
+            (item.expectedUpdatedAtMs === 0 ||
+              serverUpdatedAtMs > item.expectedUpdatedAtMs + 1000);
+
+          if (serverIsNewer && !areNumberMapsEqual(serverScores, item.baselineScores)) {
+            conflicts.push({
+              studentId: item.studentId,
+              studentName: item.studentName,
+              serverScores,
+              serverUpdatedAtMs,
+              serverUpdatedBy,
+              localScores: item.cleanScores,
+              baselineScores: item.baselineScores,
+            });
+          }
+        }
+      }
+
+      if (conflicts.length > 0) {
+        return { conflicted: true as const };
+      }
+
+      for (const { item, ref, snap } of serverSnaps) {
+        const beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        if (snap.exists()) {
+          const updatePayload: Record<string, unknown> = {
+            scores: item.cleanScores,
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          };
+          if (item.cleanMeta !== undefined) {
+            updatePayload.remedialMeta = item.cleanMeta;
+          }
+          tx.update(ref, updatePayload);
+        } else {
+          const createPayload: Record<string, unknown> = {
+            studentId: item.studentId,
+            scores: item.cleanScores,
+            updatedBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (item.cleanMeta !== undefined) {
+            createPayload.remedialMeta = item.cleanMeta;
+          }
+          tx.set(ref, createPayload);
+        }
+
+        if (!options.skipAudit) {
+          batchItems.push({
+            collectionPath: path,
+            docId: item.studentId,
+            beforeData,
+            afterData: {
+              studentId: item.studentId,
+              scores: item.cleanScores,
+              ...(item.cleanMeta !== undefined ? { remedialMeta: item.cleanMeta } : {}),
+              updatedBy: uid,
+            },
+          });
+        }
+      }
+
+      return { conflicted: false as const };
+    });
+
+    if (txResult.conflicted) {
+      return { status: 'conflict', conflicts };
+    }
+
+    trackFirestoreWrite('Penilaian', 'transactionSaveGrades', prepared.length, path);
+
+    patchCachedValue<Record<string, Record<string, number | null>>>(cacheKey, (prev) => {
+      const next = { ...prev };
+      prepared.forEach((item) => {
+        next[item.studentId] = { ...item.cleanScores };
+      });
+      return next;
+    });
+    patchCachedValue<StudentGradeMetaMap>(metaCacheKey, (prev) => {
+      const next = { ...prev };
+      prepared.forEach((item) => {
+        if (item.cleanMeta !== undefined) {
+          next[item.studentId] = { ...item.cleanMeta };
+        }
+      });
+      return next;
+    });
+
+    if (!options.skipAudit && batchItems.length > 0) {
+      void recordDataChange({
+        action: 'batch',
+        entityType: 'studentGrades',
+        entityLabel: `Nilai ${batchItems.length} Siswa`,
+        summary: `Menyimpan perubahan nilai untuk ${batchItems.length} siswa`,
+        targetCollectionPath: path,
+        targetDocId: '',
+        beforeData: null,
+        afterData: null,
+        batchItems,
+      });
+    }
+
+    return { status: 'saved' };
+  } catch (err) {
+    // If network dropped mid-transaction, fall back cleanly to offline IndexedDB queue
+    if (isFirestoreOfflineError(err)) {
+      await saveStudentGradesBatch(classId, subjectId, updates, options.skipAudit);
+      return { status: 'queued_offline' };
+    }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
@@ -3108,26 +3372,31 @@ export async function saveAttendanceSession(
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     if (input.id) {
-      if (!skipAudit && !beforeData) {
+      if (!skipAudit && !beforeData && isBrowserOnline) {
         trackFirestoreRead('Daftar Hadir', 'getAttendanceForAudit', 1, path);
         const snap = await getDoc(ref);
         beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
       }
-      await updateDoc(ref, {
-        ...payload,
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        updateDoc(ref, {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Daftar Hadir', 'updateAttendanceSession', 1, path);
     } else {
-      await setDoc(ref, {
-        classId,
-        subjectId,
-        ...payload,
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await safeSaveDoc(() =>
+        setDoc(ref, {
+          classId,
+          subjectId,
+          ...payload,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
       trackFirestoreWrite('Daftar Hadir', 'createAttendanceSession', 1, path);
     }
 
@@ -3146,7 +3415,7 @@ export async function saveAttendanceSession(
     });
 
     if (!skipAudit) {
-      await recordDataChange({
+      void recordDataChange({
         action: input.id ? 'update' : 'create',
         entityType: 'attendanceSession',
         entityLabel: `Pertemuan ${payload.meetingNumber} (${payload.date})`,
@@ -3181,18 +3450,19 @@ export async function deleteAttendanceSession(
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
-    if (!skipAudit && !beforeData) {
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!skipAudit && !beforeData && isBrowserOnline) {
       trackFirestoreRead('Daftar Hadir', 'getAttendanceForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await deleteDoc(ref);
+    await safeSaveDoc(() => deleteDoc(ref));
     trackFirestoreDelete('Daftar Hadir', 'deleteAttendanceSession', 1, path);
     patchCachedValue<AttendanceSession[]>(`attendanceSessions:${classId}:${subjectId}`, (prev) =>
       prev.filter((s) => s.id !== sessionId),
     );
     if (!skipAudit && beforeData) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'delete',
         entityType: 'attendanceSession',
         entityLabel: `Pertemuan ${String(beforeData.meetingNumber || '')} (${String(beforeData.date || '')})`,
@@ -8361,9 +8631,15 @@ export function subscribeSystemNotifications(
 
   if (params.isAdmin) {
     let firstSnap = true;
-    return onSnapshot(
+    const syncSourceKey = 'onSnapshot:systemNotifications:admin';
+    const unsub = onSnapshot(
       query(colRef, limit(40)),
+      { includeMetadataChanges: true },
       (snap) => {
+        reportSnapshotSyncMeta(syncSourceKey, {
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache,
+        });
         if (firstSnap) {
           trackFirestoreRead('Notifikasi', 'subscribeSystemNotificationsAdmin', snap.size, path);
           firstSnap = false;
@@ -8382,6 +8658,10 @@ export function subscribeSystemNotifications(
         onError?.(err);
       },
     );
+    return () => {
+      unregisterSnapshotSyncSource(syncSourceKey);
+      unsub();
+    };
   }
 
   const buckets = new Map<string, SystemNotification[]>();
@@ -8418,9 +8698,15 @@ export function subscribeSystemNotifications(
 
   const unsubscribers = queries.map(({ key, q }) => {
     let firstSnap = true;
-    return onSnapshot(
+    const syncSourceKey = `onSnapshot:systemNotifications:${key}`;
+    const unsub = onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snap) => {
+        reportSnapshotSyncMeta(syncSourceKey, {
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache,
+        });
         if (firstSnap) {
           trackFirestoreRead('Notifikasi', `subscribeSystemNotifications_${key}`, snap.size, path);
           firstSnap = false;
@@ -8440,6 +8726,10 @@ export function subscribeSystemNotifications(
         onError?.(err);
       },
     );
+    return () => {
+      unregisterSnapshotSyncSource(syncSourceKey);
+      unsub();
+    };
   });
 
   return () => {
@@ -8464,11 +8754,17 @@ export function subscribeUserNotificationReadState(
   }
   const path = `users/${cleanUid}/notificationState/readState`;
   const ref = doc(db, 'users', cleanUid, 'notificationState', 'readState');
+  const syncSourceKey = `onSnapshot:notificationReadState:${cleanUid}`;
   let firstSnap = true;
 
-  return onSnapshot(
+  const unsub = onSnapshot(
     ref,
+    { includeMetadataChanges: true },
     (snap) => {
+      reportSnapshotSyncMeta(syncSourceKey, {
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+        fromCache: snap.metadata.fromCache,
+      });
       if (firstSnap) {
         trackFirestoreRead('Notifikasi', 'subscribeUserNotificationReadState', 1, path);
         firstSnap = false;
@@ -8491,6 +8787,10 @@ export function subscribeUserNotificationReadState(
       onError?.(err);
     },
   );
+  return () => {
+    unregisterSnapshotSyncSource(syncSourceKey);
+    unsub();
+  };
 }
 
 export async function saveUserNotificationReadIds(
@@ -8506,17 +8806,490 @@ export async function saveUserNotificationReadIds(
   const cleanIds = sanitizeNotificationReadIds(readIds);
 
   try {
-    await setDoc(ref, {
-      userId: uid,
-      readIds: cleanIds,
-      updatedAt: serverTimestamp(),
-    });
+    await safeSaveDoc(
+      () =>
+        setDoc(ref, {
+          userId: uid,
+          readIds: cleanIds,
+          updatedAt: serverTimestamp(),
+        }),
+      { silentToast: true, timeoutMs: 2500 },
+    );
     trackFirestoreWrite('Notifikasi', 'saveUserNotificationReadIds', 1, path);
     return cleanIds;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+// ==================== LIVE ONSNAPSHOT SUBSCRIPTIONS (OFFLINE LATENCY COMPENSATION) ====================
+
+export function subscribeStudents(
+  classId: string,
+  onUpdate: (payload: {
+    students: Student[];
+    pendingIds: Set<string>;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (!classId || !auth?.currentUser?.uid) return () => {};
+  const path = `classes/${classId}/students`;
+  const syncSourceKey = `onSnapshot:students:${classId}`;
+  const q = query(
+    collection(db, 'classes', classId, 'students'),
+    where('classId', '==', classId),
+    limit(150),
+  );
+  let firstSnap = true;
+
+  const unsub = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      reportSnapshotSyncMeta(syncSourceKey, {
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+        fromCache: snap.metadata.fromCache,
+      });
+      if (firstSnap) {
+        trackFirestoreRead('Kelas & Mapel', 'subscribeStudents', snap.size, path);
+        firstSnap = false;
+      }
+      const pendingIds = new Set<string>();
+      const students = snap.docs
+        .map((d) => {
+          if (d.metadata.hasPendingWrites) pendingIds.add(d.id);
+          return { id: d.id, ...(d.data() as Omit<Student, 'id'>) };
+        })
+        .sort((a, b) => a.orderIndex - b.orderIndex || a.name.localeCompare(b.name, 'id'));
+      setCachedValue<Student[]>(`students:${classId}`, students, CACHE_TTL.STUDENTS_LIST, snap.size);
+      onUpdate({
+        students,
+        pendingIds,
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (err) => {
+      console.warn('Firestore subscribeStudents listener error:', err);
+      onError?.(err);
+    },
+  );
+  return () => {
+    unregisterSnapshotSyncSource(syncSourceKey);
+    unsub();
+  };
+}
+
+export function subscribeMasterStudentsByClassIds(
+  classIds: string[],
+  isAdminUser: boolean,
+  onUpdate: (payload: {
+    students: MasterStudent[];
+    pendingIds: Set<string>;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const uniqueIds = Array.from(new Set(classIds.filter(Boolean))).sort();
+  if (uniqueIds.length === 0 || !auth?.currentUser?.uid) return () => {};
+
+  const path = 'masterStudents';
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += 30) {
+    chunks.push(uniqueIds.slice(i, i + 30));
+  }
+
+  const bucketDocs = new Map<number, MasterStudent[]>();
+  const bucketPending = new Map<number, Set<string>>();
+  const bucketMeta = new Map<number, { fromCache: boolean; hasPendingWrites: boolean }>();
+
+  const emitCombined = () => {
+    const byId = new Map<string, MasterStudent>();
+    const pendingIds = new Set<string>();
+    let anyFromCache = false;
+    let anyPending = false;
+    bucketDocs.forEach((list) => list.forEach((s) => byId.set(s.id, s)));
+    bucketPending.forEach((set) => set.forEach((id) => pendingIds.add(id)));
+    bucketMeta.forEach((meta) => {
+      if (meta.fromCache) anyFromCache = true;
+      if (meta.hasPendingWrites) anyPending = true;
+    });
+    const sorted = sortMasterStudentsList(Array.from(byId.values()));
+    onUpdate({
+      students: sorted,
+      pendingIds,
+      fromCache: anyFromCache,
+      hasPendingWrites: anyPending,
+    });
+  };
+
+  const unsubscribers = chunks.map((chunk, chunkIdx) => {
+    const syncSourceKey = `onSnapshot:masterStudents:${chunk.join(',')}`;
+    let firstSnap = true;
+    const activeQuery = isAdminUser
+      ? query(collection(db, path), where('masterClassId', 'in', chunk), limit(500))
+      : query(
+          collection(db, path),
+          where('masterClassId', 'in', chunk),
+          where('active', '==', true),
+          limit(500),
+        );
+
+    let activeUnsub: (() => void) | null = null;
+
+    const attach = (qRef: ReturnType<typeof query>, allowFallback: boolean) => {
+      activeUnsub = onSnapshot(
+        qRef,
+        { includeMetadataChanges: true },
+        (snap) => {
+          reportSnapshotSyncMeta(syncSourceKey, {
+            hasPendingWrites: snap.metadata.hasPendingWrites,
+            fromCache: snap.metadata.fromCache,
+          });
+          if (firstSnap) {
+            trackFirestoreRead('Data Induk', 'subscribeMasterStudentsByClassIds', snap.size, path);
+            firstSnap = false;
+          }
+          const rows: MasterStudent[] = [];
+          const pending = new Set<string>();
+          snap.docs.forEach((d) => {
+            const item = { id: d.id, ...(d.data() as Omit<MasterStudent, 'id'>) };
+            if (isAdminUser || item.active !== false) {
+              rows.push(item);
+              if (d.metadata.hasPendingWrites) pending.add(d.id);
+            }
+          });
+          bucketDocs.set(chunkIdx, rows);
+          bucketPending.set(chunkIdx, pending);
+          bucketMeta.set(chunkIdx, {
+            fromCache: snap.metadata.fromCache,
+            hasPendingWrites: snap.metadata.hasPendingWrites,
+          });
+          emitCombined();
+        },
+        (err) => {
+          const code = (err as { code?: string })?.code || '';
+          if (
+            allowFallback &&
+            !isAdminUser &&
+            (code === 'failed-precondition' || String(err).includes('index'))
+          ) {
+            const fallbackQ = query(
+              collection(db, path),
+              where('masterClassId', 'in', chunk),
+              limit(500),
+            );
+            attach(fallbackQ, false);
+            return;
+          }
+          console.warn('Firestore subscribeMasterStudents listener error:', err);
+          onError?.(err);
+        },
+      );
+    };
+
+    attach(activeQuery, true);
+
+    return () => {
+      unregisterSnapshotSyncSource(syncSourceKey);
+      if (activeUnsub) activeUnsub();
+    };
+  });
+
+  return () => {
+    unsubscribers.forEach((u) => {
+      try {
+        u();
+      } catch {
+        // ignore
+      }
+    });
+  };
+}
+
+export function subscribeChapters(
+  classId: string,
+  subjectId: string,
+  onUpdate: (payload: {
+    chapters: Chapter[];
+    pendingIds: Set<string>;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (!classId || !subjectId || !auth?.currentUser?.uid) return () => {};
+  const path = `classes/${classId}/subjects/${subjectId}/chapters`;
+  const syncSourceKey = `onSnapshot:chapters:${classId}:${subjectId}`;
+  const q = query(
+    collection(db, 'classes', classId, 'subjects', subjectId, 'chapters'),
+    where('classId', '==', classId),
+    where('subjectId', '==', subjectId),
+    limit(100),
+  );
+  let firstSnap = true;
+
+  const unsub = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      reportSnapshotSyncMeta(syncSourceKey, {
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+        fromCache: snap.metadata.fromCache,
+      });
+      if (firstSnap) {
+        trackFirestoreRead('Penilaian', 'subscribeChapters', snap.size, path);
+        firstSnap = false;
+      }
+      const pendingIds = new Set<string>();
+      const chapters = snap.docs
+        .map((d) => {
+          if (d.metadata.hasPendingWrites) pendingIds.add(d.id);
+          return { id: d.id, ...(d.data() as Omit<Chapter, 'id'>) };
+        })
+        .sort((a, b) => a.orderIndex - b.orderIndex);
+      setCachedValue<Chapter[]>(
+        `chapters:${classId}:${subjectId}`,
+        chapters,
+        CACHE_TTL.CHAPTERS_ACTIVITIES,
+        snap.size,
+      );
+      onUpdate({
+        chapters,
+        pendingIds,
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (err) => {
+      console.warn('Firestore subscribeChapters listener error:', err);
+      onError?.(err);
+    },
+  );
+  return () => {
+    unregisterSnapshotSyncSource(syncSourceKey);
+    unsub();
+  };
+}
+
+export function subscribeActivities(
+  classId: string,
+  subjectId: string,
+  onUpdate: (payload: {
+    activities: LearningActivity[];
+    pendingIds: Set<string>;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (!classId || !subjectId || !auth?.currentUser?.uid) return () => {};
+  const path = `classes/${classId}/subjects/${subjectId}/activities`;
+  const syncSourceKey = `onSnapshot:activities:${classId}:${subjectId}`;
+  const q = query(
+    collection(db, 'classes', classId, 'subjects', subjectId, 'activities'),
+    where('classId', '==', classId),
+    where('subjectId', '==', subjectId),
+    limit(200),
+  );
+  let firstSnap = true;
+
+  const unsub = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      reportSnapshotSyncMeta(syncSourceKey, {
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+        fromCache: snap.metadata.fromCache,
+      });
+      if (firstSnap) {
+        trackFirestoreRead('Penilaian', 'subscribeActivities', snap.size, path);
+        firstSnap = false;
+      }
+      const pendingIds = new Set<string>();
+      const activities = snap.docs
+        .map((d) => {
+          if (d.metadata.hasPendingWrites) pendingIds.add(d.id);
+          return { id: d.id, ...(d.data() as Omit<LearningActivity, 'id'>) };
+        })
+        .sort((a, b) => a.orderIndex - b.orderIndex || a.date.localeCompare(b.date));
+      setCachedValue<LearningActivity[]>(
+        `activities:${classId}:${subjectId}`,
+        activities,
+        CACHE_TTL.CHAPTERS_ACTIVITIES,
+        snap.size,
+      );
+      onUpdate({
+        activities,
+        pendingIds,
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (err) => {
+      console.warn('Firestore subscribeActivities listener error:', err);
+      onError?.(err);
+    },
+  );
+  return () => {
+    unregisterSnapshotSyncSource(syncSourceKey);
+    unsub();
+  };
+}
+
+export function subscribeStudentGrades(
+  classId: string,
+  subjectId: string,
+  onUpdate: (payload: {
+    grades: Record<string, Record<string, number | null>>;
+    gradeMeta: StudentGradeMetaMap;
+    recordMeta: Record<string, StudentGradeRecordMeta>;
+    pendingIds: Set<string>;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (!classId || !subjectId || !auth?.currentUser?.uid) return () => {};
+  const path = `classes/${classId}/subjects/${subjectId}/studentGrades`;
+  const syncSourceKey = `onSnapshot:studentGrades:${classId}:${subjectId}`;
+  const q = query(
+    collection(db, 'classes', classId, 'subjects', subjectId, 'studentGrades'),
+    limit(150),
+  );
+  let firstSnap = true;
+
+  const unsub = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      reportSnapshotSyncMeta(syncSourceKey, {
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+        fromCache: snap.metadata.fromCache,
+      });
+      if (firstSnap) {
+        trackFirestoreRead('Penilaian', 'subscribeStudentGrades', snap.size, path);
+        firstSnap = false;
+      }
+      const gradesResult: Record<string, Record<string, number | null>> = {};
+      const metaResult: StudentGradeMetaMap = {};
+      const recordMeta: Record<string, StudentGradeRecordMeta> = {};
+      const pendingIds = new Set<string>();
+
+      snap.docs.forEach((d) => {
+        if (d.metadata.hasPendingWrites) pendingIds.add(d.id);
+        const data = d.data() as StudentGradeRecord;
+        gradesResult[d.id] = data.scores || {};
+        if (data.remedialMeta && typeof data.remedialMeta === 'object') {
+          metaResult[d.id] = sanitizeSpecialMetaMap(data.remedialMeta);
+        }
+        recordMeta[d.id] = {
+          updatedAtMs: resolveDocTimestampMs(data.updatedAt),
+          updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
+        };
+      });
+
+      setCachedValue<Record<string, Record<string, number | null>>>(
+        `studentGrades:${classId}:${subjectId}`,
+        gradesResult,
+        CACHE_TTL.GRADES_ATTENDANCE,
+        snap.size,
+      );
+      setCachedValue<StudentGradeMetaMap>(
+        `studentGradesMeta:${classId}:${subjectId}`,
+        metaResult,
+        CACHE_TTL.GRADES_ATTENDANCE,
+        snap.size,
+      );
+
+      onUpdate({
+        grades: gradesResult,
+        gradeMeta: metaResult,
+        recordMeta,
+        pendingIds,
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (err) => {
+      console.warn('Firestore subscribeStudentGrades listener error:', err);
+      onError?.(err);
+    },
+  );
+  return () => {
+    unregisterSnapshotSyncSource(syncSourceKey);
+    unsub();
+  };
+}
+
+export function subscribeAttendanceSessions(
+  classId: string,
+  subjectId: string,
+  onUpdate: (payload: {
+    sessions: AttendanceSession[];
+    pendingIds: Set<string>;
+    fromCache: boolean;
+    hasPendingWrites: boolean;
+  }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  if (!classId || !subjectId || !auth?.currentUser?.uid) return () => {};
+  const path = `classes/${classId}/subjects/${subjectId}/attendanceSessions`;
+  const syncSourceKey = `onSnapshot:attendanceSessions:${classId}:${subjectId}`;
+  const q = query(
+    collection(db, 'classes', classId, 'subjects', subjectId, 'attendanceSessions'),
+    where('classId', '==', classId),
+    where('subjectId', '==', subjectId),
+    limit(200),
+  );
+  let firstSnap = true;
+
+  const unsub = onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      reportSnapshotSyncMeta(syncSourceKey, {
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+        fromCache: snap.metadata.fromCache,
+      });
+      if (firstSnap) {
+        trackFirestoreRead('Daftar Hadir', 'subscribeAttendanceSessions', snap.size, path);
+        firstSnap = false;
+      }
+      const pendingIds = new Set<string>();
+      const sessions = snap.docs
+        .map((d) => {
+          if (d.metadata.hasPendingWrites) pendingIds.add(d.id);
+          return { id: d.id, ...(d.data() as Omit<AttendanceSession, 'id'>) };
+        })
+        .sort((a, b) => a.date.localeCompare(b.date) || a.meetingNumber - b.meetingNumber);
+      setCachedValue<AttendanceSession[]>(
+        `attendanceSessions:${classId}:${subjectId}`,
+        sessions,
+        CACHE_TTL.GRADES_ATTENDANCE,
+        snap.size,
+      );
+      onUpdate({
+        sessions,
+        pendingIds,
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (err) => {
+      console.warn('Firestore subscribeAttendanceSessions listener error:', err);
+      onError?.(err);
+    },
+  );
+  return () => {
+    unregisterSnapshotSyncSource(syncSourceKey);
+    unsub();
+  };
+}
+
 
 
 

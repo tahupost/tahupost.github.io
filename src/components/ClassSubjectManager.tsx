@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  CloudUpload,
   Copy,
   Database,
   Edit3,
@@ -97,6 +98,7 @@ interface Props {
   onOpenAllTeacherClasses?: () => void;
   onOpenShareSubject?: (schoolClass: SchoolClass, subject: Subject) => void;
   isLoadingChildren?: boolean;
+  pendingStudentIds?: Set<string>;
 }
 
 interface MergeCandidateGroup {
@@ -147,6 +149,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   onOpenAllTeacherClasses,
   onOpenShareSubject,
   isLoadingChildren = false,
+  pendingStudentIds,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -1222,10 +1225,26 @@ export const ClassSubjectManager: React.FC<Props> = ({
                                   {stu.nis || '-'}
                                 </td>
                                 <td
-                                  title={stu.name}
+                                  title={
+                                    pendingStudentIds?.has(stu.id)
+                                      ? `${stu.name} — Tersimpan sementara di perangkat, menunggu sinkronisasi`
+                                      : stu.name
+                                  }
                                   className={`py-2.5 px-3.5 font-medium text-slate-900 dark:text-slate-100 border-b border-slate-100/90 dark:border-slate-800/70 transition-colors ${getBodyCellCrosshairClass(getCrosshairKind(activeCell, idx, 2))}`}
                                 >
-                                  {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
+                                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                                    <span className="truncate">
+                                      {formatAdaptiveStudentName(stu.name, adaptiveNameTier)}
+                                    </span>
+                                    {pendingStudentIds?.has(stu.id) && (
+                                      <span
+                                        title="Tersimpan sementara di perangkat, menunggu sinkronisasi ke server"
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/70 shrink-0"
+                                      >
+                                        <CloudUpload className="w-3 h-3 animate-pulse" />
+                                      </span>
+                                    )}
+                                  </span>
                                 </td>
                                 <td
                                   onClick={() => selectCell(idx, 3, true)}

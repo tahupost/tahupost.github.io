@@ -7,7 +7,6 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  enableNetwork,
   getDoc,
   getDocFromCache,
   serverTimestamp,
@@ -102,13 +101,26 @@ function getOperatorViewModeStorageKey(email?: string | null): string {
 
 async function fetchStaffDocResilient(emailLower: string) {
   const staffRef = doc(db, 'staffAccounts', emailLower);
+
+  // When offline at startup, read immediately from persistent IndexedDB cache
+  // so teachers can open the workspace without waiting for a network timeout.
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    try {
+      const cachedSnap = await getDocFromCache(staffRef);
+      if (cachedSnap.exists()) {
+        return cachedSnap;
+      }
+    } catch {
+      // Fall through to standard getDoc attempt
+    }
+  }
+
   const retryDelaysMs = [700, 1600];
   let lastErr: unknown;
 
   for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
     try {
       if (attempt > 0) {
-        await enableNetwork(db);
         await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt - 1]));
       }
       trackFirestoreRead(
@@ -123,17 +135,18 @@ async function fetchStaffDocResilient(emailLower: string) {
       if (!isFirestoreOfflineError(err)) {
         throw err;
       }
+      // On offline error, check IndexedDB cache immediately before retrying
+      try {
+        const cachedSnap = await getDocFromCache(staffRef);
+        if (cachedSnap.exists()) {
+          return cachedSnap;
+        }
+      } catch {
+        // Cache miss
+      }
     }
   }
 
-  try {
-    const cachedSnap = await getDocFromCache(staffRef);
-    if (cachedSnap.exists()) {
-      return cachedSnap;
-    }
-  } catch {
-    // Cache miss while offline
-  }
   throw lastErr;
 }
 
@@ -351,7 +364,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore storage errors
     }
-    await flushPendingTelemetryNow(true);
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await Promise.race([
+        flushPendingTelemetryNow(true),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]).catch(() => {});
+    }
     setTelemetryAuthUser(null);
     setAuditActorContext(null);
     clearAllFirestoreCache();

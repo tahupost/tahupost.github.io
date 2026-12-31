@@ -455,6 +455,8 @@ export interface StudentGradeRecord {
   scores: Record<string, number | null>;
   remedialMeta?: Record<string, StudentGradeSpecialEntry>;
   updatedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface ExamRemedialSettings {
