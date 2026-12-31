@@ -167,52 +167,92 @@ frontend-cache/
 
 ---
 
-## 7. Proses Build Windows (`.exe`)
+## 7. Proses Build Windows (`.exe`) — `npm run build:win`
 
 ### Prasyarat
 - Node.js 22+
-- Di Windows: langsung dapat menjalankan `electron-builder` secara native.
-- Di Linux (cross-build ke Windows): membutuhkan `wine` (untuk `rcedit` menyisipkan ikon `.ico` dan metadata versi Windows ke file `.exe`).
+- Di Windows: langsung menjalankan `electron-builder` secara native.
+- Di Linux (cross-build ke Windows): membutuhkan `wine` + `wine32:i386` (untuk stub NSIS dan penyisipan ikon `.ico` + metadata Windows).
 
-### Langkah Build Lokal
+### Perintah Build Terpisah
+Perintah `npm run build:win` (dijalankan melalui `scripts/build-win.mjs`) **hanya melakukan proses build** tanpa mengunggah apa pun ke GitHub:
 
-1. **Instal dependensi Electron** (cukup sekali atau saat `electron/package.json` berubah):
+```bash
+npm run build:win
+```
+
+Yang dilakukan otomatis oleh `npm run build:win`:
+1. Membaca `version` dari root `package.json` dan menyelaraskannya ke `electron/package.json` agar nama file `.exe`, `latest.yml`, dan tag rilis selalu konsisten.
+2. Memastikan folder `release/` terdaftar pada `.gitignore` agar file `.exe` tidak pernah ikut ter-commit ke repository utama.
+3. Menjalankan pemeriksaan TypeScript Electron (`electron/tsconfig.json`), mengompilasi Main & Preload Process, lalu menjalankan `electron-builder` untuk menghasilkan:
+   - `release/SIAKAD-Presisi-Setup-<version>-x64.exe` — **Windows NSIS Installer** (pilihan folder instalasi, shortcut Desktop & Start Menu, uninstaller bersih, dukungan auto-update).
+   - `release/SIAKAD-Presisi-Portable-<version>-x64.exe` — **Windows Portable Executable** (langsung dijalankan tanpa instalasi).
+   - `release/latest.yml` & `release/SIAKAD-Presisi-Setup-<version>-x64.exe.blockmap` — metadata untuk `electron-updater`.
+   - `release/SHA256SUMS-<version>.txt` & `release/build-metadata-<version>.json` — checksum integritas SHA-256 seluruh aset build.
+
+Perintah pendukung pengembangan & pengujian lokal:
+```bash
+npm run desktop:install         # Instal dependensi di electron/
+npm run desktop:dev             # Jalankan Electron secara lokal
+npm run desktop:lint            # Typecheck TypeScript Electron
+npm run desktop:test            # Uji unit keamanan, cache SHA-256, dan E2E Electron
+npm run desktop:dist:nsis       # Build khusus NSIS Installer (.exe)
+npm run desktop:dist:portable   # Build khusus Portable Executable (.exe)
+```
+
+---
+
+## 8. Publikasi ke GitHub Releases — `npm run release:github`
+
+Publikasi dipisahkan sepenuhnya dari proses build agar hasil `.exe` dapat diverifikasi dan disetujui terlebih dahulu sebelum dirilis ke publik.
+
+### Prasyarat Autentikasi Aman
+- **Tidak ada GitHub Personal Access Token (PAT) yang disimpan di dalam source code.**
+- Autentikasi dilakukan melalui **GitHub CLI (`gh`)**:
+  - Secara lokal: jalankan `gh auth login` (cukup sekali), atau ekspor environment variable `GH_TOKEN` saat sesi berjalan.
+  - Pada lingkungan CI/Cloud: gunakan token sementara yang diinjeksi aman (`GITHUB_TOKEN` / plugin GitHub terhubung).
+
+### Langkah Publikasi Aman
+1. **Pastikan build sudah selesai untuk versi terbaru** (`version` pada `package.json`):
    ```bash
-   npm run desktop:install
+   npm run build:win
    ```
-
-2. **Jalankan mode pengembangan desktop lokal**:
+2. **Pastikan seluruh perubahan kode sudah di-commit & di-push** (tanpa folder `release/`):
    ```bash
-   npm run desktop:dev
+   git status
+   git push origin main
    ```
-   Untuk menguji terhadap dev server lokal:
+3. **Jalankan pemeriksaan pra-publikasi (Dry-Run)** tanpa membuat tag atau release:
    ```bash
-   SIAKAD_REMOTE_URL=http://localhost:3000 npm run desktop:dev
+   npm run release:github -- --dry-run
    ```
-
-3. **Jalankan seluruh pengujian otomatis (unit, keamanan, cache SHA-256, dan E2E Electron)**:
+4. **Publikasikan ke GitHub Releases** (script akan menampilkan ringkasan repository, tag `v<version>`, judul, serta daftar aset lalu meminta konfirmasi interaktif `[y/N]`):
    ```bash
-   npm run desktop:lint
-   npm run desktop:test
+   npm run release:github
    ```
+   Opsi tambahan:
+   - `--draft` — buat GitHub Release dalam status **Draft** agar dapat ditinjau di web GitHub sebelum dipublikasikan.
+   - `--prerelease` — tandai rilis sebagai **Pre-release**.
+   - `--allow-existing-tag` — izinkan penggunaan tag Git yang sudah ada (tetap **menolak** jika GitHub Release untuk tag tersebut sudah ada).
+   - `--yes` — lewati prompt interaktif (hanya untuk CI atau setelah persetujuan eksplisit).
 
-4. **Build Installer NSIS Windows (`.exe`) dan Portable Executable (`.exe`)**:
-   ```bash
-   npm run desktop:dist:win
-   ```
-   Atau secara terpisah:
-   ```bash
-   npm run desktop:dist:nsis       # Hanya installer NSIS (.exe)
-   npm run desktop:dist:portable   # Hanya executable portable (.exe)
-   ```
+### Validasi Keamanan Otomatis pada `scripts/release-github.mjs`
+Sebelum mengunggah satu byte pun ke GitHub, script secara otomatis memverifikasi:
+1. Folder `release/` masuk `.gitignore` dan tidak ada file `.exe` yang ter-track di Git.
+2. Seluruh file installer `.exe` dan `latest.yml` untuk versi `package.json` tersedia di `release/` serta lolos verifikasi ulang **SHA-256** terhadap `build-metadata-<version>.json`.
+3. Repository GitHub target diambil otomatis dari `git remote get-url origin`.
+4. Sesi `gh auth status` aktif dan akun memiliki izin `push`/`maintain`/`admin` pada repository tujuan.
+5. Commit `HEAD` sudah ter-push ke remote sehingga tag versi menunjuk ke commit yang valid.
+6. **Anti-Timpa**: menolak berjalan apabila GitHub Release untuk tag `v<version>` sudah ada (tidak pernah menghapus atau menimpa rilis lama) maupun apabila tag versi sudah terpakai tanpa persetujuan.
 
-### Output Build (`release/`)
-Setelah proses build selesai, hasil distribusi tersimpan rapi di folder `release/`:
-- `release/SIAKAD-Presisi-Setup-<version>-x64.exe` — Installer Windows NSIS (mendukung pemilihan direktori instalasi, shortcut Desktop & Start Menu, uninstaller bersih, dan auto-update).
-- `release/SIAKAD-Presisi-Portable-<version>-x64.exe` — Executable portable Windows (langsung dijalankan tanpa instalasi).
-- `release/latest.yml` & `release/*.blockmap` — Metadata untuk `electron-updater` saat merilis pembaruan runtime melalui GitHub Releases.
+### Pembuatan Versi Rilis Berikutnya
+Untuk merilis pembaruan desktop runtime berikutnya (misalnya `1.0.1`):
+1. Ubah `"version"` pada root `package.json` menjadi `"1.0.1"` (commit & push ke `main`).
+2. Jalankan `npm run build:win` (versi `electron/package.json` ikut tersinkronisasi otomatis ke `1.0.1`).
+3. Jalankan `npm run release:github -- --dry-run`, lalu `npm run release:github`.
 
-### Build Otomatis via GitHub Actions
-Repository dilengkapi workflow `.github/workflows/build-desktop.yml` yang berjalan pada runner `windows-latest`:
-- **Manual build (tanpa publish)**: jalankan *Actions -> Build Windows Desktop App -> Run workflow*, lalu unduh artefak `siakad-presisi-windows-x64`.
-- **Rilis resmi runtime auto-update**: naikkan versi di `electron/package.json`, lalu push tag `desktop-v1.x.x` (misalnya `git tag desktop-v1.0.1 && git push origin desktop-v1.0.1`). Workflow akan membangun NSIS + Portable `.exe` sekaligus mempublikasikan GitHub Release dengan `latest.yml`.
+### Build & Publikasi Otomatis via GitHub Actions
+Workflow `.github/workflows/build-desktop.yml` berjalan di runner `windows-latest`:
+- **Manual build tanpa publikasi**: jalankan *Actions -> Build Windows Desktop App -> Run workflow* (`publish_release: false`), lalu unduh artefak `siakad-presisi-windows-x64`.
+- **Publikasi otomatis dari Windows runner**: naikkan `version` di `package.json`, commit & push ke `main`, lalu buat dan push tag yang sesuai (`git tag v1.0.1 && git push origin v1.0.1`).
+

@@ -3,11 +3,12 @@ name: Build Windows Desktop App
 on:
   push:
     tags:
+      - "v*"
       - "desktop-v*"
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish draft GitHub Release for desktop auto-updater"
+        description: "Publish GitHub Release for desktop auto-updater"
         required: false
         default: "false"
         type: boolean
@@ -38,16 +39,13 @@ jobs:
           npm test
 
       - name: Build Windows NSIS Installer & Portable EXE
-        working-directory: electron
+        run: npm run build:win
+
+      - name: Publish to GitHub Releases (when tagged or explicitly requested)
+        if: startsWith(github.ref, 'refs/tags/') || inputs.publish_release == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if ("${{ github.event_name }}" -eq "push" -or "${{ inputs.publish_release }}" -eq "true") {
-            npm run build:code
-            npx electron-builder --win --x64 --config electron-builder.yml --publish always
-          } else {
-            npm run dist:win
-          }
+        run: npm run release:github -- --yes --allow-existing-tag
 
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v4
@@ -58,4 +56,5 @@ jobs:
             release/SIAKAD-Presisi-Portable-*.exe
             release/latest.yml
             release/*.blockmap
+            release/SHA256SUMS-*.txt
           if-no-files-found: error

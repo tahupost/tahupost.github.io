@@ -7,6 +7,8 @@
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
+    "build:win": "node scripts/build-win.mjs",
+    "release:github": "node scripts/release-github.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js electron/dist",
     "lint": "tsc --noEmit",
