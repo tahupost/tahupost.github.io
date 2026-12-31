@@ -423,14 +423,10 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
   useEffect(() => {
     if (!helpModalOpen || !focusSyncSection) return;
-    const rafId = window.setTimeout(() => {
-      syncSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
     const clearHighlight = window.setTimeout(() => {
       setFocusSyncSection(false);
     }, 1800);
     return () => {
-      window.clearTimeout(rafId);
       window.clearTimeout(clearHighlight);
     };
   }, [helpModalOpen, focusSyncSection]);
@@ -1528,12 +1524,16 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               )}
             </span>
 
-            {/* Live Firestore Sync & Connectivity Indicator (Outer Bottom-Right of Avatar Circle, out of vertical flow) */}
+            {/* Live Firestore Sync & Connectivity Indicator (static border ring; only inner dot pulses while syncing) */}
             <span
               aria-hidden="true"
               title={syncStatusShortLabel}
-              className={`pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 transition-colors duration-200 ${syncDotClass}`}
-            />
+              className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900 flex items-center justify-center"
+            >
+              <span
+                className={`block w-full h-full rounded-full transition-colors duration-200 ${syncDotClass}`}
+              />
+            </span>
           </button>
         )}
 
@@ -1587,8 +1587,12 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                       </span>
                       <span
                         aria-hidden="true"
-                        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 ${syncDotClass}`}
-                      />
+                        className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950 bg-white dark:bg-slate-950 flex items-center justify-center"
+                      >
+                        <span
+                          className={`block w-full h-full rounded-full transition-colors duration-200 ${syncDotClass}`}
+                        />
+                      </span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-[13.5px] font-bold font-display text-slate-900 dark:text-slate-100 leading-snug truncate">
@@ -2107,14 +2111,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-5 text-xs"
             >
               {/* Sinkronisasi & Mode Offline */}
-              <div
-                ref={syncSectionRef}
-                className={`space-y-2 rounded-2xl transition-all duration-300 ${
-                  focusSyncSection
-                    ? 'ring-2 ring-teal-500/70 ring-offset-2 dark:ring-offset-slate-900 p-2 -m-2 bg-teal-50/40 dark:bg-teal-950/20'
-                    : ''
-                }`}
-              >
+              <div ref={syncSectionRef} className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
@@ -2134,8 +2131,20 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                   </span>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
-                  <div className="px-3.5 py-3 bg-slate-50/70 dark:bg-slate-950/50 space-y-1.5">
+                <div
+                  className={`rounded-xl border divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden transition-[border-color,box-shadow] duration-500 ease-out ${
+                    focusSyncSection
+                      ? 'border-teal-500/80 dark:border-teal-400/80 shadow-[0_0_0_3px_rgba(20,184,166,0.16)] dark:shadow-[0_0_0_3px_rgba(45,212,191,0.18)]'
+                      : 'border-slate-200 dark:border-slate-800 shadow-none'
+                  }`}
+                >
+                  <div
+                    className={`px-3.5 py-3 space-y-1.5 transition-colors duration-500 ease-out ${
+                      focusSyncSection
+                        ? 'bg-teal-50/75 dark:bg-teal-950/35'
+                        : 'bg-slate-50/70 dark:bg-slate-950/50'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-slate-500 dark:text-slate-400">
                         Terakhir tersinkron ke server

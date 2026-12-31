@@ -783,12 +783,13 @@ export async function deleteSchoolClass(classId: string, skipAudit = false): Pro
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
-    if (!skipAudit && !beforeData) {
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!skipAudit && !beforeData && isBrowserOnline) {
       trackFirestoreRead('Kelas & Mapel', 'getClassForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await deleteDoc(ref);
+    await safeSaveDoc(() => deleteDoc(ref), { operation: 'delete' });
     trackFirestoreDelete('Kelas & Mapel', 'deleteSchoolClass', 1, path);
     patchCachedByPrefix<SchoolClass[]>('classes:', (prev) => prev.filter((c) => c.id !== classId));
     invalidateCachePrefix(`subjects:${classId}:`);
@@ -798,7 +799,7 @@ export async function deleteSchoolClass(classId: string, skipAudit = false): Pro
     invalidateCachePrefix(`studentGrades:${classId}:`);
     invalidateCachePrefix(`attendanceSessions:${classId}:`);
     if (!skipAudit && beforeData) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'delete',
         entityType: 'schoolClass',
         entityLabel: `Kelas ${String(beforeData.name || classId)}`,
@@ -1066,12 +1067,13 @@ export async function deleteSubject(classId: string, subjectId: string, skipAudi
     let beforeData: Record<string, unknown> | null = cachedBefore
       ? ({ ...cachedBefore } as Record<string, unknown>)
       : null;
-    if (!skipAudit && !beforeData) {
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (!skipAudit && !beforeData && isBrowserOnline) {
       trackFirestoreRead('Kelas & Mapel', 'getSubjectForDeleteAudit', 1, path);
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await deleteDoc(ref);
+    await safeSaveDoc(() => deleteDoc(ref), { operation: 'delete' });
     trackFirestoreDelete('Kelas & Mapel', 'deleteSubject', 1, path);
     patchCachedByPrefix<Subject[]>(`subjects:${classId}:`, (prev) =>
       prev.filter((s) => s.id !== subjectId),
@@ -1081,7 +1083,7 @@ export async function deleteSubject(classId: string, subjectId: string, skipAudi
     invalidateCacheKey(`studentGrades:${classId}:${subjectId}`);
     invalidateCacheKey(`attendanceSessions:${classId}:${subjectId}`);
     if (!skipAudit && beforeData) {
-      await recordDataChange({
+      void recordDataChange({
         action: 'delete',
         entityType: 'subject',
         entityLabel: `Mapel ${String(beforeData.name || subjectId)}`,
@@ -1288,7 +1290,7 @@ export async function deleteStudent(classId: string, studentId: string, skipAudi
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await safeSaveDoc(() => deleteDoc(ref));
+    await safeSaveDoc(() => deleteDoc(ref), { operation: 'delete' });
     trackFirestoreDelete('Kelas & Mapel', 'deleteStudent', 1, path);
     patchCachedValue<Student[]>(`students:${classId}`, (prev) =>
       prev.filter((s) => s.id !== studentId),
@@ -1443,7 +1445,7 @@ export async function deleteChapter(
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await safeSaveDoc(() => deleteDoc(ref));
+    await safeSaveDoc(() => deleteDoc(ref), { operation: 'delete' });
     trackFirestoreDelete('Penilaian', 'deleteChapter', 1, path);
     patchCachedValue<Chapter[]>(`chapters:${classId}:${subjectId}`, (prev) =>
       prev.filter((c) => c.id !== chapterId),
@@ -2749,7 +2751,7 @@ export async function deleteActivity(
         }
 
         if (existingDoc) {
-          await deleteDoc(docRef);
+          await safeSaveDoc(() => deleteDoc(docRef), { silentToast: true });
           trackFirestoreDelete('Penilaian', 'deleteActivityDoc', 1, docRef.path);
         }
       } catch {
@@ -2757,7 +2759,7 @@ export async function deleteActivity(
       }
     }
 
-    await safeSaveDoc(() => deleteDoc(ref));
+    await safeSaveDoc(() => deleteDoc(ref), { operation: 'delete' });
     trackFirestoreDelete('Penilaian', 'deleteActivity', 1, path);
 
     patchCachedValue<LearningActivity[]>(`activities:${classId}:${subjectId}`, (prev) =>
@@ -3456,7 +3458,7 @@ export async function deleteAttendanceSession(
       const snap = await getDoc(ref);
       beforeData = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
     }
-    await safeSaveDoc(() => deleteDoc(ref));
+    await safeSaveDoc(() => deleteDoc(ref), { operation: 'delete' });
     trackFirestoreDelete('Daftar Hadir', 'deleteAttendanceSession', 1, path);
     patchCachedValue<AttendanceSession[]>(`attendanceSessions:${classId}:${subjectId}`, (prev) =>
       prev.filter((s) => s.id !== sessionId),

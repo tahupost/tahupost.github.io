@@ -15,6 +15,7 @@ import {
 import { clearAllFirestoreCache } from './firestoreCache';
 import { trackFirestoreRead } from './firestoreUsageTracker';
 import {
+  OFFLINE_DELETED_TOAST_MESSAGE,
   OFFLINE_SAVED_TOAST_MESSAGE,
   emitSyncToast,
   hasAnyPendingWritesRuntime,
@@ -195,6 +196,8 @@ export function handleFirestoreError(
 export interface SafeSaveDocOptions {
   timeoutMs?: number;
   silentToast?: boolean;
+  operation?: 'save' | 'delete';
+  toastMessage?: string;
   onQueuedOffline?: () => void;
 }
 
@@ -214,6 +217,11 @@ export async function safeSaveDoc<T>(
   options: SafeSaveDocOptions = {},
 ): Promise<SafeSaveDocResult<T>> {
   const timeoutMs = options.timeoutMs ?? 2500;
+  const resolvedToastMessage =
+    options.toastMessage ||
+    (options.operation === 'delete'
+      ? OFFLINE_DELETED_TOAST_MESSAGE
+      : OFFLINE_SAVED_TOAST_MESSAGE);
   const writeId = `w_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -243,7 +251,7 @@ export async function safeSaveDoc<T>(
     });
     options.onQueuedOffline?.();
     if (!options.silentToast) {
-      emitSyncToast(OFFLINE_SAVED_TOAST_MESSAGE, 'offline_queued');
+      emitSyncToast(resolvedToastMessage, 'offline_queued');
     }
     return { queuedOffline: true };
   }
@@ -271,7 +279,7 @@ export async function safeSaveDoc<T>(
       });
       options.onQueuedOffline?.();
       if (!options.silentToast) {
-        emitSyncToast(OFFLINE_SAVED_TOAST_MESSAGE, 'offline_queued');
+        emitSyncToast(resolvedToastMessage, 'offline_queued');
       }
       return { queuedOffline: true };
     }

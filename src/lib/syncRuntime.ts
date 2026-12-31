@@ -54,12 +54,16 @@ const activeQueuedWriteIds = new Set<string>();
 let networkWriteErrorAt: number | null = null;
 let lastServerSyncAt: number | null = readPersistedLastSyncedAt();
 let lastToastEmitAt = 0;
+let lastToastMessage = '';
 
 const stateListeners = new Set<(snap: SyncRuntimeSnapshot) => void>();
 const toastListeners = new Set<(toast: SyncToastPayload) => void>();
 
 export const OFFLINE_SAVED_TOAST_MESSAGE =
   'Tersimpan sementara di perangkat. Data akan dikirim otomatis & antrean dibersihkan saat kembali online.';
+
+export const OFFLINE_DELETED_TOAST_MESSAGE =
+  'Data dihapus sementara di perangkat. Penghapusan akan disinkronkan ke server saat kembali online.';
 
 export function getSyncRuntimeSnapshot(): SyncRuntimeSnapshot {
   let pendingSourceCount = 0;
@@ -122,10 +126,15 @@ export function emitSyncToast(
   dedupeMs = 1500,
 ): void {
   const now = Date.now();
-  if (tone === 'offline_queued' && now - lastToastEmitAt < dedupeMs) {
+  if (
+    tone === 'offline_queued' &&
+    message === lastToastMessage &&
+    now - lastToastEmitAt < dedupeMs
+  ) {
     return;
   }
   lastToastEmitAt = now;
+  lastToastMessage = message;
   const payload: SyncToastPayload = {
     id: `sync_toast_${now}_${Math.random().toString(36).slice(2, 7)}`,
     message,
