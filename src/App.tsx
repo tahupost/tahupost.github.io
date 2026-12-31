@@ -2815,7 +2815,7 @@ function AcademicWorkspace() {
         >
           {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
           {canUseTeachingWorkspace && (
-            <div data-app-mobile-grid="true" className="lg:hidden shrink-0 safe-main pt-3 grid grid-cols-2 gap-2.5">
+            <div data-app-mobile-grid="true" className="lg:hidden shrink-0 safe-main pt-3.5 sm:pt-6 grid grid-cols-2 gap-2.5">
               <SeamlessSelect
                 ariaLabel="Pilih Kelas Mobile"
                 size="compact"
@@ -2847,7 +2847,7 @@ function AcademicWorkspace() {
           )}
 
           {/* Workspace Viewport */}
-          <main data-app-main="true" className="flex-1 min-w-0 safe-main py-4 sm:py-6 lg:py-8 pb-24 lg:pb-10 max-w-[1440px] w-full mx-auto">
+          <main data-app-main="true" className="flex-1 min-w-0 safe-main safe-main-viewport max-w-[1440px] w-full mx-auto">
           {isTabWaitingForClasses ? (
             renderActiveTabSkeleton(activeTab)
           ) : (

@@ -1740,7 +1740,7 @@ export const SharedStudentPageSkeleton: React.FC<SharedStudentPageSkeletonProps>
     aria-live="polite"
     aria-busy="true"
     aria-label="Memuat Laporan Akademik Siswa"
-    className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-10"
+    className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
   >
     {/* Fixed Top Bar matching SharedStudentView (max-w-7xl, h-16) */}
     <header className="fixed top-0 inset-x-0 z-40 pt-[env(safe-area-inset-top,0px)] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
@@ -1766,7 +1766,7 @@ export const SharedStudentPageSkeleton: React.FC<SharedStudentPageSkeletonProps>
       className="h-[calc(4rem+env(safe-area-inset-top,0px)+1px)] shrink-0"
     />
 
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] space-y-5">
       {/* Subject Identity Header Card (Left identity + badges, Right search input) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-2 flex-1 min-w-0">

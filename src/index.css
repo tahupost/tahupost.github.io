@@ -263,10 +263,20 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
   padding-right: max(0.875rem, env(safe-area-inset-right, 0px));
 }
 
+.safe-main-viewport {
+  padding-top: 0.875rem;
+  padding-bottom: calc(4rem + 1px + 0.875rem + env(safe-area-inset-bottom, 0px));
+}
+
 @media (min-width: 640px) {
   .safe-main {
     padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
     padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+
+  .safe-main-viewport {
+    padding-top: 1.5rem;
+    padding-bottom: calc(4rem + 1px + 1.5rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -274,6 +284,11 @@ body:has([data-popup-overlay="true"]) [data-fullscreen-scroller="true"] {
   .safe-main {
     padding-left: max(2rem, env(safe-area-inset-left, 0px));
     padding-right: max(2rem, env(safe-area-inset-right, 0px));
+  }
+
+  .safe-main-viewport {
+    padding-top: 2rem;
+    padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -302,6 +317,9 @@ html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mo
 
 html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mobile-grid="true"] {
   display: grid !important;
+  padding-left: max(0.875rem, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(0.875rem, env(safe-area-inset-right, 0px)) !important;
+  padding-top: 0.875rem !important;
 }
 
 html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-mobile-nav="true"] {
@@ -330,8 +348,8 @@ html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-ca
 html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-main="true"] {
   padding-left: max(0.875rem, env(safe-area-inset-left, 0px)) !important;
   padding-right: max(0.875rem, env(safe-area-inset-right, 0px)) !important;
-  padding-top: 1rem !important;
-  padding-bottom: 6rem !important;
+  padding-top: 0.875rem !important;
+  padding-bottom: calc(4rem + 1px + 0.875rem + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 @keyframes siakad-shimmer-slide {
