@@ -608,9 +608,9 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
     );
     if (series.length < 2) return null;
 
-    const width = 760;
+    const width = 716;
     const height = 236;
-    const padL = 52;
+    const padL = 12;
     const padR = 20;
     const padT = 18;
     const padB = 34;
@@ -1504,23 +1504,41 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                 </div>
               )}
 
-              <div className="w-full overflow-x-auto">
-                <svg
-                  viewBox={`0 0 ${dailyChart.width} ${dailyChart.height}`}
-                  className="w-full min-w-[540px] h-auto select-none"
-                  onMouseLeave={() => setHoveredDayIdx(null)}
+              <div className="relative flex items-stretch w-full">
+                {/* Sticky/Pinned Vertical Y-Axis Rail (stays fixed on left during horizontal scroll) */}
+                <div
+                  aria-hidden="true"
+                  className="relative shrink-0 w-12 sm:w-[52px] bg-white dark:bg-slate-900 select-none z-10"
                 >
-                  <defs>
-                    <linearGradient id="siakadDailyReadsArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#0d9488" stopOpacity="0.18" />
-                      <stop offset="100%" stopColor="#0d9488" stopOpacity="0.01" />
-                    </linearGradient>
-                  </defs>
-
                   {dailyChart.yTicks.map((t, i) => (
-                    <g key={i}>
+                    <span
+                      key={i}
+                      style={{ top: `${(t.y / dailyChart.height) * 100}%` }}
+                      className="absolute right-2 -translate-y-1/2 text-[10px] leading-none font-mono tabular-nums text-slate-400 dark:text-slate-500 whitespace-nowrap"
+                    >
+                      {t.val >= 1000 ? `${(t.val / 1000).toFixed(1)}k` : t.val}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Scrollable Chart Plot Area */}
+                <div className="flex-1 min-w-0 overflow-x-auto academic-scroll">
+                  <svg
+                    viewBox={`0 0 ${dailyChart.width} ${dailyChart.height}`}
+                    className="block w-full min-w-[500px] h-auto select-none"
+                    onMouseLeave={() => setHoveredDayIdx(null)}
+                  >
+                    <defs>
+                      <linearGradient id="siakadDailyReadsArea" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#0d9488" stopOpacity="0.18" />
+                        <stop offset="100%" stopColor="#0d9488" stopOpacity="0.01" />
+                      </linearGradient>
+                    </defs>
+
+                    {dailyChart.yTicks.map((t, i) => (
                       <line
-                        x1={dailyChart.padL}
+                        key={i}
+                        x1={0}
                         x2={dailyChart.width - dailyChart.padR}
                         y1={t.y}
                         y2={t.y}
@@ -1531,71 +1549,63 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                         }
                         strokeDasharray={i === 0 ? undefined : '3 3'}
                       />
-                      <text
-                        x={dailyChart.padL - 8}
-                        y={t.y + 4}
-                        textAnchor="end"
-                        className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono"
-                      >
-                        {t.val >= 1000 ? `${(t.val / 1000).toFixed(1)}k` : t.val}
-                      </text>
-                    </g>
-                  ))}
+                    ))}
 
-                  {/* Subtle area gradient under READ trend line */}
-                  <path d={dailyChart.readsAreaPath} fill="url(#siakadDailyReadsArea)" />
+                    {/* Subtle area gradient under READ trend line */}
+                    <path d={dailyChart.readsAreaPath} fill="url(#siakadDailyReadsArea)" />
 
-                  {/* Trend lines for all 3 series */}
-                  <path
-                    d={dailyChart.cachePath}
-                    fill="none"
-                    className="stroke-emerald-500"
-                    strokeWidth="2"
-                    strokeDasharray="4 3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d={dailyChart.writesPath}
-                    fill="none"
-                    className="stroke-indigo-600 dark:stroke-indigo-400"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d={dailyChart.readsPath}
-                    fill="none"
-                    className="stroke-teal-600 dark:stroke-teal-400"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
+                    {/* Trend lines for all 3 series */}
+                    <path
+                      d={dailyChart.cachePath}
+                      fill="none"
+                      className="stroke-emerald-500"
+                      strokeWidth="2"
+                      strokeDasharray="4 3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={dailyChart.writesPath}
+                      fill="none"
+                      className="stroke-indigo-600 dark:stroke-indigo-400"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={dailyChart.readsPath}
+                      fill="none"
+                      className="stroke-teal-600 dark:stroke-teal-400"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
 
-                  {/* Interactive hover crosshair & data points */}
-                  {dailyChart.series.map((row, idx) => {
-                    const cx = dailyChart.getX(idx);
-                    const isHovered = hoveredDayIdx === idx;
-                    const isToday = row.date === dailyChart.todayKey;
-                    const isLast = idx === dailyChart.series.length - 1;
-                    const showLabel =
-                      isLast ||
-                      (idx % dailyChart.xLabelStep === 0 &&
-                        dailyChart.series.length - 1 - idx >= Math.ceil(dailyChart.xLabelStep / 2));
-                    const hitLeft = Math.max(dailyChart.padL, cx - dailyChart.colStep / 2);
-                    const hitRight = Math.min(
-                      dailyChart.width - dailyChart.padR,
-                      cx + dailyChart.colStep / 2,
-                    );
-                    const hasActivity =
-                      row.reads > 0 || row.writes > 0 || row.cacheHits > 0 || isToday;
+                    {/* Interactive hover/tap crosshair & data points */}
+                    {dailyChart.series.map((row, idx) => {
+                      const cx = dailyChart.getX(idx);
+                      const isHovered = hoveredDayIdx === idx;
+                      const isToday = row.date === dailyChart.todayKey;
+                      const isLast = idx === dailyChart.series.length - 1;
+                      const showLabel =
+                        isLast ||
+                        (idx % dailyChart.xLabelStep === 0 &&
+                          dailyChart.series.length - 1 - idx >= Math.ceil(dailyChart.xLabelStep / 2));
+                      const hitLeft = Math.max(0, cx - dailyChart.colStep / 2);
+                      const hitRight = Math.min(
+                        dailyChart.width - dailyChart.padR,
+                        cx + dailyChart.colStep / 2,
+                      );
+                      const hasActivity =
+                        row.reads > 0 || row.writes > 0 || row.cacheHits > 0 || isToday;
 
-                    return (
-                      <g
-                        key={row.date}
-                        onMouseEnter={() => setHoveredDayIdx(idx)}
-                        className="cursor-pointer"
-                      >
+                      return (
+                        <g
+                          key={row.date}
+                          onMouseEnter={() => setHoveredDayIdx(idx)}
+                          onClick={() => setHoveredDayIdx(idx)}
+                          className="cursor-pointer"
+                        >
                         <rect
                           x={hitLeft}
                           y={dailyChart.padT}
@@ -1656,7 +1666,8 @@ export const AdminFirestoreMonitorPanel: React.FC<Props> = ({ firebaseUser }) =>
                       </g>
                     );
                   })}
-                </svg>
+                  </svg>
+                </div>
               </div>
             </div>
           )}
