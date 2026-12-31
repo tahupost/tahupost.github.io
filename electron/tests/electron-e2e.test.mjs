@@ -5,13 +5,15 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const electronRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(electronRoot, '..');
-const electronBin = path.join(electronRoot, 'node_modules', '.bin', 'electron');
+const electronBin = require(path.join(electronRoot, 'node_modules', 'electron'));
 
 function buildStaticBundleDir(dir, version, markerText) {
   fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });

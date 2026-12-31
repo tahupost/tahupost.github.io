@@ -178,8 +178,10 @@ function verifyGithubAuthAndPermissions(repoFullName) {
     );
   }
 
-  const perms = repoInfo.permissions || {};
-  const canPublish = Boolean(perms.push || perms.maintain || perms.admin);
+  const perms = repoInfo.permissions;
+  const isGithubActionsToken = process.env.GITHUB_ACTIONS === 'true' && !perms;
+  const canPublish =
+    isGithubActionsToken || Boolean(perms?.push || perms?.maintain || perms?.admin);
   if (!canPublish) {
     throw new Error(
       `Akun GitHub saat ini tidak memiliki izin write/push ke ${repoFullName} untuk membuat GitHub Release.`,
