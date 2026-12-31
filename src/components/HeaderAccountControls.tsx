@@ -366,6 +366,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [backupRestoreOpen, setBackupRestoreOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
+  const profilePopoverRef = useRef<HTMLDivElement | null>(null);
 
   // Notifications state (real-time synced across devices via Firestore)
   const [adminNotifications, setAdminNotifications] = useState<SystemNotification[]>([]);
@@ -704,6 +705,81 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [notifOpen, profileOpen]);
+
+  // Prevent mouse wheel, trackpad, and touch gestures over the profile dropdown
+  // from scrolling the underlying page/layout layer.
+  useEffect(() => {
+    if (!profileOpen) return;
+    const popoverEl = profilePopoverRef.current;
+    if (!popoverEl) return;
+
+    let lastTouchY: number | null = null;
+
+    const handleWheel = (e: WheelEvent) => {
+      const canScrollY = popoverEl.scrollHeight > popoverEl.clientHeight + 1;
+      if (!canScrollY) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const atTop = popoverEl.scrollTop <= 0 && e.deltaY < 0;
+      const atBottom =
+        popoverEl.scrollTop + popoverEl.clientHeight >= popoverEl.scrollHeight - 1 &&
+        e.deltaY > 0;
+      if (atTop || atBottom) {
+        if (e.cancelable) e.preventDefault();
+      }
+      e.stopPropagation();
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      lastTouchY = e.touches.length === 1 ? e.touches[0].clientY : null;
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const currentY = e.touches[0].clientY;
+      const deltaY = lastTouchY !== null ? lastTouchY - currentY : 0;
+      lastTouchY = currentY;
+
+      const canScrollY = popoverEl.scrollHeight > popoverEl.clientHeight + 1;
+      if (!canScrollY) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const atTop = popoverEl.scrollTop <= 0 && deltaY < 0;
+      const atBottom =
+        popoverEl.scrollTop + popoverEl.clientHeight >= popoverEl.scrollHeight - 1 &&
+        deltaY > 0;
+      if (atTop || atBottom) {
+        if (e.cancelable) e.preventDefault();
+      }
+      e.stopPropagation();
+    };
+
+    const handleTouchEnd = () => {
+      lastTouchY = null;
+    };
+
+    popoverEl.addEventListener('wheel', handleWheel, { passive: false });
+    popoverEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+    popoverEl.addEventListener('touchmove', handleTouchMove, { passive: false });
+    popoverEl.addEventListener('touchend', handleTouchEnd, { passive: true });
+    popoverEl.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+    return () => {
+      popoverEl.removeEventListener('wheel', handleWheel);
+      popoverEl.removeEventListener('touchstart', handleTouchStart);
+      popoverEl.removeEventListener('touchmove', handleTouchMove);
+      popoverEl.removeEventListener('touchend', handleTouchEnd);
+      popoverEl.removeEventListener('touchcancel', handleTouchEnd);
+    };
+  }, [profileOpen]);
 
   // Build unified notifications list (Admin Firestore notices + live System notices)
   const unifiedNotifications = useMemo<UnifiedNotificationItem[]>(() => {
@@ -1464,13 +1540,14 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         <AnimatePresence>
           {profileOpen && (
             <motion.div
+              ref={profilePopoverRef}
               key="header-profile-popover"
               role="menu"
               aria-label="Menu Profil Pengguna"
               initial={DROPDOWN_MOTION.initial}
               animate={DROPDOWN_MOTION.animate}
               exit={DROPDOWN_MOTION.exit}
-              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)] overflow-hidden"
+              className="fixed sm:absolute right-3 sm:right-0 top-[calc(env(safe-area-inset-top,0px)+3.75rem)] sm:top-[calc(100%+8px)] z-50 w-[min(15.75rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-env(safe-area-inset-top,0px)-4.5rem)] sm:max-h-[calc(100dvh-5.5rem)] overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.22)] dark:shadow-[0_22px_48px_-12px_rgba(0,0,0,0.65)]"
             >
               {/* Identity Header: Full Name + Degrees & Smaller Thinner Email + Compact Sync Status Box */}
               {profileRefreshing ? (

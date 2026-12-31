@@ -2639,7 +2639,7 @@ function AcademicWorkspace() {
         <header
           data-app-header="true"
           data-fullscreen={isFullscreen ? 'true' : 'false'}
-          className={`sticky top-0 z-40 shrink-0 w-full max-w-full overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
+          className={`sticky top-0 z-[45] shrink-0 w-full max-w-full overflow-visible box-border lg:h-[calc(4rem+env(safe-area-inset-top,0px))] bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 lg:border-b-0 safe-header flex items-center justify-between gap-2 sm:gap-4 transition-shadow duration-200 ${
             mainHeaderShadow
               ? 'shadow-[0_6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_18px_-6px_rgba(0,0,0,0.55)] lg:shadow-none'
               : 'shadow-none'

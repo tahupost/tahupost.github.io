@@ -343,14 +343,16 @@ html[data-pwa-desktop-override="true"][data-pwa-real-mobile="true"] [data-app-ma
   }
 }
 
-.siakad-skeleton {
-  position: relative;
-  overflow: hidden;
-  background-color: rgba(226, 232, 240, 0.85);
-}
+@layer components {
+  .siakad-skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: rgba(226, 232, 240, 0.85);
+  }
 
-.dark .siakad-skeleton {
-  background-color: rgba(30, 41, 59, 0.9);
+  .dark .siakad-skeleton {
+    background-color: rgba(30, 41, 59, 0.9);
+  }
 }
 
 .siakad-skeleton::after {

@@ -1965,7 +1965,12 @@ export const HeaderProfileAvatarSkeleton: React.FC = () => (
     className="relative block w-[38px] h-[38px] aspect-square rounded-full shrink-0"
   >
     <SkeletonBox className="w-full h-full rounded-full" />
-    <SkeletonBox className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900" />
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full overflow-hidden ring-2 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900"
+    >
+      <SkeletonBox className="w-full h-full rounded-full" />
+    </span>
   </div>
 );
 
@@ -2018,7 +2023,12 @@ export const ProfilePopoverIdentitySkeleton: React.FC = () => (
   >
     <div className="relative w-10 h-10 rounded-full shrink-0">
       <SkeletonBox className="w-full h-full rounded-full" />
-      <SkeletonBox className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-950" />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full overflow-hidden ring-2 ring-white dark:ring-slate-950 bg-white dark:bg-slate-950"
+      >
+        <SkeletonBox className="w-full h-full rounded-full" />
+      </span>
     </div>
     <div className="min-w-0 flex-1 space-y-1.5">
       <SkeletonBox className="h-3.5 w-32 max-w-full rounded" />

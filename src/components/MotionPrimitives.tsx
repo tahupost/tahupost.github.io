@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, useIsPresent } from 'motion/react';
 
 /**
@@ -242,7 +243,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
   }, [isTopMost]);
 
   const isBaseLayer = effectiveStackIndex === 0;
-  const computedZIndex = 50 + effectiveStackIndex * 10;
+  const computedZIndex = 60 + effectiveStackIndex * 5;
 
   // Handle Escape key strictly for the topmost active modal in the stack
   useEffect(() => {
@@ -406,7 +407,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
           ? { duration: 0.17, delay: 0.035, ease: MOTION_EASE_OUT }
           : { duration: 0.18, ease: MOTION_EASE_OUT };
 
-  return (
+  const overlayNode = (
     <motion.div
       data-popup-overlay="true"
       data-popup-layer={effectiveStackIndex}
@@ -418,7 +419,7 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
       exit={isBaseLayer ? { opacity: 0 } : { opacity: 1 }}
       transition={isBaseLayer ? { duration: 0.16, ease: MOTION_EASE_OUT } : { duration: 0.13 }}
       onClick={isTopMost ? onBackdropClick : undefined}
-      className={`fixed inset-0 flex items-center justify-center ${
+      className={`fixed inset-0 flex items-center justify-center text-slate-900 dark:text-slate-100 ${
         isTopMost ? 'pointer-events-auto' : 'pointer-events-none'
       } ${resolvedOverlayClasses}`}
     >
@@ -439,4 +440,8 @@ export const ModalOverlay: React.FC<ModalOverlayProps> = ({
       </motion.div>
     </motion.div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(overlayNode, document.body)
+    : overlayNode;
 };
