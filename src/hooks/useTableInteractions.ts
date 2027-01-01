@@ -558,6 +558,13 @@ export function useStickyTableScroll(
     let appliedStickyTop = '';
     let appliedOverflowY = '';
     let appliedDockedFlag = '';
+    let appliedScrolledX = '';
+    let appliedOverscrollY = '';
+    let touchOuterRemainderY = 0;
+    let cachedGapPx = getCardDockClearanceGap(dockCardEl);
+    let cachedHeaderBottom = getDashboardHeaderBottom();
+    let cachedIsSticky =
+      hasOuterCard && window.getComputedStyle(dockCardEl).position === 'sticky';
 
     const clearAxisGuard = () => {
       activeGuardAxis = null;
@@ -585,16 +592,23 @@ export function useStickyTableScroll(
     const canOverflowY = () => el.scrollHeight > el.clientHeight + 1;
 
     const syncScrollAttributes = () => {
-      const scrolledX = el.scrollLeft > 1;
-      el.dataset.scrolledX = scrolledX ? 'true' : 'false';
+      const nextScrolledX = el.scrollLeft > 1 ? 'true' : 'false';
+      if (appliedScrolledX !== nextScrolledX) {
+        el.dataset.scrolledX = nextScrolledX;
+        appliedScrolledX = nextScrolledX;
+      }
 
-      // Keep vertical overscroll chaining 'auto' at top (so fast upward touch flicks glide
-      // smoothly with native browser inertia), and 'contain' once scrolled toward bottom.
+      // Keep vertical overscroll chaining 'auto' near top (so upward touch/wheel glides
+      // seamlessly into the outer page with native browser inertia), and 'contain' near bottom.
       const nearBottom =
         canOverflowY() &&
         el.scrollTop > 1 &&
         Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 24;
-      el.style.overscrollBehaviorY = nearBottom ? 'contain' : 'auto';
+      const nextOverscrollY = nearBottom ? 'contain' : 'auto';
+      if (appliedOverscrollY !== nextOverscrollY) {
+        el.style.overscrollBehaviorY = nextOverscrollY;
+        appliedOverscrollY = nextOverscrollY;
+      }
     };
 
     const isInsideThead = (target: EventTarget | null): boolean => {
@@ -618,14 +632,8 @@ export function useStickyTableScroll(
       return scroller.scrollTop;
     };
 
-    const isAnchorCssSticky = (): boolean => {
-      if (!hasOuterCard) return false;
-      return window.getComputedStyle(dockCardEl).position === 'sticky';
-    };
-
     const getDockMetrics = () => {
-      const gapPx = getCardDockClearanceGap(dockCardEl);
-      const targetDockTop = getDashboardHeaderBottom() + gapPx;
+      const targetDockTop = cachedHeaderBottom + cachedGapPx;
       const anchorTop = dockCardEl.getBoundingClientRect().top / getRectZoomScale();
       const distanceToDock = anchorTop - targetDockTop;
       const outer = findOuterVerticalScroller(el);
@@ -641,12 +649,26 @@ export function useStickyTableScroll(
       return remainingDown <= 1;
     };
 
-    const syncDockLockState = (): boolean => {
+    const canOuterOvershootDock = (): boolean => {
+      if (cachedIsSticky) return false;
+      const { distanceToDock, remainingDown } = getDockMetrics();
+      return remainingDown > Math.max(0, distanceToDock) + 2;
+    };
+
+    const isActiveNativeTouchScroll = (): boolean =>
+      touchState.active && !touchState.interceptedOuterDown && !touchState.interceptedOuterUp;
+
+    const syncDockLockState = (allowDeferDuringNativeTouch = false): boolean => {
       if (!appliedMaxHeight && dockCardEl.offsetHeight > 0) {
         syncDockGeometry();
       }
       const docked = isCardDocked();
-      const nextOverflowY = docked ? 'auto' : 'hidden';
+      const deferLockToHidden =
+        allowDeferDuringNativeTouch &&
+        !docked &&
+        appliedOverflowY === 'auto' &&
+        isActiveNativeTouchScroll();
+      const nextOverflowY = docked || deferLockToHidden ? 'auto' : 'hidden';
       const nextDockedFlag = docked ? 'true' : 'false';
       if (appliedOverflowY !== nextOverflowY) {
         el.style.overflowY = nextOverflowY;
@@ -665,17 +687,38 @@ export function useStickyTableScroll(
     const syncDockGeometry = () => {
       if (!el.isConnected || !dockCardEl.isConnected) return;
       if (dockCardEl.offsetHeight <= 0) {
-        syncDockLockState();
+        syncDockLockState(true);
         return;
       }
 
-      const gapPx = getCardDockClearanceGap(dockCardEl);
-      const headerBottom = getDashboardHeaderBottom();
+      cachedGapPx = getCardDockClearanceGap(dockCardEl);
+      cachedHeaderBottom = getDashboardHeaderBottom();
+      cachedIsSticky =
+        hasOuterCard && window.getComputedStyle(dockCardEl).position === 'sticky';
+
       const bottomBoundary = getViewportBottomBoundary(dockCardEl);
-      const targetDockTop = headerBottom + gapPx;
+      const targetDockTop = cachedHeaderBottom + cachedGapPx;
+
+      // Align non-sticky table card bottom clearance with `<main>`'s actual bottom padding
+      // above the bottom boundary (e.g. 32px desktop, 24px tablet, 14px mobile) so `window`'s
+      // natural maximum scroll stops cleanly at `targetDockTop` with zero physical overshoot.
+      let bottomClearance = cachedGapPx;
+      if (!cachedIsSticky && !dockCardEl.closest('[data-fullscreen-scroller="true"]')) {
+        const mainEl = dockCardEl.closest<HTMLElement>('[data-app-main="true"], main');
+        if (mainEl) {
+          const zoom = getRootCssZoom();
+          const viewportHeightLocal =
+            (window.innerHeight || document.documentElement.clientHeight) / zoom;
+          const mobileNavHeightLocal = Math.max(0, viewportHeightLocal - bottomBoundary);
+          const mainPadBottom = parseFloat(window.getComputedStyle(mainEl).paddingBottom) || 0;
+          const naturalBottomPad = Math.max(0, Math.round(mainPadBottom - mobileNavHeightLocal));
+          bottomClearance = Math.min(48, Math.max(cachedGapPx, naturalBottomPad));
+        }
+      }
+
       const availableCardHeight = Math.max(
         220,
-        Math.floor(bottomBoundary - gapPx - targetDockTop),
+        Math.floor(bottomBoundary - bottomClearance - targetDockTop),
       );
 
       if (isFlexDockCard) {
@@ -684,8 +727,7 @@ export function useStickyTableScroll(
           dockCardEl.style.maxHeight = nextCardMax;
           appliedMaxHeight = nextCardMax;
         }
-        const isSticky = window.getComputedStyle(dockCardEl).position === 'sticky';
-        const nextTop = isSticky ? `${Math.round(targetDockTop)}px` : '';
+        const nextTop = cachedIsSticky ? `${Math.round(targetDockTop)}px` : '';
         if (appliedStickyTop !== nextTop) {
           dockCardEl.style.top = nextTop;
           appliedStickyTop = nextTop;
@@ -706,7 +748,7 @@ export function useStickyTableScroll(
       }
 
       syncScrollAttributes();
-      syncDockLockState();
+      syncDockLockState(true);
     };
 
     const scheduleDockGeometrySync = () => {
@@ -717,22 +759,30 @@ export function useStickyTableScroll(
       });
     };
 
-    syncDockGeometry();
-    scheduleDockGeometrySync();
-
     const scrollOuterDownClamped = (deltaY: number): number => {
       if (deltaY <= 0) return 0;
       const { distanceToDock, remainingDown } = getDockMetrics();
-      if (distanceToDock < -0.5 && !isAnchorCssSticky()) {
-        scrollOuterVertically(el, distanceToDock);
-        return 0;
-      }
       if (distanceToDock <= 1 || remainingDown <= 1) return 0;
       const step = Math.min(deltaY, distanceToDock, remainingDown);
       if (step > 0) {
         scrollOuterVertically(el, step);
       }
       return step;
+    };
+
+    const scrollOuterTouchSmooth = (deltaY: number, clampDown: boolean): number => {
+      touchOuterRemainderY += deltaY;
+      const whole =
+        touchOuterRemainderY > 0
+          ? Math.floor(touchOuterRemainderY)
+          : Math.ceil(touchOuterRemainderY);
+      if (whole === 0) return 0;
+      touchOuterRemainderY -= whole;
+      if (clampDown && whole > 0) {
+        return scrollOuterDownClamped(whole);
+      }
+      scrollOuterVertically(el, whole);
+      return whole;
     };
 
     const startOuterMomentum = (initialVelocityPxPerFrame: number, allowInnerFallback: boolean) => {
@@ -835,23 +885,39 @@ export function useStickyTableScroll(
       }
 
       const targetInThead = isInsideThead(e.target);
+      const dockedBeforeWheel = syncDockLockState();
 
-      // Cursor over sticky table header (`<thead>`): scroll outer vertically while clamping downward motion
+      // Cursor over sticky table header (`<thead>`)
       if (targetInThead) {
-        e.preventDefault();
         if (dy > 0) {
+          // While undocked on pages whose natural bottom stops cleanly at dock top,
+          // let native smooth wheel scroll glide seamlessly into the dock without jitter.
+          if (!dockedBeforeWheel && absX === 0 && !canOuterOvershootDock()) {
+            return;
+          }
+          e.preventDefault();
           scrollOuterDownClamped(dy);
-        } else {
-          scrollOuterVertically(el, dy);
+          return;
         }
+        // Upward wheel on `<thead>`: let native smooth scroll glide up when undocked or at row 0
+        if ((!dockedBeforeWheel || el.scrollTop <= 0) && absX === 0) {
+          return;
+        }
+        e.preventDefault();
+        scrollOuterVertically(el, dy);
+        syncDockLockState();
         return;
       }
 
-      // Phase 1: strictly prevent inner table vertical scroll while card container top edge is NOT docked
-      const dockedBeforeWheel = syncDockLockState();
+      // Phase 1: prevent inner table vertical scroll while card container top edge is NOT docked.
+      // Because `el.style.overflowY === 'hidden'` already locks inner vertical scroll, allow pure
+      // vertical wheel events to run 100% natively on the compositor when no overshoot is possible.
       if (!dockedBeforeWheel) {
-        e.preventDefault();
         if (dy > 0) {
+          if (absX === 0 && !canOuterOvershootDock()) {
+            return;
+          }
+          e.preventDefault();
           const outerStep = scrollOuterDownClamped(dy);
           const leftover = dy - outerStep;
           const dockedAfterWheel = syncDockLockState();
@@ -860,19 +926,12 @@ export function useStickyTableScroll(
             lastDockedScrollTop = el.scrollTop;
           }
           syncScrollAttributes();
-        } else {
+        } else if (absX > 0) {
+          e.preventDefault();
           scrollOuterVertically(el, dy);
           syncDockLockState();
         }
         return;
-      }
-
-      // Docked state: ensure card never slides past top clearance gap on downward wheel
-      if (dy > 0) {
-        const { distanceToDock } = getDockMetrics();
-        if (distanceToDock < -0.5 && !isAnchorCssSticky()) {
-          scrollOuterVertically(el, distanceToDock);
-        }
       }
 
       const canScrollUp = dy < 0 && el.scrollTop > 0;
@@ -880,9 +939,11 @@ export function useStickyTableScroll(
         dy > 0 && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 1;
 
       if (dy < 0 && !canScrollUp) {
-        e.preventDefault();
-        scrollOuterVertically(el, dy);
-        syncDockLockState();
+        if (absX > 0) {
+          e.preventDefault();
+          scrollOuterVertically(el, dy);
+          syncDockLockState();
+        }
         return;
       }
 
@@ -920,6 +981,7 @@ export function useStickyTableScroll(
     const beginTouch = (e: TouchEvent, inOuterChrome: boolean) => {
       cancelMomentum();
       clearAxisGuard();
+      touchOuterRemainderY = 0;
       if (e.touches.length !== 1) {
         touchState.active = false;
         return;
@@ -943,7 +1005,7 @@ export function useStickyTableScroll(
     };
 
     const handleTouchStart = (e: TouchEvent) => {
-      syncDockLockState();
+      syncDockLockState(false);
       beginTouch(e, false);
     };
 
@@ -975,59 +1037,69 @@ export function useStickyTableScroll(
 
       // Horizontal touch drag: keep 100% native smooth browser pan & fling inertia while clamping vertical drift
       if (touchState.axis === 'x') {
-        if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
+        if (Math.abs(el.scrollTop - lockedScrollTop) > 1.5) {
           el.scrollTop = lockedScrollTop;
         }
         return;
       }
 
-      // Vertical touch drag: clamp any horizontal drift while keeping native Y velocity & inertia intact
-      if (Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
+      // Vertical touch drag: clamp meaningful horizontal drift without disturbing fractional DPR subpixels
+      if (Math.abs(el.scrollLeft - lockedScrollLeft) > 1.5) {
         el.scrollLeft = lockedScrollLeft;
       }
 
-      const docked = syncDockLockState();
+      const docked = syncDockLockState(true);
 
       // Vertical touch drag on `<thead>`
       if (touchState.inThead) {
         if (stepY > 0) {
-          if (e.cancelable) e.preventDefault();
+          if (!e.cancelable) return;
+          e.preventDefault();
           touchState.interceptedOuterDown = true;
-          scrollOuterDownClamped(stepY);
-          syncDockLockState();
+          scrollOuterTouchSmooth(stepY, true);
+          syncDockLockState(true);
           return;
         }
-        if (el.scrollTop <= 0 || !docked) {
-          if (e.cancelable) e.preventDefault();
+        if (stepY < 0) {
+          // When undocked or already at the top row, let native browser touch scroll glide up smoothly
+          // unless this unbroken gesture already prevented native scroll earlier.
+          if ((!docked || el.scrollTop <= 0) && !touchState.interceptedOuterDown) {
+            return;
+          }
+          if (!e.cancelable) return;
+          e.preventDefault();
           touchState.interceptedOuterUp = true;
-          scrollOuterVertically(el, stepY);
-          syncDockLockState();
-          return;
+          scrollOuterTouchSmooth(stepY, false);
+          syncDockLockState(true);
         }
-        if (e.cancelable) e.preventDefault();
-        touchState.interceptedOuterUp = true;
-        scrollOuterVertically(el, stepY);
-        syncDockLockState();
         return;
       }
 
       // Phase 1: not yet docked below dashboard header -> lock table content and scroll outer container only
       if (!docked) {
-        if (e.cancelable) e.preventDefault();
         if (stepY > 0) {
+          if (!e.cancelable) return;
+          e.preventDefault();
           touchState.interceptedOuterDown = true;
-          const outerStep = scrollOuterDownClamped(stepY);
-          const leftover = stepY - outerStep;
-          const dockedNow = syncDockLockState();
+          const outerStep = scrollOuterTouchSmooth(stepY, true);
+          const leftover = Math.max(0, stepY - outerStep);
+          const dockedNow = syncDockLockState(false);
           if (dockedNow && leftover > 0 && canOverflowY()) {
             el.scrollTop += leftover;
             lastDockedScrollTop = el.scrollTop;
           }
           syncScrollAttributes();
         } else if (stepY < 0) {
+          // Let upward drags while undocked run 100% natively on the browser compositor (zero stutter/quantization)
+          // unless we already cancelled native scroll earlier in this same unbroken touch gesture.
+          if (!touchState.interceptedOuterDown) {
+            return;
+          }
+          if (!e.cancelable) return;
+          e.preventDefault();
           touchState.interceptedOuterUp = true;
-          scrollOuterVertically(el, stepY);
-          syncDockLockState();
+          scrollOuterTouchSmooth(stepY, false);
+          syncDockLockState(false);
         }
         return;
       }
@@ -1036,34 +1108,36 @@ export function useStickyTableScroll(
 
       // At bottom row and continuing to scroll down: clamp so card container never passes the clearance gap
       if (stepY > 0 && !canScrollDown) {
-        if (e.cancelable) e.preventDefault();
-        scrollOuterDownClamped(stepY);
-        syncDockLockState();
+        if (!e.cancelable) return;
+        e.preventDefault();
+        scrollOuterTouchSmooth(stepY, true);
+        syncDockLockState(true);
         return;
       }
 
       // If this continuous touch gesture started while undocked (so native compositor pan was prevented),
       // keep driving smooth inner scroll once docked for the remainder of the drag.
       if (touchState.interceptedOuterDown && canOverflowY()) {
+        if (!e.cancelable) return;
         if (stepY > 0 && canScrollDown) {
-          if (e.cancelable) e.preventDefault();
+          e.preventDefault();
           el.scrollTop += stepY;
           lastDockedScrollTop = el.scrollTop;
           syncScrollAttributes();
           return;
         }
         if (stepY < 0 && el.scrollTop > 0) {
-          if (e.cancelable) e.preventDefault();
+          e.preventDefault();
           el.scrollTop = Math.max(0, el.scrollTop + stepY);
           lastDockedScrollTop = el.scrollTop;
           syncScrollAttributes();
           return;
         }
         if (stepY < 0 && el.scrollTop <= 0) {
-          if (e.cancelable) e.preventDefault();
+          e.preventDefault();
           touchState.interceptedOuterUp = true;
-          scrollOuterVertically(el, stepY);
-          syncDockLockState();
+          scrollOuterTouchSmooth(stepY, false);
+          syncDockLockState(false);
           return;
         }
       }
@@ -1085,6 +1159,7 @@ export function useStickyTableScroll(
           }
         }
       }
+      touchOuterRemainderY = 0;
       touchState.active = false;
       touchState.inThead = false;
       touchState.inOuterChrome = false;
@@ -1092,6 +1167,8 @@ export function useStickyTableScroll(
       touchState.interceptedOuterDown = false;
       touchState.interceptedOuterUp = false;
       touchState.samples = [];
+      // Reconcile overflowY cleanly after finger lifts (if deferred during an active native upward drag)
+      syncDockLockState(false);
     };
 
     // Safety guard for native touch/trackpad momentum + orthogonal drift clamp + dock lock & shadow sync
@@ -1100,20 +1177,20 @@ export function useStickyTableScroll(
       if (el.dataset.thumbDragging) {
         clearAxisGuard();
       } else if (activeGuardAxis && performance.now() <= axisGuardUntilMs) {
-        if (activeGuardAxis === 'y' && Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
+        if (activeGuardAxis === 'y' && Math.abs(el.scrollLeft - lockedScrollLeft) > 1.5) {
           el.scrollLeft = lockedScrollLeft;
-        } else if (activeGuardAxis === 'x' && Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
+        } else if (activeGuardAxis === 'x' && Math.abs(el.scrollTop - lockedScrollTop) > 1.5) {
           el.scrollTop = lockedScrollTop;
         }
       }
-      if (!isCardDocked()) {
-        if (Math.abs(el.scrollTop - lastDockedScrollTop) > 0.5) {
+      const docked = syncDockLockState(true);
+      if (!docked) {
+        if (el.scrollTop > lastDockedScrollTop + 0.5) {
           el.scrollTop = lastDockedScrollTop;
         }
       } else {
         lastDockedScrollTop = el.scrollTop;
       }
-      syncDockLockState();
       syncScrollAttributes();
     };
 
@@ -1127,23 +1204,21 @@ export function useStickyTableScroll(
       clearAxisGuard();
     };
 
-    // Outer-scroller clearance guard: even when the user initiates a fast wheel/touch fling
-    // above the card, never allow the card container to overshoot past the top clearance gap below <header>.
-    let lastOuterScrollTop = getOuterScrollTop(findOuterVerticalScroller(el));
+    // Outer-scroller sync: keeps dock lock state aligned without fighting native browser scroll
+    // (zero reactive backward scroll-yanking -> eliminates desktop fast-scroll header vibration).
     let isClampingOuter = false;
 
     const handleOuterScroll = () => {
       if (isClampingOuter || !el.isConnected) return;
-      const outer = findOuterVerticalScroller(el);
-      const currTop = getOuterScrollTop(outer);
 
       // Keep outer page steady during active horizontal touch swipe across the table
       if (touchState.active && touchState.axis === 'x') {
+        const outer = findOuterVerticalScroller(el);
+        const currTop = getOuterScrollTop(outer);
         const driftY = currTop - lockedOuterScrollTop;
-        if (Math.abs(driftY) > 0.5) {
+        if (Math.abs(driftY) > 1.5) {
           isClampingOuter = true;
           scrollOuterVertically(el, -driftY);
-          lastOuterScrollTop = getOuterScrollTop(outer);
           window.requestAnimationFrame(() => {
             isClampingOuter = false;
           });
@@ -1151,38 +1226,11 @@ export function useStickyTableScroll(
         }
       }
 
-      const movedDown = currTop > lastOuterScrollTop + 0.5;
-      lastOuterScrollTop = currTop;
-
-      if (isAnchorCssSticky()) {
-        syncDockLockState();
-        return;
-      }
-      const headerBottom = getDashboardHeaderBottom();
-      if (headerBottom <= 0) {
-        syncDockLockState();
-        return;
-      }
-
-      const { distanceToDock } = getDockMetrics();
-      if (distanceToDock < -0.5) {
-        const overshoot = -distanceToDock;
-        isClampingOuter = true;
-        scrollOuterVertically(el, -overshoot);
-        lastOuterScrollTop = getOuterScrollTop(outer);
-        if (movedDown && canOverflowY()) {
-          el.scrollTop += overshoot;
-          lastDockedScrollTop = el.scrollTop;
-          syncScrollAttributes();
-        }
-        syncDockLockState();
-        window.requestAnimationFrame(() => {
-          isClampingOuter = false;
-        });
-        return;
-      }
-      syncDockLockState();
+      syncDockLockState(true);
     };
+
+    syncDockGeometry();
+    scheduleDockGeometrySync();
 
     // Outer card chrome listeners (toolbar, search/filter bar, footer, formula bar, sheet tabs)
     // so dragging/wheeling over the card chrome shares the exact same card-container dock + gap clamp.
@@ -1200,13 +1248,9 @@ export function useStickyTableScroll(
       cancelMomentum();
       const dy = e.deltaY * unit;
       const dx = e.deltaX * unit;
-      if (Math.abs(dy) >= Math.abs(dx) && dy !== 0) {
+      if (Math.abs(dy) >= Math.abs(dx) && dy > 0 && canOuterOvershootDock()) {
         e.preventDefault();
-        if (dy > 0) {
-          scrollOuterDownClamped(dy);
-        } else {
-          scrollOuterVertically(el, dy);
-        }
+        scrollOuterDownClamped(dy);
       }
     };
 
@@ -1247,9 +1291,15 @@ export function useStickyTableScroll(
       if (touchState.axis !== 'y') return;
 
       if (stepY > 0) {
-        if (e.cancelable) e.preventDefault();
+        if (!e.cancelable) return;
+        e.preventDefault();
         touchState.interceptedOuterDown = true;
-        scrollOuterDownClamped(stepY);
+        scrollOuterTouchSmooth(stepY, true);
+      } else if (stepY < 0 && touchState.interceptedOuterDown) {
+        if (!e.cancelable) return;
+        e.preventDefault();
+        touchState.interceptedOuterUp = true;
+        scrollOuterTouchSmooth(stepY, false);
       }
     };
 
