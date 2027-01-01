@@ -21,7 +21,6 @@ import {
 } from '../utils/excelFormulaEngine';
 import {
   DetectedCell,
-  base64ToArrayBuffer,
   colNumberToLetter,
   computeAllWorkbookInjections,
   computeStudentExcelMetrics,
@@ -33,6 +32,10 @@ import {
   resolveDefaultNonTestSource,
   resolveEffectiveNonTestActivityIds,
 } from '../utils/excelPreviewEngine';
+import {
+  hasSchoolExcelFormatFile,
+  loadSchoolExcelFormatBuffer,
+} from '../services/academicService';
 
 interface CombinedSourceData {
   students: SharedStudentSnapshot[];
@@ -102,7 +105,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
 
   // Load & index workbook whenever activeFormat changes, defaulting directly to the Sumatif sheet
   useEffect(() => {
-    if (!activeFormat || !activeFormat.fileBase64) {
+    if (!activeFormat || !hasSchoolExcelFormatFile(activeFormat)) {
       setRawBuffer(null);
       setSheetNames([]);
       setSelectedSheet('');
@@ -121,7 +124,7 @@ export const StudentReportCardPreview: React.FC<Props> = ({
 
     void (async () => {
       try {
-        const buffer = base64ToArrayBuffer(activeFormat.fileBase64);
+        const buffer = await loadSchoolExcelFormatBuffer(activeFormat, { publicAccess: true });
         const indexed = await indexWorkbookBuffer(buffer);
         if (cancelled) return;
 

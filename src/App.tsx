@@ -3519,6 +3519,9 @@ function AcademicWorkspace() {
                 (selectedClass && selectedSubject ? (
                   <ExcelMapperModule
                     isAdmin={canManageExcelFormats}
+                    currentUserName={
+                      staffProfile?.displayName || firebaseUser?.displayName || 'Admin SIAKAD'
+                    }
                     schoolClass={selectedClass}
                     subject={selectedSubject}
                     students={combinedScope.combinedStudents}
@@ -3548,6 +3551,9 @@ function AcademicWorkspace() {
                 ) : canManageExcelFormats ? (
                   <ExcelMapperModule
                     isAdmin={true}
+                    currentUserName={
+                      staffProfile?.displayName || firebaseUser?.displayName || 'Admin SIAKAD'
+                    }
                     schoolClass={
                       selectedClass || {
                         id: '',

@@ -866,11 +866,33 @@ export interface ExcelTemplateConfig {
   createdBy: string;
 }
 
+export interface ExcelTemplateFile {
+  id: string;
+  name: string;
+  description: string;
+  fileName: string;
+  fileSizeBytes: number;
+  sheetNames: string[];
+  defaultSheetName: string;
+  storageProvider: 'cloudinary';
+  cloudinaryPublicId: string;
+  cloudinaryVersion: number;
+  uploadedByUid: string;
+  uploadedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SchoolExcelFormat {
   id: string;
   schoolName: string;
   fileName: string;
   fileBase64: string;
+  fileStorageProvider?: 'cloudinary' | 'firestore';
+  templateFileId?: string;
+  fileCloudinaryPublicId?: string;
+  fileCloudinaryVersion?: number;
+  fileSizeBytes?: number;
   sheetName: string;
   mode: 'table' | 'single_cells';
   startRow: number;
@@ -1369,6 +1391,9 @@ export const FIELD_LIMITS = {
   schoolNameMax: 120,
   excelFileNameMax: 150,
   excelFileBase64Max: 850000,
+  excelTemplateNameMax: 120,
+  excelTemplateDescMax: 300,
+  excelTemplateMaxBytes: 5 * 1024 * 1024,
   logLabelMax: 160,
   logSummaryMax: 300,
   logPathMax: 240,

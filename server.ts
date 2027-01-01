@@ -37,6 +37,7 @@ const CLOUDINARY_FREE_TIER_SPEC = {
 
 const MAX_PHOTO_UPLOAD_BYTES = 1_500_000; // Compressed photos are ~150-350 KB
 const MAX_DOC_UPLOAD_BYTES = 2_200_000; // 2 MB + small overhead
+const MAX_EXCEL_TEMPLATE_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB Excel patokan (.xlsx)
 const MAX_GUNZIP_OUTPUT_BYTES = 5 * 1024 * 1024; // 5 MB decompression bomb guard
 
 const ALLOWED_PHOTO_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
@@ -291,6 +292,7 @@ async function verifyFirebaseIdToken(token: string): Promise<VerifiedFirebaseUse
 interface AdminCheckCacheEntry {
   isAdmin: boolean;
   canMonitorDb: boolean;
+  canManageExcelFormats: boolean;
   expiresAt: number;
 }
 
@@ -356,19 +358,24 @@ async function fetchFirestoreDocWithUserToken(
 
 async function verifyServerPrivileges(
   user: VerifiedFirebaseUser,
-): Promise<{ isAdmin: boolean; canMonitorDb: boolean }> {
+): Promise<{ isAdmin: boolean; canMonitorDb: boolean; canManageExcelFormats: boolean }> {
   if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
-    return { isAdmin: true, canMonitorDb: true };
+    return { isAdmin: true, canMonitorDb: true, canManageExcelFormats: true };
   }
 
   const cacheKey = `${user.uid}|${user.email}|${user.authTime}`;
   const cached = adminVerificationCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
-    return { isAdmin: cached.isAdmin, canMonitorDb: cached.canMonitorDb };
+    return {
+      isAdmin: cached.isAdmin,
+      canMonitorDb: cached.canMonitorDb,
+      canManageExcelFormats: cached.canManageExcelFormats,
+    };
   }
 
   let isAdmin = false;
   let canMonitorDb = false;
+  let canManageExcelFormats = false;
   try {
     const staffDoc = await fetchFirestoreDocWithUserToken(
       `staffAccounts/${encodeURIComponent(user.email)}`,
@@ -379,10 +386,14 @@ async function verifyServerPrivileges(
     if (roleVal === 'admin' && activeVal !== false) {
       isAdmin = true;
       canMonitorDb = true;
+      canManageExcelFormats = true;
     } else if (roleVal === 'operator' && activeVal !== false) {
       const featureValues = staffDoc?.fields?.operatorFeatures?.arrayValue?.values || [];
       if (featureValues.some((v) => v.stringValue === 'db_monitor')) {
         canMonitorDb = true;
+      }
+      if (featureValues.some((v) => v.stringValue === 'excel_formats')) {
+        canManageExcelFormats = true;
       }
     }
 
@@ -394,16 +405,19 @@ async function verifyServerPrivileges(
       if (adminDoc && adminDoc.fields) {
         isAdmin = true;
         canMonitorDb = true;
+        canManageExcelFormats = true;
       }
     }
   } catch {
     isAdmin = false;
     canMonitorDb = false;
+    canManageExcelFormats = false;
   }
 
   adminVerificationCache.set(cacheKey, {
     isAdmin,
     canMonitorDb,
+    canManageExcelFormats,
     expiresAt: Date.now() + ADMIN_CACHE_TTL_MS,
   });
 
@@ -412,7 +426,7 @@ async function verifyServerPrivileges(
     if (firstKey) adminVerificationCache.delete(firstKey);
   }
 
-  return { isAdmin, canMonitorDb };
+  return { isAdmin, canMonitorDb, canManageExcelFormats };
 }
 
 const activeStaffVerificationCache = new Map<string, { active: boolean; expiresAt: number }>();
@@ -501,6 +515,11 @@ async function verifyServerAdminAccess(user: VerifiedFirebaseUser): Promise<bool
 async function verifyServerDbMonitorAccess(user: VerifiedFirebaseUser): Promise<boolean> {
   const priv = await verifyServerPrivileges(user);
   return priv.isAdmin || priv.canMonitorDb;
+}
+
+async function verifyServerExcelFormatAccess(user: VerifiedFirebaseUser): Promise<boolean> {
+  const priv = await verifyServerPrivileges(user);
+  return priv.isAdmin || priv.canManageExcelFormats;
 }
 
 // ==================== CUMULATIVE JSON TELEMETRY STORE ====================
@@ -1040,10 +1059,11 @@ async function fetchLiveCloudinaryUsageSnapshot(
 
   liveCloudinaryUsageInFlight = (async () => {
     try {
-      const [usageRes, imgRes, rawRes, avatarRes] = await Promise.allSettled([
+      const [usageRes, imgRes, rawRes, excelTplRes, avatarRes] = await Promise.allSettled([
         cloudinary.api.usage() as Promise<Record<string, unknown>>,
         scanSiakadCloudinaryResources('image', 'authenticated', 'siakad-docs/'),
         scanSiakadCloudinaryResources('raw', 'authenticated', 'siakad-docs/'),
+        scanSiakadCloudinaryResources('raw', 'authenticated', 'siakad-excel-templates/'),
         scanSiakadCloudinaryResources('image', 'upload', 'siakad-avatars/'),
       ]);
 
@@ -1056,6 +1076,10 @@ async function fetchLiveCloudinaryUsageSnapshot(
         rawRes.status === 'fulfilled'
           ? rawRes.value
           : { count: 0, bytes: 0, truncated: false };
+      const excelTpls =
+        excelTplRes.status === 'fulfilled'
+          ? excelTplRes.value
+          : { count: 0, bytes: 0, truncated: false };
       const avatars =
         avatarRes.status === 'fulfilled'
           ? avatarRes.value
@@ -1065,6 +1089,7 @@ async function fetchLiveCloudinaryUsageSnapshot(
         !usage &&
         imgRes.status === 'rejected' &&
         rawRes.status === 'rejected' &&
+        excelTplRes.status === 'rejected' &&
         avatarRes.status === 'rejected'
       ) {
         return liveCloudinaryUsageCache?.snapshot || null;
@@ -1076,8 +1101,10 @@ async function fetchLiveCloudinaryUsageSnapshot(
       const transformObj = (usage?.transformations || {}) as Record<string, unknown>;
       const objectsObj = (usage?.objects || {}) as Record<string, unknown>;
 
-      const siakadTotalFiles = img.count + raw.count + avatars.count;
-      const siakadTotalBytes = img.bytes + raw.bytes + avatars.bytes;
+      const totalRawCount = raw.count + excelTpls.count;
+      const totalRawBytes = raw.bytes + excelTpls.bytes;
+      const siakadTotalFiles = img.count + totalRawCount + avatars.count;
+      const siakadTotalBytes = img.bytes + totalRawBytes + avatars.bytes;
       const accountStorageBytes = toFiniteNonNegative(storageObj.usage);
 
       const snapshot: LiveCloudinaryUsageSnapshot = {
@@ -1101,9 +1128,9 @@ async function fetchLiveCloudinaryUsageSnapshot(
         siakadTotalBytes,
         siakadImageCount: img.count,
         siakadImageBytes: img.bytes,
-        siakadDocumentCount: raw.count,
-        siakadDocumentBytes: raw.bytes,
-        inventoryTruncated: img.truncated || raw.truncated,
+        siakadDocumentCount: totalRawCount,
+        siakadDocumentBytes: totalRawBytes,
+        inventoryTruncated: img.truncated || raw.truncated || excelTpls.truncated,
       };
 
       // Keep local mirror aligned with actual live storage even after ephemeral Render restarts
@@ -1227,7 +1254,7 @@ const MAX_AVATAR_UPLOAD_BYTES = 512 * 1024; // 512 KB compressed avatar limit
 
 // Bounded in-memory LRU buffer cache for Cloudinary assets (makes repeat proxy fetches <2ms)
 const ASSET_BUFFER_CACHE_MAX_TOTAL_BYTES = 24 * 1024 * 1024; // 24 MB
-const ASSET_BUFFER_CACHE_MAX_ITEM_BYTES = 2.5 * 1024 * 1024; // 2.5 MB per file
+const ASSET_BUFFER_CACHE_MAX_ITEM_BYTES = 5.5 * 1024 * 1024; // 5.5 MB per file (supports Excel templates)
 const ASSET_BUFFER_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const cloudinaryAssetBufferCache = new Map<
   string,
@@ -1337,6 +1364,12 @@ function isValidImageMagicBytes(buf: Buffer): boolean {
     return true;
   }
   return false;
+}
+
+function isValidXlsxZipMagicBytes(buf: Buffer): boolean {
+  if (buf.byteLength < 4) return false;
+  // Standard OOXML .xlsx is a ZIP archive starting with PK\x03\x04
+  return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
 }
 
 function computeUserAvatarPrefix(uid: string): string {
@@ -2874,6 +2907,381 @@ async function startServer() {
     } catch (err) {
       console.error('Shared Cloudinary asset proxy error:', err);
       res.status(502).json({ error: 'Gagal mengambil atau mendekode file lampiran.' });
+    }
+  });
+
+  // ==================== CLOUDINARY EXCEL PATOKAN TEMPLATE STORAGE ROUTES ====================
+
+  const excelTemplateUploadParser = express.json({ limit: '8mb' });
+  const EXCEL_TEMPLATE_PREFIX = 'siakad-excel-templates/';
+  const XLSX_MIME =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  async function resolveAuthorizedExcelTemplateDescriptor(
+    req: Request,
+    res: Response,
+  ): Promise<{
+    publicId: string;
+    version: number;
+    fileName: string;
+    isPublicScope: boolean;
+  } | null> {
+    const templateFileId = sanitizeText(req.query.templateFileId, 128);
+    const formatId = sanitizeText(req.query.formatId, 128);
+
+    if ((!templateFileId && !formatId) || (templateFileId && !SAFE_DOC_ID_RE.test(templateFileId)) || (formatId && !SAFE_DOC_ID_RE.test(formatId))) {
+      res.status(400).json({ error: 'Parameter ID file Excel patokan tidak valid.' });
+      return null;
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const hasBearer = authHeader.startsWith('Bearer ');
+    let verifiedUser: VerifiedFirebaseUser | null = null;
+
+    if (hasBearer) {
+      verifiedUser = await authenticateBearerUser(req, res);
+      if (!verifiedUser) return null;
+    } else {
+      // Unauthenticated public access is strictly restricted to published schoolExcelFormats (for shared student report previews)
+      if (!formatId) {
+        res.status(401).json({ error: 'Autentikasi diperlukan untuk mengakses file Excel patokan.' });
+        return null;
+      }
+      const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+      const now = Date.now();
+      const rateEntry = sharedAssetRateByIp.get(clientIp);
+      if (!rateEntry || now - rateEntry.windowStart > 60_000) {
+        sharedAssetRateByIp.set(clientIp, { windowStart: now, count: 1 });
+      } else if (rateEntry.count >= 60) {
+        res.status(429).json({ error: 'Terlalu banyak permintaan akses file. Coba lagi 1 menit lagi.' });
+        return null;
+      } else {
+        rateEntry.count += 1;
+      }
+    }
+
+    let docSnap: FirestoreRestDoc | null = null;
+    let publicId = '';
+    let version = 0;
+    let fileName = 'patokan.xlsx';
+
+    if (templateFileId && verifiedUser) {
+      const docPath = `excelTemplateFiles/${encodeURIComponent(templateFileId)}`;
+      docSnap = await fetchFirestoreDocCached(
+        `xlstpl:${verifiedUser.uid}:${docPath}`,
+        docPath,
+        verifiedUser.rawToken,
+      );
+      if (!docSnap || !docSnap.fields) {
+        res.status(403).json({ error: 'File Excel patokan tidak ditemukan atau akses ditolak.' });
+        return null;
+      }
+      publicId = getFsStr(docSnap.fields, 'cloudinaryPublicId');
+      version = getFsNum(docSnap.fields, 'cloudinaryVersion');
+      fileName = getFsStr(docSnap.fields, 'fileName') || 'patokan.xlsx';
+    } else if (formatId) {
+      const docPath = `schoolExcelFormats/${encodeURIComponent(formatId)}`;
+      const cacheKey = verifiedUser ? `schfmt:${verifiedUser.uid}:${docPath}` : `schfmt:pub:${docPath}`;
+      docSnap = await fetchFirestoreDocCached(cacheKey, docPath, verifiedUser?.rawToken);
+      if (!docSnap || !docSnap.fields) {
+        res.status(verifiedUser ? 403 : 404).json({
+          error: 'Format Excel patokan tidak ditemukan atau akses ditolak.',
+        });
+        return null;
+      }
+      if (!verifiedUser && !getFsBool(docSnap.fields, 'publishedForTeachers')) {
+        res.status(403).json({ error: 'Format Excel ini belum dipublikasikan.' });
+        return null;
+      }
+      publicId = getFsStr(docSnap.fields, 'fileCloudinaryPublicId');
+      version = getFsNum(docSnap.fields, 'fileCloudinaryVersion');
+      fileName = getFsStr(docSnap.fields, 'fileName') || 'patokan.xlsx';
+    }
+
+    if (
+      !publicId ||
+      !publicId.startsWith(EXCEL_TEMPLATE_PREFIX) ||
+      !CLOUDINARY_PUBLIC_ID_RE.test(publicId) ||
+      publicId.includes('..')
+    ) {
+      res.status(404).json({ error: 'File Excel patokan di Cloudinary tidak tersedia.' });
+      return null;
+    }
+
+    return {
+      publicId,
+      version,
+      fileName: fileName.toLowerCase().endsWith('.xlsx') ? fileName : `${fileName}.xlsx`,
+      isPublicScope: !verifiedUser,
+    };
+  }
+
+  // Authenticated Admin/Operator upload of Excel patokan (.xlsx) to Cloudinary private raw storage
+  app.post(
+    '/api/cloudinary/excel-template/upload',
+    excelTemplateUploadParser,
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const verifiedUser = await authenticateBearerUser(req, res);
+      if (!verifiedUser) return;
+
+      if (!CLOUDINARY_CFG.configured) {
+        res.status(503).json({
+          error:
+            'Cloudinary belum dikonfigurasi di server. Tambahkan CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, dan CLOUDINARY_API_SECRET.',
+          code: 'CLOUDINARY_NOT_CONFIGURED',
+        });
+        return;
+      }
+
+      const canManage = await verifyServerExcelFormatAccess(verifiedUser);
+      if (!canManage) {
+        res.status(403).json({
+          error:
+            'Hanya Administrator atau Operator berizin Format Ekspor Excel yang dapat mengunggah file patokan.',
+        });
+        return;
+      }
+
+      const now = Date.now();
+      const prevUpload = lastCloudinaryUploadByUid.get(verifiedUser.uid) || 0;
+      if (now - prevUpload < 400) {
+        res.status(429).json({
+          error: 'Terlalu banyak permintaan unggah secara bersamaan. Coba lagi sebentar.',
+        });
+        return;
+      }
+      lastCloudinaryUploadByUid.set(verifiedUser.uid, now);
+      if (lastCloudinaryUploadByUid.size > 1000) {
+        const firstKey = lastCloudinaryUploadByUid.keys().next().value;
+        if (firstKey) lastCloudinaryUploadByUid.delete(firstKey);
+      }
+
+      const body = req.body as Record<string, unknown> | null;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ error: 'Payload unggah file Excel tidak valid.' });
+        return;
+      }
+
+      const rawFileName = sanitizeText(body.fileName, 150);
+      const rawDataBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+
+      if (!rawFileName || !rawFileName.toLowerCase().endsWith('.xlsx') || !rawDataBase64) {
+        res.status(400).json({ error: 'File patokan harus berformat Excel (.xlsx).' });
+        return;
+      }
+
+      const commaIdx = rawDataBase64.indexOf(',');
+      const pureBase64 =
+        rawDataBase64.startsWith('data:') && commaIdx !== -1
+          ? rawDataBase64.slice(commaIdx + 1)
+          : rawDataBase64;
+      const buffer = Buffer.from(pureBase64, 'base64');
+
+      if (buffer.byteLength <= 0) {
+        res.status(400).json({ error: 'Isi file Excel kosong atau tidak valid.' });
+        return;
+      }
+      if (buffer.byteLength > MAX_EXCEL_TEMPLATE_UPLOAD_BYTES) {
+        res.status(400).json({
+          error: 'Ukuran file Excel melebihi batas maksimal 5 MB untuk penyimpanan Cloudinary.',
+        });
+        return;
+      }
+      if (!isValidXlsxZipMagicBytes(buffer)) {
+        res.status(400).json({
+          error: 'Isi file bukan arsip Excel (.xlsx) yang valid.',
+        });
+        return;
+      }
+
+      const uniqueSuffix = `${now.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      const publicId = `${EXCEL_TEMPLATE_PREFIX}tpl_${uniqueSuffix}.xlsx`;
+
+      try {
+        const uploaded = await uploadBufferToCloudinaryPrivate({
+          buffer,
+          publicId,
+          resourceType: 'raw',
+        });
+
+        putCachedCloudinaryBuffer(
+          getAssetBufferCacheKey({
+            publicId: uploaded.publicId,
+            resourceType: 'raw',
+            version: uploaded.version,
+          }),
+          buffer,
+        );
+
+        const monthKey = getCurrentMonthKey();
+        const monthBucket = getOrCreateCloudinaryMonthBucket(monthKey);
+        metricsStore.cloudinary.activeStorageBytes += uploaded.bytes;
+        metricsStore.cloudinary.totalUploadedBytes += uploaded.bytes;
+        metricsStore.cloudinary.totalUploadedOriginalBytes += Math.max(buffer.byteLength, uploaded.bytes);
+        metricsStore.cloudinary.totalUploadedFiles += 1;
+        monthBucket.uploadedBytes += uploaded.bytes;
+        monthBucket.originalBytes += Math.max(buffer.byteLength, uploaded.bytes);
+        monthBucket.uploads += 1;
+        metricsStore.updatedAt = new Date().toISOString();
+        pruneMetricsStoreMaps();
+        void persistMetricsStoreAsync();
+        invalidateLiveCloudinaryUsageCache();
+
+        res.status(200).json({
+          storageProvider: 'cloudinary',
+          publicId: uploaded.publicId,
+          version: uploaded.version,
+          format: 'xlsx',
+          bytes: uploaded.bytes,
+          mimeType: XLSX_MIME,
+        });
+      } catch (err) {
+        console.error('Cloudinary Excel template upload error:', err);
+        res.status(502).json({
+          error: 'Gagal mengunggah file Excel ke Cloudinary. Periksa kredensial dan koneksi server.',
+        });
+      }
+    },
+  );
+
+  // Authenticated Admin/Operator delete of Excel patokan (.xlsx) from Cloudinary
+  app.post(
+    '/api/cloudinary/excel-template/delete',
+    apiJsonParser,
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const verifiedUser = await authenticateBearerUser(req, res);
+      if (!verifiedUser) return;
+
+      if (!CLOUDINARY_CFG.configured) {
+        res.status(200).json({ ok: true, skipped: true });
+        return;
+      }
+
+      const canManage = await verifyServerExcelFormatAccess(verifiedUser);
+      if (!canManage) {
+        res.status(403).json({
+          error: 'Hanya Administrator atau Operator berizin yang dapat menghapus file Excel patokan.',
+        });
+        return;
+      }
+
+      const body = req.body as Record<string, unknown> | null;
+      const publicId = sanitizeText(body?.publicId, 240);
+      const storedBytes = sanitizeNonNegativeInt(body?.storedBytes, 15_000_000);
+
+      if (
+        !publicId ||
+        !publicId.startsWith(EXCEL_TEMPLATE_PREFIX) ||
+        !CLOUDINARY_PUBLIC_ID_RE.test(publicId) ||
+        publicId.includes('..')
+      ) {
+        res.status(400).json({ error: 'Public ID file Excel patokan tidak valid.' });
+        return;
+      }
+
+      try {
+        await cloudinary.uploader.destroy(publicId, {
+          resource_type: 'raw',
+          type: 'authenticated',
+          invalidate: true,
+        });
+
+        evictCachedCloudinaryBuffersByPublicId(publicId);
+        invalidateFirestoreDocMetaCacheBySubstr('excelTemplateFiles/');
+        invalidateFirestoreDocMetaCacheBySubstr('schoolExcelFormats/');
+
+        if (storedBytes > 0) {
+          metricsStore.cloudinary.activeStorageBytes = Math.max(
+            0,
+            metricsStore.cloudinary.activeStorageBytes - storedBytes,
+          );
+          metricsStore.cloudinary.totalDeletedBytes += storedBytes;
+        }
+        metricsStore.cloudinary.totalDeletedFiles += 1;
+        metricsStore.updatedAt = new Date().toISOString();
+        void persistMetricsStoreAsync();
+        invalidateLiveCloudinaryUsageCache();
+
+        res.status(200).json({ ok: true });
+      } catch (err) {
+        console.error('Cloudinary Excel template delete error:', err);
+        res.status(502).json({ error: 'Gagal menghapus file Excel patokan di Cloudinary.' });
+      }
+    },
+  );
+
+  // Fast Direct-CDN signed URL resolver for Excel patokan templates
+  app.get('/api/cloudinary/excel-template/asset-url', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({ error: 'Layanan Cloudinary belum dikonfigurasi di server.' });
+      return;
+    }
+
+    const desc = await resolveAuthorizedExcelTemplateDescriptor(req, res);
+    if (!desc) return;
+
+    try {
+      const cdnUrl = buildSignedCloudinaryCdnUrl({
+        publicId: desc.publicId,
+        resourceType: 'raw',
+        version: desc.version,
+        optimizeImage: false,
+      });
+      res.status(200).json({
+        url: cdnUrl,
+        publicId: desc.publicId,
+        version: desc.version,
+        format: 'xlsx',
+        mimeType: XLSX_MIME,
+        encoding: 'none',
+        fileName: desc.fileName,
+      });
+    } catch (err) {
+      console.error('Cloudinary Excel template signed CDN URL error:', err);
+      res.status(502).json({ error: 'Gagal membuat tautan cepat file Excel patokan.' });
+    }
+  });
+
+  // Server-cached proxy fallback for Excel patokan templates
+  app.get('/api/cloudinary/excel-template/asset', async (req: Request, res: Response) => {
+    if (!CLOUDINARY_CFG.configured) {
+      res.status(503).json({ error: 'Layanan Cloudinary belum dikonfigurasi di server.' });
+      return;
+    }
+
+    const desc = await resolveAuthorizedExcelTemplateDescriptor(req, res);
+    if (!desc) return;
+
+    try {
+      const etag = `"${desc.publicId}:v${desc.version || 0}"`;
+      const cacheControl = desc.isPublicScope
+        ? 'public, max-age=86400, immutable'
+        : 'private, max-age=86400, immutable';
+      if (req.headers['if-none-match'] === etag) {
+        res.setHeader('ETag', etag);
+        res.setHeader('Cache-Control', cacheControl);
+        res.status(304).end();
+        return;
+      }
+
+      const rawBuf = await fetchPrivateCloudinaryBuffer({
+        publicId: desc.publicId,
+        resourceType: 'raw',
+        version: desc.version,
+      });
+      recordCloudinaryBandwidthUsage(rawBuf.byteLength);
+
+      res.setHeader('Content-Type', XLSX_MIME);
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', cacheControl);
+      res.setHeader('Content-Disposition', encodeContentDisposition('attachment', desc.fileName));
+      res.status(200).send(rawBuf);
+    } catch (err) {
+      console.error('Cloudinary Excel template asset proxy error:', err);
+      res.status(502).json({ error: 'Gagal mengambil file Excel patokan dari Cloudinary.' });
     }
   });
 

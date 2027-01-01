@@ -51,10 +51,14 @@ import {
 import { decodeActivityDocumentChunks } from '../lib/fileCompression';
 import { detectCurrentDeviceInfoAsync } from '../utils/deviceInfo';
 import {
+  deleteExcelTemplateFromCloudinary,
   deletePrivateFileFromCloudinary,
+  fetchExcelTemplateBlob,
   fetchPrivateActivityAssetBlob,
+  uploadExcelTemplateToCloudinary,
   uploadPrivateFileToCloudinary,
   warmActivityAssetCache,
+  warmExcelTemplateCache,
 } from '../lib/cloudinaryClient';
 import { isSafeHttpUrl } from '../lib/linkPreviewClient';
 import {
@@ -73,6 +77,7 @@ import {
   ExcelExportHistoryEntry,
   ExcelMappingPreset,
   ExcelTemplateConfig,
+  ExcelTemplateFile,
   FIELD_LIMITS,
   GradeLevel,
   GradingLockOverride,
@@ -3771,13 +3776,25 @@ export async function saveSchoolExcelFormat(
       docExists = existing.exists();
     }
 
-    const payload = {
+    const isCloudinary =
+      input.fileStorageProvider === 'cloudinary' && Boolean(input.fileCloudinaryPublicId?.trim());
+
+    const payload: Record<string, unknown> = {
       schoolName: (input.schoolName.trim() || 'Format Standar Sekolah').slice(
         0,
         FIELD_LIMITS.schoolNameMax,
       ),
       fileName: input.fileName.trim().slice(0, FIELD_LIMITS.excelFileNameMax),
-      fileBase64: input.fileBase64.slice(0, FIELD_LIMITS.excelFileBase64Max),
+      fileBase64: isCloudinary
+        ? ''
+        : input.fileBase64.slice(0, FIELD_LIMITS.excelFileBase64Max),
+      fileStorageProvider: isCloudinary ? 'cloudinary' : 'firestore',
+      templateFileId: (input.templateFileId || '').trim().slice(0, 128),
+      fileCloudinaryPublicId: isCloudinary
+        ? (input.fileCloudinaryPublicId || '').trim().slice(0, FIELD_LIMITS.cloudinaryPublicIdMax)
+        : '',
+      fileCloudinaryVersion: isCloudinary ? Math.max(0, Number(input.fileCloudinaryVersion) || 0) : 0,
+      fileSizeBytes: Math.max(0, Math.min(10_485_760, Math.floor(Number(input.fileSizeBytes) || 0))),
       sheetName: input.sheetName.trim().slice(0, 100),
       mode: input.mode,
       startRow: input.startRow,
@@ -3804,7 +3821,20 @@ export async function saveSchoolExcelFormat(
 
     const savedItem: SchoolExcelFormat = {
       id,
-      ...payload,
+      schoolName: String(payload.schoolName),
+      fileName: String(payload.fileName),
+      fileBase64: String(payload.fileBase64),
+      fileStorageProvider: payload.fileStorageProvider as 'cloudinary' | 'firestore',
+      templateFileId: String(payload.templateFileId),
+      fileCloudinaryPublicId: String(payload.fileCloudinaryPublicId),
+      fileCloudinaryVersion: Number(payload.fileCloudinaryVersion) || 0,
+      fileSizeBytes: Number(payload.fileSizeBytes) || 0,
+      sheetName: String(payload.sheetName),
+      mode: payload.mode as 'table' | 'single_cells',
+      startRow: Number(payload.startRow),
+      matchByColumn: String(payload.matchByColumn),
+      mappings: payload.mappings as SchoolExcelFormat['mappings'],
+      publishedForTeachers: Boolean(payload.publishedForTeachers),
       createdBy: cachedExisting?.createdBy || uid,
     };
     patchCachedByPrefix<SchoolExcelFormat[]>('schoolExcelFormats:', (prev, key) => {
@@ -3829,6 +3859,252 @@ export async function deleteSchoolExcelFormat(formatId: string): Promise<void> {
     patchCachedByPrefix<SchoolExcelFormat[]>('schoolExcelFormats:', (prev) =>
       prev.filter((item) => item.id !== formatId),
     );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ==================== PUSTAKA FILE EXCEL PATOKAN (CLOUDINARY) ====================
+
+const EXCEL_TEMPLATE_FILES_COLLECTION = 'excelTemplateFiles';
+
+function arrayBufferToBase64Chunked(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export function hasSchoolExcelFormatFile(fmt?: Partial<SchoolExcelFormat> | null): boolean {
+  if (!fmt) return false;
+  if (fmt.fileStorageProvider === 'cloudinary' && Boolean(fmt.fileCloudinaryPublicId?.trim())) {
+    return true;
+  }
+  return Boolean(fmt.fileBase64 && fmt.fileBase64.length > 0);
+}
+
+export async function loadExcelTemplateFileBuffer(file: ExcelTemplateFile): Promise<ArrayBuffer> {
+  const fetched = await fetchExcelTemplateBlob({
+    templateFileId: file.id,
+    publicId: file.cloudinaryPublicId,
+    version: file.cloudinaryVersion,
+  });
+  return fetched.blob.arrayBuffer();
+}
+
+export async function loadSchoolExcelFormatBuffer(
+  fmt: SchoolExcelFormat,
+  options?: { publicAccess?: boolean },
+): Promise<ArrayBuffer> {
+  if (fmt.fileStorageProvider === 'cloudinary' && fmt.fileCloudinaryPublicId?.trim()) {
+    const fetched = await fetchExcelTemplateBlob({
+      formatId: fmt.id || undefined,
+      templateFileId: !options?.publicAccess ? fmt.templateFileId || undefined : undefined,
+      publicId: fmt.fileCloudinaryPublicId.trim(),
+      version: fmt.fileCloudinaryVersion || 0,
+      publicAccess: options?.publicAccess,
+    });
+    return fetched.blob.arrayBuffer();
+  }
+  if (!fmt.fileBase64) {
+    throw new Error('File Excel patokan belum tersedia untuk format ini.');
+  }
+  return decodeBase64ToArrayBuffer(fmt.fileBase64);
+}
+
+export async function listExcelTemplateFiles(forceRefresh = false): Promise<ExcelTemplateFile[]> {
+  const path = EXCEL_TEMPLATE_FILES_COLLECTION;
+  return getOrFetchCached({
+    key: 'excelTemplateFiles:all',
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'listExcelTemplateFiles',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, EXCEL_TEMPLATE_FILES_COLLECTION),
+          where('storageProvider', '==', 'cloudinary'),
+          limit(100),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Ekspor Excel', 'listExcelTemplateFiles', snap.size, path);
+        return snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ExcelTemplateFile, 'id'>),
+          }))
+          .sort((a, b) => {
+            const ta =
+              typeof a.createdAt === 'number'
+                ? a.createdAt
+                : (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+            const tb =
+              typeof b.createdAt === 'number'
+                ? b.createdAt
+                : (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+            return tb - ta || a.name.localeCompare(b.name, 'id');
+          });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+export async function uploadAndCreateExcelTemplateFile(params: {
+  name: string;
+  description?: string;
+  fileName: string;
+  buffer: ArrayBuffer;
+  sheetNames: string[];
+  defaultSheetName: string;
+  uploadedByName: string;
+}): Promise<ExcelTemplateFile> {
+  const uid = requireUid();
+  const cleanFileName = params.fileName.trim().slice(0, FIELD_LIMITS.excelFileNameMax);
+  const cleanName = (
+    params.name.trim() ||
+    cleanFileName.replace(/\.xlsx$/i, '') ||
+    'Template Excel Patokan'
+  ).slice(0, FIELD_LIMITS.excelTemplateNameMax);
+  const cleanDescription = (params.description || '').trim().slice(0, FIELD_LIMITS.excelTemplateDescMax);
+  const cleanSheets = (params.sheetNames.length > 0 ? params.sheetNames : ['Sheet1'])
+    .map((s) => s.trim().slice(0, 100))
+    .filter(Boolean)
+    .slice(0, 50);
+  const safeSheets = cleanSheets.length > 0 ? cleanSheets : ['Sheet1'];
+  const cleanDefaultSheet = (
+    safeSheets.includes(params.defaultSheetName) ? params.defaultSheetName : safeSheets[0]
+  ).slice(0, 100);
+  const cleanUploader = (params.uploadedByName.trim() || 'Admin SIAKAD').slice(
+    0,
+    FIELD_LIMITS.displayNameMax,
+  );
+
+  const dataBase64 = arrayBufferToBase64Chunked(params.buffer);
+  const uploadAttempt = await uploadExcelTemplateToCloudinary({
+    fileName: cleanFileName,
+    dataBase64,
+  });
+
+  if (!uploadAttempt.ok) {
+    throw new Error(uploadAttempt.error);
+  }
+
+  const uploaded = uploadAttempt.result;
+  warmExcelTemplateCache({
+    publicId: uploaded.publicId,
+    version: uploaded.version,
+    buffer: params.buffer,
+  });
+
+  const id = createClientId('xlstpl');
+  const path = `${EXCEL_TEMPLATE_FILES_COLLECTION}/${id}`;
+  const ref = doc(db, EXCEL_TEMPLATE_FILES_COLLECTION, id);
+
+  const payload = {
+    name: cleanName,
+    description: cleanDescription,
+    fileName: cleanFileName,
+    fileSizeBytes: Math.max(1, uploaded.bytes || params.buffer.byteLength),
+    sheetNames: safeSheets,
+    defaultSheetName: cleanDefaultSheet,
+    storageProvider: 'cloudinary' as const,
+    cloudinaryPublicId: uploaded.publicId.slice(0, FIELD_LIMITS.cloudinaryPublicIdMax),
+    cloudinaryVersion: Math.max(0, Number(uploaded.version) || 0),
+    uploadedByUid: uid,
+    uploadedByName: cleanUploader,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+    trackFirestoreWrite('Ekspor Excel', 'createExcelTemplateFile', 1, path);
+
+    const createdItem: ExcelTemplateFile = {
+      id,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    patchCachedByPrefix<ExcelTemplateFile[]>('excelTemplateFiles:', (prev) => [
+      createdItem,
+      ...prev.filter((item) => item.id !== id),
+    ]);
+
+    return createdItem;
+  } catch (err) {
+    // Roll back Cloudinary orphan on Firestore metadata failure
+    void deleteExcelTemplateFromCloudinary({
+      publicId: uploaded.publicId,
+      storedBytes: uploaded.bytes,
+    });
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateExcelTemplateFileMeta(
+  fileId: string,
+  input: { name: string; description?: string },
+): Promise<void> {
+  requireUid();
+  const path = `${EXCEL_TEMPLATE_FILES_COLLECTION}/${fileId}`;
+  const cleanName = input.name.trim().slice(0, FIELD_LIMITS.excelTemplateNameMax);
+  if (!cleanName) {
+    throw new Error('Nama file patokan tidak boleh kosong.');
+  }
+  const cleanDescription = (input.description || '').trim().slice(0, FIELD_LIMITS.excelTemplateDescMax);
+
+  try {
+    await updateDoc(doc(db, EXCEL_TEMPLATE_FILES_COLLECTION, fileId), {
+      name: cleanName,
+      description: cleanDescription,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Ekspor Excel', 'updateExcelTemplateFileMeta', 1, path);
+    patchCachedByPrefix<ExcelTemplateFile[]>('excelTemplateFiles:', (prev) =>
+      prev.map((item) =>
+        item.id === fileId
+          ? { ...item, name: cleanName, description: cleanDescription, updatedAt: Date.now() }
+          : item,
+      ),
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteExcelTemplateFile(file: ExcelTemplateFile): Promise<void> {
+  requireUid();
+  const path = `${EXCEL_TEMPLATE_FILES_COLLECTION}/${file.id}`;
+  try {
+    await deleteDoc(doc(db, EXCEL_TEMPLATE_FILES_COLLECTION, file.id));
+    trackFirestoreDelete('Ekspor Excel', 'deleteExcelTemplateFile', 1, path);
+    patchCachedByPrefix<ExcelTemplateFile[]>('excelTemplateFiles:', (prev) =>
+      prev.filter((item) => item.id !== file.id),
+    );
+    if (file.cloudinaryPublicId) {
+      void deleteExcelTemplateFromCloudinary({
+        publicId: file.cloudinaryPublicId,
+        storedBytes: file.fileSizeBytes,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

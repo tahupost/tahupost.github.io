@@ -44,8 +44,10 @@ import {
 } from './AcademicTable';
 import {
   deleteSchoolReportCardFormat,
+  hasSchoolExcelFormatFile,
   listSchoolExcelFormats,
   listSchoolReportCardFormats,
+  loadSchoolExcelFormatBuffer,
   saveSchoolReportCardFormat,
   updateSubjectNonTestSource,
   updateSubjectReportFormatId,
@@ -109,7 +111,6 @@ import {
   resolveTableOptions,
 } from '../utils/reportCardEngine';
 import {
-  base64ToArrayBuffer,
   buildNonTestSourceOptions,
   computeAllWorkbookInjections,
   computeStudentExcelMetrics,
@@ -1731,7 +1732,7 @@ export const ReportCardModule: React.FC<Props> = ({
       }
 
       const validExcelFormats = availableExcelFormats.filter(
-        (f) => Boolean(f.fileBase64) && Array.isArray(f.mappings) && f.mappings.length > 0,
+        (f) => hasSchoolExcelFormatFile(f) && Array.isArray(f.mappings) && f.mappings.length > 0,
       );
 
       if (validExcelFormats.length === 0) {
@@ -1750,7 +1751,7 @@ export const ReportCardModule: React.FC<Props> = ({
             )
           : undefined) || validExcelFormats[0];
 
-      const rawBuffer = base64ToArrayBuffer(targetExcelFormat.fileBase64);
+      const rawBuffer = await loadSchoolExcelFormatBuffer(targetExcelFormat);
       const indexed = await indexWorkbookBuffer(rawBuffer);
       const defaultSheet = targetExcelFormat.sheetName || indexed.sheetNames[0] || '';
       const kkmVal = effectiveSubject.kkm || 75;

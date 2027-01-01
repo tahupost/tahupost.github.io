@@ -901,6 +901,271 @@ export function prefetchSharedActivityAsset(params: {
   });
 }
 
+// ==================== EXCEL PATOKAN TEMPLATE STORAGE (CLOUDINARY) ====================
+
+const XLSX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+export function warmExcelTemplateCache(params: {
+  publicId: string;
+  version?: number;
+  buffer: ArrayBuffer;
+}): void {
+  const cleanPublicId = (params.publicId || '').trim();
+  if (!cleanPublicId || !params.buffer || params.buffer.byteLength <= 0) return;
+  const blob = new Blob([params.buffer], { type: XLSX_MIME_TYPE });
+  const cacheKey = buildAssetCacheKey({
+    scope: 'private',
+    publicId: cleanPublicId,
+    version: params.version,
+    fallbackId: cleanPublicId,
+    kind: 'document',
+  });
+  const entry: FetchedAssetResult = {
+    blob,
+    contentType: XLSX_MIME_TYPE,
+    decompressedFromGzip: false,
+  };
+  putInMemoryCache(cacheKey, entry);
+  void putInPersistentCache(cacheKey, entry);
+}
+
+export async function uploadExcelTemplateToCloudinary(params: {
+  fileName: string;
+  dataBase64: string;
+}): Promise<CloudinaryUploadAttempt> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45_000);
+  try {
+    const token = await getBearerToken();
+    const res = await fetch(buildApiUrl('/api/cloudinary/excel-template/upload'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        fileName: params.fileName,
+        dataBase64: params.dataBase64,
+      }),
+      signal: controller.signal,
+    });
+
+    const data = (await res.json().catch(() => null)) as
+      | CloudinaryUploadResult
+      | { error?: string; code?: string }
+      | null;
+
+    if (!res.ok) {
+      const code = data && 'code' in data ? data.code : undefined;
+      const errMsg =
+        (data && 'error' in data && data.error) ||
+        (res.status === 404
+          ? 'Endpoint unggah file Excel Cloudinary belum aktif di server backend. Pastikan server Render sudah dideploy ulang.'
+          : `Gagal mengunggah file Excel ke Cloudinary (HTTP ${res.status}).`);
+      const isNotConfigured = res.status === 503 || code === 'CLOUDINARY_NOT_CONFIGURED';
+      if (isNotConfigured) {
+        statusCache = { configured: false, fetchedAt: Date.now() };
+      }
+      return { ok: false, notConfigured: isNotConfigured, error: errMsg };
+    }
+
+    if (!data || !('publicId' in data)) {
+      return {
+        ok: false,
+        notConfigured: false,
+        error: 'Respons unggah file Excel Cloudinary tidak valid.',
+      };
+    }
+
+    statusCache = { configured: true, fetchedAt: Date.now() };
+    return { ok: true, result: data };
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    return {
+      ok: false,
+      notConfigured: false,
+      error: isAbort
+        ? 'Waktu unggah file Excel ke Cloudinary habis (lebih dari 45 detik). Silakan coba lagi.'
+        : err instanceof Error
+          ? err.message
+          : 'Gagal menghubungi server Cloudinary.',
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export async function deleteExcelTemplateFromCloudinary(params: {
+  publicId: string;
+  storedBytes?: number;
+}): Promise<void> {
+  const cleanId = (params.publicId || '').trim();
+  if (!cleanId) return;
+  invalidateActivityAssetCache(cleanId);
+  try {
+    const token = await getBearerToken();
+    await fetch(buildApiUrl('/api/cloudinary/excel-template/delete'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        publicId: cleanId,
+        storedBytes: params.storedBytes || 0,
+      }),
+    });
+  } catch {
+    // Non-fatal cleanup
+  }
+}
+
+export async function fetchExcelTemplateBlob(params: {
+  templateFileId?: string;
+  formatId?: string;
+  publicId?: string;
+  version?: number;
+  publicAccess?: boolean;
+}): Promise<FetchedAssetResult> {
+  const scope = params.publicAccess ? 'shared' : 'private';
+  const fallbackRef = params.templateFileId
+    ? `xlstpl:${params.templateFileId}`
+    : `schfmt:${params.formatId || 'unknown'}`;
+  const cacheKey = buildAssetCacheKey({
+    scope,
+    publicId: params.publicId,
+    version: params.version,
+    fallbackId: fallbackRef,
+    kind: 'document',
+  });
+
+  // Also check cross-scope RAM cache by canonical publicId when available
+  const altKey = params.publicId
+    ? buildAssetCacheKey({
+        scope: scope === 'private' ? 'shared' : 'private',
+        publicId: params.publicId,
+        version: params.version,
+        fallbackId: fallbackRef,
+        kind: 'document',
+      })
+    : null;
+
+  const memHit = getFromMemoryCache(cacheKey) || (altKey ? getFromMemoryCache(altKey) : null);
+  if (memHit) return memHit;
+
+  const existingFlight = inFlightAssetFetches.get(cacheKey);
+  if (existingFlight) return existingFlight;
+
+  const promise = (async (): Promise<FetchedAssetResult> => {
+    if (params.publicId) {
+      const diskHit =
+        (await getFromPersistentCache(cacheKey)) ||
+        (altKey ? await getFromPersistentCache(altKey) : null);
+      if (diskHit) return diskHit;
+    }
+
+    const qs = new URLSearchParams();
+    if (params.templateFileId) qs.set('templateFileId', params.templateFileId);
+    if (params.formatId) qs.set('formatId', params.formatId);
+
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    let token: string | null = null;
+    if (!params.publicAccess) {
+      token = await getBearerToken();
+      headers.Authorization = `Bearer ${token}`;
+    } else if (auth?.currentUser) {
+      try {
+        token = await auth.currentUser.getIdToken();
+        headers.Authorization = `Bearer ${token}`;
+      } catch {
+        token = null;
+      }
+    }
+
+    // Fast Path: Signed direct res.cloudinary.com Edge CDN fetch
+    if (directCdnEndpointSupported !== false) {
+      try {
+        const urlRes = await fetch(
+          buildApiUrl(`/api/cloudinary/excel-template/asset-url?${qs.toString()}`),
+          { headers },
+        );
+        if (urlRes.ok) {
+          directCdnEndpointSupported = true;
+          const desc = (await urlRes.json()) as SignedCdnAssetDescriptor;
+          const resolvedKey = desc.publicId
+            ? buildAssetCacheKey({
+                scope,
+                publicId: desc.publicId,
+                version: desc.version,
+                fallbackId: fallbackRef,
+                kind: 'document',
+              })
+            : cacheKey;
+
+          if (resolvedKey !== cacheKey) {
+            const diskHitByPid = await getFromPersistentCache(resolvedKey);
+            if (diskHitByPid) {
+              putInMemoryCache(cacheKey, diskHitByPid);
+              return diskHitByPid;
+            }
+          }
+
+          const directResult = await fetchDirectFromSignedCdn(desc);
+          if (directResult) {
+            putInMemoryCache(cacheKey, directResult);
+            if (resolvedKey !== cacheKey) putInMemoryCache(resolvedKey, directResult);
+            void putInPersistentCache(resolvedKey, directResult);
+            return directResult;
+          }
+        } else if (urlRes.status === 404) {
+          const errBody = await urlRes.json().catch(() => null);
+          if (!errBody) {
+            directCdnEndpointSupported = false;
+          }
+        }
+      } catch {
+        // Fall through to proxy fallback
+      }
+    }
+
+    // Fallback: Server-cached proxy route (/api/cloudinary/excel-template/asset)
+    const proxyHeaders: Record<string, string> = {};
+    if (token) proxyHeaders.Authorization = `Bearer ${token}`;
+    const res = await fetch(
+      buildApiUrl(`/api/cloudinary/excel-template/asset?${qs.toString()}`),
+      { headers: proxyHeaders },
+    );
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(
+        errJson?.error || `Gagal mengambil file Excel patokan dari Cloudinary (HTTP ${res.status}).`,
+      );
+    }
+    const contentType = res.headers.get('content-type') || XLSX_MIME_TYPE;
+    const blob = await res.blob();
+    const fallbackResult: FetchedAssetResult = {
+      blob,
+      contentType,
+      decompressedFromGzip: false,
+    };
+    putInMemoryCache(cacheKey, fallbackResult);
+    if (params.publicId) {
+      void putInPersistentCache(cacheKey, fallbackResult);
+    }
+    return fallbackResult;
+  })();
+
+  inFlightAssetFetches.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlightAssetFetches.delete(cacheKey);
+  }
+}
+
 export function isPdfDocument(mimeType?: string, fileName?: string): boolean {
   const m = (mimeType || '').toLowerCase();
   const n = (fileName || '').toLowerCase();

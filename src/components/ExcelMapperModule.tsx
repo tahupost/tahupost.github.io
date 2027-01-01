@@ -9,12 +9,15 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Cloud,
   CloudUpload,
   Download,
   FileSpreadsheet,
+  FolderOpen,
   Grid,
   History,
   Layers,
+  Loader2,
   Lock,
   Plus,
   Send,
@@ -27,6 +30,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import { ModalOverlay } from './MotionPrimitives';
+import { ExcelTemplateLibraryModal } from './ExcelTemplateLibraryModal';
 import {
   addExcelExportHistoryEntry,
   clearExcelExportHistory,
@@ -37,11 +41,15 @@ import {
   listExcelExportFavorites,
   listExcelExportHistory,
   listExcelPresets,
+  listExcelTemplateFiles,
   listSchoolExcelFormats,
+  loadExcelTemplateFileBuffer,
+  loadSchoolExcelFormatBuffer,
   saveExcelPreset,
   saveSchoolExcelFormat,
   toggleExcelExportFavorite,
   updateSubjectNonTestSource,
+  uploadAndCreateExcelTemplateFile,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
@@ -86,6 +94,7 @@ import {
   ExcelExportHistoryEntry,
   ExcelMappingKind,
   ExcelMappingPreset,
+  ExcelTemplateFile,
   FIELD_LIMITS,
   LearningActivity,
   NonTestSourceType,
@@ -100,6 +109,7 @@ import {
 
 interface Props {
   isAdmin: boolean;
+  currentUserName?: string;
   schoolClass: SchoolClass;
   subject: Subject;
   students: Student[];
@@ -377,18 +387,16 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const binary = atob(base64);
-  const len = binary.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
+function formatTemplateSizeShort(bytes?: number): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export const ExcelMapperModule: React.FC<Props> = ({
   isAdmin,
+  currentUserName,
   schoolClass,
   subject,
   students,
@@ -404,6 +412,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const [fileName, setFileName] = useState<string>('');
   const [rawBuffer, setRawBuffer] = useState<ArrayBuffer | null>(null);
+  const [activeFileStorageProvider, setActiveFileStorageProvider] = useState<
+    'cloudinary' | 'firestore'
+  >('firestore');
+  const [activeTemplateFileId, setActiveTemplateFileId] = useState<string>('');
+  const [activeCloudinaryPublicId, setActiveCloudinaryPublicId] = useState<string>('');
+  const [activeCloudinaryVersion, setActiveCloudinaryVersion] = useState<number>(0);
+  const [activeFileSizeBytes, setActiveFileSizeBytes] = useState<number>(0);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<string>('');
   const [gridRows, setGridRows] = useState<DetectedCell[][]>([]);
@@ -433,7 +448,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
     () => subject.nonTestActivityIds,
   );
 
-  // Export History, Favorites, & Guide modals
+  // Export History, Favorites, Library, & Guide modals
   const [exportHistory, setExportHistory] = useState<ExcelExportHistoryEntry[]>([]);
   const [exportFavorites, setExportFavorites] = useState<ExcelExportFavorite[]>([]);
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
@@ -442,6 +457,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [historyModalOpen, setHistoryModalOpen] = useState<boolean>(false);
   const [favoritesModalOpen, setFavoritesModalOpen] = useState<boolean>(false);
   const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
+
+  // Cloudinary Excel Template Library (upload, list, pilih)
+  const [templateFiles, setTemplateFiles] = useState<ExcelTemplateFile[]>([]);
+  const [loadingTemplateFiles, setLoadingTemplateFiles] = useState<boolean>(false);
+  const [libraryModalOpen, setLibraryModalOpen] = useState<boolean>(false);
+  const [selectingLibraryFileId, setSelectingLibraryFileId] = useState<string | null>(null);
 
   const favoriteFormatIds = useMemo(
     () => new Set(exportFavorites.map((f) => f.formatId)),
@@ -805,20 +826,64 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setGridRows(rows);
   };
 
+  const refreshTemplateFiles = async (forceRefresh = false) => {
+    if (!isAdmin) return;
+    setLoadingTemplateFiles(true);
+    try {
+      const files = await listExcelTemplateFiles(forceRefresh);
+      setTemplateFiles(files);
+    } catch {
+      // Retain existing list if transient read fails
+    } finally {
+      setLoadingTemplateFiles(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setTemplateFiles([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingTemplateFiles(true);
+    listExcelTemplateFiles()
+      .then((files) => {
+        if (!cancelled) setTemplateFiles(files);
+      })
+      .catch(() => {
+        if (!cancelled) setTemplateFiles([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTemplateFiles(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
   const applySchoolFormat = async (
     fmt: SchoolExcelFormat,
     isCancelled?: () => boolean,
   ) => {
-    const buffer = base64ToArrayBuffer(fmt.fileBase64);
+    const buffer = await loadSchoolExcelFormatBuffer(fmt);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer);
     if (isCancelled?.()) return;
     const names = wb.worksheets.map((w) => w.name);
 
+    const isCloud =
+      fmt.fileStorageProvider === 'cloudinary' &&
+      Boolean(fmt.fileCloudinaryPublicId?.trim());
+
     setSelectedFormatId(fmt.id);
     setSchoolNameInput(fmt.schoolName || 'Format Standar Sekolah');
     setFileName(fmt.fileName);
     setRawBuffer(buffer);
+    setActiveFileStorageProvider(isCloud ? 'cloudinary' : 'firestore');
+    setActiveTemplateFileId(isCloud ? fmt.templateFileId || '' : '');
+    setActiveCloudinaryPublicId(isCloud ? fmt.fileCloudinaryPublicId || '' : '');
+    setActiveCloudinaryVersion(isCloud ? fmt.fileCloudinaryVersion || 0 : 0);
+    setActiveFileSizeBytes(fmt.fileSizeBytes || buffer.byteLength);
     setSheetNames(names);
 
     const targetSheet = names.includes(fmt.sheetName) ? fmt.sheetName : names[0] || '';
@@ -847,6 +912,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setSelectedFormatId('');
     setFileName('');
     setRawBuffer(null);
+    setActiveFileStorageProvider('firestore');
+    setActiveTemplateFileId('');
+    setActiveCloudinaryPublicId('');
+    setActiveCloudinaryVersion(0);
+    setActiveFileSizeBytes(0);
     setSheetNames([]);
     setSelectedSheet('');
     setGridRows([]);
@@ -1048,7 +1118,41 @@ export const ExcelMapperModule: React.FC<Props> = ({
     });
   }, [chapters]);
 
-  // Immediately upload & persist the Excel file even when no preset/mapping is saved yet
+  // Build file storage fields for saving SchoolExcelFormat (Cloudinary or legacy Firestore base64)
+  const buildActiveFileSavePayload = (): {
+    fileBase64: string;
+    fileStorageProvider: 'cloudinary' | 'firestore';
+    templateFileId?: string;
+    fileCloudinaryPublicId?: string;
+    fileCloudinaryVersion?: number;
+    fileSizeBytes?: number;
+  } | null => {
+    if (activeFileStorageProvider === 'cloudinary' && activeCloudinaryPublicId.trim()) {
+      return {
+        fileBase64: '',
+        fileStorageProvider: 'cloudinary',
+        templateFileId: activeTemplateFileId || undefined,
+        fileCloudinaryPublicId: activeCloudinaryPublicId,
+        fileCloudinaryVersion: activeCloudinaryVersion || undefined,
+        fileSizeBytes: activeFileSizeBytes || rawBuffer?.byteLength || undefined,
+      };
+    }
+    if (!rawBuffer) return null;
+    const base64 = arrayBufferToBase64(rawBuffer);
+    if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
+      setErrorMessage(
+        'File Excel legacy terlalu besar. Unggah ulang file ke Pustaka Cloudinary (maks. 5 MB) agar dapat disimpan.',
+      );
+      return null;
+    }
+    return {
+      fileBase64: base64,
+      fileStorageProvider: 'firestore',
+      fileSizeBytes: rawBuffer.byteLength,
+    };
+  };
+
+  // Upload .xlsx directly to Cloudinary, register in Pustaka File Patokan, and attach to active format
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!isAdmin) return;
     const file = e.target.files?.[0];
@@ -1058,41 +1162,60 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setStatusMessage(null);
     setErrorMessage(null);
 
-    if (file.size > 600 * 1024) {
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setErrorMessage('Hanya file Excel berformat .xlsx yang didukung sebagai file patokan.');
+      return;
+    }
+
+    if (file.size > FIELD_LIMITS.excelTemplateMaxBytes) {
       setErrorMessage(
-        'Ukuran file Excel melebihi 600 KB. Perkecil file atau hapus gambar berlebih agar dapat disimpan sebagai patokan di cloud.',
+        'Ukuran file Excel melebihi batas 5 MB. Perkecil file atau hapus gambar berlebih lalu unggah kembali.',
       );
       return;
     }
 
-    const buffer = await file.arrayBuffer();
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buffer);
-    const names = wb.worksheets.map((w) => w.name);
-    const initialSheet = names[0] || 'Sheet1';
-
-    setFileName(file.name);
-    setRawBuffer(buffer);
-    setSheetNames(names);
-    setSelectedSheet(initialSheet);
-    setSelectedCell(null);
-
-    await indexWorkbookSheets(buffer);
-    if (names[0]) {
-      await inspectSheet(buffer, names[0]);
-    }
-
-    const base64 = arrayBufferToBase64(buffer);
-    if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
-      setErrorMessage(
-        'File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud, tetapi tetap aktif untuk pratinjau lokal.',
-      );
-      return;
-    }
-
-    setPublishedForTeachers(false);
     setSavingTemplate(true);
     try {
+      const buffer = await file.arrayBuffer();
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buffer);
+      const names = wb.worksheets.map((w) => w.name);
+      const initialSheet = names[0] || 'Sheet1';
+
+      const createdTemplate = await uploadAndCreateExcelTemplateFile({
+        fileName: file.name,
+        buffer,
+        name: file.name.replace(/\.xlsx$/i, '').trim() || file.name,
+        description: schoolNameInput.trim()
+          ? `Diunggah untuk format ${schoolNameInput.trim()}`
+          : '',
+        sheetNames: names,
+        defaultSheetName: initialSheet,
+        uploadedByName: currentUserName || 'Admin SIAKAD',
+      });
+
+      setTemplateFiles((prev) => [
+        createdTemplate,
+        ...prev.filter((item) => item.id !== createdTemplate.id),
+      ]);
+
+      setFileName(createdTemplate.fileName);
+      setRawBuffer(buffer);
+      setActiveFileStorageProvider('cloudinary');
+      setActiveTemplateFileId(createdTemplate.id);
+      setActiveCloudinaryPublicId(createdTemplate.cloudinaryPublicId);
+      setActiveCloudinaryVersion(createdTemplate.cloudinaryVersion);
+      setActiveFileSizeBytes(createdTemplate.fileSizeBytes);
+      setSheetNames(names);
+      setSelectedSheet(initialSheet);
+      setSelectedCell(null);
+
+      await indexWorkbookSheets(buffer);
+      if (names[0]) {
+        await inspectSheet(buffer, names[0]);
+      }
+
+      setPublishedForTeachers(false);
       const effectiveSchoolName =
         schoolNameInput.trim() ||
         file.name.replace(/\.xlsx$/i, '') ||
@@ -1102,8 +1225,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
       const savedId = await saveSchoolExcelFormat({
         id: selectedFormatId || undefined,
         schoolName: effectiveSchoolName,
-        fileName: file.name,
-        fileBase64: base64,
+        fileName: createdTemplate.fileName,
+        fileBase64: '',
+        fileStorageProvider: 'cloudinary',
+        templateFileId: createdTemplate.id,
+        fileCloudinaryPublicId: createdTemplate.cloudinaryPublicId,
+        fileCloudinaryVersion: createdTemplate.cloudinaryVersion,
+        fileSizeBytes: createdTemplate.fileSizeBytes,
         sheetName: initialSheet,
         mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
         startRow,
@@ -1116,13 +1244,96 @@ export const ExcelMapperModule: React.FC<Props> = ({
       setSchoolFormats(refreshed);
 
       setStatusMessage(
-        `File Excel "${file.name}" untuk "${effectiveSchoolName}" berhasil diunggah & tersimpan sebagai draft (berpasangan otomatis dengan pemetaannya). Klik tombol penetapan agar dapat digunakan guru pengampu.`,
+        `File Excel "${createdTemplate.fileName}" berhasil diunggah ke Cloudinary, disimpan di Pustaka File Patokan, dan dipasangkan ke draft "${effectiveSchoolName}".`,
       );
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal menyimpan file Excel ke cloud.',
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunggah file Excel patokan ke Cloudinary.',
       );
     } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  // Select an existing Cloudinary .xlsx file from Pustaka File Patokan and attach to active format
+  const handleSelectTemplateFileFromLibrary = async (
+    templateFile: ExcelTemplateFile,
+    preloadedBuffer?: ArrayBuffer,
+  ) => {
+    if (!isAdmin) return;
+    setStatusMessage(null);
+    setErrorMessage(null);
+    setSelectingLibraryFileId(templateFile.id);
+    setSavingTemplate(true);
+    try {
+      const buffer =
+        preloadedBuffer ?? (await loadExcelTemplateFileBuffer(templateFile));
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buffer);
+      const names = wb.worksheets.map((w) => w.name);
+      const initialSheet = names.includes(templateFile.defaultSheetName)
+        ? templateFile.defaultSheetName
+        : names[0] || 'Sheet1';
+
+      setFileName(templateFile.fileName);
+      setRawBuffer(buffer);
+      setActiveFileStorageProvider('cloudinary');
+      setActiveTemplateFileId(templateFile.id);
+      setActiveCloudinaryPublicId(templateFile.cloudinaryPublicId);
+      setActiveCloudinaryVersion(templateFile.cloudinaryVersion);
+      setActiveFileSizeBytes(templateFile.fileSizeBytes || buffer.byteLength);
+      setSheetNames(names);
+      setSelectedSheet(initialSheet);
+      setSelectedCell(null);
+
+      await indexWorkbookSheets(buffer);
+      if (initialSheet) {
+        await inspectSheet(buffer, initialSheet);
+      }
+
+      const effectiveSchoolName =
+        schoolNameInput.trim() ||
+        templateFile.name.trim() ||
+        templateFile.fileName.replace(/\.xlsx$/i, '') ||
+        'Format Standar Sekolah';
+      setSchoolNameInput(effectiveSchoolName);
+      setPublishedForTeachers(false);
+
+      const savedId = await saveSchoolExcelFormat({
+        id: selectedFormatId || undefined,
+        schoolName: effectiveSchoolName,
+        fileName: templateFile.fileName,
+        fileBase64: '',
+        fileStorageProvider: 'cloudinary',
+        templateFileId: templateFile.id,
+        fileCloudinaryPublicId: templateFile.cloudinaryPublicId,
+        fileCloudinaryVersion: templateFile.cloudinaryVersion,
+        fileSizeBytes: templateFile.fileSizeBytes || buffer.byteLength,
+        sheetName: initialSheet,
+        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
+        startRow,
+        matchByColumn,
+        mappings,
+        publishedForTeachers: false,
+      });
+      setSelectedFormatId(savedId);
+      const refreshed = await listSchoolExcelFormats(true);
+      setSchoolFormats(refreshed);
+      setLibraryModalOpen(false);
+
+      setStatusMessage(
+        `File patokan "${templateFile.name}" (${templateFile.fileName}) dari Cloudinary dipilih untuk format "${effectiveSchoolName}". Klik tombol penetapan agar tersedia untuk guru pengampu.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memuat file patokan dari Pustaka Cloudinary.',
+      );
+    } finally {
+      setSelectingLibraryFileId(null);
       setSavingTemplate(false);
     }
   };
@@ -1489,16 +1700,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
         schoolNameInput.trim() || 'Format Standar Sekolah';
       setSchoolNameInput(effectiveSchoolName);
 
-      const base64 = arrayBufferToBase64(rawBuffer);
-      if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
-        setErrorMessage('File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud.');
-        return;
-      }
+      const filePayload = buildActiveFileSavePayload();
+      if (!filePayload) return;
+
       const savedId = await saveSchoolExcelFormat({
         id: selectedFormatId || undefined,
         schoolName: effectiveSchoolName,
         fileName,
-        fileBase64: base64,
+        ...filePayload,
         sheetName: selectedSheet,
         mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
         startRow,
@@ -1539,16 +1748,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setSchoolNameInput(effectiveSchoolName);
     setPublishingTemplate(true);
     try {
-      const base64 = arrayBufferToBase64(rawBuffer);
-      if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
-        setErrorMessage('File Excel terlalu besar setelah dikodekan untuk disimpan ke cloud.');
-        return;
-      }
+      const filePayload = buildActiveFileSavePayload();
+      if (!filePayload) return;
+
       const savedId = await saveSchoolExcelFormat({
         id: selectedFormatId || undefined,
         schoolName: effectiveSchoolName,
         fileName,
-        fileBase64: base64,
+        ...filePayload,
         sheetName: selectedSheet,
         mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
         startRow,
@@ -1801,6 +2008,22 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setLibraryModalOpen(true)}
+                className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/90 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                <span>Pustaka File Patokan</span>
+                {templateFiles.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-700 dark:bg-teal-600 text-white text-[10px] font-bold font-mono">
+                    {templateFiles.length}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setHistoryModalOpen(true)}
@@ -1911,34 +2134,45 @@ export const ExcelMapperModule: React.FC<Props> = ({
         ) : null}
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
               <FileSpreadsheet className="w-6 h-6" />
             </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                   {loadingTemplate && !fileName
                     ? 'Memuat format Excel sekolah...'
                     : fileName
                       ? schoolNameInput || 'Format Sekolah'
                       : 'Belum ada file Excel patokan'}
-                </span>
+                </p>
+                {fileName && activeFileStorageProvider === 'cloudinary' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
+                    <Cloud className="w-3 h-3" />
+                    <span>
+                      Cloudinary
+                      {activeFileSizeBytes > 0
+                        ? ` · ${formatTemplateSizeShort(activeFileSizeBytes)}`
+                        : ''}
+                    </span>
+                  </span>
+                )}
                 {loadingTemplate && fileName && (
                   <InlineLoadingIndicator label="Memperbarui..." />
                 )}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {sheetNames.length > 0
-                  ? `Sheet aktif: ${selectedSheet} (${sheetNames.length} sheet) · Otomatis berpasangan dengan ${mappings.length} aturan preset`
+                  ? `${fileName} · Sheet aktif: ${selectedSheet} (${sheetNames.length} sheet) · ${mappings.length} aturan preset`
                   : isAdmin
-                    ? 'Unggah file .xlsx patokan sekolah Anda (maks. 600 KB) — berlaku untuk semua kelas & mapel.'
+                    ? 'Unggah file .xlsx patokan ke Cloudinary (maks. 5 MB) atau pilih file yang sudah tersimpan di Pustaka File Patokan.'
                     : 'Menunggu Admin menetapkan format Excel sekolah.'}
               </p>
             </div>
           </div>
 
-          <div className="w-full sm:w-auto flex flex-nowrap items-center gap-2 shrink-0">
+          <div className="w-full sm:w-auto flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
             {selectedFormatId && (
               <button
                 type="button"
@@ -1974,22 +2208,48 @@ export const ExcelMapperModule: React.FC<Props> = ({
             )}
 
             {isAdmin ? (
-              <label className="h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap">
-                <Upload className="w-4 h-4 shrink-0" />
-                <span className="truncate">
-                  {savingTemplate
-                    ? 'Menyimpan File...'
-                    : fileName
-                      ? 'Ganti File Excel Patokan'
-                      : 'Unggah File Excel (.xlsx)'}
-                </span>
-                <input
-                  type="file"
-                  accept=".xlsx"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setLibraryModalOpen(true)}
+                  disabled={savingTemplate}
+                  className="h-[40px] sm:h-[42px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  <FolderOpen className="w-4 h-4 shrink-0" />
+                  <span>Pilih dari Pustaka</span>
+                  {templateFiles.length > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-700 dark:bg-teal-600 text-white text-[10px] font-bold font-mono">
+                      {templateFiles.length}
+                    </span>
+                  )}
+                </button>
+
+                <label
+                  className={`h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap ${
+                    savingTemplate ? 'opacity-70 pointer-events-none' : ''
+                  }`}
+                >
+                  {savingTemplate ? (
+                    <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {savingTemplate
+                      ? 'Mengunggah ke Cloudinary...'
+                      : fileName
+                        ? 'Ganti File (.xlsx)'
+                        : 'Unggah File (.xlsx)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".xlsx"
+                    disabled={savingTemplate}
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+              </>
             ) : (
               <div className="h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -1998,6 +2258,61 @@ export const ExcelMapperModule: React.FC<Props> = ({
             )}
           </div>
         </div>
+
+        {/* Inline quick-pick strip when Admin is creating a new format and Cloudinary library has files */}
+        {isAdmin && !rawBuffer && templateFiles.length > 0 && (
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Cloud className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                <span>Pilih Cepat File Excel dari Pustaka Cloudinary</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => setLibraryModalOpen(true)}
+                className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+              >
+                Kelola Semua ({templateFiles.length})
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {templateFiles.slice(0, 4).map((tf) => {
+                const isPicking = selectingLibraryFileId === tf.id;
+                return (
+                  <div
+                    key={tf.id}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex flex-col justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {tf.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {tf.fileName}
+                      </p>
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+                        {formatTemplateSizeShort(tf.fileSizeBytes)} · {tf.sheetNames.length} sheet
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(selectingLibraryFileId) || savingTemplate}
+                      onClick={() => void handleSelectTemplateFileFromLibrary(tf)}
+                      className="w-full min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {isPicking ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isPicking ? 'Memuat...' : 'Pilih File Ini'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {errorMessage && (
@@ -3789,7 +4104,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   </p>
                   <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                     <p>
-                      • <strong>Unggah &amp; Kelola Format:</strong> Klik <strong>Format Baru</strong> untuk menambah format sekolah baru, isi <strong>Nama Sekolah / Format Patokan</strong>, lalu klik <strong>Unggah File Excel (.xlsx)</strong> (maks. 600 KB) atau <strong>Ganti File Excel Patokan</strong>. File langsung tersimpan sebagai draft di cloud.
+                      • <strong>Unggah &amp; Kelola Pustaka File Patokan (Cloudinary):</strong> Buka <strong>Pustaka File Patokan</strong> (atau klik <strong>Pilih dari Pustaka</strong> / <strong>Unggah File (.xlsx)</strong>, maks. 5 MB) untuk mengunggah, mencari, mengubah nama, mengunduh, memilih, maupun menghapus file Excel patokan yang tersimpan di Cloudinary.
                     </p>
                     <p>
                       • <strong>Atur Pemetaan Sel:</strong> Pilih mode pada <strong>Mode Penentuan Sel</strong> (<em>Sel Tunggal (Mapel)</em>, <em>Deret Kolom (Atas → Bawah)</em>, <em>Deret Baris (Kiri → Kanan)</em>, atau <em>Gabungan (Bab/Aktivitas)</em>), klik sel pada <strong>Pratinjau Presisi Sheet</strong> untuk mengisi alamat koordinat otomatis, lalu klik <strong>Petakan</strong> / <strong>Petakan Deret Baris</strong> / <strong>Petakan Gabungan</strong>.
@@ -3817,6 +4132,23 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </ModalOverlay>
         )}
       </AnimatePresence>
+
+      {/* Modal: Pustaka File Excel Patokan (Cloudinary) */}
+      <ExcelTemplateLibraryModal
+        isOpen={libraryModalOpen}
+        onClose={() => setLibraryModalOpen(false)}
+        canManage={isAdmin}
+        currentUserName={currentUserName || 'Admin SIAKAD'}
+        templateFiles={templateFiles}
+        loadingFiles={loadingTemplateFiles}
+        schoolFormats={schoolFormats}
+        activeTemplateFileId={activeTemplateFileId}
+        activeCloudinaryPublicId={activeCloudinaryPublicId}
+        selectingFileId={selectingLibraryFileId}
+        onRefresh={() => refreshTemplateFiles(true)}
+        onSelectFile={handleSelectTemplateFileFromLibrary}
+        onFilesChanged={setTemplateFiles}
+      />
     </div>
   );
 };
