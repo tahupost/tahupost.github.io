@@ -81,12 +81,10 @@ function getMobileNavElement(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-app-mobile-nav="true"]');
 }
 
-/**
- * Measures the exact outer horizontal margin/padding of the card container on the current device
- * (e.g. 14px mobile, 24px tablet, 32px desktop in dashboard; 16px/24px on shared student view)
- * so top & bottom card docking clearance matches left & right card margins identically.
- */
-function getCardOuterHorizontalGap(el: HTMLElement): number {
+const MIN_INTER_CARD_GAP_PX = 4;
+const MAX_INTER_CARD_GAP_PX = 64;
+
+function getFallbackMainHorizontalPadding(el: HTMLElement): number {
   const mainEl = el.closest<HTMLElement>('[data-app-main="true"], main');
   if (mainEl) {
     const padLeft = parseFloat(window.getComputedStyle(mainEl).paddingLeft);
@@ -98,6 +96,223 @@ function getCardOuterHorizontalGap(el: HTMLElement): number {
   if (w < 640) return 14;
   if (w < 1024) return 24;
   return 32;
+}
+
+/**
+ * Measures the actual outer horizontal distance from the card container's left & right edges
+ * to its enclosing workspace boundary (`[data-fullscreen-scroller]`, `[data-app-canvas]`, or viewport).
+ * Uses the smaller of left/right distances so 2-column grid cards still measure their outer canvas margin.
+ */
+function getCardOuterHorizontalGap(dockCardEl: HTMLElement): number {
+  const rectScale = getRectZoomScale();
+  const cardRect = dockCardEl.getBoundingClientRect();
+
+  if (cardRect.width > 1) {
+    const outerBoundaryEl =
+      dockCardEl.closest<HTMLElement>('[data-fullscreen-scroller="true"]') ||
+      dockCardEl.closest<HTMLElement>('[data-app-canvas="true"]');
+
+    let outerLeftLocal = 0;
+    let outerRightLocal = 0;
+
+    if (outerBoundaryEl) {
+      const outerRect = outerBoundaryEl.getBoundingClientRect();
+      if (outerRect.width > 1) {
+        outerLeftLocal = outerRect.left / rectScale + outerBoundaryEl.clientLeft;
+        const innerWidthLocal =
+          outerBoundaryEl.clientWidth > 0
+            ? outerBoundaryEl.clientWidth
+            : outerRect.width / rectScale;
+        outerRightLocal = outerLeftLocal + innerWidthLocal;
+      }
+    } else {
+      const zoom = getRootCssZoom();
+      outerLeftLocal = 0;
+      outerRightLocal = (document.documentElement.clientWidth || window.innerWidth) / zoom;
+    }
+
+    if (outerRightLocal > outerLeftLocal) {
+      const leftGap = cardRect.left / rectScale - outerLeftLocal;
+      const rightGap = outerRightLocal - cardRect.right / rectScale;
+      const minSideGap = Math.min(leftGap, rightGap);
+      if (Number.isFinite(minSideGap) && minSideGap >= 8) {
+        return Math.round(minSideGap);
+      }
+    }
+  }
+
+  return getFallbackMainHorizontalPadding(dockCardEl);
+}
+
+function isVisibleFlowElement(el: HTMLElement): boolean {
+  const style = window.getComputedStyle(el);
+  if (
+    style.display === 'none' ||
+    style.visibility === 'hidden' ||
+    style.position === 'fixed' ||
+    style.position === 'absolute'
+  ) {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1;
+}
+
+function hasHorizontalOverlap(a: DOMRect, b: DOMRect): boolean {
+  return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 4;
+}
+
+function getStaticVerticalGapBetweenSiblings(
+  prev: HTMLElement,
+  next: HTMLElement,
+): number | null {
+  const parent = next.parentElement;
+  if (!parent) return null;
+  const parentStyle = window.getComputedStyle(parent);
+  const prevStyle = window.getComputedStyle(prev);
+  const nextStyle = window.getComputedStyle(next);
+
+  const prevMarginBottom = parseFloat(prevStyle.marginBottom) || 0;
+  const nextMarginTop = parseFloat(nextStyle.marginTop) || 0;
+  const display = parentStyle.display;
+
+  if (
+    display === 'flex' ||
+    display === 'inline-flex' ||
+    display === 'grid' ||
+    display === 'inline-grid'
+  ) {
+    const rowGap = parseFloat(parentStyle.rowGap) || 0;
+    const total = rowGap + prevMarginBottom + nextMarginTop;
+    return Number.isFinite(total) ? total : null;
+  }
+
+  const collapsed = Math.max(prevMarginBottom, nextMarginTop);
+  return Number.isFinite(collapsed) ? collapsed : null;
+}
+
+/**
+ * Measures the vertical spacing between the top edge of the table card container
+ * and the bottom edge of the visible card container directly above it.
+ * Safely handles `position: sticky` cards and transparent row/grid wrappers (e.g. `lg:grid-cols-12`)
+ * so scroll position never distorts the measured inter-card spacing.
+ */
+function getInterCardVerticalGap(dockCardEl: HTMLElement): number | null {
+  const rectScale = getRectZoomScale();
+  const stopBoundary =
+    dockCardEl.closest<HTMLElement>('[data-fullscreen-scroller="true"]') ||
+    dockCardEl.closest<HTMLElement>('[data-app-main="true"], main') ||
+    dockCardEl.closest<HTMLElement>('[data-app-canvas="true"]') ||
+    document.body;
+
+  const dockCardStyle = window.getComputedStyle(dockCardEl);
+  const isDockCardSticky = dockCardStyle.position === 'sticky';
+  const dockCardRect = dockCardEl.getBoundingClientRect();
+  if (dockCardRect.width <= 1 || dockCardRect.height <= 1) {
+    return null;
+  }
+
+  let current: HTMLElement | null = dockCardEl;
+  let fallbackBelowGap: number | null = null;
+
+  while (current && current !== stopBoundary && current !== document.body) {
+    const parent: HTMLElement | null = current.parentElement;
+    if (!parent) break;
+
+    const currentRect = current === dockCardEl ? dockCardRect : current.getBoundingClientRect();
+    const currentStyle = current === dockCardEl ? dockCardStyle : window.getComputedStyle(current);
+    const isCurrentSticky = currentStyle.position === 'sticky';
+
+    let prev = current.previousElementSibling as HTMLElement | null;
+    while (prev) {
+      if (isVisibleFlowElement(prev)) {
+        const prevRect = prev.getBoundingClientRect();
+        if (hasHorizontalOverlap(currentRect, prevRect)) {
+          const prevSticky = window.getComputedStyle(prev).position === 'sticky';
+          let gap: number | null = null;
+
+          if (!isCurrentSticky && !prevSticky) {
+            const referenceTop = !isDockCardSticky ? dockCardRect.top : currentRect.top;
+            gap = (referenceTop - prevRect.bottom) / rectScale;
+          } else {
+            gap = getStaticVerticalGapBetweenSiblings(prev, current);
+          }
+
+          if (
+            gap !== null &&
+            Number.isFinite(gap) &&
+            gap >= MIN_INTER_CARD_GAP_PX &&
+            gap <= MAX_INTER_CARD_GAP_PX
+          ) {
+            return Math.round(gap);
+          }
+          if (gap !== null && gap > MAX_INTER_CARD_GAP_PX) {
+            break;
+          }
+        }
+      }
+      prev = prev.previousElementSibling as HTMLElement | null;
+    }
+
+    if (fallbackBelowGap === null) {
+      let next = current.nextElementSibling as HTMLElement | null;
+      while (next) {
+        if (isVisibleFlowElement(next)) {
+          const nextRect = next.getBoundingClientRect();
+          if (hasHorizontalOverlap(currentRect, nextRect)) {
+            const nextSticky = window.getComputedStyle(next).position === 'sticky';
+            let gap: number | null = null;
+            if (!isCurrentSticky && !nextSticky) {
+              gap = (nextRect.top - currentRect.bottom) / rectScale;
+            } else {
+              gap = getStaticVerticalGapBetweenSiblings(current, next);
+            }
+            if (
+              gap !== null &&
+              Number.isFinite(gap) &&
+              gap >= MIN_INTER_CARD_GAP_PX &&
+              gap <= MAX_INTER_CARD_GAP_PX
+            ) {
+              fallbackBelowGap = Math.round(gap);
+            }
+            break;
+          }
+        }
+        next = next.nextElementSibling as HTMLElement | null;
+      }
+    }
+
+    if (parent === stopBoundary || parent === document.body) {
+      break;
+    }
+    const parentStyle = window.getComputedStyle(parent);
+    const parentTopInset =
+      (parseFloat(parentStyle.paddingTop) || 0) +
+      (parseFloat(parentStyle.borderTopWidth) || 0);
+    if (parentTopInset > 2) {
+      break;
+    }
+
+    current = parent;
+  }
+
+  return fallbackBelowGap;
+}
+
+/**
+ * Resolves the top & bottom docking clearance gap for a table card container:
+ * - When the outer horizontal gap from the table card to the enclosing workspace edge is larger
+ *   than the vertical gap between stacked card containers, uses the inter-card vertical gap
+ *   (distance from the table card's top edge to the bottom edge of the card directly above it).
+ * - Otherwise (e.g., narrow mobile screens), uses the outer horizontal margin.
+ */
+function getCardDockClearanceGap(dockCardEl: HTMLElement): number {
+  const horizontalOuterGap = getCardOuterHorizontalGap(dockCardEl);
+  const interCardGap = getInterCardVerticalGap(dockCardEl);
+  if (interCardGap !== null && horizontalOuterGap > interCardGap) {
+    return interCardGap;
+  }
+  return horizontalOuterGap;
 }
 
 /**
@@ -409,7 +624,7 @@ export function useStickyTableScroll(
     };
 
     const getDockMetrics = () => {
-      const gapPx = getCardOuterHorizontalGap(dockCardEl);
+      const gapPx = getCardDockClearanceGap(dockCardEl);
       const targetDockTop = getDashboardHeaderBottom() + gapPx;
       const anchorTop = dockCardEl.getBoundingClientRect().top / getRectZoomScale();
       const distanceToDock = anchorTop - targetDockTop;
@@ -454,7 +669,7 @@ export function useStickyTableScroll(
         return;
       }
 
-      const gapPx = getCardOuterHorizontalGap(dockCardEl);
+      const gapPx = getCardDockClearanceGap(dockCardEl);
       const headerBottom = getDashboardHeaderBottom();
       const bottomBoundary = getViewportBottomBoundary(dockCardEl);
       const targetDockTop = headerBottom + gapPx;
@@ -1055,6 +1270,10 @@ export function useStickyTableScroll(
       if (mobileNavEl) resizeObserver.observe(mobileNavEl);
       const mainEl = dockCardEl.closest<HTMLElement>('[data-app-main="true"], main');
       if (mainEl && mainEl !== dockCardEl) resizeObserver.observe(mainEl);
+      const canvasEl = dockCardEl.closest<HTMLElement>('[data-app-canvas="true"]');
+      if (canvasEl && canvasEl !== dockCardEl && canvasEl !== mainEl) {
+        resizeObserver.observe(canvasEl);
+      }
       if (document.body) resizeObserver.observe(document.body);
     }
 
