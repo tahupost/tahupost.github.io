@@ -1956,18 +1956,18 @@ export const HeaderIconButtonSkeleton: React.FC<{ label?: string }> = ({
   </div>
 );
 
-/** Exact 1-to-1 skeleton for rightmost 38x38 circular profile avatar + outer bottom-right connectivity dot */
+/** Exact 1-to-1 skeleton for rightmost 38x38 boxed profile icon button + top-right connectivity dot */
 export const HeaderProfileAvatarSkeleton: React.FC = () => (
   <div
     role="status"
     aria-busy="true"
     aria-label="Memuat profil akun"
-    className="relative block w-[38px] h-[38px] aspect-square rounded-full shrink-0"
+    className="relative block w-[38px] h-[38px] aspect-square rounded-xl shrink-0"
   >
-    <SkeletonBox className="w-full h-full rounded-full" />
+    <SkeletonBox className="w-full h-full rounded-xl" />
     <span
       aria-hidden="true"
-      className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full overflow-hidden ring-2 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900"
+      className="pointer-events-none absolute -top-1 -right-1 w-3 h-3 rounded-full overflow-hidden ring-2 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900"
     >
       <SkeletonBox className="w-full h-full rounded-full" />
     </span>

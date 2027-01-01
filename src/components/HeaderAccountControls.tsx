@@ -31,6 +31,7 @@ import {
   Smartphone,
   Sun,
   Trash2,
+  User as UserIcon,
   UserCheck,
   UserCog,
   Wifi,
@@ -1497,7 +1498,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
           className="h-5 w-px bg-slate-200/90 dark:bg-slate-700/80 rounded-full shrink-0"
         />
 
-        {/* Rightmost Profile Avatar Button + Seamless Popover */}
+        {/* Rightmost Profile Icon Button + Seamless Popover */}
         <div ref={profileContainerRef} className="relative flex items-center shrink-0">
         {showAvatarButtonSkeleton ? (
           <HeaderProfileAvatarSkeleton />
@@ -1508,53 +1509,23 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
               setNotifOpen(false);
               setProfileOpen((prev) => !prev);
             }}
-            className={`relative block w-[38px] h-[38px] aspect-square rounded-full transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+            className={`relative w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border transition-colors cursor-pointer shrink-0 ${
               profileOpen
-                ? 'ring-2 ring-teal-600/80 dark:ring-teal-400/80'
-                : 'ring-1 ring-slate-200 dark:ring-slate-700 hover:ring-slate-300 dark:hover:ring-slate-600'
+                ? 'border-teal-600/60 dark:border-teal-500/60 bg-teal-50/70 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
             title={`${displayName} · ${syncStatusShortLabel}`}
             aria-label={`Menu profil ${displayName}, status ${syncStatusShortLabel}`}
             aria-expanded={profileOpen}
             aria-haspopup="menu"
           >
-            <span className="relative w-full h-full rounded-full overflow-hidden bg-teal-700 text-white flex items-center justify-center">
-              {activeAvatarUrl && !avatarLoadFailed ? (
-                <>
-                  {!avatarLoaded && (
-                    <SkeletonBox className="absolute inset-0 w-full h-full rounded-full" />
-                  )}
-                  <img
-                    ref={handleAvatarImgRef}
-                    src={activeAvatarUrl}
-                    alt={displayName}
-                    width={38}
-                    height={38}
-                    decoding="async"
-                    fetchPriority="high"
-                    referrerPolicy="no-referrer"
-                    onLoad={() => setAvatarLoaded(true)}
-                    onError={() => {
-                      setAvatarLoadFailed(true);
-                      setAvatarLoaded(true);
-                    }}
-                    className={`w-full h-full object-cover block transition-opacity duration-200 ${
-                      avatarLoaded ? 'opacity-100' : 'opacity-0'
-                    }`}
-                  />
-                </>
-              ) : (
-                <span className="text-xs font-bold tracking-tight select-none leading-none">
-                  {getInitials(displayName)}
-                </span>
-              )}
-            </span>
+            <UserIcon className="w-4 h-4 shrink-0" />
 
             {/* Live Firestore Sync & Connectivity Indicator (static border ring; only inner dot pulses while syncing) */}
             <span
               aria-hidden="true"
               title={syncStatusShortLabel}
-              className="pointer-events-none absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900 flex items-center justify-center"
+              className="pointer-events-none absolute -top-1 -right-1 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 bg-white dark:bg-slate-900 flex items-center justify-center"
             >
               <span
                 className={`block w-full h-full rounded-full transition-colors duration-200 ${syncDotClass}`}
@@ -1589,6 +1560,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                               <SkeletonBox className="absolute inset-0 w-full h-full rounded-full" />
                             )}
                             <img
+                              ref={handleAvatarImgRef}
                               src={activeAvatarUrl}
                               alt={displayName}
                               width={40}
