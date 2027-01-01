@@ -2713,7 +2713,7 @@ function AcademicWorkspace() {
           </svg>
 
           {/* Left: Mobile Brand/Menu OR Desktop Class+Subject Selectors */}
-          <div className="flex flex-1 items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
+          <div className="flex flex-1 items-center gap-2 sm:gap-2.5 min-w-0 overflow-hidden">
             {isInitialClassesPending ? (
               <>
                 <HeaderMobileBrandSkeleton />
@@ -2725,10 +2725,15 @@ function AcademicWorkspace() {
                   data-app-mobile-only="true"
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="lg:hidden shrink-0 -ml-1 sm:ml-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                  className={`lg:hidden shrink-0 w-[38px] h-[38px] aspect-square flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                    mobileMenuOpen
+                      ? 'border-teal-600/60 dark:border-teal-500/60 bg-teal-50/70 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
                   aria-label="Menu"
+                  aria-expanded={mobileMenuOpen}
                 >
-                  <Menu className="w-5 h-5" />
+                  <Menu className="w-4 h-4 shrink-0" />
                 </button>
 
                 <button

@@ -1932,22 +1932,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </div>
 
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setLibraryModalOpen(true)}
-                className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/90 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                <span>Pustaka File Patokan</span>
-                {templateFiles.length > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-700 dark:bg-teal-600 text-white text-[10px] font-bold font-mono">
-                    {templateFiles.length}
-                  </span>
-                )}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => setHistoryModalOpen(true)}
@@ -4243,7 +4227,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   </p>
                   <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                     <p>
-                      • <strong>Unggah &amp; Kelola Pustaka File Patokan (Cloudinary):</strong> Buka <strong>Pustaka File Patokan</strong> (atau klik <strong>Pilih dari Pustaka</strong>) untuk mengunggah file .xlsx (maks. 5 MB), mencari, mengedit nama label &amp; nama file Excel, mengunduh, memilih, maupun menghapus file patokan yang tersimpan di Cloudinary.
+                      • <strong>Unggah &amp; Kelola Pustaka File Patokan (Cloudinary):</strong> Klik tombol <strong>Pilih dari Pustaka</strong> untuk mengunggah file .xlsx (maks. 5 MB), mencari, mengedit nama label &amp; nama file Excel, mengunduh, memilih, maupun menghapus file patokan yang tersimpan di Cloudinary.
                     </p>
                     <p>
                       • <strong>Atur Pemetaan Sel:</strong> Pilih mode pada <strong>Mode Penentuan Sel</strong> (<em>Sel Tunggal (Mapel)</em>, <em>Deret Kolom (Atas → Bawah)</em>, <em>Deret Baris (Kiri → Kanan)</em>, atau <em>Gabungan (Bab/Aktivitas)</em>), klik sel pada <strong>Pratinjau Presisi Sheet</strong> untuk mengisi alamat koordinat otomatis, lalu klik <strong>Petakan</strong> / <strong>Petakan Deret Baris</strong> / <strong>Petakan Gabungan</strong>.
