@@ -7,6 +7,7 @@ import {
   LogOut,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   UserCheck,
   WifiOff,
 } from 'lucide-react';
@@ -140,21 +141,21 @@ export const LoginView: React.FC = () => {
               </div>
 
               <h1 className="text-3xl sm:text-4xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100 leading-tight mb-4 [text-wrap:balance]">
-                Manajemen Penilaian, Rapor, Daftar Hadir &amp; Ekspor Excel Presisi
+                Manajemen Penilaian, Daftar Hadir, Nilai Rapor &amp; Ekspor Excel Sekolah
               </h1>
-              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed mb-8 max-w-xl">
-                Ruang kerja akademik terpadu berbasis Data Induk sekolah: kelas, jurusan, mata pelajaran, dan daftar siswa tersinkronisasi otomatis untuk penilaian per Bab, daftar hadir, evaluasi belajar, nilai rapor, hingga ekspor file Excel patokan cloud dengan preset target sel.
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed mb-7 max-w-xl">
+                Ruang kerja akademik terpadu untuk Administrator, Operator Data Induk, dan Guru Pengampu. Kelola Data Induk sekolah, penilaian harian hingga akhir semester, daftar hadir, evaluasi belajar, nilai rapor, serta ekspor file Excel patokan dengan preset target sel dalam satu sistem yang tetap bekerja saat offline.
               </p>
 
-              <div className="space-y-4 mb-8 border-t border-slate-100 dark:border-slate-800 pt-6">
+              <div className="space-y-3.5 mb-8 border-t border-slate-100 dark:border-slate-800 pt-5">
                 <div className="flex items-start gap-3">
                   <BookOpenCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Penilaian Per Bab, Kebijakan Kunci &amp; Asesmen Susulan
+                      Penilaian Per Bab, Asesmen Susulan &amp; Kebijakan Kunci
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, UAS, susulan atau remedial, serta kebijakan kunci edit dengan riwayat perubahan dan undo.
+                      Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai formatif, sumatif, UTS/UAS, susulan atau remedial, bobot nilai, serta kebijakan kunci dan izin buka kunci sementara.
                     </p>
                   </div>
                 </div>
@@ -162,10 +163,10 @@ export const LoginView: React.FC = () => {
                   <UserCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Data Induk Terpusat, Daftar Hadir, Evaluasi &amp; Nilai Rapor
+                      Data Induk Terpusat, Daftar Hadir, Evaluasi &amp; Tautan Siswa
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Sinkronisasi kelas, mapel, kenaikan kelas, dan aturan gabung siswa oleh Admin atau Operator. Catat kehadiran 5 status per kelas, pantau grafik evaluasi belajar, kelola format grid nilai rapor, serta ekspor PDF dan Excel.
+                      Data kelas, jurusan, mapel, kenaikan kelas, dan aturan gabung siswa dikelola terpusat. Catat kehadiran 5 status per kelas, pantau grafik evaluasi belajar, serta bagikan ringkasan ke siswa.
                     </p>
                   </div>
                 </div>
@@ -173,10 +174,21 @@ export const LoginView: React.FC = () => {
                   <FileSpreadsheet className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Ekspor Excel Patokan Cloud, Mode Offline &amp; Cadangan
+                      Nilai Rapor &amp; Ekspor File Excel Patokan + Preset Sel
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Kelola pustaka file Excel patokan di Cloudinary yang tertaut dengan preset target sel tanpa merusak rumus asli, lengkap dengan penyimpanan offline (IndexedDB) dan cadangan penuh (.zip).
+                      Susun grid nilai rapor dan ekspor PDF/Excel. Kelola pustaka file Excel patokan di cloud yang tertaut langsung dengan preset target sel, favorit, dan riwayat ekspor tanpa merusak rumus asli.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3">
+                  <ShieldCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Mode Offline, Cadangan Data (.zip), Riwayat &amp; Multi-Perangkat
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Tetap lancar digunakan saat offline dengan sinkronisasi otomatis, cadangkan dan pulihkan data sekolah (.zip), pantau riwayat login dan undo perubahan, serta tersedia untuk web, PWA, dan aplikasi desktop Windows.
                     </p>
                   </div>
                 </div>
@@ -238,10 +250,10 @@ export const LoginView: React.FC = () => {
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent flex items-end p-6 sm:p-8">
               <div className="text-white">
                 <p className="text-xs font-medium text-teal-200 mb-1">
-                  Sinkronisasi Real-Time, Mode Offline &amp; Multi-Perangkat
+                  Sinkronisasi Otomatis &amp; Akses Multi-Perangkat
                 </p>
                 <p className="text-sm sm:text-base font-medium leading-snug max-w-md">
-                  Bekerja lancar di browser, PWA, maupun aplikasi desktop Windows dengan penyimpanan lokal IndexedDB serta lanjut otomatis ke kelas dan mapel terakhir.
+                  Bekerja lancar di browser, PWA, maupun aplikasi desktop Windows—tetap aman digunakan saat offline dan otomatis membuka kembali kelas serta mapel terakhir Anda.
                 </p>
               </div>
             </div>

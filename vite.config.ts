@@ -73,7 +73,7 @@ export default defineConfig(({mode}) => {
           name: 'SIAKAD Presisi',
           short_name: 'SIAKAD',
           description:
-            'SIAKAD Presisi — Sistem informasi akademik sekolah untuk kelola data induk, asesmen, daftar hadir, evaluasi belajar, nilai rapor, dan ekspor Excel.',
+            'SIAKAD Presisi — Sistem informasi akademik sekolah dengan Data Induk terpusat, penilaian per Bab/TP/UTS/UAS, kebijakan kunci nilai, daftar hadir, evaluasi belajar, nilai rapor, serta ekspor file Excel patokan cloud dan preset target sel.',
           lang: 'id',
           dir: 'ltr',
           start_url: normalizedBase,
