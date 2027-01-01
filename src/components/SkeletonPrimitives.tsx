@@ -795,30 +795,16 @@ export const ExcelMapperPageSkeleton: React.FC<ExcelMapperPageSkeletonProps> = (
       </div>
     </div>
 
-    {/* Format Patokan Card (Admin / Operator Format Manager includes top 12-col school format toolbar) */}
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-      {canManageFormats && (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="md:col-span-5 space-y-1.5">
-            <SkeletonBox className="h-3 w-36 rounded" />
-            <SkeletonBox className="h-[42px] w-full rounded-xl" />
-          </div>
-          <div className="md:col-span-4 space-y-1.5">
-            <SkeletonBox className="h-3 w-32 rounded" />
-            <SkeletonBox className="h-[42px] w-full rounded-xl" />
-          </div>
-          <div className="md:col-span-3 flex items-center gap-2">
-            <SkeletonBox className="h-[42px] flex-1 rounded-xl" />
-            <SkeletonBox className="h-[42px] w-10 rounded-xl shrink-0" />
-          </div>
-        </div>
-      )}
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <SkeletonBox className="w-11 h-11 rounded-xl shrink-0" />
+    {/* Format Patokan Card */}
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5 sm:space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+          <SkeletonBox className="hidden sm:block w-11 h-11 rounded-xl shrink-0" />
           <div className="space-y-1.5 flex-1 min-w-0">
-            <SkeletonBox className="h-4 w-52 max-w-full rounded" />
+            <div className="flex items-center gap-2">
+              <SkeletonBox className="sm:hidden w-7 h-7 rounded-lg shrink-0" />
+              <SkeletonBox className="h-4 w-52 max-w-full rounded" />
+            </div>
             <SkeletonBox className="h-3 w-72 max-w-full rounded" />
           </div>
         </div>
@@ -826,6 +812,14 @@ export const ExcelMapperPageSkeleton: React.FC<ExcelMapperPageSkeletonProps> = (
           <SkeletonBox className="h-[40px] sm:h-[42px] w-24 sm:w-28 rounded-xl shrink-0" />
           <SkeletonBox className="h-[40px] sm:h-[42px] flex-1 sm:flex-none sm:w-48 rounded-xl" />
         </div>
+      </div>
+
+      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <SkeletonBox className="h-3.5 w-56 rounded" />
+          <SkeletonBox className="h-3 w-24 rounded" />
+        </div>
+        <SkeletonBox className="h-[42px] w-full rounded-xl" />
       </div>
     </div>
 

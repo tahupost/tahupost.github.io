@@ -19,10 +19,12 @@ function findOuterVerticalScroller(el: HTMLElement): HTMLElement | null {
   while (curr && curr !== document.documentElement) {
     const style = window.getComputedStyle(curr);
     const overflowY = style.overflowY;
-    if (
-      (overflowY === 'auto' || overflowY === 'scroll') &&
-      curr.scrollHeight > curr.clientHeight + 1
-    ) {
+    const isExplicitScroller =
+      curr.dataset.fullscreenScroller === 'true' ||
+      curr.dataset.popupScroll === 'true' ||
+      overflowY === 'scroll' ||
+      (overflowY === 'auto' && style.overflowX !== 'hidden');
+    if (isExplicitScroller && curr.scrollHeight > curr.clientHeight + 2) {
       return curr;
     }
     curr = curr.parentElement;
@@ -294,14 +296,34 @@ export function useStickyTableScroll(
   options?: StickyTableScrollOptions,
 ) {
   const anchorRef = options?.anchorRef;
+  const [resolvedScrollEl, setResolvedScrollEl] = useState<HTMLDivElement | null>(
+    () => scrollRef.current,
+  );
+  const [resolvedAnchorEl, setResolvedAnchorEl] = useState<HTMLElement | null>(
+    () => anchorRef?.current ?? null,
+  );
+
+  // Detect late-mounting viewports (e.g. after initial skeleton/loading states resolve)
+  // even if caller reattachKey values did not change between renders.
+  useEffect(() => {
+    const nextScroll = scrollRef.current;
+    if (nextScroll !== resolvedScrollEl) {
+      setResolvedScrollEl(nextScroll);
+    }
+    const nextAnchor = anchorRef?.current ?? null;
+    if (nextAnchor !== resolvedAnchorEl) {
+      setResolvedAnchorEl(nextAnchor);
+    }
+  });
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
+    const el = scrollRef.current || resolvedScrollEl;
+    if (!el || !el.isConnected) return;
     el.dataset.stickyTableBound = 'true';
 
     const dockCardEl =
       anchorRef?.current ||
+      resolvedAnchorEl ||
       el.closest<HTMLElement>('[data-academic-table-card="true"]') ||
       el;
     const hasOuterCard = dockCardEl !== el;
@@ -405,6 +427,9 @@ export function useStickyTableScroll(
     };
 
     const syncDockLockState = (): boolean => {
+      if (!appliedMaxHeight && dockCardEl.offsetHeight > 0) {
+        syncDockGeometry();
+      }
       const docked = isCardDocked();
       const nextOverflowY = docked ? 'auto' : 'hidden';
       const nextDockedFlag = docked ? 'true' : 'false';
@@ -424,7 +449,10 @@ export function useStickyTableScroll(
 
     const syncDockGeometry = () => {
       if (!el.isConnected || !dockCardEl.isConnected) return;
-      if (dockCardEl.offsetHeight <= 0) return;
+      if (dockCardEl.offsetHeight <= 0) {
+        syncDockLockState();
+        return;
+      }
 
       const gapPx = getCardOuterHorizontalGap(dockCardEl);
       const headerBottom = getDashboardHeaderBottom();
@@ -475,6 +503,7 @@ export function useStickyTableScroll(
     };
 
     syncDockGeometry();
+    scheduleDockGeometrySync();
 
     const scrollOuterDownClamped = (deltaY: number): number => {
       if (deltaY <= 0) return 0;
@@ -1024,6 +1053,21 @@ export function useStickyTableScroll(
       if (headerEl) resizeObserver.observe(headerEl);
       const mobileNavEl = getMobileNavElement();
       if (mobileNavEl) resizeObserver.observe(mobileNavEl);
+      const mainEl = dockCardEl.closest<HTMLElement>('[data-app-main="true"], main');
+      if (mainEl && mainEl !== dockCardEl) resizeObserver.observe(mainEl);
+      if (document.body) resizeObserver.observe(document.body);
+    }
+
+    // Re-sync after initial page-transition animations (220ms) and webfont hydration settle
+    let isDisposed = false;
+    const settleTimers = [
+      window.setTimeout(scheduleDockGeometrySync, 90),
+      window.setTimeout(scheduleDockGeometrySync, 280),
+    ];
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!isDisposed) scheduleDockGeometrySync();
+      });
     }
 
     el.addEventListener('wheel', handleWheel, { passive: false });
@@ -1048,9 +1092,11 @@ export function useStickyTableScroll(
     }
 
     return () => {
+      isDisposed = true;
       cancelMomentum();
       if (geometryRafId !== null) window.cancelAnimationFrame(geometryRafId);
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+      settleTimers.forEach((id) => window.clearTimeout(id));
       resizeObserver?.disconnect();
       el.removeEventListener('wheel', handleWheel);
       el.removeEventListener('touchstart', handleTouchStart);
@@ -1083,7 +1129,7 @@ export function useStickyTableScroll(
         dockCardEl.removeEventListener('touchcancel', handleTouchEnd);
       }
     };
-  }, [scrollRef, reattachKey, anchorRef]);
+  }, [scrollRef, resolvedScrollEl, reattachKey, anchorRef, resolvedAnchorEl]);
 }
 
 /**

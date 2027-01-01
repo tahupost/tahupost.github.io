@@ -157,7 +157,7 @@ export const ClassSubjectManager: React.FC<Props> = ({
   const { activeCell, selectCell } = useTableCrosshair();
 
   const [activeTab, setActiveTab] = useState<'subjects' | 'students'>('subjects');
-  useStickyTableScroll(tableScrollRef, `${activeTab}:${students.length > 0}`);
+  useStickyTableScroll(tableScrollRef, `${activeTab}:${isLoadingChildren}:${students.length > 0}`);
 
   // ==================== WORKSPACE CLASS MODAL STATE ====================
   const [classModalOpen, setClassModalOpen] = useState(false);

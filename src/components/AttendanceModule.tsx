@@ -160,7 +160,10 @@ export const AttendanceModule: React.FC<Props> = ({
   const showAttendanceSkeleton = useDelayedLoading(isInitialLoading, 160);
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(tableScrollRef, `${students.length > 0}:${sessions.length > 0}`);
+  useStickyTableScroll(
+    tableScrollRef,
+    `${isInitialLoading}:${students.length > 0}:${sessions.length > 0}`,
+  );
   const adaptiveNameTier = useAdaptiveNameTier();
   const { activeCell, selectCell } = useTableCrosshair();
   const [searchQuery, setSearchQuery] = useState('');

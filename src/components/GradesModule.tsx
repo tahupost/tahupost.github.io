@@ -254,7 +254,7 @@ export const GradesModule: React.FC<Props> = ({
   }, [viewMode]);
   useStickyTableScroll(
     tableScrollRef,
-    `${viewMode}:${students.length > 0}:${activities.length > 0}`,
+    `${isInitialLoading}:${viewMode}:${students.length > 0}:${activities.length > 0}`,
   );
   const [missingStatusFilter, setMissingStatusFilter] = useState<'all' | 'unsubmitted' | 'below_kkm'>('all');
   const [missingActivityFilter, setMissingActivityFilter] = useState<string>('all');

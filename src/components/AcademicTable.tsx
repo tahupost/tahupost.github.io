@@ -585,12 +585,15 @@ export const AcademicTableViewport = React.forwardRef<
     [forwardedRef],
   );
 
+  const overflowClass =
+    height === 'docked' ? 'overflow-x-auto overflow-y-hidden' : 'overflow-auto';
+
   return (
     <div className={`relative min-w-0 ${wrapperClassName}`}>
       <div
         ref={setRefs}
         data-academic-viewport="true"
-        className={`overflow-auto academic-scroll ${VIEWPORT_HEIGHT_CLASS[height]} ${className}`}
+        className={`${overflowClass} academic-scroll ${VIEWPORT_HEIGHT_CLASS[height]} ${className}`}
       >
         {children}
       </div>

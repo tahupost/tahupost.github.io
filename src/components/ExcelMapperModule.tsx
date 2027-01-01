@@ -1979,21 +1979,26 @@ export const ExcelMapperModule: React.FC<Props> = ({
       </div>
 
       {/* Patokan File Bar & Combined File + Preset Selector */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="hidden sm:flex w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
               <FileSpreadsheet className="w-6 h-6" />
             </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {loadingTemplate && !fileName
-                    ? 'Memuat file Excel patokan...'
-                    : fileName
-                      ? activeTemplateFileObj?.name || fileName
-                      : 'Belum ada file Excel patokan'}
-                </p>
+            <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:max-w-full">
+                  <span className="sm:hidden w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
+                    <FileSpreadsheet className="w-4 h-4" />
+                  </span>
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {loadingTemplate && !fileName
+                      ? 'Memuat file Excel patokan...'
+                      : fileName
+                        ? activeTemplateFileObj?.name || fileName
+                        : 'Belum ada file Excel patokan'}
+                  </p>
+                </div>
                 {fileName && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
                     <Cloud className="w-3 h-3" />
@@ -2015,7 +2020,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   <InlineLoadingIndicator label="Memuat..." />
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                 {sheetNames.length > 0 ? (
                   <>
                     <span className="font-mono text-slate-700 dark:text-slate-300 break-all">
