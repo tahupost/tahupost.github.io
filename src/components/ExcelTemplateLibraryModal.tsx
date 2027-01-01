@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import {
   AlertCircle,
+  BookmarkCheck,
   Check,
   CheckCircle2,
   Clock,
@@ -10,10 +11,12 @@ import {
   Download,
   FileSpreadsheet,
   FolderOpen,
+  Link2,
   Loader2,
   Pencil,
   RefreshCw,
   Search,
+  Star,
   Trash2,
   Upload,
   X,
@@ -28,6 +31,7 @@ import {
   uploadAndCreateExcelTemplateFile,
 } from '../services/academicService';
 import {
+  ExcelMappingPreset,
   ExcelTemplateFile,
   FIELD_LIMITS,
   SchoolExcelFormat,
@@ -39,6 +43,7 @@ interface StagedExcelUpload {
   sheetNames: string[];
   defaultSheetName: string;
   name: string;
+  fileName: string;
   description: string;
 }
 
@@ -50,12 +55,24 @@ export interface ExcelTemplateLibraryModalProps {
   templateFiles: ExcelTemplateFile[];
   loadingFiles: boolean;
   schoolFormats: SchoolExcelFormat[];
+  presets?: ExcelMappingPreset[];
   activeTemplateFileId?: string;
   activeCloudinaryPublicId?: string;
   selectingFileId?: string | null;
   onRefresh: () => Promise<void>;
-  onSelectFile: (file: ExcelTemplateFile, preloadedBuffer?: ArrayBuffer) => Promise<void>;
+  onSelectFile: (
+    file: ExcelTemplateFile,
+    preloadedBuffer?: ArrayBuffer,
+    presetToApply?: ExcelMappingPreset | null,
+  ) => Promise<void>;
   onFilesChanged: (nextFiles: ExcelTemplateFile[]) => void;
+  onPresetsChanged?: (nextPresets: ExcelMappingPreset[]) => void;
+  onFileMetaUpdated?: (updated: {
+    id: string;
+    name: string;
+    fileName: string;
+    description: string;
+  }) => void;
 }
 
 function formatFileSize(bytes: number): string {
@@ -96,12 +113,15 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
   templateFiles,
   loadingFiles,
   schoolFormats,
+  presets = [],
   activeTemplateFileId,
   activeCloudinaryPublicId,
   selectingFileId,
   onRefresh,
   onSelectFile,
   onFilesChanged,
+  onPresetsChanged,
+  onFileMetaUpdated,
 }) => {
   const { requestDelete } = useDeleteConfirm();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -119,6 +139,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
+  const [editFileName, setEditFileName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -137,6 +158,26 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
     return map;
   }, [schoolFormats, templateFiles]);
 
+  const presetsByFileId = useMemo(() => {
+    const map = new Map<string, ExcelMappingPreset[]>();
+    for (const preset of presets) {
+      if (!preset.templateFileId) continue;
+      const list = map.get(preset.templateFileId) || [];
+      list.push(preset);
+      map.set(preset.templateFileId, list);
+    }
+    for (const [k, list] of map.entries()) {
+      list.sort((a, b) => {
+        if (Boolean(a.isDefaultForFile) !== Boolean(b.isDefaultForFile)) {
+          return a.isDefaultForFile ? -1 : 1;
+        }
+        return a.name.localeCompare(b.name, 'id');
+      });
+      map.set(k, list);
+    }
+    return map;
+  }, [presets]);
+
   const filteredFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return templateFiles;
@@ -145,9 +186,11 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
       if (item.fileName.toLowerCase().includes(q)) return true;
       if (item.description?.toLowerCase().includes(q)) return true;
       if (item.sheetNames?.some((s) => s.toLowerCase().includes(q))) return true;
+      const linked = presetsByFileId.get(item.id) || [];
+      if (linked.some((p) => p.name.toLowerCase().includes(q))) return true;
       return false;
     });
-  }, [templateFiles, searchQuery]);
+  }, [templateFiles, presetsByFileId, searchQuery]);
 
   const stageExcelFile = async (file: File) => {
     setModalError(null);
@@ -191,6 +234,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
         sheetNames,
         defaultSheetName: sheetNames[0],
         name: defaultName || 'Template Excel Patokan',
+        fileName: file.name,
         description: '',
       });
     } catch {
@@ -224,6 +268,16 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
       setModalError('Nama file patokan wajib diisi.');
       return;
     }
+    const rawFileBase = stagedUpload.fileName
+      .trim()
+      .replace(/[\\/]+/g, '-')
+      .replace(/\.xlsx$/i, '')
+      .trim();
+    if (!rawFileBase) {
+      setModalError('Nama file Excel (.xlsx) wajib diisi.');
+      return;
+    }
+    const normalizedFileName = `${rawFileBase.slice(0, Math.max(1, FIELD_LIMITS.excelFileNameMax - 5))}.xlsx`;
 
     setModalError(null);
     setModalSuccess(null);
@@ -232,7 +286,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
       const created = await uploadAndCreateExcelTemplateFile({
         name: trimmedName,
         description: stagedUpload.description.trim(),
-        fileName: stagedUpload.file.name,
+        fileName: normalizedFileName,
         buffer: stagedUpload.buffer,
         sheetNames: stagedUpload.sheetNames,
         defaultSheetName: stagedUpload.defaultSheetName,
@@ -289,35 +343,56 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
   const startEditItem = (file: ExcelTemplateFile) => {
     setEditingId(file.id);
     setEditName(file.name);
+    setEditFileName(file.fileName);
     setEditDescription(file.description || '');
     setModalError(null);
   };
 
   const handleSaveEdit = async (fileId: string) => {
     if (!editName.trim()) {
-      setModalError('Nama file patokan tidak boleh kosong.');
+      setModalError('Nama label file patokan tidak boleh kosong.');
+      return;
+    }
+    if (!editFileName.trim().replace(/\.xlsx$/i, '').trim()) {
+      setModalError('Nama file Excel (.xlsx) tidak boleh kosong.');
       return;
     }
     setSavingEdit(true);
     setModalError(null);
     try {
-      await updateExcelTemplateFileMeta(fileId, {
+      const savedMeta = await updateExcelTemplateFileMeta(fileId, {
         name: editName.trim(),
+        fileName: editFileName.trim(),
         description: editDescription.trim(),
       });
+      const nextFileName = savedMeta.fileName || editFileName.trim();
       onFilesChanged(
         templateFiles.map((item) =>
           item.id === fileId
             ? {
                 ...item,
-                name: editName.trim().slice(0, FIELD_LIMITS.excelTemplateNameMax),
-                description: editDescription.trim().slice(0, FIELD_LIMITS.excelTemplateDescMax),
+                name: savedMeta.name,
+                fileName: nextFileName,
+                description: savedMeta.description,
               }
             : item,
         ),
       );
+      if (onPresetsChanged) {
+        onPresetsChanged(
+          presets.map((p) =>
+            p.templateFileId === fileId ? { ...p, templateFileName: nextFileName } : p,
+          ),
+        );
+      }
+      onFileMetaUpdated?.({
+        id: fileId,
+        name: savedMeta.name,
+        fileName: nextFileName,
+        description: savedMeta.description,
+      });
       setEditingId(null);
-      setModalSuccess('Informasi file patokan berhasil diperbarui.');
+      setModalSuccess(`Nama file patokan berhasil diperbarui menjadi "${nextFileName}".`);
     } catch (err) {
       setModalError(
         err instanceof Error ? err.message : 'Gagal memperbarui nama file patokan.',
@@ -330,17 +405,34 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
   const handleDeleteItem = (file: ExcelTemplateFile) => {
     if (!canManage) return;
     const usageCount = usageCountByFileId.get(file.id) || 0;
+    const linkedPresetsCount = (presetsByFileId.get(file.id) || []).length;
+    const notes: string[] = [];
+    if (usageCount > 0) {
+      notes.push(`sedang tertaut pada ${usageCount} format sekolah`);
+    }
+    if (linkedPresetsCount > 0) {
+      notes.push(`memiliki ${linkedPresetsCount} preset target sel terhubung (tautan preset akan dilepas tanpa menghapus pemetaannya)`);
+    }
     requestDelete({
       key: `excel-template-file:${file.id}`,
       title: 'Hapus File Excel Patokan',
       targetLabel: file.name,
       description:
-        usageCount > 0
-          ? `Perhatian: File ini sedang tertaut pada ${usageCount} format sekolah. Menghapusnya dari Cloudinary akan membuat format tersebut perlu memilih file patokan pengganti.`
+        notes.length > 0
+          ? `Perhatian: File ini ${notes.join(' dan ')}. Menghapusnya dari Cloudinary bersifat permanen.`
           : `File "${file.fileName}" akan dihapus permanen dari pustaka dan penyimpanan Cloudinary.`,
       onConfirm: async () => {
         await deleteExcelTemplateFile(file);
         onFilesChanged(templateFiles.filter((item) => item.id !== file.id));
+        if (linkedPresetsCount > 0 && onPresetsChanged) {
+          onPresetsChanged(
+            presets.map((p) =>
+              p.templateFileId === file.id
+                ? { ...p, templateFileId: '', templateFileName: '', isDefaultForFile: false }
+                : p,
+            ),
+          );
+        }
         setModalSuccess(`File "${file.name}" berhasil dihapus dari Cloudinary.`);
       },
     });
@@ -499,7 +591,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-slate-900 dark:text-slate-100 break-all">
-                            {stagedUpload.file.name}
+                            {stagedUpload.fileName || stagedUpload.file.name}
                           </p>
                           <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                             {formatFileSize(stagedUpload.file.size)} · {stagedUpload.sheetNames.length} sheet (
@@ -542,6 +634,24 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                         />
                       </div>
                       <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Nama File Excel (.xlsx) *
+                        </label>
+                        <input
+                          type="text"
+                          value={stagedUpload.fileName}
+                          maxLength={FIELD_LIMITS.excelFileNameMax}
+                          disabled={uploading}
+                          onChange={(e) =>
+                            setStagedUpload((prev) =>
+                              prev ? { ...prev, fileName: e.target.value } : prev,
+                            )
+                          }
+                          placeholder="Mis. Format_Nilai_SMKN1.xlsx"
+                          className="w-full min-h-[38px] px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
                         <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Catatan Singkat (Opsional)
                         </label>
@@ -649,6 +759,9 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                       (Boolean(activeCloudinaryPublicId) &&
                         activeCloudinaryPublicId === file.cloudinaryPublicId);
                     const usageCount = usageCountByFileId.get(file.id) || 0;
+                    const linkedPresets = presetsByFileId.get(file.id) || [];
+                    const defaultPreset =
+                      linkedPresets.find((p) => p.isDefaultForFile) || linkedPresets[0] || null;
                     const isSelecting = selectingFileId === file.id;
                     const isEditing = editingId === file.id;
 
@@ -664,24 +777,48 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                         {isEditing ? (
                           <div className="space-y-2.5">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <input
-                                type="text"
-                                value={editName}
-                                maxLength={FIELD_LIMITS.excelTemplateNameMax}
-                                disabled={savingEdit}
-                                onChange={(e) => setEditName(e.target.value)}
-                                placeholder="Nama file patokan"
-                                className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
-                              />
-                              <input
-                                type="text"
-                                value={editDescription}
-                                maxLength={FIELD_LIMITS.excelTemplateDescMax}
-                                disabled={savingEdit}
-                                onChange={(e) => setEditDescription(e.target.value)}
-                                placeholder="Catatan singkat (opsional)"
-                                className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
-                              />
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                  Nama Label *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editName}
+                                  maxLength={FIELD_LIMITS.excelTemplateNameMax}
+                                  disabled={savingEdit}
+                                  onChange={(e) => setEditName(e.target.value)}
+                                  placeholder="Nama label file patokan"
+                                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                  Nama File Excel (.xlsx) *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editFileName}
+                                  maxLength={FIELD_LIMITS.excelFileNameMax}
+                                  disabled={savingEdit}
+                                  onChange={(e) => setEditFileName(e.target.value)}
+                                  placeholder="Contoh_Patokan.xlsx"
+                                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                                  Catatan Singkat (Opsional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editDescription}
+                                  maxLength={FIELD_LIMITS.excelTemplateDescMax}
+                                  disabled={savingEdit}
+                                  onChange={(e) => setEditDescription(e.target.value)}
+                                  placeholder="Catatan singkat (opsional)"
+                                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600"
+                                />
+                              </div>
                             </div>
                             <div className="flex items-center justify-end gap-2">
                               <button
@@ -704,7 +841,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                             </div>
                           </div>
                         ) : (
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                             <div className="flex items-start gap-3 min-w-0 flex-1">
                               <div
                                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
@@ -730,6 +867,12 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                   {usageCount > 0 && !isActive && (
                                     <span className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-semibold">
                                       Dipakai {usageCount} format
+                                    </span>
+                                  )}
+                                  {linkedPresets.length > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
+                                      <Link2 className="w-3 h-3" />
+                                      {linkedPresets.length} preset target sel
                                     </span>
                                   )}
                                 </div>
@@ -778,18 +921,64 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                     )}
                                   </div>
                                 )}
+
+                                {/* Linked Target-Cell Presets (1-click combined File + Preset open) */}
+                                {linkedPresets.length > 0 && (
+                                  <div className="pt-2 mt-1.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 flex items-center gap-1">
+                                      <BookmarkCheck className="w-3 h-3" />
+                                      <span>Preset Target Sel Pasangan (klik untuk pakai paket):</span>
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {linkedPresets.map((preset) => (
+                                        <button
+                                          key={preset.id}
+                                          type="button"
+                                          disabled={Boolean(selectingFileId) || uploading}
+                                          onClick={async () => {
+                                            setModalError(null);
+                                            try {
+                                              await onSelectFile(file, undefined, preset);
+                                              onClose();
+                                            } catch (err) {
+                                              setModalError(
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : 'Gagal memuat paket file & preset dari Cloudinary.',
+                                              );
+                                            }
+                                          }}
+                                          title={`Buka file "${file.name}" sekaligus terapkan preset "${preset.name}" (${preset.mappings.length} sel)`}
+                                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                            preset.isDefaultForFile
+                                              ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60'
+                                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 hover:text-indigo-700 dark:hover:text-indigo-300'
+                                          }`}
+                                        >
+                                          {preset.isDefaultForFile && (
+                                            <Star className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0" />
+                                          )}
+                                          <span className="truncate max-w-[160px]">{preset.name}</span>
+                                          <span className="text-[10px] font-normal opacity-75">
+                                            ({preset.mappings.length} sel)
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             </div>
 
                             {/* Actions */}
-                            <div className="flex items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-800">
+                            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-800">
                               <button
                                 type="button"
                                 disabled={Boolean(selectingFileId) || uploading}
                                 onClick={async () => {
                                   setModalError(null);
                                   try {
-                                    await onSelectFile(file);
+                                    await onSelectFile(file, undefined, defaultPreset);
                                     onClose();
                                   } catch (err) {
                                     setModalError(
@@ -799,6 +988,11 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                     );
                                   }
                                 }}
+                                title={
+                                  defaultPreset
+                                    ? `Pilih file ini sekaligus terapkan preset "${defaultPreset.name}"`
+                                    : 'Pilih file patokan ini'
+                                }
                                 className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
                                   isActive
                                     ? 'bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700 hover:bg-teal-200/70'
@@ -813,11 +1007,39 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                 <span>
                                   {isSelecting
                                     ? 'Memuat...'
-                                    : isActive
-                                      ? 'Muat Ulang'
-                                      : 'Pilih'}
+                                    : defaultPreset
+                                      ? isActive
+                                        ? 'Muat + Preset'
+                                        : 'Pilih + Preset'
+                                      : isActive
+                                        ? 'Muat Ulang'
+                                        : 'Pilih'}
                                 </span>
                               </button>
+
+                              {defaultPreset && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(selectingFileId) || uploading}
+                                  onClick={async () => {
+                                    setModalError(null);
+                                    try {
+                                      await onSelectFile(file, undefined, null);
+                                      onClose();
+                                    } catch (err) {
+                                      setModalError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Gagal memuat file Excel dari Cloudinary.',
+                                      );
+                                    }
+                                  }}
+                                  title="Muat file Excel ini saja tanpa mengganti pemetaan sel yang sedang aktif"
+                                  className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                >
+                                  File Saja
+                                </button>
+                              )}
 
                               <button
                                 type="button"

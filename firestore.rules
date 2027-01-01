@@ -574,6 +574,34 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidGlobalExcelMappingPreset(data) {
+      return data.keys().hasAll([
+        'name', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings',
+        'templateFileId', 'templateFileName', 'isDefaultForFile', 'scope',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings',
+        'templateFileId', 'templateFileName', 'isDefaultForFile', 'scope',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+      data.sheetName is string && data.sheetName.size() >= 1 && data.sheetName.size() <= 100 &&
+      data.mode in ['table', 'single_cells'] &&
+      data.startRow is number && data.startRow >= 1 && data.startRow <= 10000 &&
+      data.matchByColumn is string && data.matchByColumn.size() <= 10 &&
+      data.mappings is list && data.mappings.size() <= 100 &&
+      (data.mappings.size() == 0 || data.mappings[0] is map) &&
+      data.templateFileId is string && data.templateFileId.size() <= 128 &&
+      (data.templateFileId == '' || isValidId(data.templateFileId)) &&
+      data.templateFileName is string && data.templateFileName.size() <= 150 &&
+      data.isDefaultForFile is bool &&
+      (data.templateFileId != '' || data.isDefaultForFile == false) &&
+      data.scope == 'global' &&
+      data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     function isValidSchoolExcelFormat(data) {
       return data.keys().hasAll([
         'schoolName', 'fileName', 'fileBase64', 'sheetName', 'mode', 'startRow',
@@ -582,6 +610,7 @@ service cloud.firestore {
         'schoolName', 'fileName', 'fileBase64', 'fileStorageProvider', 'templateFileId',
         'fileCloudinaryPublicId', 'fileCloudinaryVersion', 'fileSizeBytes',
         'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings',
+        'presetId', 'presetName',
         'publishedForTeachers', 'createdBy', 'createdAt', 'updatedAt'
       ]) &&
       data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120 &&
@@ -602,6 +631,8 @@ service cloud.firestore {
       data.matchByColumn is string && data.matchByColumn.size() <= 10 &&
       data.mappings is list && data.mappings.size() <= 100 &&
       (data.mappings.size() == 0 || data.mappings[0] is map) &&
+      (!('presetId' in data) || (data.presetId is string && data.presetId.size() <= 128)) &&
+      (!('presetName' in data) || (data.presetName is string && data.presetName.size() <= 100)) &&
       data.publishedForTeachers is bool &&
       data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
       data.createdAt is timestamp &&
@@ -1342,9 +1373,42 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'description', 'updatedAt'
+          'name', 'description', 'fileName', 'updatedAt'
         ]);
       allow delete: if isValidId(fileId) && canManageExcelFormats();
+    }
+
+    match /excelMappingPresets/{presetId} {
+      allow get: if isValidId(presetId) && isActiveStaff();
+      allow list: if isActiveStaff() && resource.data.scope == 'global';
+      allow create: if isSignedIn() &&
+        isValidId(presetId) &&
+        isValidGlobalExcelMappingPreset(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canManageExcelFormats() &&
+        (
+          incoming().templateFileId == '' ||
+          exists(/databases/$(database)/documents/excelTemplateFiles/$(incoming().templateFileId))
+        );
+      allow update: if isSignedIn() &&
+        isValidId(presetId) &&
+        isValidGlobalExcelMappingPreset(incoming()) &&
+        canManageExcelFormats() &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().scope == existing().scope &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().templateFileId == '' ||
+          exists(/databases/$(database)/documents/excelTemplateFiles/$(incoming().templateFileId))
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings',
+          'templateFileId', 'templateFileName', 'isDefaultForFile', 'updatedAt'
+        ]);
+      allow delete: if isValidId(presetId) && canManageExcelFormats();
     }
 
     match /schoolExcelFormats/{formatId} {
@@ -1370,6 +1434,7 @@ service cloud.firestore {
           'schoolName', 'fileName', 'fileBase64', 'fileStorageProvider', 'templateFileId',
           'fileCloudinaryPublicId', 'fileCloudinaryVersion', 'fileSizeBytes',
           'sheetName', 'mode', 'startRow', 'matchByColumn', 'mappings',
+          'presetId', 'presetName',
           'publishedForTeachers', 'updatedAt'
         ]);
       allow delete: if isValidId(formatId) && canManageExcelFormats();

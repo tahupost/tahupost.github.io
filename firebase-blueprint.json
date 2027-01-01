@@ -772,6 +772,82 @@
         "updatedAt"
       ]
     },
+    "GlobalExcelMappingPreset": {
+      "title": "GlobalExcelMappingPreset",
+      "description": "Preset pengaturan target sel dan sheet Excel tingkat sekolah yang berelasi dengan file Excel patokan (excelTemplateFiles).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "sheetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["table", "single_cells"]
+        },
+        "startRow": {
+          "type": "number"
+        },
+        "matchByColumn": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "mappings": {
+          "type": "array"
+        },
+        "templateFileId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID dokumen excelTemplateFiles yang berpasangan dengan preset ini, atau string kosong jika bersifat umum."
+        },
+        "templateFileName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Snapshot nama file patokan yang ditautkan."
+        },
+        "isDefaultForFile": {
+          "type": "boolean",
+          "description": "Menandakan preset ini adalah pengaturan target sel utama untuk file patokan terkait."
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["global"]
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "sheetName",
+        "mode",
+        "startRow",
+        "matchByColumn",
+        "mappings",
+        "templateFileId",
+        "templateFileName",
+        "isDefaultForFile",
+        "scope",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "ExcelTemplateConfig": {
       "title": "ExcelTemplateConfig",
       "description": "File Excel patokan (.xlsx) dan pemetaan sel resmi yang hanya dapat diunggah dan diatur oleh Admin.",
@@ -971,6 +1047,14 @@
         },
         "mappings": {
           "type": "array"
+        },
+        "presetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "presetName": {
+          "type": "string",
+          "maxLength": 100
         },
         "publishedForTeachers": {
           "type": "boolean"
@@ -2145,6 +2229,10 @@
     "/excelTemplateFiles/{fileId}": {
       "schema": { "$ref": "#/entities/ExcelTemplateFile" },
       "description": "Pustaka file Excel patokan (.xlsx) yang diunggah ke Cloudinary oleh Admin/Operator berizin untuk dipilih pada format ekspor."
+    },
+    "/excelMappingPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/GlobalExcelMappingPreset" },
+      "description": "Preset pengaturan target sel tingkat sekolah yang dapat ditautkan ke file Excel patokan (excelTemplateFiles)."
     },
     "/schoolExcelFormats/{formatId}": {
       "schema": { "$ref": "#/entities/SchoolExcelFormat" },

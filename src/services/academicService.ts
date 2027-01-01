@@ -73,6 +73,7 @@ import {
   DataChangeEntityType,
   DataChangeLog,
   ExamRemedialSettings,
+  ExcelColumnMapping,
   ExcelExportFavorite,
   ExcelExportHistoryEntry,
   ExcelMappingPreset,
@@ -3800,6 +3801,8 @@ export async function saveSchoolExcelFormat(
       startRow: input.startRow,
       matchByColumn: input.matchByColumn.trim().slice(0, 10),
       mappings: sanitizeMappings(input.mappings),
+      presetId: (input.presetId || '').trim().slice(0, 128),
+      presetName: (input.presetName || '').trim().slice(0, FIELD_LIMITS.presetNameMax),
       publishedForTeachers: Boolean(input.publishedForTeachers),
     };
 
@@ -3834,6 +3837,8 @@ export async function saveSchoolExcelFormat(
       startRow: Number(payload.startRow),
       matchByColumn: String(payload.matchByColumn),
       mappings: payload.mappings as SchoolExcelFormat['mappings'],
+      presetId: String(payload.presetId),
+      presetName: String(payload.presetName),
       publishedForTeachers: Boolean(payload.publishedForTeachers),
       createdBy: cachedExisting?.createdBy || uid,
     };
@@ -4059,10 +4064,22 @@ export async function uploadAndCreateExcelTemplateFile(params: {
   }
 }
 
+function normalizeEditableXlsxFileName(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[\\/]+/g, '-')
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  const baseWithoutExt = cleaned.replace(/\.xlsx$/i, '').trim();
+  if (!baseWithoutExt) return '';
+  const maxBase = Math.max(1, FIELD_LIMITS.excelFileNameMax - 5);
+  return `${baseWithoutExt.slice(0, maxBase)}.xlsx`;
+}
+
 export async function updateExcelTemplateFileMeta(
   fileId: string,
-  input: { name: string; description?: string },
-): Promise<void> {
+  input: { name: string; description?: string; fileName?: string },
+): Promise<{ name: string; description: string; fileName?: string }> {
   requireUid();
   const path = `${EXCEL_TEMPLATE_FILES_COLLECTION}/${fileId}`;
   const cleanName = input.name.trim().slice(0, FIELD_LIMITS.excelTemplateNameMax);
@@ -4070,21 +4087,107 @@ export async function updateExcelTemplateFileMeta(
     throw new Error('Nama file patokan tidak boleh kosong.');
   }
   const cleanDescription = (input.description || '').trim().slice(0, FIELD_LIMITS.excelTemplateDescMax);
+  let cleanFileName: string | undefined;
+  if (input.fileName !== undefined) {
+    cleanFileName = normalizeEditableXlsxFileName(input.fileName);
+    if (!cleanFileName) {
+      throw new Error('Nama file Excel (.xlsx) tidak boleh kosong.');
+    }
+  }
 
   try {
-    await updateDoc(doc(db, EXCEL_TEMPLATE_FILES_COLLECTION, fileId), {
+    const updatePayload: Record<string, unknown> = {
       name: cleanName,
       description: cleanDescription,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cleanFileName !== undefined) {
+      updatePayload.fileName = cleanFileName;
+    }
+
+    await updateDoc(doc(db, EXCEL_TEMPLATE_FILES_COLLECTION, fileId), updatePayload);
     trackFirestoreWrite('Ekspor Excel', 'updateExcelTemplateFileMeta', 1, path);
     patchCachedByPrefix<ExcelTemplateFile[]>('excelTemplateFiles:', (prev) =>
       prev.map((item) =>
         item.id === fileId
-          ? { ...item, name: cleanName, description: cleanDescription, updatedAt: Date.now() }
+          ? {
+              ...item,
+              name: cleanName,
+              description: cleanDescription,
+              ...(cleanFileName !== undefined ? { fileName: cleanFileName } : {}),
+              updatedAt: Date.now(),
+            }
           : item,
       ),
     );
+
+    // Sync renamed fileName to linked schoolExcelFormats & excelMappingPresets (best-effort)
+    if (cleanFileName !== undefined) {
+      try {
+        const [allFormats, allPresets] = await Promise.all([
+          listSchoolExcelFormats(true, false).catch(() => [] as SchoolExcelFormat[]),
+          listGlobalExcelMappingPresets(false).catch(() => [] as ExcelMappingPreset[]),
+        ]);
+        const linkedFormats = allFormats.filter(
+          (fmt) => fmt.templateFileId === fileId && fmt.fileName !== cleanFileName,
+        );
+        const linkedPresets = allPresets.filter(
+          (p) => p.templateFileId === fileId && p.templateFileName !== cleanFileName,
+        );
+
+        if (linkedFormats.length > 0) {
+          await Promise.all(
+            linkedFormats.map((fmt) =>
+              updateDoc(doc(db, 'schoolExcelFormats', fmt.id), {
+                fileName: cleanFileName,
+                updatedAt: serverTimestamp(),
+              }),
+            ),
+          );
+          trackFirestoreWrite(
+            'Ekspor Excel',
+            'syncRenamedFileToSchoolFormats',
+            linkedFormats.length,
+            'schoolExcelFormats',
+          );
+          patchCachedByPrefix<SchoolExcelFormat[]>('schoolExcelFormats:', (prev) =>
+            prev.map((fmt) =>
+              fmt.templateFileId === fileId ? { ...fmt, fileName: cleanFileName! } : fmt,
+            ),
+          );
+        }
+
+        if (linkedPresets.length > 0) {
+          await Promise.all(
+            linkedPresets.map((p) =>
+              updateDoc(doc(db, EXCEL_MAPPING_PRESETS_COLLECTION, p.id), {
+                templateFileName: cleanFileName,
+                updatedAt: serverTimestamp(),
+              }),
+            ),
+          );
+          trackFirestoreWrite(
+            'Ekspor Excel',
+            'syncRenamedFileToPresets',
+            linkedPresets.length,
+            EXCEL_MAPPING_PRESETS_COLLECTION,
+          );
+          patchCachedByPrefix<ExcelMappingPreset[]>('excelMappingPresets:', (prev) =>
+            prev.map((p) =>
+              p.templateFileId === fileId ? { ...p, templateFileName: cleanFileName! } : p,
+            ),
+          );
+        }
+      } catch {
+        // Non-fatal propagation
+      }
+    }
+
+    return {
+      name: cleanName,
+      description: cleanDescription,
+      ...(cleanFileName !== undefined ? { fileName: cleanFileName } : {}),
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -4105,6 +4208,289 @@ export async function deleteExcelTemplateFile(file: ExcelTemplateFile): Promise<
         storedBytes: file.fileSizeBytes,
       });
     }
+    // Detach any global presets that pointed to this deleted template file so their mappings stay intact
+    try {
+      const existingPresets = await listGlobalExcelMappingPresets(false);
+      const linkedPresets = existingPresets.filter((p) => p.templateFileId === file.id);
+      if (linkedPresets.length > 0) {
+        await Promise.all(
+          linkedPresets.map((p) =>
+            updateDoc(doc(db, EXCEL_MAPPING_PRESETS_COLLECTION, p.id), {
+              templateFileId: '',
+              templateFileName: '',
+              isDefaultForFile: false,
+              updatedAt: serverTimestamp(),
+            }),
+          ),
+        );
+        trackFirestoreWrite(
+          'Ekspor Excel',
+          'detachPresetsFromDeletedTemplateFile',
+          linkedPresets.length,
+          EXCEL_MAPPING_PRESETS_COLLECTION,
+        );
+        patchCachedByPrefix<ExcelMappingPreset[]>('excelMappingPresets:', (prev) =>
+          prev.map((p) =>
+            p.templateFileId === file.id
+              ? { ...p, templateFileId: '', templateFileName: '', isDefaultForFile: false, updatedAt: Date.now() }
+              : p,
+          ),
+        );
+      }
+    } catch {
+      // Non-fatal cleanup
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ==================== PRESET TARGET SEL TERHUBUNG FILE PATOKAN ====================
+
+const EXCEL_MAPPING_PRESETS_COLLECTION = 'excelMappingPresets';
+
+function sortGlobalExcelPresets(items: ExcelMappingPreset[]): ExcelMappingPreset[] {
+  return [...items].sort((a, b) => {
+    if (Boolean(a.isDefaultForFile) !== Boolean(b.isDefaultForFile)) {
+      return a.isDefaultForFile ? -1 : 1;
+    }
+    const ta =
+      typeof a.updatedAt === 'number'
+        ? a.updatedAt
+        : (a.updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+    const tb =
+      typeof b.updatedAt === 'number'
+        ? b.updatedAt
+        : (b.updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+    return tb - ta || a.name.localeCompare(b.name, 'id');
+  });
+}
+
+export async function listGlobalExcelMappingPresets(
+  forceRefresh = false,
+): Promise<ExcelMappingPreset[]> {
+  const path = EXCEL_MAPPING_PRESETS_COLLECTION;
+  return getOrFetchCached({
+    key: 'excelMappingPresets:all',
+    ttlMs: CACHE_TTL.EXCEL_FORMATS,
+    feature: 'Ekspor Excel',
+    operation: 'listGlobalExcelMappingPresets',
+    forceRefresh,
+    fetcher: async () => {
+      try {
+        const q = query(
+          collection(db, EXCEL_MAPPING_PRESETS_COLLECTION),
+          where('scope', '==', 'global'),
+          limit(100),
+        );
+        const snap = await getDocs(q);
+        trackFirestoreRead('Ekspor Excel', 'listGlobalExcelMappingPresets', snap.size, path);
+        return sortGlobalExcelPresets(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ExcelMappingPreset, 'id'>),
+            scope: 'global' as const,
+          })),
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    },
+  });
+}
+
+async function clearOtherDefaultPresetsForFile(
+  templateFileId: string,
+  keepPresetId: string,
+): Promise<void> {
+  if (!templateFileId) return;
+  try {
+    const existing = await listGlobalExcelMappingPresets(false);
+    const others = existing.filter(
+      (p) => p.id !== keepPresetId && p.templateFileId === templateFileId && p.isDefaultForFile,
+    );
+    if (others.length === 0) return;
+    await Promise.all(
+      others.map((p) =>
+        updateDoc(doc(db, EXCEL_MAPPING_PRESETS_COLLECTION, p.id), {
+          isDefaultForFile: false,
+          updatedAt: serverTimestamp(),
+        }),
+      ),
+    );
+    trackFirestoreWrite(
+      'Ekspor Excel',
+      'clearOtherDefaultPresetsForFile',
+      others.length,
+      EXCEL_MAPPING_PRESETS_COLLECTION,
+    );
+    patchCachedByPrefix<ExcelMappingPreset[]>('excelMappingPresets:', (prev) =>
+      sortGlobalExcelPresets(
+        prev.map((p) =>
+          p.id !== keepPresetId && p.templateFileId === templateFileId && p.isDefaultForFile
+            ? { ...p, isDefaultForFile: false, updatedAt: Date.now() }
+            : p,
+        ),
+      ),
+    );
+  } catch {
+    // Non-fatal demotion
+  }
+}
+
+export async function saveGlobalExcelMappingPreset(input: {
+  id?: string;
+  name: string;
+  sheetName: string;
+  mode: 'table' | 'single_cells';
+  startRow: number;
+  matchByColumn: string;
+  mappings: ExcelColumnMapping[];
+  templateFileId?: string;
+  templateFileName?: string;
+  isDefaultForFile?: boolean;
+}): Promise<ExcelMappingPreset> {
+  const uid = requireUid();
+  const id = input.id || createClientId('xlspst');
+  const path = `${EXCEL_MAPPING_PRESETS_COLLECTION}/${id}`;
+  const ref = doc(db, EXCEL_MAPPING_PRESETS_COLLECTION, id);
+
+  const cleanName = input.name.trim().slice(0, FIELD_LIMITS.presetNameMax);
+  if (!cleanName) {
+    throw new Error('Nama preset pengaturan target sel tidak boleh kosong.');
+  }
+
+  const cleanTemplateFileId = (input.templateFileId || '').trim().slice(0, 128);
+  const cleanTemplateFileName = cleanTemplateFileId
+    ? (input.templateFileName || '').trim().slice(0, FIELD_LIMITS.excelFileNameMax)
+    : '';
+  const cleanIsDefault = Boolean(cleanTemplateFileId && input.isDefaultForFile);
+  const cleanMappings = sanitizeMappings(input.mappings);
+
+  const payload = {
+    name: cleanName,
+    sheetName: (input.sheetName.trim() || 'Sheet1').slice(0, 100),
+    mode: input.mode,
+    startRow: Math.max(1, Math.min(10000, Math.floor(Number(input.startRow) || 2))),
+    matchByColumn: (input.matchByColumn || '').trim().slice(0, 10),
+    mappings: cleanMappings,
+    templateFileId: cleanTemplateFileId,
+    templateFileName: cleanTemplateFileName,
+    isDefaultForFile: cleanIsDefault,
+    scope: 'global' as const,
+  };
+
+  try {
+    const cachedExisting = input.id
+      ? getCachedArrayItem<ExcelMappingPreset>('excelMappingPresets:', id)
+      : null;
+    let docExists = Boolean(cachedExisting);
+    if (input.id && !cachedExisting) {
+      trackFirestoreRead('Ekspor Excel', 'checkGlobalExcelPresetExists', 1, path);
+      const snap = await getDoc(ref);
+      docExists = snap.exists();
+    }
+
+    if (docExists) {
+      await updateDoc(ref, {
+        name: payload.name,
+        sheetName: payload.sheetName,
+        mode: payload.mode,
+        startRow: payload.startRow,
+        matchByColumn: payload.matchByColumn,
+        mappings: payload.mappings,
+        templateFileId: payload.templateFileId,
+        templateFileName: payload.templateFileName,
+        isDefaultForFile: payload.isDefaultForFile,
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Ekspor Excel', 'updateGlobalExcelMappingPreset', 1, path);
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      trackFirestoreWrite('Ekspor Excel', 'createGlobalExcelMappingPreset', 1, path);
+    }
+
+    if (cleanIsDefault && cleanTemplateFileId) {
+      await clearOtherDefaultPresetsForFile(cleanTemplateFileId, id);
+    }
+
+    const savedItem: ExcelMappingPreset = {
+      id,
+      ...payload,
+      createdBy: cachedExisting?.createdBy || uid,
+      createdAt: cachedExisting?.createdAt || Date.now(),
+      updatedAt: Date.now(),
+    };
+
+    patchCachedByPrefix<ExcelMappingPreset[]>('excelMappingPresets:', (prev) =>
+      sortGlobalExcelPresets([...prev.filter((p) => p.id !== id), savedItem]),
+    );
+
+    return savedItem;
+  } catch (err) {
+    handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function linkGlobalExcelPresetToTemplateFile(
+  preset: ExcelMappingPreset,
+  templateFile: Pick<ExcelTemplateFile, 'id' | 'name' | 'fileName'> | null,
+  setAsDefault = false,
+): Promise<ExcelMappingPreset> {
+  requireUid();
+  const path = `${EXCEL_MAPPING_PRESETS_COLLECTION}/${preset.id}`;
+  const cleanTemplateFileId = templateFile ? templateFile.id.trim().slice(0, 128) : '';
+  const cleanTemplateFileName = templateFile
+    ? (templateFile.fileName || templateFile.name || '').trim().slice(0, FIELD_LIMITS.excelFileNameMax)
+    : '';
+  const cleanIsDefault = Boolean(cleanTemplateFileId && setAsDefault);
+
+  try {
+    await updateDoc(doc(db, EXCEL_MAPPING_PRESETS_COLLECTION, preset.id), {
+      templateFileId: cleanTemplateFileId,
+      templateFileName: cleanTemplateFileName,
+      isDefaultForFile: cleanIsDefault,
+      updatedAt: serverTimestamp(),
+    });
+    trackFirestoreWrite('Ekspor Excel', 'linkGlobalExcelPresetToTemplateFile', 1, path);
+
+    if (cleanIsDefault && cleanTemplateFileId) {
+      await clearOtherDefaultPresetsForFile(cleanTemplateFileId, preset.id);
+    }
+
+    const updatedItem: ExcelMappingPreset = {
+      ...preset,
+      templateFileId: cleanTemplateFileId,
+      templateFileName: cleanTemplateFileName,
+      isDefaultForFile: cleanIsDefault,
+      scope: 'global',
+      updatedAt: Date.now(),
+    };
+
+    patchCachedByPrefix<ExcelMappingPreset[]>('excelMappingPresets:', (prev) =>
+      sortGlobalExcelPresets([...prev.filter((p) => p.id !== preset.id), updatedItem]),
+    );
+
+    return updatedItem;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteGlobalExcelMappingPreset(presetId: string): Promise<void> {
+  requireUid();
+  const path = `${EXCEL_MAPPING_PRESETS_COLLECTION}/${presetId}`;
+  try {
+    await deleteDoc(doc(db, EXCEL_MAPPING_PRESETS_COLLECTION, presetId));
+    trackFirestoreDelete('Ekspor Excel', 'deleteGlobalExcelMappingPreset', 1, path);
+    patchCachedByPrefix<ExcelMappingPreset[]>('excelMappingPresets:', (prev) =>
+      prev.filter((item) => item.id !== presetId),
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

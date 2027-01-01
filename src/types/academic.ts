@@ -850,7 +850,13 @@ export interface ExcelMappingPreset {
   startRow: number;
   matchByColumn: string;
   mappings: ExcelColumnMapping[];
+  templateFileId?: string;
+  templateFileName?: string;
+  isDefaultForFile?: boolean;
+  scope?: 'global' | 'subject';
   createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface ExcelTemplateConfig {
@@ -898,6 +904,8 @@ export interface SchoolExcelFormat {
   startRow: number;
   matchByColumn: string;
   mappings: ExcelColumnMapping[];
+  presetId?: string;
+  presetName?: string;
   publishedForTeachers: boolean;
   createdBy: string;
 }
