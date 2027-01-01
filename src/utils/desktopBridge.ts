@@ -14,6 +14,34 @@ export function isElectronDesktop(): boolean {
 }
 
 /**
+ * Returns true when running in a standard desktop web browser on Windows OS
+ * (excluding Mobile/Windows Phone and excluding the already-installed Electron Desktop app).
+ */
+export function isWindowsDesktopBrowser(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  if (isElectronDesktop()) {
+    return false;
+  }
+  const nav = navigator as Navigator & {
+    userAgentData?: { platform?: string; mobile?: boolean };
+  };
+  if (nav.userAgentData?.mobile === true) {
+    return false;
+  }
+  const platformHint = (nav.userAgentData?.platform || '').trim();
+  if (platformHint) {
+    return /^windows$/i.test(platformHint);
+  }
+  const ua = nav.userAgent || '';
+  if (/Windows Phone|IEMobile|Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return false;
+  }
+  return /Windows NT|Win64|WOW64|Windows/i.test(ua);
+}
+
+/**
  * Checks whether the user is actively focused inside an editable form field
  * so desktop frontend update prompts never interrupt active data entry.
  */

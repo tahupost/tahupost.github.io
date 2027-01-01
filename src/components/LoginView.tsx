@@ -140,10 +140,10 @@ export const LoginView: React.FC = () => {
               </div>
 
               <h1 className="text-3xl sm:text-4xl font-bold font-display tracking-tight text-slate-900 dark:text-slate-100 leading-tight mb-4 [text-wrap:balance]">
-                Manajemen Penilaian, Daftar Hadir & Ekspor Format Excel Sekolah
+                Manajemen Penilaian, Rapor, Daftar Hadir &amp; Ekspor Excel Presisi
               </h1>
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed mb-8 max-w-xl">
-                Ruang kerja akademik terpadu berbasis Data Induk sekolah: kelas, jurusan, mata pelajaran, dan daftar siswa tersinkronisasi otomatis melalui ID stabil untuk penilaian per Bab, daftar hadir, kenaikan kelas, riwayat perubahan dengan undo, hingga ekspor format Excel resmi sekolah.
+                Ruang kerja akademik terpadu berbasis Data Induk sekolah: kelas, jurusan, mata pelajaran, dan daftar siswa tersinkronisasi otomatis untuk penilaian per Bab, daftar hadir, evaluasi belajar, nilai rapor, hingga ekspor file Excel patokan cloud dengan preset target sel.
               </p>
 
               <div className="space-y-4 mb-8 border-t border-slate-100 dark:border-slate-800 pt-6">
@@ -151,10 +151,10 @@ export const LoginView: React.FC = () => {
                   <BookOpenCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Penilaian Per Bab, TP Bertingkat, UTS & UAS Terstruktur
+                      Penilaian Per Bab, Kebijakan Kunci &amp; Asesmen Susulan
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, dan UAS pada tabel adaptif dengan kontrol edit kolom maupun siswa.
+                      Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, UAS, susulan atau remedial, serta kebijakan kunci edit dengan riwayat perubahan dan undo.
                     </p>
                   </div>
                 </div>
@@ -162,10 +162,10 @@ export const LoginView: React.FC = () => {
                   <UserCheck className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Data Induk Terpusat, Daftar Hadir & Evaluasi Belajar
+                      Data Induk Terpusat, Daftar Hadir, Evaluasi &amp; Nilai Rapor
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Data induk kelas, jurusan, mapel, kenaikan kelas siswa, dan aturan penggabungan dikelola Admin atau Operator Data Induk; daftar hadir tetap terpisah per kelas dan tergabung otomatis saat rekap serta ekspor.
+                      Sinkronisasi kelas, mapel, kenaikan kelas, dan aturan gabung siswa oleh Admin atau Operator. Catat kehadiran 5 status per kelas, pantau grafik evaluasi belajar, kelola format grid nilai rapor, serta ekspor PDF dan Excel.
                     </p>
                   </div>
                 </div>
@@ -173,10 +173,10 @@ export const LoginView: React.FC = () => {
                   <FileSpreadsheet className="w-5 h-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Ekspor Format Excel Sekolah & Riwayat Perubahan
+                      Ekspor Excel Patokan Cloud, Mode Offline &amp; Cadangan
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Pilih format Excel resmi sekolah, atur sumber nilai non-tes, unduh salinan utuh tanpa merusak rumus asli, serta pantau riwayat login dan undo perubahan data kapan saja.
+                      Kelola pustaka file Excel patokan di Cloudinary yang tertaut dengan preset target sel tanpa merusak rumus asli, lengkap dengan penyimpanan offline (IndexedDB) dan cadangan penuh (.zip).
                     </p>
                   </div>
                 </div>
@@ -238,10 +238,10 @@ export const LoginView: React.FC = () => {
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent flex items-end p-6 sm:p-8">
               <div className="text-white">
                 <p className="text-xs font-medium text-teal-200 mb-1">
-                  Sinkronisasi Real-Time & Lanjut Kerja Otomatis
+                  Sinkronisasi Real-Time, Mode Offline &amp; Multi-Perangkat
                 </p>
                 <p className="text-sm sm:text-base font-medium leading-snug max-w-md">
-                  Terhubung ke cloud untuk pencatatan di ponsel maupun desktop, dan langsung membuka kembali kelas serta mapel terakhir yang Anda kelola.
+                  Bekerja lancar di browser, PWA, maupun aplikasi desktop Windows dengan penyimpanan lokal IndexedDB serta lanjut otomatis ke kelas dan mapel terakhir.
                 </p>
               </div>
             </div>

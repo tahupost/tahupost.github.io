@@ -13,6 +13,7 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   HardDrive,
   HelpCircle,
   Info,
@@ -20,6 +21,7 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
+  Monitor,
   Moon,
   Plus,
   RefreshCw,
@@ -71,7 +73,7 @@ import {
   parseIndonesianNameAndDegrees,
 } from '../utils/indonesianDegrees';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { isElectronDesktop } from '../utils/desktopBridge';
+import { isElectronDesktop, isWindowsDesktopBrowser } from '../utils/desktopBridge';
 import { BackupRestoreModal } from './BackupRestoreModal';
 import { DegreePicker } from './DegreePicker';
 import { DROPDOWN_MOTION, ModalOverlay } from './MotionPrimitives';
@@ -92,6 +94,24 @@ const NOTIF_PILL_SPRING = {
 };
 
 const PRIMARY_ADMIN_CONTACT_EMAIL = 'admin@tahupost.net';
+const WINDOWS_DESKTOP_RELEASES_URL =
+  'https://github.com/tahupost/tahupost.github.io/releases/latest';
+const WINDOWS_DESKTOP_RELEASES_API_URL =
+  'https://api.github.com/repos/tahupost/tahupost.github.io/releases/latest';
+
+interface WindowsReleaseInfo {
+  tagName: string;
+  releaseUrl: string;
+  installerUrl: string | null;
+  installerSizeBytes: number | null;
+  portableUrl: string | null;
+  portableSizeBytes: number | null;
+}
+
+function formatAssetSizeMb(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export interface HeaderAccountControlsProps {
   staffProfile: StaffAccount | null;
@@ -434,6 +454,83 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [iosInstallModalOpen, setIosInstallModalOpen] = useState(false);
   const [installingPwa, setInstallingPwa] = useState(false);
   const showInstallPwaAction = !isPwaApp && !isInstalled && (isInstallable || isIOS);
+
+  // Windows Desktop GitHub Releases download state (only shown on Windows desktop web browsers)
+  const showWindowsDesktopDownload = useMemo(() => isWindowsDesktopBrowser(), []);
+  const [windowsReleaseInfo, setWindowsReleaseInfo] = useState<WindowsReleaseInfo | null>(null);
+  const [loadingWindowsRelease, setLoadingWindowsRelease] = useState(false);
+  const windowsReleaseAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      !helpModalOpen ||
+      !showWindowsDesktopDownload ||
+      !effectiveOnline ||
+      windowsReleaseAttemptedRef.current
+    ) {
+      return;
+    }
+    windowsReleaseAttemptedRef.current = true;
+    const controller = new AbortController();
+    setLoadingWindowsRelease(true);
+
+    void fetch(WINDOWS_DESKTOP_RELEASES_API_URL, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          tag_name?: string;
+          html_url?: string;
+          assets?: Array<{
+            name?: string;
+            browser_download_url?: string;
+            size?: number;
+          }>;
+        };
+      })
+      .then((data) => {
+        if (!data) return;
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const exeAssets = assets.filter(
+          (a) =>
+            typeof a.name === 'string' &&
+            a.name.toLowerCase().endsWith('.exe') &&
+            !a.name.toLowerCase().endsWith('.blockmap') &&
+            typeof a.browser_download_url === 'string',
+        );
+        const installerAsset =
+          exeAssets.find((a) => /setup/i.test(a.name || '')) ||
+          exeAssets.find((a) => !/portable/i.test(a.name || '')) ||
+          null;
+        const portableAsset = exeAssets.find((a) => /portable/i.test(a.name || '')) || null;
+
+        setWindowsReleaseInfo({
+          tagName: typeof data.tag_name === 'string' ? data.tag_name : '',
+          releaseUrl:
+            typeof data.html_url === 'string' && data.html_url
+              ? data.html_url
+              : WINDOWS_DESKTOP_RELEASES_URL,
+          installerUrl: installerAsset?.browser_download_url || null,
+          installerSizeBytes:
+            typeof installerAsset?.size === 'number' ? installerAsset.size : null,
+          portableUrl: portableAsset?.browser_download_url || null,
+          portableSizeBytes:
+            typeof portableAsset?.size === 'number' ? portableAsset.size : null,
+        });
+      })
+      .catch(() => {
+        // Fallback link to GitHub Releases remains available
+      })
+      .finally(() => {
+        setLoadingWindowsRelease(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [helpModalOpen, showWindowsDesktopDownload, effectiveOnline]);
 
   const handleInstallPwaClick = useCallback(async () => {
     setProfileOpen(false);
@@ -2303,6 +2400,86 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Aplikasi Desktop Windows (khusus browser desktop Windows di luar Electron) */}
+              {showWindowsDesktopDownload && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold font-display text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <Monitor className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                      Aplikasi Desktop Windows
+                    </h4>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[10.5px] font-mono font-semibold text-slate-700 dark:text-slate-300">
+                      {windowsReleaseInfo?.tagName
+                        ? windowsReleaseInfo.tagName
+                        : loadingWindowsRelease
+                          ? 'Memeriksa rilis...'
+                          : 'GitHub Releases'}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-3">
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Pasang SIAKAD Presisi versi desktop Windows (x64) untuk pengalaman jendela mandiri dengan cache lokal terverifikasi, pembaruan tampilan otomatis, dan dukungan penuh mode offline.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {windowsReleaseInfo?.installerUrl ? (
+                        <>
+                          <a
+                            href={windowsReleaseInfo.installerUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-8 px-3 rounded-lg border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          >
+                            <Download className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              Unduh Installer (.exe)
+                              {windowsReleaseInfo.installerSizeBytes
+                                ? ` · ${formatAssetSizeMb(windowsReleaseInfo.installerSizeBytes)}`
+                                : ''}
+                            </span>
+                          </a>
+                          {windowsReleaseInfo.portableUrl && (
+                            <a
+                              href={windowsReleaseInfo.portableUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                            >
+                              <Download className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                Portable (.exe)
+                                {windowsReleaseInfo.portableSizeBytes
+                                  ? ` · ${formatAssetSizeMb(windowsReleaseInfo.portableSizeBytes)}`
+                                  : ''}
+                              </span>
+                            </a>
+                          )}
+                          <a
+                            href={windowsReleaseInfo.releaseUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          >
+                            <span>Catatan Rilis</span>
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        </>
+                      ) : (
+                        <a
+                          href={windowsReleaseInfo?.releaseUrl || WINDOWS_DESKTOP_RELEASES_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-8 px-3 rounded-lg border border-teal-700 dark:border-teal-600 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span>Unduh untuk Windows (GitHub Releases)</span>
+                          <ExternalLink className="w-3 h-3 shrink-0 opacity-85" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Panduan Cepat */}
               <div className="space-y-2">

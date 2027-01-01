@@ -59,7 +59,13 @@ export const DashboardOverviewSkeleton: React.FC<DashboardOverviewSkeletonProps>
   canUseTeachingWorkspace = true,
   quickCardCount = 4,
 }) => {
-  const safeQuickCount = Math.max(1, Math.min(4, quickCardCount));
+  const safeQuickCount = Math.max(1, Math.min(6, quickCardCount));
+  const quickGridClass =
+    safeQuickCount === 2
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : safeQuickCount === 3 || safeQuickCount === 5
+        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
   return (
     <div role="status" aria-busy="true" aria-label="Memuat ringkasan akademik" className="space-y-6">
       {/* Hero Banner Card matching App.tsx overview */}
@@ -95,7 +101,7 @@ export const DashboardOverviewSkeleton: React.FC<DashboardOverviewSkeletonProps>
       </div>
 
       {/* Quick Module Cards (role-aware count) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid gap-4 ${quickGridClass}`}>
         {Array.from({ length: safeQuickCount }).map((_, idx) => (
           <div
             key={idx}

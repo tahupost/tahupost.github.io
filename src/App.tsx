@@ -2341,6 +2341,7 @@ function AcademicWorkspace() {
     (canUseTeachingWorkspace ? 3 : 0) +
     (!canUseTeachingWorkspace && canManageMasterData ? 1 : 0) +
     (!canUseTeachingWorkspace && canViewTeacherClasses ? 1 : 0) +
+    (canAccessReportCardModule ? 1 : 0) +
     (canAccessExcelModule ? 1 : 0);
 
   const renderActiveTabSkeleton = (tab: NavTab) => {
@@ -3050,7 +3051,15 @@ function AcademicWorkspace() {
                   </div>
 
                   {/* Quick Module Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div
+                    className={`grid gap-4 ${
+                      overviewQuickCardCount === 2
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : overviewQuickCardCount === 3 || overviewQuickCardCount === 5
+                          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                          : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+                    }`}
+                  >
                     {canUseTeachingWorkspace && (
                       <>
                         <button
@@ -3061,7 +3070,7 @@ function AcademicWorkspace() {
                           <ClipboardList className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
                           <h3 className="text-base font-bold font-display">Penilaian Akademik</h3>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                            Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, dan UAS dengan tampilan tabel adaptif dan kontrol riwayat perubahan.
+                            Kelola Bab, tujuan pembelajaran bernomor, dokumentasi aktivitas, nilai harian, UTS, UAS, susulan/remedial, serta kebijakan kunci edit dengan riwayat undo.
                           </p>
                         </button>
 
@@ -3073,7 +3082,7 @@ function AcademicWorkspace() {
                           <CalendarCheck2 className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
                           <h3 className="text-base font-bold font-display">Daftar Hadir &amp; Grafik</h3>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                            Catat kehadiran per pertemuan terpisah per kelas dengan daftar siswa tersinkronisasi dari Data Induk, lengkap dengan ringkasan skor dan predikat.
+                            Catat kehadiran 5 status per pertemuan terpisah per kelas dengan daftar siswa tersinkronisasi dari Data Induk, lengkap dengan ringkasan skor dan grafik tren.
                           </p>
                         </button>
 
@@ -3085,7 +3094,7 @@ function AcademicWorkspace() {
                           <BookOpen className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
                           <h3 className="text-base font-bold font-display">Evaluasi Belajar</h3>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                            Pantau ringkasan kehadiran (5 status), grafik perkembangan nilai per bab, dan kesimpulan evaluasi perkembangan belajar setiap siswa secara ringkas.
+                            Pantau ringkasan kehadiran, grafik perkembangan nilai per bab, serta kesimpulan evaluasi perkembangan belajar setiap siswa secara otomatis maupun manual.
                           </p>
                         </button>
                       </>
@@ -3119,6 +3128,20 @@ function AcademicWorkspace() {
                       </button>
                     )}
 
+                    {canAccessReportCardModule && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('reportCard')}
+                        className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
+                      >
+                        <Award className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
+                        <h3 className="text-base font-bold font-display">Nilai Rapor</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                          Susun format grid nilai rapor presisi dengan aturan gabung siswa, hitung pembulatan nilai akhir, cetak PDF, atau ekspor langsung ke Excel patokan.
+                        </p>
+                      </button>
+                    )}
+
                     {canAccessExcelModule && (
                       <button
                         type="button"
@@ -3126,9 +3149,9 @@ function AcademicWorkspace() {
                         className="text-left p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-700 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] rounded-2xl transition-all duration-150 cursor-pointer"
                       >
                         <FileSpreadsheet className="w-6 h-6 text-teal-700 dark:text-teal-400 mb-3" />
-                        <h3 className="text-base font-bold font-display">Ekspor Format Excel</h3>
+                        <h3 className="text-base font-bold font-display">Ekspor File Excel</h3>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                          Pilih format Excel resmi sekolah, sesuaikan sumber nilai dan cakupan gabungan siswa, lalu unduh salinan utuh tanpa merusak rumus asli.
+                          Pilih file Excel patokan dari pustaka Cloudinary beserta preset target sel yang tertaut, atur sumber nilai non-tes, lalu unduh salinan utuh tanpa merusak rumus asli.
                         </p>
                       </button>
                     )}
