@@ -45,8 +45,11 @@ import {
 import {
   deleteSchoolReportCardFormat,
   hasSchoolExcelFormatFile,
+  listExcelTemplateFiles,
+  listGlobalExcelMappingPresets,
   listSchoolExcelFormats,
   listSchoolReportCardFormats,
+  loadExcelTemplateFileBuffer,
   loadSchoolExcelFormatBuffer,
   saveSchoolReportCardFormat,
   updateSubjectNonTestSource,
@@ -75,6 +78,7 @@ import {
   AttendanceSession,
   Chapter,
   CombinedWeights,
+  ExcelColumnMapping,
   LearningActivity,
   NonTestSourceType,
   ReportCardAutoExpandKind,
@@ -1725,35 +1729,88 @@ export const ReportCardModule: React.FC<Props> = ({
     setExportingExcel(true);
     setStatusMessage(null);
     try {
-      let availableExcelFormats = schoolExcelFormats;
-      if (availableExcelFormats.length === 0) {
-        availableExcelFormats = await listSchoolExcelFormats(effectiveIsAdmin);
-        setSchoolExcelFormats(availableExcelFormats);
-      }
-
-      const validExcelFormats = availableExcelFormats.filter(
-        (f) => hasSchoolExcelFormatFile(f) && Array.isArray(f.mappings) && f.mappings.length > 0,
-      );
-
-      if (validExcelFormats.length === 0) {
-        setStatusMessage({
-          type: 'error',
-          text: 'Format file Excel asli belum diatur pada menu Ekspor Excel. Silakan atur template Excel sekolah terlebih dahulu di menu Ekspor Excel.',
+      const [cloudFiles, cloudPresets] = await Promise.all([
+        listExcelTemplateFiles().catch(() => []),
+        listGlobalExcelMappingPresets().catch(() => []),
+      ]);
+      const cloudFileMap = new Map(cloudFiles.map((f) => [f.id, f]));
+      const pairedCloudCombos = cloudPresets
+        .filter(
+          (p) =>
+            Boolean(p.templateFileId) &&
+            cloudFileMap.has(p.templateFileId!) &&
+            Array.isArray(p.mappings) &&
+            p.mappings.length > 0,
+        )
+        .sort((a, b) => {
+          if (Boolean(a.isDefaultForFile) !== Boolean(b.isDefaultForFile)) {
+            return a.isDefaultForFile ? -1 : 1;
+          }
+          return a.name.localeCompare(b.name, 'id');
         });
-        return;
-      }
 
       const targetSchoolLower = (activeFormat?.schoolName || '').trim().toLowerCase();
-      const targetExcelFormat =
-        (targetSchoolLower
-          ? validExcelFormats.find(
-              (f) => (f.schoolName || '').trim().toLowerCase() === targetSchoolLower,
-            )
-          : undefined) || validExcelFormats[0];
+      let rawBuffer: ArrayBuffer;
+      let resolvedSheetName = '';
+      let resolvedMappings: ExcelColumnMapping[] = [];
+      let resolvedStartRow = 2;
+      let resolvedMatchByColumn = '';
+      let resolvedFormatLabel = 'File Excel Patokan';
 
-      const rawBuffer = await loadSchoolExcelFormatBuffer(targetExcelFormat);
+      if (pairedCloudCombos.length > 0) {
+        const matchedCombo =
+          (targetSchoolLower
+            ? pairedCloudCombos.find((p) => {
+                const f = cloudFileMap.get(p.templateFileId!);
+                return (
+                  p.name.trim().toLowerCase().includes(targetSchoolLower) ||
+                  (f?.name || '').trim().toLowerCase().includes(targetSchoolLower)
+                );
+              })
+            : undefined) || pairedCloudCombos[0];
+        const matchedFile = cloudFileMap.get(matchedCombo.templateFileId!)!;
+        rawBuffer = await loadExcelTemplateFileBuffer(matchedFile);
+        resolvedSheetName = matchedCombo.sheetName || matchedFile.defaultSheetName || '';
+        resolvedMappings = matchedCombo.mappings || [];
+        resolvedStartRow = matchedCombo.startRow || 2;
+        resolvedMatchByColumn = matchedCombo.matchByColumn || '';
+        resolvedFormatLabel = `${matchedFile.name} — ${matchedCombo.name}`;
+      } else {
+        let availableExcelFormats = schoolExcelFormats;
+        if (availableExcelFormats.length === 0) {
+          availableExcelFormats = await listSchoolExcelFormats(effectiveIsAdmin);
+          setSchoolExcelFormats(availableExcelFormats);
+        }
+
+        const validExcelFormats = availableExcelFormats.filter(
+          (f) => hasSchoolExcelFormatFile(f) && Array.isArray(f.mappings) && f.mappings.length > 0,
+        );
+
+        if (validExcelFormats.length === 0) {
+          setStatusMessage({
+            type: 'error',
+            text: 'File Excel patokan & preset target sel belum diatur pada menu Ekspor Excel. Silakan unggah file patokan dan tautkan preset target sel terlebih dahulu di menu Ekspor Excel.',
+          });
+          return;
+        }
+
+        const targetExcelFormat =
+          (targetSchoolLower
+            ? validExcelFormats.find(
+                (f) => (f.schoolName || '').trim().toLowerCase() === targetSchoolLower,
+              )
+            : undefined) || validExcelFormats[0];
+
+        rawBuffer = await loadSchoolExcelFormatBuffer(targetExcelFormat);
+        resolvedSheetName = targetExcelFormat.sheetName || '';
+        resolvedMappings = targetExcelFormat.mappings || [];
+        resolvedStartRow = targetExcelFormat.startRow || 2;
+        resolvedMatchByColumn = targetExcelFormat.matchByColumn || '';
+        resolvedFormatLabel = targetExcelFormat.schoolName || targetExcelFormat.fileName || 'Format Excel Sekolah';
+      }
+
       const indexed = await indexWorkbookBuffer(rawBuffer);
-      const defaultSheet = targetExcelFormat.sheetName || indexed.sheetNames[0] || '';
+      const defaultSheet = resolvedSheetName || indexed.sheetNames[0] || '';
       const kkmVal = effectiveSubject.kkm || 75;
 
       const studentComputedMap = computeStudentExcelMetrics({
@@ -1770,14 +1827,14 @@ export const ReportCardModule: React.FC<Props> = ({
       });
 
       const allSheetInjections = computeAllWorkbookInjections({
-        mappings: targetExcelFormat.mappings || [],
+        mappings: resolvedMappings,
         sheetNames: indexed.sheetNames,
         defaultSheet,
         selectedSheet: defaultSheet,
         sheetRowsIndex: indexed.sheetRowsIndex,
         sheetMergeLookup: indexed.sheetMergeLookup,
-        startRow: targetExcelFormat.startRow || 2,
-        matchByColumn: targetExcelFormat.matchByColumn || '',
+        startRow: resolvedStartRow,
+        matchByColumn: resolvedMatchByColumn,
         chapters,
         activities,
         students,
@@ -1841,8 +1898,8 @@ export const ReportCardModule: React.FC<Props> = ({
         type: 'success',
         text:
           writtenCells > 0
-            ? `Berhasil mengunduh "${formattedName}.xlsx" sesuai format Excel asli (${targetExcelFormat.schoolName}) — ${writtenCells} sel diisi pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')}.`
-            : `File "${formattedName}.xlsx" berhasil diunduh menggunakan format Excel asli (${targetExcelFormat.schoolName}).`,
+            ? `Berhasil mengunduh "${formattedName}.xlsx" sesuai format Excel asli (${resolvedFormatLabel}) — ${writtenCells} sel diisi pada sheet ${touchedSheets.map((s) => `"${s}"`).join(', ')}.`
+            : `File "${formattedName}.xlsx" berhasil diunduh menggunakan format Excel asli (${resolvedFormatLabel}).`,
       });
     } catch (err) {
       setStatusMessage({

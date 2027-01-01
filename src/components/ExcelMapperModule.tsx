@@ -5,12 +5,9 @@ import {
   ArrowRight,
   BookOpen,
   BookmarkCheck,
-  Building2,
   Check,
-  CheckCircle2,
   Clock,
   Cloud,
-  CloudUpload,
   Download,
   FileSpreadsheet,
   FolderOpen,
@@ -20,16 +17,13 @@ import {
   Link2,
   Loader2,
   Lock,
-  Pencil,
   Plus,
   RefreshCw,
-  Send,
   Sparkles,
   Square,
   Star,
   Trash2,
   Unlink,
-  Upload,
   X,
 } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
@@ -41,23 +35,16 @@ import {
   deleteExcelExportHistoryEntry,
   deleteExcelPreset,
   deleteGlobalExcelMappingPreset,
-  deleteSchoolExcelFormat,
-  getExcelTemplate,
   linkGlobalExcelPresetToTemplateFile,
   listExcelExportFavorites,
   listExcelExportHistory,
   listExcelPresets,
   listExcelTemplateFiles,
   listGlobalExcelMappingPresets,
-  listSchoolExcelFormats,
   loadExcelTemplateFileBuffer,
-  loadSchoolExcelFormatBuffer,
   saveGlobalExcelMappingPreset,
-  saveSchoolExcelFormat,
   toggleExcelExportFavorite,
-  updateExcelTemplateFileMeta,
   updateSubjectNonTestSource,
-  uploadAndCreateExcelTemplateFile,
 } from '../services/academicService';
 import { useDeleteConfirm } from '../context/DeleteConfirmContext';
 import { useStickyTableScroll } from '../hooks/useTableInteractions';
@@ -107,7 +94,6 @@ import {
   LearningActivity,
   NonTestSourceType,
   SchoolClass,
-  SchoolExcelFormat,
   Student,
   Subject,
   TeacherNonTestSourceType,
@@ -385,16 +371,6 @@ function formatExcelCellValue(cell: ExcelJS.Cell): string {
   return cell.text || '';
 }
 
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
 function formatTemplateSizeShort(bytes?: number): string {
   if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '';
   if (bytes < 1024) return `${bytes} B`;
@@ -420,12 +396,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const gridScrollRef = useRef<HTMLDivElement>(null);
   const [fileName, setFileName] = useState<string>('');
   const [rawBuffer, setRawBuffer] = useState<ArrayBuffer | null>(null);
-  const [activeFileStorageProvider, setActiveFileStorageProvider] = useState<
-    'cloudinary' | 'firestore'
-  >('firestore');
   const [activeTemplateFileId, setActiveTemplateFileId] = useState<string>('');
   const [activeCloudinaryPublicId, setActiveCloudinaryPublicId] = useState<string>('');
-  const [activeCloudinaryVersion, setActiveCloudinaryVersion] = useState<number>(0);
   const [activeFileSizeBytes, setActiveFileSizeBytes] = useState<number>(0);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<string>('');
@@ -444,11 +416,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [startRow, setStartRow] = useState<number>(2);
   const [matchByColumn, setMatchByColumn] = useState<string>('');
   const [mappings, setMappings] = useState<ExcelColumnMapping[]>([]);
-  const [schoolFormats, setSchoolFormats] = useState<SchoolExcelFormat[]>([]);
-  const [selectedFormatId, setSelectedFormatId] = useState<string>('');
-  const [schoolNameInput, setSchoolNameInput] = useState<string>('Format Standar Sekolah');
-  const [publishedForTeachers, setPublishedForTeachers] = useState<boolean>(false);
-  const [publishingTemplate, setPublishingTemplate] = useState<boolean>(false);
   const [teacherNonTestSource, setTeacherNonTestSource] = useState<TeacherNonTestSourceType>(() =>
     resolveDefaultNonTestSource(activities, subject.nonTestSource),
   );
@@ -466,21 +433,95 @@ export const ExcelMapperModule: React.FC<Props> = ({
   const [favoritesModalOpen, setFavoritesModalOpen] = useState<boolean>(false);
   const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
 
-  // Cloudinary Excel Template Library (upload, list, pilih)
+  // Cloudinary Excel Template Library & Linked Target-Cell Presets
   const [templateFiles, setTemplateFiles] = useState<ExcelTemplateFile[]>([]);
   const [loadingTemplateFiles, setLoadingTemplateFiles] = useState<boolean>(false);
   const [libraryModalOpen, setLibraryModalOpen] = useState<boolean>(false);
   const [selectingLibraryFileId, setSelectingLibraryFileId] = useState<string | null>(null);
-  const [editingActiveFileName, setEditingActiveFileName] = useState<boolean>(false);
-  const [activeFileNameDraft, setActiveFileNameDraft] = useState<string>('');
-  const [savingActiveFileName, setSavingActiveFileName] = useState<boolean>(false);
+
+  const [presets, setPresets] = useState<ExcelMappingPreset[]>([]);
+  const [globalPresets, setGlobalPresets] = useState<ExcelMappingPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string>('');
+  const [activePresetName, setActivePresetName] = useState<string>('');
+  const [presetName, setPresetName] = useState('');
+  const [savePresetLinkedToFile, setSavePresetLinkedToFile] = useState<boolean>(true);
+  const [savePresetAsDefault, setSavePresetAsDefault] = useState<boolean>(true);
+  const [presetFilterTab, setPresetFilterTab] = useState<'linked' | 'all'>('linked');
+  const [updatingPresetId, setUpdatingPresetId] = useState<string | null>(null);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [loadingTemplate, setLoadingTemplate] = useState(true);
+  const showExcelWorkspaceSkeleton = useDelayedLoading(loadingTemplate && !rawBuffer, 160);
+  const [exporting, setExporting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const templateFilesById = useMemo(() => {
+    const map = new Map<string, ExcelTemplateFile>();
+    for (const tf of templateFiles) {
+      map.set(tf.id, tf);
+    }
+    return map;
+  }, [templateFiles]);
+
+  const activeTemplateFileObj = useMemo(
+    () => (activeTemplateFileId ? templateFilesById.get(activeTemplateFileId) || null : null),
+    [templateFilesById, activeTemplateFileId],
+  );
+
+  // Ready-to-use combinations of Cloud Excel File Patokan + linked Target-Cell Preset
+  const pairedFilePresets = useMemo(() => {
+    const pairs: Array<{
+      id: string;
+      file: ExcelTemplateFile;
+      preset: ExcelMappingPreset;
+      displayTitle: string;
+    }> = [];
+    for (const preset of globalPresets) {
+      if (!preset.templateFileId || !Array.isArray(preset.mappings) || preset.mappings.length === 0) {
+        continue;
+      }
+      const file = templateFilesById.get(preset.templateFileId);
+      if (!file) continue;
+      pairs.push({
+        id: preset.id,
+        file,
+        preset,
+        displayTitle: `${file.name} — ${preset.name}`,
+      });
+    }
+    pairs.sort((a, b) => {
+      const fileCmp = a.file.name.localeCompare(b.file.name, 'id');
+      if (fileCmp !== 0) return fileCmp;
+      if (Boolean(a.preset.isDefaultForFile) !== Boolean(b.preset.isDefaultForFile)) {
+        return a.preset.isDefaultForFile ? -1 : 1;
+      }
+      return a.preset.name.localeCompare(b.preset.name, 'id');
+    });
+    return pairs;
+  }, [globalPresets, templateFilesById]);
+
+  const activePairId = useMemo(
+    () =>
+      activePresetId && pairedFilePresets.some((p) => p.id === activePresetId)
+        ? activePresetId
+        : '',
+    [activePresetId, pairedFilePresets],
+  );
+
+  const activeFavoriteKey = activePairId || activePresetId || activeTemplateFileId || '';
+  const activeFavoriteDisplayName = useMemo(() => {
+    if (activeTemplateFileObj && activePresetName) {
+      return `${activeTemplateFileObj.name} — ${activePresetName}`;
+    }
+    return activeTemplateFileObj?.name || fileName || 'File Excel Patokan';
+  }, [activeTemplateFileObj, activePresetName, fileName]);
 
   const favoriteFormatIds = useMemo(
     () => new Set(exportFavorites.map((f) => f.formatId)),
     [exportFavorites],
   );
   const isCurrentFormatFavorited = Boolean(
-    selectedFormatId && favoriteFormatIds.has(selectedFormatId),
+    activeFavoriteKey && favoriteFormatIds.has(activeFavoriteKey),
   );
 
   useEffect(() => {
@@ -520,7 +561,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
     try {
       const nextFav = await toggleExcelExportFavorite({
         formatId: fmt.id,
-        formatName: fmt.schoolName || 'Format Excel Sekolah',
+        formatName: fmt.schoolName || 'File Excel Patokan',
         fileName: fmt.fileName || '',
         currentlyFavorited,
       });
@@ -530,7 +571,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
           id: fmt.id,
           userId: '',
           formatId: fmt.id,
-          formatName: fmt.schoolName || 'Format Excel Sekolah',
+          formatName: fmt.schoolName || 'File Excel Patokan',
           fileName: fmt.fileName || '',
         };
         return [...prev.filter((item) => item.formatId !== fmt.id), nextEntry].sort((a, b) =>
@@ -539,7 +580,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       });
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal memperbarui daftar favorit format Excel.',
+        err instanceof Error ? err.message : 'Gagal memperbarui daftar favorit file patokan.',
       );
     } finally {
       setTogglingFavoriteId(null);
@@ -584,28 +625,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
     });
   };
 
+  const hasExportableWorkspace = Boolean(rawBuffer) && (isAdmin || mappings.length > 0);
+
   useStickyTableScroll(
     gridScrollRef,
-    `${Boolean(rawBuffer) && (isAdmin || publishedForTeachers)}:${selectedSheet}`,
+    `${hasExportableWorkspace}:${selectedSheet}`,
     { anchorRef: previewBoxRef },
   );
-
-  const [presets, setPresets] = useState<ExcelMappingPreset[]>([]);
-  const [globalPresets, setGlobalPresets] = useState<ExcelMappingPreset[]>([]);
-  const [activePresetId, setActivePresetId] = useState<string>('');
-  const [activePresetName, setActivePresetName] = useState<string>('');
-  const [presetName, setPresetName] = useState('');
-  const [savePresetLinkedToFile, setSavePresetLinkedToFile] = useState<boolean>(true);
-  const [savePresetAsDefault, setSavePresetAsDefault] = useState<boolean>(true);
-  const [presetFilterTab, setPresetFilterTab] = useState<'linked' | 'all'>('linked');
-  const [updatingPresetId, setUpdatingPresetId] = useState<string | null>(null);
-  const [savingPreset, setSavingPreset] = useState(false);
-  const [savingTemplate, setSavingTemplate] = useState(false);
-  const [loadingTemplate, setLoadingTemplate] = useState(true);
-  const showExcelWorkspaceSkeleton = useDelayedLoading(loadingTemplate && !rawBuffer, 160);
-  const [exporting, setExporting] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Mode-specific builder inputs (Admin)
   const [singleDataKey, setSingleDataKey] = useState<string>('meta:subjectName');
@@ -845,7 +871,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
   };
 
   const refreshTemplateFiles = async (forceRefresh = false) => {
-    if (!isAdmin) return;
     setLoadingTemplateFiles(true);
     try {
       const [files, gPresets] = await Promise.all([
@@ -861,89 +886,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
     }
   };
 
-  useEffect(() => {
-    if (!isAdmin) {
-      setTemplateFiles([]);
-      setGlobalPresets([]);
-      return;
-    }
-    let cancelled = false;
-    setLoadingTemplateFiles(true);
-    Promise.all([
-      listExcelTemplateFiles().catch(() => [] as ExcelTemplateFile[]),
-      listGlobalExcelMappingPresets().catch(() => [] as ExcelMappingPreset[]),
-    ])
-      .then(([files, gPresets]) => {
-        if (!cancelled) {
-          setTemplateFiles(files);
-          setGlobalPresets(gPresets);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingTemplateFiles(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
-
-  const applySchoolFormat = async (
-    fmt: SchoolExcelFormat,
-    isCancelled?: () => boolean,
-  ) => {
-    const buffer = await loadSchoolExcelFormatBuffer(fmt);
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buffer);
-    if (isCancelled?.()) return;
-    const names = wb.worksheets.map((w) => w.name);
-
-    const isCloud =
-      fmt.fileStorageProvider === 'cloudinary' &&
-      Boolean(fmt.fileCloudinaryPublicId?.trim());
-
-    setSelectedFormatId(fmt.id);
-    setSchoolNameInput(fmt.schoolName || 'Format Standar Sekolah');
-    setFileName(fmt.fileName);
-    setRawBuffer(buffer);
-    setActiveFileStorageProvider(isCloud ? 'cloudinary' : 'firestore');
-    setActiveTemplateFileId(isCloud ? fmt.templateFileId || '' : '');
-    setActiveCloudinaryPublicId(isCloud ? fmt.fileCloudinaryPublicId || '' : '');
-    setActiveCloudinaryVersion(isCloud ? fmt.fileCloudinaryVersion || 0 : 0);
-    setActiveFileSizeBytes(fmt.fileSizeBytes || buffer.byteLength);
-    setActivePresetId(fmt.presetId || '');
-    setActivePresetName(fmt.presetName || '');
-    setSheetNames(names);
-
-    const targetSheet = names.includes(fmt.sheetName) ? fmt.sheetName : names[0] || '';
-    setSelectedSheet(targetSheet);
-    setStartRow(fmt.startRow || 2);
-    setMatchByColumn(fmt.matchByColumn || '');
-    const loadedMappings = fmt.mappings || [];
-    setMappings(loadedMappings);
-    setPublishedForTeachers(Boolean(fmt.publishedForTeachers));
-
-    const firstKind = loadedMappings[0]?.mappingKind;
-    if (firstKind) {
-      setBuilderKind(firstKind);
-    } else {
-      setBuilderKind(fmt.mode === 'single_cells' ? 'single_subject' : 'col_series');
-    }
-    setSelectedCell(null);
-
-    await indexWorkbookSheets(buffer);
-    if (targetSheet && !isCancelled?.()) {
-      await inspectSheet(buffer, targetSheet);
-    }
-  };
-
-  const resetActiveFormatState = () => {
-    setSelectedFormatId('');
+  const resetActiveFileState = () => {
     setFileName('');
     setRawBuffer(null);
-    setActiveFileStorageProvider('firestore');
     setActiveTemplateFileId('');
     setActiveCloudinaryPublicId('');
-    setActiveCloudinaryVersion(0);
     setActiveFileSizeBytes(0);
     setActivePresetId('');
     setActivePresetName('');
@@ -954,73 +901,124 @@ export const ExcelMapperModule: React.FC<Props> = ({
     setSheetMergeLookup({});
     setWorkbookSnapshot({});
     setMappings([]);
-    setPublishedForTeachers(false);
     setSelectedCell(null);
   };
 
-  // Load school-wide Excel patokan formats (berlaku untuk semua kelas & mapel)
+  const applyTemplateFileAndPreset = async (
+    templateFile: ExcelTemplateFile,
+    chosenPreset: ExcelMappingPreset | null,
+    preloadedBuffer?: ArrayBuffer,
+    isCancelled?: () => boolean,
+  ) => {
+    const buffer = preloadedBuffer ?? (await loadExcelTemplateFileBuffer(templateFile));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer);
+    if (isCancelled?.()) return;
+    const names = wb.worksheets.map((w) => w.name);
+
+    const preferredSheetFromPreset =
+      chosenPreset && names.includes(chosenPreset.sheetName) ? chosenPreset.sheetName : null;
+    const initialSheet =
+      preferredSheetFromPreset ||
+      (names.includes(templateFile.defaultSheetName)
+        ? templateFile.defaultSheetName
+        : names[0] || 'Sheet1');
+
+    const nextMappings = chosenPreset ? chosenPreset.mappings || [] : [];
+    const nextStartRow = chosenPreset ? chosenPreset.startRow || 2 : 2;
+    const nextMatchByColumn = chosenPreset ? chosenPreset.matchByColumn || '' : '';
+
+    setFileName(templateFile.fileName);
+    setRawBuffer(buffer);
+    setActiveTemplateFileId(templateFile.id);
+    setActiveCloudinaryPublicId(templateFile.cloudinaryPublicId);
+    setActiveFileSizeBytes(templateFile.fileSizeBytes || buffer.byteLength);
+    setSheetNames(names);
+    setSelectedSheet(initialSheet);
+    setStartRow(nextStartRow);
+    setMatchByColumn(nextMatchByColumn);
+    setMappings(nextMappings);
+    setActivePresetId(chosenPreset ? chosenPreset.id : '');
+    setActivePresetName(chosenPreset ? chosenPreset.name : '');
+    if (chosenPreset) {
+      const firstKind = nextMappings[0]?.mappingKind;
+      setBuilderKind(
+        firstKind || (chosenPreset.mode === 'single_cells' ? 'single_subject' : 'col_series'),
+      );
+    }
+    setSelectedCell(null);
+
+    await indexWorkbookSheets(buffer);
+    if (initialSheet && !isCancelled?.()) {
+      await inspectSheet(buffer, initialSheet);
+    }
+  };
+
+  // Load cloud Excel template files & linked target-cell presets (for both Admin and Guru Pengampu)
   useEffect(() => {
     let cancelled = false;
-    const loadFormats = async () => {
+    const loadLibraryAndInitialPair = async () => {
       setLoadingTemplate(true);
+      setLoadingTemplateFiles(true);
       setStatusMessage(null);
       setErrorMessage(null);
       setSelectedCell(null);
 
       try {
-        const formats = await listSchoolExcelFormats(isAdmin);
+        const [files, gPresets] = await Promise.all([
+          listExcelTemplateFiles().catch(() => [] as ExcelTemplateFile[]),
+          listGlobalExcelMappingPresets().catch(() => [] as ExcelMappingPreset[]),
+        ]);
         if (cancelled) return;
-        setSchoolFormats(formats);
+        setTemplateFiles(files);
+        setGlobalPresets(gPresets);
 
-        if (formats.length > 0) {
-          const preferred =
-            formats.find((f) => f.id === selectedFormatId) || formats[0];
-          await applySchoolFormat(preferred, () => cancelled);
-        } else if (schoolClass.id && subject.id) {
-          // Legacy fallback: check per-subject template if no school-wide format exists yet
-          try {
-            const legacy = await getExcelTemplate(schoolClass.id, subject.id);
-            if (cancelled) return;
-            if (legacy && legacy.fileBase64) {
-              await applySchoolFormat(
-                {
-                  id: '',
-                  schoolName: 'Format Standar Sekolah',
-                  fileName: legacy.fileName,
-                  fileBase64: legacy.fileBase64,
-                  sheetName: legacy.sheetName,
-                  mode: legacy.mode,
-                  startRow: legacy.startRow,
-                  matchByColumn: legacy.matchByColumn,
-                  mappings: legacy.mappings || [],
-                  publishedForTeachers: Boolean(legacy.publishedForTeachers),
-                  createdBy: legacy.createdBy,
-                },
-                () => cancelled,
-              );
-            } else {
-              resetActiveFormatState();
+        const fileMap = new Map(files.map((f) => [f.id, f]));
+        const readyPairs = gPresets
+          .filter(
+            (p) =>
+              Boolean(p.templateFileId) &&
+              fileMap.has(p.templateFileId!) &&
+              Array.isArray(p.mappings) &&
+              p.mappings.length > 0,
+          )
+          .sort((a, b) => {
+            const fileA = fileMap.get(a.templateFileId!)!;
+            const fileB = fileMap.get(b.templateFileId!)!;
+            const fCmp = fileA.name.localeCompare(fileB.name, 'id');
+            if (fCmp !== 0) return fCmp;
+            if (Boolean(a.isDefaultForFile) !== Boolean(b.isDefaultForFile)) {
+              return a.isDefaultForFile ? -1 : 1;
             }
-          } catch {
-            if (!cancelled) resetActiveFormatState();
-          }
+            return a.name.localeCompare(b.name, 'id');
+          });
+
+        if (readyPairs.length > 0) {
+          const initialPreset = readyPairs[0];
+          const initialFile = fileMap.get(initialPreset.templateFileId!)!;
+          await applyTemplateFileAndPreset(initialFile, initialPreset, undefined, () => cancelled);
+        } else if (isAdmin && files.length > 0) {
+          await applyTemplateFileAndPreset(files[0], null, undefined, () => cancelled);
         } else {
-          resetActiveFormatState();
+          resetActiveFileState();
         }
       } catch (err) {
         if (!cancelled) {
           setErrorMessage(
             err instanceof Error
               ? err.message
-              : 'Gagal memuat daftar format Excel sekolah.',
+              : 'Gagal memuat daftar file Excel patokan & preset target sel.',
           );
-          resetActiveFormatState();
+          resetActiveFileState();
         }
       } finally {
-        if (!cancelled) setLoadingTemplate(false);
+        if (!cancelled) {
+          setLoadingTemplate(false);
+          setLoadingTemplateFiles(false);
+        }
       }
     };
-    void loadFormats();
+    void loadLibraryAndInitialPair();
     return () => {
       cancelled = true;
     };
@@ -1148,258 +1146,56 @@ export const ExcelMapperModule: React.FC<Props> = ({
     });
   }, [chapters]);
 
-  // Build file storage fields for saving SchoolExcelFormat (Cloudinary or legacy Firestore base64)
-  const buildActiveFileSavePayload = (): {
-    fileBase64: string;
-    fileStorageProvider: 'cloudinary' | 'firestore';
-    templateFileId?: string;
-    fileCloudinaryPublicId?: string;
-    fileCloudinaryVersion?: number;
-    fileSizeBytes?: number;
-  } | null => {
-    if (activeFileStorageProvider === 'cloudinary' && activeCloudinaryPublicId.trim()) {
-      return {
-        fileBase64: '',
-        fileStorageProvider: 'cloudinary',
-        templateFileId: activeTemplateFileId || undefined,
-        fileCloudinaryPublicId: activeCloudinaryPublicId,
-        fileCloudinaryVersion: activeCloudinaryVersion || undefined,
-        fileSizeBytes: activeFileSizeBytes || rawBuffer?.byteLength || undefined,
-      };
-    }
-    if (!rawBuffer) return null;
-    const base64 = arrayBufferToBase64(rawBuffer);
-    if (base64.length > FIELD_LIMITS.excelFileBase64Max) {
-      setErrorMessage(
-        'File Excel legacy terlalu besar. Unggah ulang file ke Pustaka Cloudinary (maks. 5 MB) agar dapat disimpan.',
-      );
-      return null;
-    }
-    return {
-      fileBase64: base64,
-      fileStorageProvider: 'firestore',
-      fileSizeBytes: rawBuffer.byteLength,
-    };
-  };
-
-  // Upload .xlsx directly to Cloudinary, register in Pustaka File Patokan, and attach to active format
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!isAdmin) return;
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setStatusMessage(null);
-    setErrorMessage(null);
-
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
-      setErrorMessage('Hanya file Excel berformat .xlsx yang didukung sebagai file patokan.');
-      return;
-    }
-
-    if (file.size > FIELD_LIMITS.excelTemplateMaxBytes) {
-      setErrorMessage(
-        'Ukuran file Excel melebihi batas 5 MB. Perkecil file atau hapus gambar berlebih lalu unggah kembali.',
-      );
-      return;
-    }
-
-    setSavingTemplate(true);
-    try {
-      const buffer = await file.arrayBuffer();
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(buffer);
-      const names = wb.worksheets.map((w) => w.name);
-      const initialSheet = names[0] || 'Sheet1';
-
-      const createdTemplate = await uploadAndCreateExcelTemplateFile({
-        fileName: file.name,
-        buffer,
-        name: file.name.replace(/\.xlsx$/i, '').trim() || file.name,
-        description: schoolNameInput.trim()
-          ? `Diunggah untuk format ${schoolNameInput.trim()}`
-          : '',
-        sheetNames: names,
-        defaultSheetName: initialSheet,
-        uploadedByName: currentUserName || 'Admin SIAKAD',
-      });
-
-      setTemplateFiles((prev) => [
-        createdTemplate,
-        ...prev.filter((item) => item.id !== createdTemplate.id),
-      ]);
-
-      setFileName(createdTemplate.fileName);
-      setRawBuffer(buffer);
-      setActiveFileStorageProvider('cloudinary');
-      setActiveTemplateFileId(createdTemplate.id);
-      setActiveCloudinaryPublicId(createdTemplate.cloudinaryPublicId);
-      setActiveCloudinaryVersion(createdTemplate.cloudinaryVersion);
-      setActiveFileSizeBytes(createdTemplate.fileSizeBytes);
-      setSheetNames(names);
-      setSelectedSheet(initialSheet);
-      setSelectedCell(null);
-
-      await indexWorkbookSheets(buffer);
-      if (names[0]) {
-        await inspectSheet(buffer, names[0]);
-      }
-
-      setPublishedForTeachers(false);
-      const effectiveSchoolName =
-        schoolNameInput.trim() ||
-        file.name.replace(/\.xlsx$/i, '') ||
-        'Format Standar Sekolah';
-      setSchoolNameInput(effectiveSchoolName);
-
-      setActivePresetId('');
-      setActivePresetName('');
-      const savedId = await saveSchoolExcelFormat({
-        id: selectedFormatId || undefined,
-        schoolName: effectiveSchoolName,
-        fileName: createdTemplate.fileName,
-        fileBase64: '',
-        fileStorageProvider: 'cloudinary',
-        templateFileId: createdTemplate.id,
-        fileCloudinaryPublicId: createdTemplate.cloudinaryPublicId,
-        fileCloudinaryVersion: createdTemplate.cloudinaryVersion,
-        fileSizeBytes: createdTemplate.fileSizeBytes,
-        sheetName: initialSheet,
-        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
-        startRow,
-        matchByColumn,
-        mappings,
-        presetId: '',
-        presetName: '',
-        publishedForTeachers: false,
-      });
-      setSelectedFormatId(savedId);
-      const refreshed = await listSchoolExcelFormats(isAdmin);
-      setSchoolFormats(refreshed);
-
-      setStatusMessage(
-        `File Excel "${createdTemplate.fileName}" berhasil diunggah ke Cloudinary, disimpan di Pustaka File Patokan, dan dipasangkan ke draft "${effectiveSchoolName}".`,
-      );
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Gagal mengunggah file Excel patokan ke Cloudinary.',
-      );
-    } finally {
-      setSavingTemplate(false);
-    }
-  };
-
-  // Select an existing Cloudinary .xlsx file from Pustaka File Patokan (and optionally auto-apply its linked target-cell preset)
+  // Select a Cloudinary .xlsx file (and optionally apply its linked target-cell preset)
   const handleSelectTemplateFileFromLibrary = async (
     templateFile: ExcelTemplateFile,
     preloadedBuffer?: ArrayBuffer,
     explicitPreset?: ExcelMappingPreset | null,
   ) => {
-    if (!isAdmin) return;
     setStatusMessage(null);
     setErrorMessage(null);
     setSelectingLibraryFileId(templateFile.id);
-    setSavingTemplate(true);
     try {
-      const buffer =
-        preloadedBuffer ?? (await loadExcelTemplateFileBuffer(templateFile));
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(buffer);
-      const names = wb.worksheets.map((w) => w.name);
-
-      // Resolve linked preset: explicit choice from modal/panel, or auto-default preset paired with this file
       const linkedForFile = globalPresets.filter((p) => p.templateFileId === templateFile.id);
       const autoPreset =
-        linkedForFile.find((p) => p.isDefaultForFile) ||
-        (mappings.length === 0 ? linkedForFile[0] || null : null);
+        linkedForFile.find((p) => p.isDefaultForFile && p.mappings.length > 0) ||
+        linkedForFile.find((p) => p.mappings.length > 0) ||
+        linkedForFile[0] ||
+        null;
       const chosenPreset = explicitPreset !== undefined ? explicitPreset : autoPreset;
 
-      const preferredSheetFromPreset =
-        chosenPreset && names.includes(chosenPreset.sheetName)
-          ? chosenPreset.sheetName
-          : null;
-      const initialSheet =
-        preferredSheetFromPreset ||
-        (names.includes(templateFile.defaultSheetName)
+      if (explicitPreset === null && isAdmin) {
+        // Admin explicitly chose "File Saja" — keep existing active mappings on the new file
+        const buffer = preloadedBuffer ?? (await loadExcelTemplateFileBuffer(templateFile));
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buffer);
+        const names = wb.worksheets.map((w) => w.name);
+        const initialSheet = names.includes(templateFile.defaultSheetName)
           ? templateFile.defaultSheetName
-          : names[0] || 'Sheet1');
-
-      const nextMappings = chosenPreset ? chosenPreset.mappings || [] : mappings;
-      const nextStartRow = chosenPreset ? chosenPreset.startRow || 2 : startRow;
-      const nextMatchByColumn = chosenPreset ? chosenPreset.matchByColumn || '' : matchByColumn;
-      const nextMode: 'table' | 'single_cells' = chosenPreset
-        ? chosenPreset.mode
-        : builderKind === 'single_subject'
-          ? 'single_cells'
-          : 'table';
-      const nextPresetId = chosenPreset ? chosenPreset.id : '';
-      const nextPresetName = chosenPreset ? chosenPreset.name : '';
-
-      setFileName(templateFile.fileName);
-      setRawBuffer(buffer);
-      setActiveFileStorageProvider('cloudinary');
-      setActiveTemplateFileId(templateFile.id);
-      setActiveCloudinaryPublicId(templateFile.cloudinaryPublicId);
-      setActiveCloudinaryVersion(templateFile.cloudinaryVersion);
-      setActiveFileSizeBytes(templateFile.fileSizeBytes || buffer.byteLength);
-      setSheetNames(names);
-      setSelectedSheet(initialSheet);
-      setStartRow(nextStartRow);
-      setMatchByColumn(nextMatchByColumn);
-      setMappings(nextMappings);
-      setActivePresetId(nextPresetId);
-      setActivePresetName(nextPresetName);
-      if (chosenPreset) {
-        const firstKind = nextMappings[0]?.mappingKind;
-        setBuilderKind(
-          firstKind || (chosenPreset.mode === 'single_cells' ? 'single_subject' : 'col_series'),
-        );
-      }
-      setSelectedCell(null);
-
-      await indexWorkbookSheets(buffer);
-      if (initialSheet) {
-        await inspectSheet(buffer, initialSheet);
+          : names[0] || 'Sheet1';
+        setFileName(templateFile.fileName);
+        setRawBuffer(buffer);
+        setActiveTemplateFileId(templateFile.id);
+        setActiveCloudinaryPublicId(templateFile.cloudinaryPublicId);
+        setActiveFileSizeBytes(templateFile.fileSizeBytes || buffer.byteLength);
+        setSheetNames(names);
+        setSelectedSheet(initialSheet);
+        setActivePresetId('');
+        setActivePresetName('');
+        setSelectedCell(null);
+        await indexWorkbookSheets(buffer);
+        if (initialSheet) {
+          await inspectSheet(buffer, initialSheet);
+        }
+      } else {
+        await applyTemplateFileAndPreset(templateFile, chosenPreset, preloadedBuffer);
       }
 
-      const effectiveSchoolName =
-        schoolNameInput.trim() ||
-        templateFile.name.trim() ||
-        templateFile.fileName.replace(/\.xlsx$/i, '') ||
-        'Format Standar Sekolah';
-      setSchoolNameInput(effectiveSchoolName);
-      setPublishedForTeachers(false);
-
-      const savedId = await saveSchoolExcelFormat({
-        id: selectedFormatId || undefined,
-        schoolName: effectiveSchoolName,
-        fileName: templateFile.fileName,
-        fileBase64: '',
-        fileStorageProvider: 'cloudinary',
-        templateFileId: templateFile.id,
-        fileCloudinaryPublicId: templateFile.cloudinaryPublicId,
-        fileCloudinaryVersion: templateFile.cloudinaryVersion,
-        fileSizeBytes: templateFile.fileSizeBytes || buffer.byteLength,
-        sheetName: initialSheet,
-        mode: nextMode,
-        startRow: nextStartRow,
-        matchByColumn: nextMatchByColumn,
-        mappings: nextMappings,
-        presetId: nextPresetId,
-        presetName: nextPresetName,
-        publishedForTeachers: false,
-      });
-      setSelectedFormatId(savedId);
-      const refreshed = await listSchoolExcelFormats(true);
-      setSchoolFormats(refreshed);
       setLibraryModalOpen(false);
-
       setStatusMessage(
         chosenPreset
-          ? `Paket gabungan file "${templateFile.name}" + preset target sel "${chosenPreset.name}" (${nextMappings.length} sel) berhasil diterapkan ke format "${effectiveSchoolName}".`
-          : `File patokan "${templateFile.name}" (${templateFile.fileName}) dari Cloudinary dipilih untuk format "${effectiveSchoolName}".`,
+          ? `File "${templateFile.name}" + preset target sel "${chosenPreset.name}" (${chosenPreset.mappings.length} sel) siap digunakan.`
+          : `File patokan "${templateFile.name}" (${templateFile.fileName}) dimuat dari Pustaka Cloudinary.`,
       );
     } catch (err) {
       setErrorMessage(
@@ -1409,143 +1205,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       );
     } finally {
       setSelectingLibraryFileId(null);
-      setSavingTemplate(false);
     }
-  };
-
-  const handleStartRenameActiveFile = () => {
-    if (!isAdmin || !fileName) return;
-    setActiveFileNameDraft(fileName);
-    setEditingActiveFileName(true);
-    setErrorMessage(null);
-  };
-
-  const handleSaveRenameActiveFile = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!isAdmin || !rawBuffer) return;
-    const rawBase = activeFileNameDraft
-      .trim()
-      .replace(/[\\/]+/g, '-')
-      .replace(/\.xlsx$/i, '')
-      .trim();
-    if (!rawBase) {
-      setErrorMessage('Nama file Excel (.xlsx) tidak boleh kosong.');
-      return;
-    }
-    const normalizedFileName = `${rawBase.slice(0, Math.max(1, FIELD_LIMITS.excelFileNameMax - 5))}.xlsx`;
-    setSavingActiveFileName(true);
-    setStatusMessage(null);
-    setErrorMessage(null);
-    try {
-      if (activeTemplateFileId) {
-        const currentTpl = templateFiles.find((f) => f.id === activeTemplateFileId);
-        const savedMeta = await updateExcelTemplateFileMeta(activeTemplateFileId, {
-          name: currentTpl?.name || rawBase,
-          description: currentTpl?.description || '',
-          fileName: normalizedFileName,
-        });
-        const finalName = savedMeta.fileName || normalizedFileName;
-        setFileName(finalName);
-        setTemplateFiles((prev) =>
-          prev.map((item) =>
-            item.id === activeTemplateFileId ? { ...item, fileName: finalName } : item,
-          ),
-        );
-        setGlobalPresets((prev) =>
-          prev.map((p) =>
-            p.templateFileId === activeTemplateFileId
-              ? { ...p, templateFileName: finalName }
-              : p,
-          ),
-        );
-        setSchoolFormats((prev) =>
-          prev.map((fmt) =>
-            fmt.templateFileId === activeTemplateFileId || fmt.id === selectedFormatId
-              ? { ...fmt, fileName: finalName }
-              : fmt,
-          ),
-        );
-        setStatusMessage(`Nama file Excel patokan berhasil diubah menjadi "${finalName}".`);
-      } else {
-        setFileName(normalizedFileName);
-        if (selectedFormatId && selectedSheet) {
-          const filePayload = buildActiveFileSavePayload();
-          if (filePayload) {
-            await saveSchoolExcelFormat({
-              id: selectedFormatId,
-              schoolName: schoolNameInput.trim() || 'Format Standar Sekolah',
-              fileName: normalizedFileName,
-              ...filePayload,
-              sheetName: selectedSheet,
-              mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
-              startRow,
-              matchByColumn,
-              mappings,
-              presetId: activePresetId || '',
-              presetName: activePresetName || '',
-              publishedForTeachers,
-            });
-            setSchoolFormats((prev) =>
-              prev.map((fmt) =>
-                fmt.id === selectedFormatId ? { ...fmt, fileName: normalizedFileName } : fmt,
-              ),
-            );
-          }
-        }
-        setStatusMessage(
-          `Nama file Excel patokan berhasil diubah menjadi "${normalizedFileName}".`,
-        );
-      }
-      setEditingActiveFileName(false);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal mengubah nama file Excel patokan.',
-      );
-    } finally {
-      setSavingActiveFileName(false);
-    }
-  };
-
-  const handleSelectSchoolFormat = async (formatId: string) => {
-    const target = schoolFormats.find((f) => f.id === formatId);
-    if (!target) return;
-    setEditingActiveFileName(false);
-    setStatusMessage(null);
-    setErrorMessage(null);
-    await applySchoolFormat(target);
-  };
-
-  const handleCreateNewSchoolFormat = () => {
-    if (!isAdmin) return;
-    resetActiveFormatState();
-    setSchoolNameInput('');
-    setStatusMessage(
-      'Mode tambah format sekolah baru aktif. Isi nama sekolah lalu unggah file Excel patokannya (.xlsx).',
-    );
-    setErrorMessage(null);
-  };
-
-  const handleDeleteCurrentSchoolFormat = () => {
-    if (!isAdmin || !selectedFormatId) return;
-    const target = schoolFormats.find((f) => f.id === selectedFormatId);
-    if (!target) return;
-    requestDelete({
-      key: `school-format:${target.id}`,
-      title: 'Menghapus Format Excel Sekolah',
-      targetLabel: target.schoolName,
-      description: `${target.mappings?.length || 0} pemetaan preset pasangannya akan dihapus.`,
-      onConfirm: async () => {
-        await deleteSchoolExcelFormat(target.id);
-        const refreshed = await listSchoolExcelFormats(true);
-        setSchoolFormats(refreshed);
-        if (refreshed.length > 0) {
-          await applySchoolFormat(refreshed[0]);
-        } else {
-          resetActiveFormatState();
-          setSchoolNameInput('Format Standar Sekolah');
-        }
-      },
-    });
   };
 
   const handleSheetChange = async (name: string) => {
@@ -1859,118 +1519,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
     );
   };
 
-  const handleSavePatokanTemplate = async () => {
-    if (!isAdmin || !rawBuffer || !selectedSheet || !fileName) return;
-    setSavingTemplate(true);
-    setStatusMessage(null);
-    setErrorMessage(null);
-    try {
-      const effectiveSchoolName =
-        schoolNameInput.trim() || 'Format Standar Sekolah';
-      setSchoolNameInput(effectiveSchoolName);
-
-      const filePayload = buildActiveFileSavePayload();
-      if (!filePayload) return;
-
-      const savedId = await saveSchoolExcelFormat({
-        id: selectedFormatId || undefined,
-        schoolName: effectiveSchoolName,
-        fileName,
-        ...filePayload,
-        sheetName: selectedSheet,
-        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
-        startRow,
-        matchByColumn,
-        mappings,
-        presetId: activePresetId || '',
-        presetName: activePresetName || '',
-        publishedForTeachers,
-      });
-      setSelectedFormatId(savedId);
-      const refreshed = await listSchoolExcelFormats(true);
-      setSchoolFormats(refreshed);
-
-      setStatusMessage(
-        publishedForTeachers
-          ? `Format "${effectiveSchoolName}" & preset pemetaannya berhasil diperbarui untuk semua kelas dan mapel.`
-          : `Draft format "${effectiveSchoolName}" & preset pemetaannya berhasil disimpan. Klik "Tetapkan File & Pemetaan untuk Guru Pengampu" agar bisa dipilih dan diekspor guru.`,
-      );
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal menyimpan format Excel sekolah.',
-      );
-    } finally {
-      setSavingTemplate(false);
-    }
-  };
-
-  const handlePublishForTeachers = async (publish: boolean) => {
-    if (!isAdmin || !rawBuffer || !selectedSheet || !fileName) return;
-    setStatusMessage(null);
-    setErrorMessage(null);
-    if (publish && mappings.length === 0) {
-      setErrorMessage(
-        'Tambahkan minimal 1 pemetaan sel terlebih dahulu sebelum menetapkan file Excel untuk guru pengampu.',
-      );
-      return;
-    }
-    const effectiveSchoolName =
-      schoolNameInput.trim() || 'Format Standar Sekolah';
-    setSchoolNameInput(effectiveSchoolName);
-    setPublishingTemplate(true);
-    try {
-      const filePayload = buildActiveFileSavePayload();
-      if (!filePayload) return;
-
-      const savedId = await saveSchoolExcelFormat({
-        id: selectedFormatId || undefined,
-        schoolName: effectiveSchoolName,
-        fileName,
-        ...filePayload,
-        sheetName: selectedSheet,
-        mode: builderKind === 'single_subject' ? 'single_cells' : 'table',
-        startRow,
-        matchByColumn,
-        mappings,
-        presetId: activePresetId || '',
-        presetName: activePresetName || '',
-        publishedForTeachers: publish,
-      });
-      setSelectedFormatId(savedId);
-      setPublishedForTeachers(publish);
-      const refreshed = await listSchoolExcelFormats(true);
-      setSchoolFormats(refreshed);
-
-      setStatusMessage(
-        publish
-          ? `Format "${effectiveSchoolName}" dan preset pemetaannya berhasil ditetapkan. Seluruh guru pengampu di semua kelas & mapel kini dapat memilihnya dan mengekspor file Excel.`
-          : `Akses guru pengampu untuk format "${effectiveSchoolName}" dinonaktifkan sementara.`,
-      );
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Gagal memperbarui status penetapan format sekolah.',
-      );
-    } finally {
-      setPublishingTemplate(false);
-    }
-  };
-
-  const activeTemplateFileObj = useMemo(
-    () =>
-      activeTemplateFileId
-        ? templateFiles.find((f) => f.id === activeTemplateFileId) || null
-        : null,
-    [templateFiles, activeTemplateFileId],
-  );
-
-  const templateFilesById = useMemo(() => {
-    const map = new Map<string, ExcelTemplateFile>();
-    for (const tf of templateFiles) {
-      map.set(tf.id, tf);
-    }
-    return map;
-  }, [templateFiles]);
-
   const linkedPresetsForActiveFile = useMemo(
     () =>
       activeTemplateFileId
@@ -2022,7 +1570,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
       setGlobalPresets(updated);
       setStatusMessage(
         linkFileId
-          ? `Preset "${saved.name}" tersimpan dan ditautkan ke file patokan "${activeTemplateFileObj?.name || fileName}"${saved.isDefaultForFile ? ' sebagai preset utama' : ''}.`
+          ? `Preset "${saved.name}" tersimpan dan ditautkan ke file patokan "${activeTemplateFileObj?.name || fileName}"${saved.isDefaultForFile ? ' sebagai preset utama' : ''} sehingga langsung siap dipilih untuk ekspor.`
           : `Preset umum "${saved.name}" berhasil tersimpan ke cloud.`,
       );
     } catch (err) {
@@ -2278,8 +1826,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
         NON_TEST_SOURCE_OPTIONS.find((opt) => opt.value === teacherNonTestSource)?.label ||
         'Standar';
       void addExcelExportHistoryEntry({
-        formatId: selectedFormatId || '',
-        formatName: schoolNameInput || fileName || 'Format Standar Sekolah',
+        formatId: activeFavoriteKey,
+        formatName: activeFavoriteDisplayName,
         outputFileName: `${formattedName}.xlsx`,
         className: schoolClass.name || '',
         subjectName: subject.name || '',
@@ -2378,8 +1926,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
               {isAdmin
-                ? 'Unggah file Excel patokan (otomatis tersimpan), periksa tata letak sel, dan tentukan pemetaan sel tunggal, deret kolom, deret baris, atau gabungan.'
-                : 'Gunakan file Excel patokan resmi yang telah diatur oleh Admin untuk mengisi nilai dan daftar hadir ke sel yang ditentukan.'}
+                ? 'Kelola file Excel patokan di Pustaka File Patokan, atur pemetaan target sel, dan simpan preset tertaut agar siap dipilih untuk ekspor.'
+                : 'Pilih file Excel patokan yang sudah digabung dengan preset target sel untuk mengisi nilai dan daftar hadir secara presisi.'}
             </p>
           </div>
 
@@ -2446,69 +1994,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* School Format Selector & Patokan File Bar */}
+      {/* Patokan File Bar & Combined File + Preset Selector */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-        {isAdmin ? (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pb-4 border-b border-slate-100 dark:border-slate-800">
-            <div className="md:col-span-5">
-              <label className="block text-xs font-semibold mb-1.5 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-                Format Sekolah Tersimpan (Berlaku Semua Kelas & Mapel)
-              </label>
-              <SeamlessSelect
-                ariaLabel="Pilih Format Sekolah"
-                variant="subtle"
-                value={selectedFormatId}
-                onChange={(val) => void handleSelectSchoolFormat(val)}
-                placeholder={
-                  schoolFormats.length === 0
-                    ? 'Belum ada format sekolah tersimpan'
-                    : 'Pilih format sekolah'
-                }
-                options={schoolFormats.map((f) => ({
-                  value: f.id,
-                  label: `${f.schoolName} (${f.publishedForTeachers ? 'Aktif Guru' : 'Draft'})`,
-                }))}
-              />
-            </div>
-
-            <div className="md:col-span-4">
-              <label className="block text-xs font-semibold mb-1.5">
-                Nama Sekolah / Format Patokan
-              </label>
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.schoolNameMax}
-                value={schoolNameInput}
-                onChange={(e) => setSchoolNameInput(e.target.value)}
-                placeholder="Mis. SMAN 1 Nusantara"
-                className="w-full min-h-[42px] px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-              />
-            </div>
-
-            <div className="md:col-span-3 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCreateNewSchoolFormat}
-                className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Format Baru
-              </button>
-              {selectedFormatId && (
-                <button
-                  type="button"
-                  onClick={handleDeleteCurrentSchoolFormat}
-                  className="min-h-[42px] px-3 py-2 border border-rose-200 dark:border-rose-800 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl cursor-pointer shrink-0"
-                  title="Hapus format sekolah ini"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        ) : null}
-
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
@@ -2518,12 +2005,12 @@ export const ExcelMapperModule: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                   {loadingTemplate && !fileName
-                    ? 'Memuat format Excel sekolah...'
+                    ? 'Memuat file Excel patokan...'
                     : fileName
-                      ? schoolNameInput || 'Format Sekolah'
+                      ? activeTemplateFileObj?.name || fileName
                       : 'Belum ada file Excel patokan'}
                 </p>
-                {fileName && activeFileStorageProvider === 'cloudinary' && (
+                {fileName && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold text-sky-700 dark:text-sky-300 shrink-0">
                     <Cloud className="w-3 h-3" />
                     <span>
@@ -2537,93 +2024,43 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 {fileName && activePresetName && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
                     <Link2 className="w-3 h-3" />
-                    <span className="truncate max-w-[160px]">Preset: {activePresetName}</span>
+                    <span className="truncate max-w-[180px]">Preset: {activePresetName}</span>
                   </span>
                 )}
-                {loadingTemplate && fileName && (
-                  <InlineLoadingIndicator label="Memperbarui..." />
+                {(loadingTemplate || Boolean(selectingLibraryFileId)) && fileName && (
+                  <InlineLoadingIndicator label="Memuat..." />
                 )}
               </div>
-              {editingActiveFileName && isAdmin ? (
-                <form
-                  onSubmit={(e) => void handleSaveRenameActiveFile(e)}
-                  className="flex flex-wrap items-center gap-1.5 mt-1.5"
-                >
-                  <input
-                    type="text"
-                    value={activeFileNameDraft}
-                    maxLength={FIELD_LIMITS.excelFileNameMax}
-                    disabled={savingActiveFileName}
-                    onChange={(e) => setActiveFileNameDraft(e.target.value)}
-                    placeholder="Nama_File_Patokan.xlsx"
-                    autoFocus
-                    className="h-8 min-w-[200px] sm:w-72 px-2.5 rounded-lg border border-teal-400 dark:border-teal-600 bg-white dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingActiveFileName}
-                    className="h-8 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    {savingActiveFileName ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Check className="w-3 h-3" />
-                    )}
-                    <span>Simpan</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingActiveFileName}
-                    onClick={() => setEditingActiveFileName(false)}
-                    className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                </form>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {sheetNames.length > 0 ? (
-                    <>
-                      <span className="font-mono text-slate-700 dark:text-slate-300 break-all">
-                        {fileName}
-                      </span>
-                      {isAdmin && fileName && (
-                        <button
-                          type="button"
-                          onClick={handleStartRenameActiveFile}
-                          title="Edit nama file Excel (.xlsx)"
-                          aria-label="Edit nama file Excel"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:border-teal-400 dark:hover:border-teal-600 hover:text-teal-700 dark:hover:text-teal-300 text-[10px] font-semibold text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-2.5 h-2.5" />
-                          <span>Edit Nama File</span>
-                        </button>
-                      )}
-                      <span>
-                        · Sheet aktif: {selectedSheet} ({sheetNames.length} sheet) · {mappings.length} aturan preset
-                      </span>
-                    </>
-                  ) : (
-                    <span>
-                      {isAdmin
-                        ? 'Unggah file .xlsx patokan ke Cloudinary (maks. 5 MB) atau pilih file yang sudah tersimpan di Pustaka File Patokan.'
-                        : 'Menunggu Admin menetapkan format Excel sekolah.'}
+              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {sheetNames.length > 0 ? (
+                  <>
+                    <span className="font-mono text-slate-700 dark:text-slate-300 break-all">
+                      {fileName}
                     </span>
-                  )}
-                </div>
-              )}
+                    <span>
+                      · Sheet aktif: {selectedSheet} ({sheetNames.length} sheet) · {mappings.length} aturan preset
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    {isAdmin
+                      ? 'Pilih file patokan dari Pustaka File Patokan atau unggah file baru di pop-up manajemen file patokan.'
+                      : 'Menunggu Admin menyediakan file patokan beserta preset target sel.'}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="w-full sm:w-auto flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-            {selectedFormatId && (
+            {activeFavoriteKey && (
               <button
                 type="button"
-                disabled={togglingFavoriteId === selectedFormatId}
+                disabled={togglingFavoriteId === activeFavoriteKey}
                 onClick={() =>
                   void handleToggleFavoriteFormat({
-                    id: selectedFormatId,
-                    schoolName: schoolNameInput || 'Format Standar Sekolah',
+                    id: activeFavoriteKey,
+                    schoolName: activeFavoriteDisplayName,
                     fileName: fileName || '',
                   })
                 }
@@ -2634,8 +2071,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 }`}
                 title={
                   isCurrentFormatFavorited
-                    ? 'Hapus format ini dari Favorit'
-                    : 'Tandai format ini sebagai Favorit'
+                    ? 'Hapus paket ini dari Favorit'
+                    : 'Tandai paket ini sebagai Favorit'
                 }
               >
                 <Star
@@ -2651,48 +2088,20 @@ export const ExcelMapperModule: React.FC<Props> = ({
             )}
 
             {isAdmin ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setLibraryModalOpen(true)}
-                  disabled={savingTemplate}
-                  className="h-[40px] sm:h-[42px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
-                >
-                  <FolderOpen className="w-4 h-4 shrink-0" />
-                  <span>Pilih dari Pustaka</span>
-                  {templateFiles.length > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-700 dark:bg-teal-600 text-white text-[10px] font-bold font-mono">
-                      {templateFiles.length}
-                    </span>
-                  )}
-                </button>
-
-                <label
-                  className={`h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 text-white text-xs font-semibold rounded-xl cursor-pointer whitespace-nowrap ${
-                    savingTemplate ? 'opacity-70 pointer-events-none' : ''
-                  }`}
-                >
-                  {savingTemplate ? (
-                    <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                  ) : (
-                    <Upload className="w-4 h-4 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {savingTemplate
-                      ? 'Mengunggah ke Cloudinary...'
-                      : fileName
-                        ? 'Ganti File (.xlsx)'
-                        : 'Unggah File (.xlsx)'}
+              <button
+                type="button"
+                onClick={() => setLibraryModalOpen(true)}
+                disabled={Boolean(selectingLibraryFileId)}
+                className="h-[40px] sm:h-[42px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50/80 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 text-teal-800 dark:text-teal-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <FolderOpen className="w-4 h-4 shrink-0" />
+                <span>Pilih dari Pustaka</span>
+                {templateFiles.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-teal-700 dark:bg-teal-600 text-white text-[10px] font-bold font-mono">
+                    {templateFiles.length}
                   </span>
-                  <input
-                    type="file"
-                    accept=".xlsx"
-                    disabled={savingTemplate}
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                </label>
-              </>
+                )}
+              </button>
             ) : (
               <div className="h-[40px] sm:h-[42px] flex-1 sm:flex-none min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800 text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -2702,7 +2111,42 @@ export const ExcelMapperModule: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Inline quick-pick strip when Admin is creating a new format and Cloudinary library has files */}
+        {/* Combined File Patokan + Preset Target Sel Selector (for Guru & Admin) */}
+        {pairedFilePresets.length > 0 && (
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                <span>Pilih File Excel Patokan &amp; Preset Target Sel</span>
+              </label>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {pairedFilePresets.length} paket siap ekspor
+              </span>
+            </div>
+            <SeamlessSelect
+              ariaLabel="Pilih File Excel Patokan & Preset Target Sel"
+              variant="subtle"
+              disabled={Boolean(selectingLibraryFileId)}
+              value={activePairId}
+              onChange={(pairPresetId) => {
+                const chosen = pairedFilePresets.find((item) => item.id === pairPresetId);
+                if (chosen) {
+                  void handleSelectTemplateFileFromLibrary(chosen.file, undefined, chosen.preset);
+                }
+              }}
+              placeholder="Pilih file patokan yang sudah digabung dengan preset"
+              options={pairedFilePresets.map((item) => ({
+                value: item.id,
+                label: item.displayTitle,
+                sublabel: `${item.file.fileName} · Sheet ${item.preset.sheetName} · ${item.preset.mappings.length} target sel${
+                  item.preset.isDefaultForFile ? ' · Preset Utama' : ''
+                }`,
+              }))}
+            />
+          </div>
+        )}
+
+        {/* Quick-pick strip when Admin has uploaded files without presets yet */}
         {isAdmin && !rawBuffer && templateFiles.length > 0 && (
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -2750,7 +2194,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     </div>
                     <button
                       type="button"
-                      disabled={Boolean(selectingLibraryFileId) || savingTemplate}
+                      disabled={Boolean(selectingLibraryFileId)}
                       onClick={() => void handleSelectTemplateFileFromLibrary(tf)}
                       className="w-full min-h-[32px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
                     >
@@ -2796,19 +2240,41 @@ export const ExcelMapperModule: React.FC<Props> = ({
         )
       )}
 
-      {!loadingTemplate && (!rawBuffer || !publishedForTeachers) && !isAdmin && (
+      {!loadingTemplate && !rawBuffer && isAdmin && templateFiles.length === 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-10 text-center space-y-3">
+          <FolderOpen className="w-10 h-10 text-teal-600 dark:text-teal-400 mx-auto" />
+          <div>
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+              Belum Ada File Excel Patokan di Pustaka Cloud
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+              Unggah file patokan (.xlsx) melalui Pustaka File Patokan, lalu atur dan simpan preset target sel agar siap dipilih untuk ekspor.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLibraryModalOpen(true)}
+            className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <FolderOpen className="w-4 h-4" />
+            <span>Buka Pustaka File Patokan</span>
+          </button>
+        </div>
+      )}
+
+      {!loadingTemplate && !hasExportableWorkspace && !isAdmin && (
         <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 rounded-2xl p-10 text-center">
           <Lock className="w-10 h-10 text-amber-500 mx-auto mb-3" />
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Belum Ada Format Excel Sekolah yang Ditetapkan Admin
+            Belum Ada File Patokan &amp; Preset Target Sel yang Siap
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-            Admin perlu mengunggah format Excel sekolah, mengatur pemetaan preset pasangannya, lalu menetapkannya agar guru pengampu dapat memilih dan mengekspor nilai.
+            Admin perlu mengunggah file Excel patokan di Pustaka File Patokan lalu menautkan preset target sel agar guru pengampu dapat memilih dan mengekspor nilai.
           </p>
         </div>
       )}
 
-      {rawBuffer && (isAdmin || publishedForTeachers) && (
+      {hasExportableWorkspace && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Mapping Controls (Admin) or Export Controls (Guru Pengampu) */}
           <div className="lg:col-span-5 space-y-5">
@@ -2818,26 +2284,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   {isAdmin ? 'Pengaturan Target Sheet & Sel (Admin)' : 'Ekspor Excel (Guru Pengampu)'}
                 </h3>
               </div>
-
-              {!isAdmin && schoolFormats.length > 0 && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1 flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-                    Pilih Format Sekolah
-                  </label>
-                  <SeamlessSelect
-                    ariaLabel="Pilih Format Sekolah"
-                    variant="subtle"
-                    value={selectedFormatId}
-                    onChange={(val) => void handleSelectSchoolFormat(val)}
-                    placeholder="Pilih format sekolah"
-                    options={schoolFormats.map((f) => ({
-                      value: f.id,
-                      label: f.schoolName,
-                    }))}
-                  />
-                </div>
-              )}
 
               {isAdmin ? (
                 <>
@@ -3559,67 +3005,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Admin Save Patokan, Establish for Guru + Presets & Export CTA */}
+              {/* Presets Relation & Export CTA */}
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
                 {isAdmin && (
                   <>
-                    <div
-                      className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
-                        publishedForTeachers
-                          ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {publishedForTeachers ? (
-                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                        )}
-                        <span className="font-semibold truncate">
-                          {publishedForTeachers
-                            ? 'Sudah Ditetapkan untuk Guru Pengampu'
-                            : 'Draft · Belum Ditetapkan untuk Guru'}
-                        </span>
-                      </div>
-                      {publishedForTeachers && (
-                        <button
-                          type="button"
-                          disabled={publishingTemplate}
-                          onClick={() => void handlePublishForTeachers(false)}
-                          className="text-[11px] font-semibold underline hover:no-underline shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          Tarik Akses
-                        </button>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={publishingTemplate || !rawBuffer || !selectedSheet || mappings.length === 0}
-                      onClick={() => void handlePublishForTeachers(true)}
-                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
-                    >
-                      <Send className="w-4 h-4" />
-                      {publishingTemplate
-                        ? 'Menetapkan untuk Guru...'
-                        : publishedForTeachers
-                          ? 'Perbarui & Tetapkan File untuk Guru Pengampu'
-                          : 'Tetapkan File & Pemetaan untuk Guru Pengampu'}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={savingTemplate || !rawBuffer || !selectedSheet}
-                      onClick={() => void handleSavePatokanTemplate()}
-                      className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-50 text-white dark:text-slate-900 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
-                    >
-                      <CloudUpload className="w-4 h-4" />
-                      {savingTemplate
-                        ? 'Menyimpan Patokan ke Cloud...'
-                        : 'Simpan Patokan & Pengaturan Sel'}
-                    </button>
-
                     {/* Relasi Preset Target Sel ↔ File Excel Patokan */}
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3839,7 +3228,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                                           <>
                                             <button
                                               type="button"
-                                              disabled={Boolean(selectingLibraryFileId) || savingTemplate}
+                                              disabled={Boolean(selectingLibraryFileId)}
                                               onClick={() =>
                                                 void handleApplyPreset(p, { openLinkedFile: true })
                                               }
@@ -4443,7 +3832,9 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 </div>
               ) : (
                 exportHistory.map((item) => {
-                  const matchingFormat = schoolFormats.find((f) => f.id === item.formatId);
+                  const matchingPair = pairedFilePresets.find(
+                    (p) => p.id === item.formatId || p.file.id === item.formatId,
+                  );
                   return (
                     <div
                       key={item.id}
@@ -4488,16 +3879,20 @@ export const ExcelMapperModule: React.FC<Props> = ({
                             </span>
                           )}
                         </div>
-                        {matchingFormat && matchingFormat.id !== selectedFormatId && (
+                        {matchingPair && matchingPair.id !== activePairId && (
                           <button
                             type="button"
                             onClick={() => {
-                              void handleSelectSchoolFormat(matchingFormat.id);
+                              void handleSelectTemplateFileFromLibrary(
+                                matchingPair.file,
+                                undefined,
+                                matchingPair.preset,
+                              );
                               setHistoryModalOpen(false);
                             }}
                             className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
                           >
-                            Pakai Format Ini
+                            Pakai Paket Ini
                           </button>
                         )}
                       </div>
@@ -4583,8 +3978,15 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     Daftar Favorit Anda ({exportFavorites.length})
                   </p>
                   {exportFavorites.map((fav) => {
-                    const liveFmt = schoolFormats.find((f) => f.id === fav.formatId);
-                    const isActive = selectedFormatId === fav.formatId;
+                    const livePair = pairedFilePresets.find(
+                      (p) => p.id === fav.formatId || p.file.id === fav.formatId,
+                    );
+                    const liveOnlyFile = !livePair
+                      ? templateFilesById.get(fav.formatId) || null
+                      : null;
+                    const isActive =
+                      activeFavoriteKey === fav.formatId ||
+                      (livePair !== undefined && activePairId === livePair.id);
                     return (
                       <div
                         key={fav.formatId}
@@ -4596,21 +3998,31 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                            {liveFmt?.schoolName || fav.formatName}
+                            {livePair?.displayTitle || liveOnlyFile?.name || fav.formatName}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {liveFmt
-                              ? `${liveFmt.fileName} · ${liveFmt.mappings.length} aturan pemetaan`
-                              : `${fav.fileName || 'Format tidak lagi tersedia'}`}
+                            {livePair
+                              ? `${livePair.file.fileName} · ${livePair.preset.mappings.length} aturan pemetaan`
+                              : liveOnlyFile
+                                ? `${liveOnlyFile.fileName} · ${liveOnlyFile.sheetNames.length} sheet`
+                                : `${fav.fileName || 'Paket tidak lagi tersedia'}`}
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {liveFmt && (
+                          {(livePair || (isAdmin && liveOnlyFile)) && (
                             <button
                               type="button"
                               disabled={isActive}
                               onClick={() => {
-                                void handleSelectSchoolFormat(liveFmt.id);
+                                if (livePair) {
+                                  void handleSelectTemplateFileFromLibrary(
+                                    livePair.file,
+                                    undefined,
+                                    livePair.preset,
+                                  );
+                                } else if (liveOnlyFile) {
+                                  void handleSelectTemplateFileFromLibrary(liveOnlyFile);
+                                }
                                 setFavoritesModalOpen(false);
                               }}
                               className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
@@ -4628,8 +4040,10 @@ export const ExcelMapperModule: React.FC<Props> = ({
                             onClick={() =>
                               void handleToggleFavoriteFormat({
                                 id: fav.formatId,
-                                schoolName: liveFmt?.schoolName || fav.formatName,
-                                fileName: liveFmt?.fileName || fav.fileName,
+                                schoolName:
+                                  livePair?.displayTitle || liveOnlyFile?.name || fav.formatName,
+                                fileName:
+                                  livePair?.file.fileName || liveOnlyFile?.fileName || fav.fileName,
                               })
                             }
                             className="p-2 rounded-lg text-amber-500 hover:bg-amber-100/70 dark:hover:bg-amber-950/50 transition-colors cursor-pointer"
@@ -4644,26 +4058,26 @@ export const ExcelMapperModule: React.FC<Props> = ({
                 </div>
               )}
 
-              {schoolFormats.length > 0 && (
+              {pairedFilePresets.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Semua Format Sekolah Tersedia ({schoolFormats.length})
+                    Semua File Patokan &amp; Preset Tersedia ({pairedFilePresets.length})
                   </p>
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                    {schoolFormats.map((fmt) => {
-                      const isFav = favoriteFormatIds.has(fmt.id);
-                      const isActive = selectedFormatId === fmt.id;
+                    {pairedFilePresets.map((pair) => {
+                      const isFav = favoriteFormatIds.has(pair.id);
+                      const isActive = activePairId === pair.id;
                       return (
                         <div
-                          key={fmt.id}
+                          key={pair.id}
                           className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 bg-white dark:bg-slate-900"
                         >
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                              {fmt.schoolName}
+                              {pair.displayTitle}
                             </p>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {fmt.fileName}
+                              {pair.file.fileName} · {pair.preset.mappings.length} target sel
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -4671,7 +4085,11 @@ export const ExcelMapperModule: React.FC<Props> = ({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  void handleSelectSchoolFormat(fmt.id);
+                                  void handleSelectTemplateFileFromLibrary(
+                                    pair.file,
+                                    undefined,
+                                    pair.preset,
+                                  );
                                   setFavoritesModalOpen(false);
                                 }}
                                 className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
@@ -4681,8 +4099,14 @@ export const ExcelMapperModule: React.FC<Props> = ({
                             )}
                             <button
                               type="button"
-                              disabled={togglingFavoriteId === fmt.id}
-                              onClick={() => void handleToggleFavoriteFormat(fmt)}
+                              disabled={togglingFavoriteId === pair.id}
+                              onClick={() =>
+                                void handleToggleFavoriteFormat({
+                                  id: pair.id,
+                                  schoolName: pair.displayTitle,
+                                  fileName: pair.file.fileName,
+                                })
+                              }
                               className="p-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950/40 text-amber-500 transition-colors cursor-pointer"
                               title={isFav ? 'Hapus dari favorit' : 'Tambahkan ke favorit'}
                             >
@@ -4751,8 +4175,8 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   {[
                     {
                       step: '1',
-                      title: 'Pilih Kelas, Mata Pelajaran & Format Sekolah',
-                      desc: 'Pastikan kelas dan mata pelajaran yang ingin diekspor sudah aktif di pemilih bagian atas. Pada panel "Ekspor Excel (Guru Pengampu)", pilih format resmi melalui dropdown "Pilih Format Sekolah", atau buka cepat format tersimpan dari tombol "Favorit". Label "Format & Preset Resmi Sekolah" menandakan file dan pemetaan sel telah dikunci oleh Admin.',
+                      title: 'Pilih Kelas, Mata Pelajaran & File Patokan + Preset',
+                      desc: 'Pastikan kelas dan mata pelajaran yang ingin diekspor sudah aktif di pemilih bagian atas. Pada kartu file patokan, pilih paket file yang sudah digabung dengan preset target sel melalui dropdown "Pilih File Excel Patokan & Preset Target Sel", atau buka cepat dari tombol "Favorit".',
                     },
                     {
                       step: '2',
@@ -4768,7 +4192,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
                       step: '4',
                       title: 'Unduh File Excel (.xlsx)',
                       desc: isAdmin
-                        ? 'Untuk guru pengampu, unduh dilakukan lewat tombol "Unduh File Hasil Submit (.xlsx)". Pada tampilan Admin/Operator pengelola format, Anda dapat langsung menguji unduhan lewat tombol "Isi [jumlah] Sel & Unduh .xlsx". File diisi tanpa merusak warna, garis tepi, merge cell, maupun rumus asli template, lalu tercatat otomatis di "Riwayat Ekspor".'
+                        ? 'Untuk guru pengampu, unduh dilakukan lewat tombol "Unduh File Hasil Submit (.xlsx)". Pada tampilan Admin/Operator, Anda dapat langsung menguji unduhan lewat tombol "Isi [jumlah] Sel & Unduh .xlsx". File diisi tanpa merusak warna, garis tepi, merge cell, maupun rumus asli template, lalu tercatat otomatis di "Riwayat Ekspor".'
                         : 'Klik tombol "Unduh File Hasil Submit (.xlsx)" di bagian bawah panel kiri. File .xlsx akan diisi secara presisi tanpa merusak warna, garis tepi, merge cell, maupun rumus asli template sekolah, dan catatan ekspornya otomatis tersimpan di "Riwayat Ekspor".',
                     },
                   ].map((item) => (
@@ -4800,13 +4224,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
                     <p className="font-semibold text-slate-900 dark:text-slate-100">Riwayat Ekspor</p>
                     <p className="text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                      Menyimpan hingga 50 catatan unduhan terakhir lengkap dengan nama file, kelas, mapel, jumlah sel terisi, sumber nilai Non Tes, serta tombol &ldquo;Pakai Format Ini&rdquo;.
+                      Menyimpan hingga 50 catatan unduhan terakhir lengkap dengan nama file, kelas, mapel, jumlah sel terisi, sumber nilai Non Tes, serta tombol &ldquo;Pakai Paket Ini&rdquo;.
                     </p>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800">
                     <p className="font-semibold text-slate-900 dark:text-slate-100">Favorit</p>
                     <p className="text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                      Tandai format yang sering dipakai lewat tombol bintang &ldquo;Favorit&rdquo; agar mudah dipilih kembali melalui pop-up &ldquo;Format Ekspor Favorit&rdquo;.
+                      Tandai paket file &amp; preset yang sering dipakai lewat tombol bintang &ldquo;Favorit&rdquo; agar mudah dipilih kembali melalui pop-up &ldquo;Format Ekspor Favorit&rdquo;.
                     </p>
                   </div>
                 </div>
@@ -4815,20 +4239,17 @@ export const ExcelMapperModule: React.FC<Props> = ({
               {isAdmin && (
                 <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
                   <p className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
-                    Panduan Pengaturan Format untuk Admin / Operator
+                    Panduan Pengaturan File &amp; Preset untuk Admin / Operator
                   </p>
                   <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                     <p>
-                      • <strong>Unggah &amp; Kelola Pustaka File Patokan (Cloudinary):</strong> Buka <strong>Pustaka File Patokan</strong> (atau klik <strong>Pilih dari Pustaka</strong> / <strong>Unggah File (.xlsx)</strong>, maks. 5 MB) untuk mengunggah, mencari, mengubah nama, mengunduh, memilih, maupun menghapus file Excel patokan yang tersimpan di Cloudinary.
+                      • <strong>Unggah &amp; Kelola Pustaka File Patokan (Cloudinary):</strong> Buka <strong>Pustaka File Patokan</strong> (atau klik <strong>Pilih dari Pustaka</strong>) untuk mengunggah file .xlsx (maks. 5 MB), mencari, mengedit nama label &amp; nama file Excel, mengunduh, memilih, maupun menghapus file patokan yang tersimpan di Cloudinary.
                     </p>
                     <p>
                       • <strong>Atur Pemetaan Sel:</strong> Pilih mode pada <strong>Mode Penentuan Sel</strong> (<em>Sel Tunggal (Mapel)</em>, <em>Deret Kolom (Atas → Bawah)</em>, <em>Deret Baris (Kiri → Kanan)</em>, atau <em>Gabungan (Bab/Aktivitas)</em>), klik sel pada <strong>Pratinjau Presisi Sheet</strong> untuk mengisi alamat koordinat otomatis, lalu klik <strong>Petakan</strong> / <strong>Petakan Deret Baris</strong> / <strong>Petakan Gabungan</strong>.
                     </p>
                     <p>
-                      • <strong>Relasi Preset Target Sel &amp; File Patokan:</strong> Pada panel <strong>Relasi Preset Target Sel &amp; File Patokan</strong>, simpan kombinasi target sel sebagai preset yang langsung tertaut pada file patokan Cloudinary (bisa ditandai sebagai <em>Preset Utama</em>). Saat file dipilih kembali dari <strong>Pustaka File Patokan</strong> atau saat Anda mengklik <strong>Buka File + Preset</strong>, file dan seluruh pengaturan selnya otomatis terbuka berpasangan.
-                    </p>
-                    <p>
-                      • <strong>Simpan &amp; Tetapkan ke Guru:</strong> Klik <strong>Simpan Patokan &amp; Pengaturan Sel</strong> untuk menyimpan perubahan, lalu klik <strong>Tetapkan File &amp; Pemetaan untuk Guru Pengampu</strong> (atau <strong>Perbarui &amp; Tetapkan File untuk Guru Pengampu</strong>) agar tersedia bagi semua guru. Gunakan <strong>Tarik Akses</strong> bila ingin menonaktifkan sementara, dan klik <strong>Isi [jumlah] Sel &amp; Unduh .xlsx</strong> untuk menguji file hasil ekspor.
+                      • <strong>Relasi Preset Target Sel &amp; File Patokan:</strong> Pada panel <strong>Relasi Preset Target Sel &amp; File Patokan</strong>, simpan kombinasi target sel sebagai preset yang tertaut pada file patokan Cloudinary (bisa ditandai sebagai <em>Preset Utama</em>). Paket file + preset yang tertaut langsung tampil di pemilih bagian atas sehingga guru pengampu dan Admin dapat langsung memilih dan mengekspornya.
                     </p>
                   </div>
                 </div>
@@ -4856,7 +4277,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
         currentUserName={currentUserName || 'Admin SIAKAD'}
         templateFiles={templateFiles}
         loadingFiles={loadingTemplateFiles}
-        schoolFormats={schoolFormats}
         presets={globalPresets}
         activeTemplateFileId={activeTemplateFileId}
         activeCloudinaryPublicId={activeCloudinaryPublicId}
@@ -4869,13 +4289,6 @@ export const ExcelMapperModule: React.FC<Props> = ({
           if (activeTemplateFileId && activeTemplateFileId === updated.id) {
             setFileName(updated.fileName);
           }
-          setSchoolFormats((prev) =>
-            prev.map((fmt) =>
-              fmt.templateFileId === updated.id
-                ? { ...fmt, fileName: updated.fileName }
-                : fmt,
-            ),
-          );
         }}
       />
     </div>

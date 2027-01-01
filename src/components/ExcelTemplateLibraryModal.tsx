@@ -54,7 +54,7 @@ export interface ExcelTemplateLibraryModalProps {
   currentUserName: string;
   templateFiles: ExcelTemplateFile[];
   loadingFiles: boolean;
-  schoolFormats: SchoolExcelFormat[];
+  schoolFormats?: SchoolExcelFormat[];
   presets?: ExcelMappingPreset[];
   activeTemplateFileId?: string;
   activeCloudinaryPublicId?: string;
@@ -112,7 +112,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
   currentUserName,
   templateFiles,
   loadingFiles,
-  schoolFormats,
+  schoolFormats = [],
   presets = [],
   activeTemplateFileId,
   activeCloudinaryPublicId,
