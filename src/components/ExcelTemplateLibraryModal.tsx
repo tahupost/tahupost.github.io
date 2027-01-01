@@ -58,6 +58,7 @@ export interface ExcelTemplateLibraryModalProps {
   presets?: ExcelMappingPreset[];
   activeTemplateFileId?: string;
   activeCloudinaryPublicId?: string;
+  activePresetId?: string;
   selectingFileId?: string | null;
   onRefresh: () => Promise<void>;
   onSelectFile: (
@@ -116,6 +117,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
   presets = [],
   activeTemplateFileId,
   activeCloudinaryPublicId,
+  activePresetId,
   selectingFileId,
   onRefresh,
   onSelectFile,
@@ -463,21 +465,21 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
           panelClassName="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden"
         >
           {/* Header */}
-          <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                <CloudUpload className="w-5 h-5" />
+          <div className="shrink-0 p-3.5 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                <CloudUpload className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
+                <h3 className="text-sm sm:text-lg font-bold font-display text-slate-900 dark:text-slate-100 truncate">
                   Manajemen File Excel Patokan
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug line-clamp-2 sm:truncate">
                   Unggah, kelola daftar, dan pilih file patokan .xlsx tersimpan aman di Cloudinary (maks. 5 MB).
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 disabled={refreshing || loadingFiles}
@@ -503,7 +505,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
           {/* Scrollable Body */}
           <div
             data-popup-scroll="true"
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-4 sm:space-y-5"
           >
             {/* Alerts */}
             {modalError && (
@@ -522,14 +524,14 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
 
             {/* Upload Area (Admin / Permitted Operator) */}
             {canManage && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    Unggah File Patokan Baru ke Cloudinary
+              <div className="space-y-2.5 sm:space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <h4 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                    Unggah File Patokan Baru
                   </h4>
                   <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
                     <Cloud className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                    Penyimpanan Privat · Maks. 5 MB
+                    Cloudinary · Maks. 5 MB
                   </span>
                 </div>
 
@@ -671,12 +673,12 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-1">
                       <button
                         type="button"
                         disabled={uploading}
                         onClick={() => void handleConfirmUpload(false)}
-                        className="min-h-[38px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        className="w-full sm:w-auto min-h-[40px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         {uploading ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -689,7 +691,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                         type="button"
                         disabled={uploading}
                         onClick={() => void handleConfirmUpload(true)}
-                        className="min-h-[38px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        className="w-full sm:w-auto min-h-[40px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         {uploading ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -707,8 +709,8 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
             {/* File Library List */}
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                <div className="flex items-center justify-between sm:justify-start gap-2">
+                  <h4 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                     Daftar File Patokan Tersimpan
                   </h4>
                   <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-bold font-mono">
@@ -723,9 +725,19 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Cari nama file atau sheet..."
-                      className="w-full h-9 pl-8 pr-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-teal-600"
+                      placeholder="Cari nama file, sheet, atau preset..."
+                      className="w-full h-9 pl-8 pr-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-teal-600"
                     />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -768,7 +780,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                     return (
                       <div
                         key={file.id}
-                        className={`p-3.5 rounded-xl border transition-colors ${
+                        className={`p-3 sm:p-4 rounded-xl border transition-colors ${
                           isActive
                             ? 'border-teal-400 dark:border-teal-600 bg-teal-50/45 dark:bg-teal-950/25'
                             : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700'
@@ -825,7 +837,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                 type="button"
                                 disabled={savingEdit}
                                 onClick={() => setEditingId(null)}
-                                className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                className="min-h-[38px] sm:h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                               >
                                 Batal
                               </button>
@@ -833,7 +845,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                 type="button"
                                 disabled={savingEdit}
                                 onClick={() => void handleSaveEdit(file.id)}
-                                className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                className="min-h-[38px] sm:h-8 px-3.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                               >
                                 {savingEdit && <Loader2 className="w-3 h-3 animate-spin" />}
                                 <span>Simpan</span>
@@ -841,66 +853,83 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                             </div>
                           </div>
                         ) : (
-                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                            <div className="flex items-start gap-3 min-w-0 flex-1">
-                              <div
-                                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                                  isActive
-                                    ? 'bg-teal-100 dark:bg-teal-900/60 border-teal-300 dark:border-teal-700 text-teal-700 dark:text-teal-300'
-                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-teal-700 dark:text-teal-400'
-                                }`}
-                              >
-                                <FileSpreadsheet className="w-5 h-5" />
-                              </div>
-
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                                    {file.name}
-                                  </p>
-                                  {isActive && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-700 text-white text-[10px] font-bold">
-                                      <Check className="w-3 h-3" />
-                                      Dipakai Sekarang
-                                    </span>
-                                  )}
-                                  {usageCount > 0 && !isActive && (
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-semibold">
-                                      Dipakai {usageCount} format
-                                    </span>
-                                  )}
-                                  {linkedPresets.length > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
-                                      <Link2 className="w-3 h-3" />
-                                      {linkedPresets.length} preset target sel
-                                    </span>
-                                  )}
+                          <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1 space-y-2">
+                              {/* Card Header Row: compact icon on mobile so details below span full width */}
+                              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+                                <div
+                                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 border mt-0.5 sm:mt-0 ${
+                                    isActive
+                                      ? 'bg-teal-100 dark:bg-teal-900/60 border-teal-300 dark:border-teal-700 text-teal-700 dark:text-teal-300'
+                                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-teal-700 dark:text-teal-400'
+                                  }`}
+                                >
+                                  <FileSpreadsheet className="w-4 h-4 sm:w-5 sm:h-5" />
                                 </div>
 
-                                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all">
-                                  {file.fileName}
-                                </p>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="text-[13.5px] sm:text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                                      {file.name}
+                                    </p>
+                                    {isActive && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-700 text-white text-[10px] font-bold">
+                                        <Check className="w-3 h-3" />
+                                        Dipakai
+                                      </span>
+                                    )}
+                                    {isActive && !activePresetId && defaultPreset && (
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                                        Tanpa Preset
+                                      </span>
+                                    )}
+                                    {usageCount > 0 && !isActive && (
+                                      <span className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-semibold">
+                                        {usageCount} format
+                                      </span>
+                                    )}
+                                    {linkedPresets.length > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
+                                        <Link2 className="w-3 h-3" />
+                                        {linkedPresets.length} preset
+                                      </span>
+                                    )}
+                                  </div>
 
+                                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all mt-0.5">
+                                    {file.fileName}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Full-width Details Body on Mobile, indented on sm+ */}
+                              <div className="space-y-1.5 md:pl-[52px]">
                                 {file.description && (
                                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                                     {file.description}
                                   </p>
                                 )}
 
-                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 border border-sky-200/70 dark:border-sky-800/70 text-sky-700 dark:text-sky-300 font-semibold">
                                     <Cloud className="w-3 h-3" />
                                     Cloudinary
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+                                  <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                                     {formatFileSize(file.fileSizeBytes)}
                                   </span>
-                                  <span className="px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300">
+                                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+                                    ·
+                                  </span>
+                                  <span className="font-medium text-slate-700 dark:text-slate-300">
                                     {file.sheetNames.length} sheet
                                   </span>
+                                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+                                    ·
+                                  </span>
                                   <span className="inline-flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    {formatTemplateTimestamp(file.createdAt)}
+                                    <Clock className="w-3 h-3 shrink-0" />
+                                    <span>{formatTemplateTimestamp(file.createdAt)}</span>
                                   </span>
                                 </div>
 
@@ -909,7 +938,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                     {file.sheetNames.slice(0, 4).map((sn) => (
                                       <span
                                         key={sn}
-                                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/90 text-[10px] font-medium text-slate-600 dark:text-slate-300"
+                                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/90 text-[10px] font-medium text-slate-600 dark:text-slate-300 max-w-[140px] truncate"
                                       >
                                         {sn}
                                       </span>
@@ -926,8 +955,8 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                 {linkedPresets.length > 0 && (
                                   <div className="pt-2 mt-1.5 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
                                     <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 flex items-center gap-1">
-                                      <BookmarkCheck className="w-3 h-3" />
-                                      <span>Preset Target Sel Pasangan (klik untuk pakai paket):</span>
+                                      <BookmarkCheck className="w-3 h-3 shrink-0" />
+                                      <span>Preset Target Sel Pasangan:</span>
                                     </p>
                                     <div className="flex flex-wrap gap-1.5">
                                       {linkedPresets.map((preset) => (
@@ -949,7 +978,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                             }
                                           }}
                                           title={`Buka file "${file.name}" sekaligus terapkan preset "${preset.name}" (${preset.mappings.length} sel)`}
-                                          className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                          className={`max-w-full min-h-[34px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
                                             preset.isDefaultForFile
                                               ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60'
                                               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-700 hover:text-indigo-700 dark:hover:text-indigo-300'
@@ -958,8 +987,8 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                           {preset.isDefaultForFile && (
                                             <Star className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0" />
                                           )}
-                                          <span className="truncate max-w-[160px]">{preset.name}</span>
-                                          <span className="text-[10px] font-normal opacity-75">
+                                          <span className="truncate">{preset.name}</span>
+                                          <span className="text-[10px] font-normal opacity-75 shrink-0">
                                             ({preset.mappings.length} sel)
                                           </span>
                                         </button>
@@ -970,8 +999,8 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                               </div>
                             </div>
 
-                            {/* Actions */}
-                            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70 dark:border-slate-800">
+                            {/* Actions — single-row bar across mobile and desktop */}
+                            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 shrink-0 w-full md:w-auto pt-2.5 md:pt-0 border-t md:border-t-0 border-slate-200/70 dark:border-slate-800">
                               <button
                                 type="button"
                                 disabled={Boolean(selectingFileId) || uploading}
@@ -990,21 +1019,30 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                 }}
                                 title={
                                   defaultPreset
-                                    ? `Pilih file ini sekaligus terapkan preset "${defaultPreset.name}"`
+                                    ? `Muat file ini sekaligus terapkan preset "${defaultPreset.name}" (${defaultPreset.mappings.length} sel)`
                                     : 'Pilih file patokan ini'
                                 }
-                                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                                className={`flex-1 md:flex-initial min-w-0 h-[34px] sm:h-[36px] px-2 sm:px-3 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
                                   isActive
                                     ? 'bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700 hover:bg-teal-200/70'
                                     : 'bg-teal-700 hover:bg-teal-800 text-white'
                                 }`}
                               >
                                 {isSelecting ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                                 ) : (
-                                  <Check className="w-3.5 h-3.5" />
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
                                 )}
-                                <span>
+                                <span className="sm:hidden truncate">
+                                  {isSelecting
+                                    ? 'Memuat...'
+                                    : defaultPreset
+                                      ? '+ Preset'
+                                      : isActive
+                                        ? 'Muat Ulang'
+                                        : 'Pilih'}
+                                </span>
+                                <span className="hidden sm:inline">
                                   {isSelecting
                                     ? 'Memuat...'
                                     : defaultPreset
@@ -1017,7 +1055,7 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                 </span>
                               </button>
 
-                              {defaultPreset && (
+                              {defaultPreset && !(isActive && !activePresetId) && (
                                 <button
                                   type="button"
                                   disabled={Boolean(selectingFileId) || uploading}
@@ -1034,51 +1072,53 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
                                       );
                                     }
                                   }}
-                                  title="Muat file Excel ini saja tanpa mengganti pemetaan sel yang sedang aktif"
-                                  className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                  title="Buka file Excel ini polos tanpa menerapkan preset target sel (kosongkan target sel)"
+                                  className="h-[34px] sm:h-[36px] px-2 sm:px-2.5 rounded-lg sm:rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10.5px] sm:text-[11px] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 shrink-0"
                                 >
-                                  File Saja
+                                  Tanpa Preset
                                 </button>
                               )}
 
-                              <button
-                                type="button"
-                                disabled={downloadingId === file.id}
-                                onClick={() => void handleDownloadOriginal(file)}
-                                title="Unduh file .xlsx asli dari Cloudinary"
-                                aria-label={`Unduh ${file.name}`}
-                                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
-                              >
-                                {downloadingId === file.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Download className="w-3.5 h-3.5" />
+                              <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 ml-auto md:ml-0 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={downloadingId === file.id}
+                                  onClick={() => void handleDownloadOriginal(file)}
+                                  title="Unduh file .xlsx asli dari Cloudinary"
+                                  aria-label={`Unduh ${file.name}`}
+                                  className="h-[34px] w-[30px] sm:h-[36px] sm:w-[36px] inline-flex items-center justify-center rounded-lg sm:rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {downloadingId === file.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+
+                                {canManage && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditItem(file)}
+                                      title="Ubah nama atau catatan"
+                                      aria-label={`Ubah informasi ${file.name}`}
+                                      className="h-[34px] w-[30px] sm:h-[36px] sm:w-[36px] inline-flex items-center justify-center rounded-lg sm:rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteItem(file)}
+                                      title="Hapus file dari pustaka & Cloudinary"
+                                      aria-label={`Hapus ${file.name}`}
+                                      className="h-[34px] w-[30px] sm:h-[36px] sm:w-[36px] inline-flex items-center justify-center rounded-lg sm:rounded-xl border border-rose-200 dark:border-rose-800/70 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
                                 )}
-                              </button>
-
-                              {canManage && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditItem(file)}
-                                    title="Ubah nama atau catatan"
-                                    aria-label={`Ubah informasi ${file.name}`}
-                                    className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteItem(file)}
-                                    title="Hapus file dari pustaka & Cloudinary"
-                                    aria-label={`Hapus ${file.name}`}
-                                    className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-rose-200 dark:border-rose-800/70 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
-                              )}
+                              </div>
                             </div>
                           </div>
                         )}
@@ -1091,8 +1131,8 @@ export const ExcelTemplateLibraryModal: React.FC<ExcelTemplateLibraryModalProps>
           </div>
 
           {/* Footer */}
-          <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+          <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-2 sm:truncate">
               File tersimpan terenkripsi di penyimpanan privat Cloudinary &amp; di-cache lokal untuk akses instan.
             </p>
             <button

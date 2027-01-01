@@ -1164,38 +1164,13 @@ export const ExcelMapperModule: React.FC<Props> = ({
         null;
       const chosenPreset = explicitPreset !== undefined ? explicitPreset : autoPreset;
 
-      if (explicitPreset === null && isAdmin) {
-        // Admin explicitly chose "File Saja" — keep existing active mappings on the new file
-        const buffer = preloadedBuffer ?? (await loadExcelTemplateFileBuffer(templateFile));
-        const wb = new ExcelJS.Workbook();
-        await wb.xlsx.load(buffer);
-        const names = wb.worksheets.map((w) => w.name);
-        const initialSheet = names.includes(templateFile.defaultSheetName)
-          ? templateFile.defaultSheetName
-          : names[0] || 'Sheet1';
-        setFileName(templateFile.fileName);
-        setRawBuffer(buffer);
-        setActiveTemplateFileId(templateFile.id);
-        setActiveCloudinaryPublicId(templateFile.cloudinaryPublicId);
-        setActiveFileSizeBytes(templateFile.fileSizeBytes || buffer.byteLength);
-        setSheetNames(names);
-        setSelectedSheet(initialSheet);
-        setActivePresetId('');
-        setActivePresetName('');
-        setSelectedCell(null);
-        await indexWorkbookSheets(buffer);
-        if (initialSheet) {
-          await inspectSheet(buffer, initialSheet);
-        }
-      } else {
-        await applyTemplateFileAndPreset(templateFile, chosenPreset, preloadedBuffer);
-      }
+      await applyTemplateFileAndPreset(templateFile, chosenPreset, preloadedBuffer);
 
       setLibraryModalOpen(false);
       setStatusMessage(
         chosenPreset
           ? `File "${templateFile.name}" + preset target sel "${chosenPreset.name}" (${chosenPreset.mappings.length} sel) siap digunakan.`
-          : `File patokan "${templateFile.name}" (${templateFile.fileName}) dimuat dari Pustaka Cloudinary.`,
+          : `File patokan "${templateFile.name}" (${templateFile.fileName}) dimuat tanpa preset (0 target sel aktif).`,
       );
     } catch (err) {
       setErrorMessage(
@@ -2010,11 +1985,17 @@ export const ExcelMapperModule: React.FC<Props> = ({
                     </span>
                   </span>
                 )}
-                {fileName && activePresetName && (
+                {fileName && activePresetName ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 shrink-0">
                     <Link2 className="w-3 h-3" />
                     <span className="truncate max-w-[180px]">Preset: {activePresetName}</span>
                   </span>
+                ) : (
+                  fileName && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-300 shrink-0">
+                      <span>Tanpa Preset</span>
+                    </span>
+                  )
                 )}
                 {(loadingTemplate || Boolean(selectingLibraryFileId)) && fileName && (
                   <InlineLoadingIndicator label="Memuat..." />
@@ -4269,6 +4250,7 @@ export const ExcelMapperModule: React.FC<Props> = ({
         presets={globalPresets}
         activeTemplateFileId={activeTemplateFileId}
         activeCloudinaryPublicId={activeCloudinaryPublicId}
+        activePresetId={activePresetId}
         selectingFileId={selectingLibraryFileId}
         onRefresh={() => refreshTemplateFiles(true)}
         onSelectFile={handleSelectTemplateFileFromLibrary}
