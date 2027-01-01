@@ -149,7 +149,8 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
       const sw = scrollEl.scrollWidth;
       const sh = scrollEl.scrollHeight;
 
-      const hasY = ch > 0 && sh > ch + 2;
+      const isDocked = scrollEl.dataset.docked !== 'false';
+      const hasY = isDocked && ch > 0 && sh > ch + 2;
       const hasX = cw > 0 && sw > cw + 2;
 
       const vEl = vThumbRef.current;
@@ -229,7 +230,8 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
       const ch = scrollEl.clientHeight;
       const sw = scrollEl.scrollWidth;
       const sh = scrollEl.scrollHeight;
-      const hasY = ch > 0 && sh > ch + 2;
+      const isDocked = scrollEl.dataset.docked !== 'false';
+      const hasY = isDocked && ch > 0 && sh > ch + 2;
       const hasX = cw > 0 && sw > cw + 2;
 
       if (axis === 'y' && hasY) {
@@ -348,7 +350,11 @@ export const FloatingTableScrollbars: React.FC<FloatingTableScrollbarsProps> = (
         }
         scheduleUpdate();
       });
-      mutationObserver.observe(scrollEl, { childList: true });
+      mutationObserver.observe(scrollEl, {
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-docked'],
+      });
     }
 
     updateThumbs();

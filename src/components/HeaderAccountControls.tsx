@@ -41,7 +41,6 @@ import {
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import type { AdminViewMode, OperatorViewMode } from '../context/AuthContext';
 import { useSyncStatus } from '../context/SyncContext';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
 import {
   buildOptimizedAvatarUrl,
   deleteProfilePhotoFromCloudinary,
@@ -92,6 +91,8 @@ const NOTIF_PILL_SPRING = {
   mass: 0.72,
 };
 
+const PRIMARY_ADMIN_CONTACT_EMAIL = 'admin@tahupost.net';
+
 export interface HeaderAccountControlsProps {
   staffProfile: StaffAccount | null;
   firebaseUser: User | null;
@@ -100,6 +101,7 @@ export interface HeaderAccountControlsProps {
   isActualAdmin: boolean;
   isOperator: boolean;
   isActualOperator: boolean;
+  canSendNotifications?: boolean;
   showOperatorViewSwitcher: boolean;
   adminViewMode: AdminViewMode;
   onSwitchAdminViewMode: (mode: AdminViewMode) => void;
@@ -139,8 +141,6 @@ interface UnifiedNotificationItem {
   actionLabel?: string;
   onAction?: () => void;
 }
-
-type NotificationFilterTab = 'all' | 'admin' | 'system' | 'unread';
 
 function resolveTimestampMs(val: unknown): number {
   if (!val) return 0;
@@ -296,6 +296,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   isActualAdmin,
   isOperator,
   isActualOperator,
+  canSendNotifications,
   showOperatorViewSwitcher,
   adminViewMode,
   onSwitchAdminViewMode,
@@ -329,6 +330,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     clearingCache,
   } = useSyncStatus();
   const effectiveOnline = isOnline && syncOnline;
+  const effectiveCanSendNotifications = Boolean(canSendNotifications ?? isAdmin);
+  const effectiveNotifQueryRole: StaffAccount['role'] =
+    isActualAdmin && adminViewMode === 'guru' ? 'guru' : staffProfile?.role || 'guru';
   const userUid = (firebaseUser?.uid || '').trim();
   const userEmail = (staffProfile?.email || firebaseUser?.email || '').trim().toLowerCase();
   const displayName =
@@ -380,7 +384,6 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
   const [hasLoadedNotifsOnce, setHasLoadedNotifsOnce] = useState(false);
   const [hasLoadedReadStateOnce, setHasLoadedReadStateOnce] = useState(false);
   const [notifForceRefreshing, setNotifForceRefreshing] = useState(false);
-  const [notifFilter, setNotifFilter] = useState<NotificationFilterTab>('all');
   const [readIds, setReadIds] = useState<Set<string>>(() => loadReadNotificationIds(userEmail));
   const [deletingNotifId, setDeletingNotifId] = useState<string | null>(null);
   const latestReadIdsRef = useRef<Set<string>>(readIds);
@@ -609,8 +612,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
       try {
         const [notifs, overrides] = await Promise.all([
           listSystemNotifications({
-            isAdmin: isActualAdmin,
-            role: staffProfile.role,
+            isAdmin: effectiveCanSendNotifications,
+            role: effectiveNotifQueryRole,
             email: userEmail,
             forceRefresh,
           }),
@@ -627,10 +630,10 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         setHasLoadedNotifsOnce(true);
       }
     },
-    [userEmail, staffProfile, isActualAdmin],
+    [userEmail, staffProfile, effectiveCanSendNotifications, effectiveNotifQueryRole],
   );
 
-  // Real-time cross-device subscription for admin broadcasts + initial load of teacher lock overrides
+  // Real-time cross-device subscription for admin/operator broadcasts + initial load of teacher lock overrides
   useEffect(() => {
     if (!userEmail || !staffProfile || !userUid) return;
     setNotifLoading(true);
@@ -648,8 +651,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
     const unsubNotifs = subscribeSystemNotifications(
       {
-        isAdmin: isActualAdmin,
-        role: staffProfile.role,
+        isAdmin: effectiveCanSendNotifications,
+        role: effectiveNotifQueryRole,
         email: userEmail,
       },
       (notifs) => {
@@ -677,7 +680,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     return () => {
       unsubNotifs();
     };
-  }, [userUid, userEmail, staffProfile?.role, isActualAdmin]);
+  }, [userUid, userEmail, staffProfile?.role, effectiveCanSendNotifications, effectiveNotifQueryRole]);
 
   const showNotifButtonSkeleton =
     isHeaderLoading ||
@@ -833,14 +836,13 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         message: `Admin (${ov.grantedByName}) membuka akses edit untuk ${ov.className} · ${ov.subjectName} hingga ${formatExpiryTimeId(ov.expiresAtMs)}.${ov.note ? ` Catatan: ${ov.note}` : ''}`,
         senderLabel: 'Sistem Kebijakan Nilai',
         timestampMs: resolveTimestampMs(ov.updatedAt) || resolveTimestampMs(ov.createdAt) || nowMs,
-        actionLabel: isActualAdmin && onOpenUnlockPanel ? 'Kelola Izin' : undefined,
-        onAction:
-          isActualAdmin && onOpenUnlockPanel
-            ? () => {
-                setNotifOpen(false);
-                onOpenUnlockPanel();
-              }
-            : undefined,
+        actionLabel: onOpenUnlockPanel ? 'Kelola Izin' : undefined,
+        onAction: onOpenUnlockPanel
+          ? () => {
+              setNotifOpen(false);
+              onOpenUnlockPanel();
+            }
+          : undefined,
       });
     });
 
@@ -872,12 +874,13 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         category: n.category,
         title: n.title,
         message: n.message,
-        senderLabel: `${n.senderName} · Admin`,
+        senderLabel: n.senderRole === 'operator' ? `${n.senderName} · Operator` : 'Admin',
         timestampMs: resolveTimestampMs(n.createdAt),
-        targetBadge: isActualAdmin
+        targetBadge: effectiveCanSendNotifications
           ? getTargetAudienceLabel(n.targetAudience, n.targetEmail)
           : undefined,
-        canDelete: isActualAdmin,
+        canDelete:
+          effectiveCanSendNotifications && (isAdmin || (Boolean(userUid) && n.senderUid === userUid)),
       });
     });
 
@@ -892,7 +895,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     gradingPolicy,
     adminNotifications,
     isAdmin,
-    isActualAdmin,
+    effectiveCanSendNotifications,
+    userUid,
     onOpenGradingPolicy,
     onOpenUnlockPanel,
   ]);
@@ -904,19 +908,6 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     return unifiedNotifications.filter((item) => item.persistentUnread || !readIds.has(item.id))
       .length;
   }, [unifiedNotifications, readIds]);
-
-  const filteredNotifications = useMemo(() => {
-    switch (notifFilter) {
-      case 'admin':
-        return unifiedNotifications.filter((i) => i.source === 'admin');
-      case 'system':
-        return unifiedNotifications.filter((i) => i.source === 'system');
-      case 'unread':
-        return unifiedNotifications.filter((i) => i.persistentUnread || !readIds.has(i.id));
-      default:
-        return unifiedNotifications;
-    }
-  }, [unifiedNotifications, notifFilter, readIds]);
 
   const markAsRead = useCallback(
     (id: string) => {
@@ -949,7 +940,14 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
     });
   }, [unifiedNotifications, scheduleCloudReadIdsSync]);
 
+  useEffect(() => {
+    if (!effectiveCanSendNotifications && composeOpen) {
+      setComposeOpen(false);
+    }
+  }, [effectiveCanSendNotifications, composeOpen]);
+
   const handleDeleteAdminNotification = async (rawId: string) => {
+    if (!effectiveCanSendNotifications) return;
     const docId = rawId.replace(/^admin_/, '');
     setDeletingNotifId(rawId);
     try {
@@ -964,6 +962,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
 
   const handleSubmitNotification = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!effectiveCanSendNotifications) return;
     setComposeError(null);
     const trimmedTitle = composeTitle.trim();
     const trimmedMessage = composeMessage.trim();
@@ -994,8 +993,8 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         targetAudience: composeTarget,
         targetEmail: composeTarget === 'email' ? trimmedTargetEmail : '',
         senderEmail: userEmail,
-        senderName: displayName,
-        senderRole: staffProfile?.role || 'admin',
+        senderName: isAdmin ? 'Admin' : displayName,
+        senderRole: isAdmin ? 'admin' : 'operator',
       });
       setAdminNotifications((prev) => [created, ...prev]);
       setComposeTitle('');
@@ -1305,7 +1304,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                       <CheckCheck className="w-4 h-4" />
                     </button>
                   )}
-                  {isActualAdmin && (
+                  {effectiveCanSendNotifications && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1322,92 +1321,24 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 </div>
               </div>
 
-              {/* Filter Tabs (Concentric radius + silky spring glide + SIAKAD semantic tones) */}
-              <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
-                <LayoutGroup id="header-notif-filter-tabs">
-                  <div
-                    role="tablist"
-                    aria-label="Filter Notifikasi"
-                    className="grid grid-cols-4 gap-1 p-[3px] rounded-[11px] border border-slate-200/90 dark:border-slate-700/80 bg-slate-100/95 dark:bg-slate-800/85"
-                  >
-                    {(
-                      [
-                        {
-                          id: 'all',
-                          label: 'Semua',
-                          activeText: 'text-teal-800 dark:text-teal-200',
-                          pillSurface: 'bg-[#dff7f1] dark:bg-teal-400/16',
-                        },
-                        {
-                          id: 'admin',
-                          label: 'Admin',
-                          activeText: 'text-blue-800 dark:text-blue-200',
-                          pillSurface: 'bg-[#dfecff] dark:bg-blue-400/16',
-                        },
-                        {
-                          id: 'system',
-                          label: 'Sistem',
-                          activeText: 'text-amber-800 dark:text-amber-200',
-                          pillSurface: 'bg-[#fef5d6] dark:bg-amber-400/16',
-                        },
-                        {
-                          id: 'unread',
-                          label: 'Baru',
-                          activeText: 'text-rose-800 dark:text-rose-200',
-                          pillSurface: 'bg-[#ffe9ec] dark:bg-rose-400/16',
-                        },
-                      ] as const
-                    ).map((tab) => {
-                      const active = notifFilter === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setNotifFilter(tab.id)}
-                          className={`relative h-7 rounded-[7px] text-[11px] font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap select-none flex items-center justify-center ${
-                            active
-                              ? tab.activeText
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="header-notif-filter-active-pill"
-                              transition={NOTIF_PILL_SPRING}
-                              aria-hidden="true"
-                              className={`absolute inset-0 rounded-[7px] shadow-xs transition-colors duration-200 ${tab.pillSurface}`}
-                            />
-                          )}
-                          <span className="relative z-10">{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </LayoutGroup>
-              </div>
-
               {/* Notifications List */}
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800/80">
                 {showNotifListSkeleton ? (
                   <NotificationListSkeleton rows={3} />
-                ) : filteredNotifications.length === 0 ? (
+                ) : unifiedNotifications.length === 0 ? (
                   <div className="px-5 py-9 text-center space-y-2">
                     <div className="w-10 h-10 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 flex items-center justify-center">
                       <Bell className="w-5 h-5" />
                     </div>
                     <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {notifFilter === 'unread'
-                        ? 'Semua notifikasi sudah dibaca'
-                        : 'Belum ada notifikasi'}
+                      Belum ada notifikasi
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                       Notifikasi kebijakan sistem maupun pengumuman dari administrator akan tampil di sini.
                     </p>
                   </div>
                 ) : (
-                  filteredNotifications.map((item) => {
+                  unifiedNotifications.map((item) => {
                     const isUnread = item.persistentUnread || !readIds.has(item.id);
                     return (
                       <div
@@ -2385,7 +2316,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                   </p>
                   <p>
                     <strong className="text-slate-900 dark:text-slate-100">2. Kebijakan Kunci Penilaian:</strong>{' '}
-                    Jika asesmen telah melewati batas hari edit, hubungi Administrator sekolah untuk pengajuan buka kunci sementara. Status izin akan muncul otomatis di ikon notifikasi.
+                    Jika asesmen telah melewati batas hari edit, hubungi Admin SIAKAD untuk pengajuan buka kunci sementara. Status izin akan muncul otomatis di ikon notifikasi.
                   </p>
                   <p>
                     <strong className="text-slate-900 dark:text-slate-100">3. Indikator Sinkronisasi:</strong>{' '}
@@ -2405,7 +2336,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                       Kontak Administrator Utama
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {BOOTSTRAPPED_ADMIN_EMAIL} · Peran Anda: {roleDisplayLabel}
+                      {PRIMARY_ADMIN_CONTACT_EMAIL} · Peran Anda: {roleDisplayLabel}
                     </p>
                   </div>
                   <button
@@ -2442,9 +2373,9 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Modal Kirim Notifikasi Admin */}
+      {/* Modal Kirim Notifikasi Admin & Operator */}
       <AnimatePresence>
-        {composeOpen && isActualAdmin && (
+        {composeOpen && effectiveCanSendNotifications && (
           <ModalOverlay
             key="compose-admin-notif-modal"
             onBackdropClick={() => !composeSaving && setComposeOpen(false)}
@@ -2457,7 +2388,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold font-display text-slate-900 dark:text-slate-100 leading-tight">
-                    Kirim Notifikasi Admin
+                    Kirim Notifikasi &amp; Pengumuman
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                     Publikasikan pengumuman ke pengguna SIAKAD

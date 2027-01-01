@@ -121,6 +121,10 @@ service cloud.firestore {
       return isAdmin() || operatorHasFeature('db_monitor');
     }
 
+    function canSendNotifications() {
+      return isAdmin() || operatorHasFeature('send_notifications');
+    }
+
     function isActiveStaff() {
       return isAdmin() || (hasStaffDoc() && staffData().active == true);
     }
@@ -185,6 +189,7 @@ service cloud.firestore {
           'master_classes', 'master_subjects', 'master_students', 'master_merge',
           'teacher_classes', 'report_card_formats', 'excel_formats', 'exam_schedules',
           'grading_policy', 'grading_lock_overrides', 'global_history', 'manage_accounts', 'db_monitor',
+          'send_notifications',
           'teaching_classes', 'teaching_grades', 'teaching_attendance', 'teaching_combined',
           'teaching_report_card', 'teaching_excel', 'teaching_share',
           'workspace_teaching'
@@ -1767,7 +1772,7 @@ service cloud.firestore {
 
     match /systemNotifications/{notificationId} {
       allow get: if isValidId(notificationId) && (
-        isAdmin() || (
+        canSendNotifications() || (
           isActiveStaff() && (
             existing().targetAudience == 'all' ||
             (existing().targetAudience == 'operator' && isOperator()) ||
@@ -1776,7 +1781,7 @@ service cloud.firestore {
           )
         )
       );
-      allow list: if isAdmin() || (
+      allow list: if canSendNotifications() || (
         isActiveStaff() && (
           resource.data.targetAudience == 'all' ||
           (resource.data.targetAudience == 'operator' && isOperator()) ||
@@ -1786,13 +1791,17 @@ service cloud.firestore {
       );
       allow create: if isSignedIn() &&
         isValidId(notificationId) &&
-        isAdmin() &&
+        canSendNotifications() &&
         isValidSystemNotification(incoming()) &&
         incoming().senderUid == request.auth.uid &&
+        ((isAdmin() && incoming().senderRole == 'admin') || (!isAdmin() && incoming().senderRole == 'operator')) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(notificationId) && isAdmin();
+      allow delete: if isValidId(notificationId) && (
+        isAdmin() ||
+        (canSendNotifications() && existing().senderUid == request.auth.uid)
+      );
     }
   }
 }

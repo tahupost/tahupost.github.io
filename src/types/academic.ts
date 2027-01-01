@@ -13,7 +13,8 @@ export type OperatorFeatureKey =
   | 'grading_lock_overrides'
   | 'global_history'
   | 'manage_accounts'
-  | 'db_monitor';
+  | 'db_monitor'
+  | 'send_notifications';
 
 export interface OperatorFeatureOption {
   key: OperatorFeatureKey;
@@ -37,6 +38,7 @@ export const ALL_OPERATOR_FEATURES: OperatorFeatureKey[] = [
   'global_history',
   'manage_accounts',
   'db_monitor',
+  'send_notifications',
 ];
 
 export const DEFAULT_OPERATOR_FEATURES: OperatorFeatureKey[] = [
@@ -136,6 +138,13 @@ export const OPERATOR_FEATURE_OPTIONS: OperatorFeatureOption[] = [
     label: 'Monitor & Efisiensi Database',
     shortLabel: 'Monitor DB',
     description: 'Pantau statistik pembacaan, penulisan, dan efisiensi penggunaan database.',
+    group: 'admin_tools',
+  },
+  {
+    key: 'send_notifications',
+    label: 'Kirim Notifikasi & Pengumuman',
+    shortLabel: 'Kirim Notifikasi',
+    description: 'Membuat, mempublikasikan, dan mengelola pengumuman sistem ke pengguna SIAKAD.',
     group: 'admin_tools',
   },
 ];

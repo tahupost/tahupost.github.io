@@ -307,6 +307,7 @@ function AcademicWorkspace() {
     canViewGlobalHistory,
     canManageAccounts,
     canViewDbMonitor,
+    canSendNotifications,
     canUseTeachingWorkspace,
     canUseTeachingClasses,
     canUseTeachingGrades,
@@ -2408,23 +2409,31 @@ function AcademicWorkspace() {
     }
   };
 
-  const renderSubjectRequiredNotice = (targetLabel: string) => (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-xl mx-auto mt-4">
-      <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-      <h3 className="text-lg font-bold font-display text-slate-900 dark:text-slate-100">
-        Pilih Kelas & Mata Pelajaran
-      </h3>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-5">
-        Untuk membuka modul {targetLabel}, pastikan Anda telah membuat Kelas dan memilih Mata Pelajaran di bawah kelas tersebut.
-      </p>
-      <button
-        type="button"
-        onClick={() => navigateToTab('classes')}
-        className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white text-sm font-semibold rounded-xl transition-all cursor-pointer"
-      >
-        <Layers className="w-4 h-4" />
-        Atur Kelas & Mapel
-      </button>
+  const renderSubjectRequiredNotice = (
+    targetLabel: string,
+    extraContent?: React.ReactNode,
+  ) => (
+    <div className="flex-1 w-full flex flex-col items-center justify-center">
+      <div className="w-full max-w-xl space-y-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-10 text-center w-full">
+          <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
+          <h3 className="text-lg font-bold font-display text-slate-900 dark:text-slate-100">
+            Pilih Kelas &amp; Mata Pelajaran
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-5">
+            Untuk membuka modul {targetLabel}, pastikan Anda telah membuat Kelas dan memilih Mata Pelajaran di bawah kelas tersebut.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateToTab('classes')}
+            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-teal-700 hover:bg-teal-800 active:scale-[0.98] text-white text-sm font-semibold rounded-xl transition-all cursor-pointer"
+          >
+            <Layers className="w-4 h-4" />
+            Atur Kelas &amp; Mapel
+          </button>
+        </div>
+        {extraContent}
+      </div>
     </div>
   );
 
@@ -2433,7 +2442,7 @@ function AcademicWorkspace() {
       ref={appRootRef}
       data-app-root="true"
       data-fullscreen-scroller={isFullscreen ? 'true' : undefined}
-      className={`min-h-screen w-full flex bg-slate-50 lg:bg-white dark:bg-slate-950 lg:dark:bg-slate-900 text-slate-900 dark:text-slate-100 ${
+      className={`min-h-dvh w-full flex bg-slate-50 lg:bg-white dark:bg-slate-950 lg:dark:bg-slate-900 text-slate-900 dark:text-slate-100 ${
         isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden' : ''
       }`}
     >
@@ -2798,6 +2807,7 @@ function AcademicWorkspace() {
             isActualAdmin={isActualAdmin}
             isOperator={isOperator}
             isActualOperator={isActualOperator}
+            canSendNotifications={canSendNotifications}
             showOperatorViewSwitcher={showOperatorViewSwitcher}
             adminViewMode={adminViewMode}
             onSwitchAdminViewMode={handleSwitchAdminViewMode}
@@ -2836,7 +2846,7 @@ function AcademicWorkspace() {
         {/* Recessed Workspace Canvas (Seamless Rounded Inner Sheet on Desktop) */}
         <div
           data-app-canvas="true"
-          className="flex-1 flex flex-col min-w-0 lg:min-h-[calc(100vh-4rem)] lg:bg-slate-50 lg:dark:bg-slate-950 lg:border-l lg:border-slate-200 lg:dark:border-slate-800 lg:rounded-tl-[16px]"
+          className="flex-1 flex flex-col min-w-0 lg:min-h-[calc(100dvh-4rem)] lg:bg-slate-50 lg:dark:bg-slate-950 lg:border-l lg:border-slate-200 lg:dark:border-slate-800 lg:rounded-tl-[16px]"
         >
           {/* Mobile Non-Sticky Context Selector (scrolls naturally to respect 15% mobile sticky cap) */}
           {canUseTeachingWorkspace && (
@@ -2872,7 +2882,7 @@ function AcademicWorkspace() {
           )}
 
           {/* Workspace Viewport */}
-          <main data-app-main="true" className="flex-1 min-w-0 safe-main safe-main-viewport max-w-[1440px] w-full mx-auto">
+          <main data-app-main="true" className="flex-1 flex flex-col min-w-0 safe-main safe-main-viewport max-w-[1440px] w-full mx-auto">
           {isTabWaitingForClasses ? (
             renderActiveTabSkeleton(activeTab)
           ) : (
@@ -2908,7 +2918,7 @@ function AcademicWorkspace() {
                   initial="initial"
                   animate="animate"
                   exit="exit"
-                  className="w-full"
+                  className="w-full flex-1 flex flex-col"
                 >
               {activeTab === 'overview' && (
                 <div className="space-y-6">
@@ -3242,36 +3252,38 @@ function AcademicWorkspace() {
                     canShare={canUseTeachingShare}
                   />
                 ) : (
-                  <div className="space-y-4">
-                    {renderSubjectRequiredNotice('Penilaian Pembelajaran')}
-                    {(canManageGradingLockOverrides || canManageGradingPolicy) && (
-                      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 max-w-xl mx-auto text-center space-y-3">
-                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                          Akses Pengelolaan Penilaian Tanpa Memilih Kelas
-                        </p>
-                        <div className="flex flex-wrap items-center justify-center gap-2">
-                          {canManageGradingLockOverrides && (
-                            <button
-                              type="button"
-                              onClick={() => setStandaloneUnlockModalOpen(true)}
-                              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
-                            >
-                              <KeyRound className="w-4 h-4" />
-                              Buka Kunci Nilai Guru
-                            </button>
-                          )}
-                          {canManageGradingPolicy && (
-                            <button
-                              type="button"
-                              onClick={() => setStandalonePolicyModalOpen(true)}
-                              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer"
-                            >
-                              <ShieldCheck className="w-4 h-4" />
-                              Dasbor Kebijakan Nilai
-                            </button>
-                          )}
+                  <>
+                    {renderSubjectRequiredNotice(
+                      'Penilaian Pembelajaran',
+                      (canManageGradingLockOverrides || canManageGradingPolicy) ? (
+                        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 w-full text-center space-y-3">
+                          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            Akses Pengelolaan Penilaian Tanpa Memilih Kelas
+                          </p>
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            {canManageGradingLockOverrides && (
+                              <button
+                                type="button"
+                                onClick={() => setStandaloneUnlockModalOpen(true)}
+                                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                <KeyRound className="w-4 h-4" />
+                                Buka Kunci Nilai Guru
+                              </button>
+                            )}
+                            {canManageGradingPolicy && (
+                              <button
+                                type="button"
+                                onClick={() => setStandalonePolicyModalOpen(true)}
+                                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-300 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                <ShieldCheck className="w-4 h-4" />
+                                Dasbor Kebijakan Nilai
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      ) : undefined,
                     )}
 
                     <AnimatePresence>
@@ -3334,7 +3346,7 @@ function AcademicWorkspace() {
                         </ModalOverlay>
                       )}
                     </AnimatePresence>
-                  </div>
+                  </>
                 ))}
 
               {activeTab === 'attendance' &&

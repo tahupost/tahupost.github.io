@@ -51,7 +51,7 @@
         },
         "operatorFeatures": {
           "type": "array",
-          "description": "Daftar kunci fitur SIAKAD yang diizinkan untuk akun Operator: master_classes, master_subjects, master_students, master_merge, teacher_classes, report_card_formats, excel_formats, exam_schedules, grading_policy, grading_lock_overrides, global_history, manage_accounts, db_monitor, teaching_classes, teaching_grades, teaching_attendance, teaching_combined, teaching_report_card, teaching_excel, teaching_share (dan kompatibilitas lama workspace_teaching)."
+          "description": "Daftar kunci fitur SIAKAD yang diizinkan untuk akun Operator: master_classes, master_subjects, master_students, master_merge, teacher_classes, report_card_formats, excel_formats, exam_schedules, grading_policy, grading_lock_overrides, global_history, manage_accounts, db_monitor, send_notifications, teaching_classes, teaching_grades, teaching_attendance, teaching_combined, teaching_report_card, teaching_excel, teaching_share (dan kompatibilitas lama workspace_teaching)."
         },
         "createdBy": {
           "type": "string",

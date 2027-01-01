@@ -65,6 +65,7 @@ interface AuthContextValue {
   canViewGlobalHistory: boolean;
   canManageAccounts: boolean;
   canViewDbMonitor: boolean;
+  canSendNotifications: boolean;
   canUseTeachingWorkspace: boolean;
   canUseTeachingClasses: boolean;
   canUseTeachingGrades: boolean;
@@ -454,6 +455,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAdmin || (isOperator && operatorFeatures.includes('manage_accounts'));
   const canViewDbMonitor =
     isAdmin || (isOperator && operatorFeatures.includes('db_monitor'));
+  const canSendNotifications =
+    isAdmin || (isOperator && operatorFeatures.includes('send_notifications'));
 
   // Ruang Kerja Mengajar (modul akademik dasar) tersedia untuk seluruh pengguna terdaftar (Admin, Operator, Guru)
   const canUseTeachingClasses = true;
@@ -487,6 +490,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canViewGlobalHistory,
         canManageAccounts,
         canViewDbMonitor,
+        canSendNotifications,
         canUseTeachingWorkspace,
         canUseTeachingClasses,
         canUseTeachingGrades,

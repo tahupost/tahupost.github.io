@@ -61,8 +61,8 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
   const { isAdmin: isTrueAdmin } = useAuth();
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  useStickyTableScroll(tableScrollRef);
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
+  useStickyTableScroll(tableScrollRef, accounts.length > 0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const isInitialLoading = loading && accounts.length === 0;
