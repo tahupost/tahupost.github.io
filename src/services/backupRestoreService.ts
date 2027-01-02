@@ -1286,13 +1286,21 @@ export async function inspectAndVerifyBackupZip(params: {
     throw new Error('Ukuran payload JSON di dalam arsip melebihi batas aman (corrupt).');
   }
 
+  const safeParseBackupJson = <T,>(bytes: Uint8Array): T =>
+    JSON.parse(new TextDecoder().decode(bytes), (key, value) => {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        return undefined;
+      }
+      return value;
+    }) as T;
+
   let manifest: BackupManifest;
   let seal: BackupSealFile;
   let data: BackupDataPayload;
   try {
-    manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as BackupManifest;
-    seal = JSON.parse(new TextDecoder().decode(sealBytes)) as BackupSealFile;
-    data = JSON.parse(new TextDecoder().decode(dataBytes)) as BackupDataPayload;
+    manifest = safeParseBackupJson<BackupManifest>(manifestBytes);
+    seal = safeParseBackupJson<BackupSealFile>(sealBytes);
+    data = safeParseBackupJson<BackupDataPayload>(dataBytes);
   } catch {
     throw new Error('Isi JSON di dalam arsip rusak dan tidak dapat diproses (file corrupt).');
   }

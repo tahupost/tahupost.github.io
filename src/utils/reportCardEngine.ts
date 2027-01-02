@@ -456,37 +456,53 @@ function tokenizeExpression(expr: string): Token[] {
   return tokens;
 }
 
+const MAX_CUSTOM_FORMULA_LEN = 1024;
+const MAX_CUSTOM_FORMULA_TOKENS = 256;
+const MAX_CUSTOM_FORMULA_DEPTH = 32;
+
 export function evaluateCustomFormula(
   expression: string,
   lookupSeries: (identifier: string) => number[],
 ): number | null {
   const trimmed = (expression || '').trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > MAX_CUSTOM_FORMULA_LEN) return null;
   const tokens = tokenizeExpression(trimmed);
-  if (tokens.length === 0) return null;
+  if (tokens.length === 0 || tokens.length > MAX_CUSTOM_FORMULA_TOKENS) return null;
 
   let pos = 0;
+  let depth = 0;
   const peek = () => tokens[pos];
   const consume = () => tokens[pos++];
 
-  const parseComparison = (): number | null => {
-    let left = parseAddSub();
-    while (
-      peek()?.type === 'op' &&
-      ['>', '<', '>=', '<=', '==', '!='].includes((peek() as { value: string }).value)
-    ) {
-      const op = (consume() as { value: string }).value;
-      const right = parseAddSub();
-      if (left === null || right === null) return null;
-      if (op === '>') left = left > right ? 1 : 0;
-      else if (op === '<') left = left < right ? 1 : 0;
-      else if (op === '>=') left = left >= right ? 1 : 0;
-      else if (op === '<=') left = left <= right ? 1 : 0;
-      else if (op === '==') left = Math.abs(left - right) < 1e-9 ? 1 : 0;
-      else if (op === '!=') left = Math.abs(left - right) >= 1e-9 ? 1 : 0;
+  const withDepth = <T,>(fn: () => T | null): T | null => {
+    if (depth >= MAX_CUSTOM_FORMULA_DEPTH) return null;
+    depth += 1;
+    try {
+      return fn();
+    } finally {
+      depth -= 1;
     }
-    return left;
   };
+
+  const parseComparison = (): number | null =>
+    withDepth(() => {
+      let left = parseAddSub();
+      while (
+        peek()?.type === 'op' &&
+        ['>', '<', '>=', '<=', '==', '!='].includes((peek() as { value: string }).value)
+      ) {
+        const op = (consume() as { value: string }).value;
+        const right = parseAddSub();
+        if (left === null || right === null) return null;
+        if (op === '>') left = left > right ? 1 : 0;
+        else if (op === '<') left = left < right ? 1 : 0;
+        else if (op === '>=') left = left >= right ? 1 : 0;
+        else if (op === '<=') left = left <= right ? 1 : 0;
+        else if (op === '==') left = Math.abs(left - right) < 1e-9 ? 1 : 0;
+        else if (op === '!=') left = Math.abs(left - right) >= 1e-9 ? 1 : 0;
+      }
+      return left;
+    });
 
   const parseAddSub = (): number | null => {
     let left = parseMulDiv();
@@ -2567,10 +2583,23 @@ export async function exportReportCardToExcel(
     ],
   });
 
+  const safeExcelText = (raw: string): string => {
+    const str = String(raw ?? '');
+    if (!str) return str;
+    // Neutralize leading spreadsheet formula triggers (=, +, @, TAB, CR, or - followed by non-space formula chars)
+    // while keeping plain dash placeholders ("-", "—") intact
+    if (/^[=+@\t\r]/.test(str) || /^-(?=[A-Za-z0-9(=+@])/.test(str)) {
+      return `'${str}`;
+    }
+    return str;
+  };
+
   const periodText = formatAcademicYearWithSemester(meta.academicYear, meta.semester);
-  const titleText = table.format.schoolName
-    ? `${table.format.schoolName.toUpperCase()} — ${table.format.name.toUpperCase()}`
-    : `DAFTAR NILAI RAPOR — ${table.format.name.toUpperCase()}`;
+  const titleText = safeExcelText(
+    table.format.schoolName
+      ? `${table.format.schoolName.toUpperCase()} — ${table.format.name.toUpperCase()}`
+      : `DAFTAR NILAI RAPOR — ${table.format.name.toUpperCase()}`,
+  );
 
   if (table.format.direction === 'horizontal') {
     const colCount = Math.max(4, table.leafColumns.length);
@@ -2580,7 +2609,9 @@ export async function exportReportCardToExcel(
     ws.getRow(1).height = 24;
 
     ws.mergeCells(2, 1, 2, colCount);
-    ws.getCell(2, 1).value = `Kelas: ${meta.className}${meta.majorName ? ` (${meta.majorName})` : ''}   |   Mapel: ${meta.subjectName}   |   KKM: ${table.stats.kkmUsed}   |   ${periodText}`;
+    ws.getCell(2, 1).value = safeExcelText(
+      `Kelas: ${meta.className}${meta.majorName ? ` (${meta.majorName})` : ''}   |   Mapel: ${meta.subjectName}   |   KKM: ${table.stats.kkmUsed}   |   ${periodText}`,
+    );
     ws.getCell(2, 1).font = { name: 'Calibri', size: 10, color: { argb: 'FF475569' } };
     ws.getRow(2).height = 18;
 
@@ -2603,10 +2634,11 @@ export async function exportReportCardToExcel(
         }
         const palette = getDefaultHeaderPalette(hc.highlight, depthIdx, hc.isStackedSubHeader);
         const cell = ws.getCell(rNum, startCol);
-        cell.value =
+        cell.value = safeExcelText(
           table.options.headerUppercase && !hc.isStackedSubHeader
             ? hc.label.toUpperCase()
-            : hc.label;
+            : hc.label,
+        );
         cell.font = {
           name: 'Calibri',
           size: hc.isStackedSubHeader ? 9 : depthIdx === 0 ? 10 : 9.5,
@@ -2632,7 +2664,7 @@ export async function exportReportCardToExcel(
         cell.value =
           val?.rawNumeric !== null && val?.rawNumeric !== undefined && !leaf.suffix
             ? val.rawNumeric
-            : val?.display || table.options.emptyCellText;
+            : safeExcelText(val?.display || table.options.emptyCellText);
         cell.font = {
           name: 'Calibri',
           size: 10,
@@ -2672,7 +2704,7 @@ export async function exportReportCardToExcel(
         ws.mergeCells(rNum, 1, rNum, firstNumericIdx);
       }
       const labelCell = excelRow.getCell(1);
-      labelCell.value = fRow.label;
+      labelCell.value = safeExcelText(fRow.label);
       labelCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
       labelCell.alignment = { vertical: 'middle', horizontal: 'right' };
 
@@ -2684,7 +2716,7 @@ export async function exportReportCardToExcel(
           cell.value =
             textVal && !textVal.includes('/') && !textVal.includes('%') && Number.isFinite(parsedNum)
               ? parsedNum
-              : textVal;
+              : safeExcelText(textVal);
           cell.alignment = { vertical: 'middle', horizontal: 'center' };
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
         }
@@ -2713,33 +2745,41 @@ export async function exportReportCardToExcel(
     ws.getCell(1, 1).value = titleText;
     ws.getCell(1, 1).font = { name: 'Calibri', size: 13, bold: true };
     ws.mergeCells(2, 1, 2, Math.max(4, totalCols));
-    ws.getCell(2, 1).value = `Kelas: ${meta.className} | Mapel: ${meta.subjectName} | KKM: ${table.stats.kkmUsed} | ${periodText}`;
+    ws.getCell(2, 1).value = safeExcelText(
+      `Kelas: ${meta.className} | Mapel: ${meta.subjectName} | KKM: ${table.stats.kkmUsed} | ${periodText}`,
+    );
 
     const hdrRow = ws.getRow(4);
     hdrRow.getCell(1).value = 'Kelompok / Hierarki';
     hdrRow.getCell(2).value = 'Komponen Penilaian';
     table.rows.forEach((stRow, idx) => {
-      hdrRow.getCell(3 + idx).value = `${idx + 1}. ${stRow.student.name}`;
+      hdrRow.getCell(3 + idx).value = safeExcelText(`${idx + 1}. ${stRow.student.name}`);
     });
     table.footerRows.forEach((fRow, idx) => {
-      hdrRow.getCell(3 + table.rows.length + idx).value = fRow.label;
+      hdrRow.getCell(3 + table.rows.length + idx).value = safeExcelText(fRow.label);
     });
     hdrRow.font = { name: 'Calibri', size: 10, bold: true };
     hdrRow.height = 26;
 
     metricLeaves.forEach((leaf, rIdx) => {
       const row = ws.getRow(5 + rIdx);
-      row.getCell(1).value = leaf.ancestorLabels.length > 0 ? leaf.ancestorLabels.join(' › ') : 'Umum';
-      row.getCell(2).value = leaf.subHeaderLabel ? `${leaf.label} — ${leaf.subHeaderLabel}` : leaf.label;
+      row.getCell(1).value = safeExcelText(
+        leaf.ancestorLabels.length > 0 ? leaf.ancestorLabels.join(' › ') : 'Umum',
+      );
+      row.getCell(2).value = safeExcelText(
+        leaf.subHeaderLabel ? `${leaf.label} — ${leaf.subHeaderLabel}` : leaf.label,
+      );
       table.rows.forEach((stRow, cIdx) => {
         const val = stRow.cells[leaf.key];
         row.getCell(3 + cIdx).value =
           val?.rawNumeric !== null && val?.rawNumeric !== undefined && !leaf.suffix
             ? val.rawNumeric
-            : val?.display || table.options.emptyCellText;
+            : safeExcelText(val?.display || table.options.emptyCellText);
       });
       table.footerRows.forEach((fRow, fIdx) => {
-        row.getCell(3 + table.rows.length + fIdx).value = fRow.cells[leaf.key] || table.options.emptyCellText;
+        row.getCell(3 + table.rows.length + fIdx).value = safeExcelText(
+          fRow.cells[leaf.key] || table.options.emptyCellText,
+        );
       });
     });
 

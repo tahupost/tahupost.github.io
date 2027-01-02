@@ -184,6 +184,7 @@ async function getFirebasePublicCerts(): Promise<Record<string, string>> {
 
   const res = await fetch(FIREBASE_CERTS_URL, {
     headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error('Failed to fetch Firebase public signing certificates.');
@@ -349,7 +350,10 @@ async function fetchFirestoreDocWithUserToken(
     headers.Authorization = `Bearer ${userIdToken}`;
   }
 
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(10_000),
+  });
   if (res.status === 404 || res.status === 403 || !res.ok) {
     return null;
   }
@@ -731,14 +735,36 @@ function loadMetricsStoreSync(): CumulativeMetricsStore {
             1_000_000_000,
           ),
         },
-        byFeature:
-          parsed.firestore?.byFeature && typeof parsed.firestore.byFeature === 'object'
-            ? parsed.firestore.byFeature
-            : {},
-        byOperation:
-          parsed.firestore?.byOperation && typeof parsed.firestore.byOperation === 'object'
-            ? parsed.firestore.byOperation
-            : {},
+        byFeature: (() => {
+          const raw = parsed.firestore?.byFeature;
+          const sanitized: Record<string, StoredFeatureUsage> = {};
+          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const [k, v] of Object.entries(raw)) {
+              if (!ALLOWED_FEATURE_AREAS.has(k) || !v || typeof v !== 'object') continue;
+              sanitized[k] = v as StoredFeatureUsage;
+            }
+          }
+          return sanitized;
+        })(),
+        byOperation: (() => {
+          const raw = parsed.firestore?.byOperation;
+          const sanitized: Record<string, StoredOperationUsage> = {};
+          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const [k, v] of Object.entries(raw)) {
+              if (
+                k === '__proto__' ||
+                k === 'constructor' ||
+                k === 'prototype' ||
+                !v ||
+                typeof v !== 'object'
+              ) {
+                continue;
+              }
+              sanitized[k] = v as StoredOperationUsage;
+            }
+          }
+          return sanitized;
+        })(),
         daily: (() => {
           const rawDaily = parsed.firestore?.daily;
           const sanitized: Record<string, StoredDailyBucket> = {};
@@ -841,10 +867,17 @@ function loadMetricsStoreSync(): CumulativeMetricsStore {
           parsed.cloudinary?.totalDownloads,
           1_000_000_000,
         ),
-        monthly:
-          parsed.cloudinary?.monthly && typeof parsed.cloudinary.monthly === 'object'
-            ? parsed.cloudinary.monthly
-            : {},
+        monthly: (() => {
+          const raw = parsed.cloudinary?.monthly;
+          const sanitized: Record<string, StoredCloudinaryMonthlyBucket> = {};
+          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            for (const [k, v] of Object.entries(raw)) {
+              if (!/^\d{4}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
+              sanitized[k] = v as StoredCloudinaryMonthlyBucket;
+            }
+          }
+          return sanitized;
+        })(),
       },
     };
   } catch {
@@ -1372,6 +1405,85 @@ function isValidXlsxZipMagicBytes(buf: Buffer): boolean {
   return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
 }
 
+const MAX_UPLOAD_GUNZIP_BYTES = 10 * 1024 * 1024; // 10 MB decompression bomb guard
+
+function isValidDocumentMagicBytes(
+  rawBuf: Buffer,
+  ext: string,
+  encoding: 'gzip' | 'none',
+): boolean {
+  if (rawBuf.byteLength <= 0) return false;
+  let contentBuf = rawBuf;
+  if (encoding === 'gzip') {
+    if (rawBuf.byteLength < 10 || rawBuf[0] !== 0x1f || rawBuf[1] !== 0x8b) {
+      return false;
+    }
+    try {
+      contentBuf = zlib.gunzipSync(rawBuf, { maxOutputLength: MAX_UPLOAD_GUNZIP_BYTES });
+    } catch {
+      return false;
+    }
+  }
+  if (contentBuf.byteLength <= 0) return false;
+
+  const lowerExt = ext.toLowerCase();
+  if (lowerExt === 'pdf') {
+    const head = contentBuf.subarray(0, 16).toString('latin1');
+    return head.includes('%PDF-');
+  }
+  if (['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp'].includes(lowerExt)) {
+    return (
+      contentBuf.byteLength >= 4 &&
+      contentBuf[0] === 0x50 &&
+      contentBuf[1] === 0x4b &&
+      (contentBuf[2] === 0x03 || contentBuf[2] === 0x05) &&
+      (contentBuf[3] === 0x04 || contentBuf[3] === 0x06)
+    );
+  }
+  if (['doc', 'xls', 'ppt'].includes(lowerExt)) {
+    const isOle2 =
+      contentBuf.byteLength >= 8 &&
+      contentBuf[0] === 0xd0 &&
+      contentBuf[1] === 0xcf &&
+      contentBuf[2] === 0x11 &&
+      contentBuf[3] === 0xe0 &&
+      contentBuf[4] === 0xa1 &&
+      contentBuf[5] === 0xb1 &&
+      contentBuf[6] === 0x1a &&
+      contentBuf[7] === 0xe1;
+    const isZip =
+      contentBuf.byteLength >= 4 &&
+      contentBuf[0] === 0x50 &&
+      contentBuf[1] === 0x4b &&
+      contentBuf[2] === 0x03 &&
+      contentBuf[3] === 0x04;
+    const isRtf =
+      lowerExt === 'doc' &&
+      contentBuf.subarray(0, 8).toString('latin1').startsWith('{\\rtf');
+    return isOle2 || isZip || isRtf;
+  }
+  if (lowerExt === 'rtf') {
+    return contentBuf.subarray(0, 10).toString('latin1').trimStart().startsWith('{\\rtf');
+  }
+  if (lowerExt === 'txt' || lowerExt === 'csv') {
+    const inspectLen = Math.min(contentBuf.byteLength, 512);
+    for (let i = 0; i < inspectLen; i += 1) {
+      if (contentBuf[i] === 0x00) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isSafeScopedCloudinaryPublicId(publicId: string, requiredPrefix: string): boolean {
+  return (
+    Boolean(publicId) &&
+    CLOUDINARY_PUBLIC_ID_RE.test(publicId) &&
+    !publicId.includes('..') &&
+    publicId.startsWith(requiredPrefix)
+  );
+}
+
 function computeUserAvatarPrefix(uid: string): string {
   const uidHash = crypto.createHash('sha256').update(uid).digest('hex').slice(0, 20);
   return `siakad-avatars/${uidHash}/`;
@@ -1520,6 +1632,8 @@ async function fetchPrivateCloudinaryBuffer(params: {
     return cached;
   }
 
+  const MAX_CLOUDINARY_FETCH_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
+
   // Primary: fast global edge CDN (res.cloudinary.com) with signed authenticated delivery
   let upstream: globalThis.Response | null = null;
   try {
@@ -1530,7 +1644,10 @@ async function fetchPrivateCloudinaryBuffer(params: {
       version: params.version,
       optimizeImage: false,
     });
-    upstream = await fetch(cdnUrl, { redirect: 'follow' });
+    upstream = await fetch(cdnUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    });
   } catch {
     upstream = null;
   }
@@ -1551,14 +1668,25 @@ async function fetchPrivateCloudinaryBuffer(params: {
       throw new Error('URL unduhan Cloudinary tidak valid.');
     }
 
-    upstream = await fetch(signedDownloadUrl, { redirect: 'follow' });
+    upstream = await fetch(signedDownloadUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    });
   }
 
   if (!upstream.ok) {
     throw new Error(`Cloudinary menolak permintaan aset (HTTP ${upstream.status}).`);
   }
 
+  const contentLengthHeader = Number(upstream.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_CLOUDINARY_FETCH_BYTES) {
+    throw new Error('Ukuran aset Cloudinary melebihi batas aman server.');
+  }
+
   const arrBuf = await upstream.arrayBuffer();
+  if (arrBuf.byteLength > MAX_CLOUDINARY_FETCH_BYTES) {
+    throw new Error('Ukuran aset Cloudinary melebihi batas aman server.');
+  }
   const buf = Buffer.from(arrBuf);
   putCachedCloudinaryBuffer(cacheKey, buf);
   return buf;
@@ -1689,9 +1817,76 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  app.use((_req, res, next) => {
+  const isProd = process.env.NODE_ENV === 'production';
+  const PRODUCTION_CSP = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "connect-src 'self' blob: data: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.web.app https://res.cloudinary.com https://api.github.com https://accounts.google.com",
+    "frame-src 'self' blob: https://accounts.google.com https://*.firebaseapp.com https://*.web.app https://apis.google.com",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: https://res.cloudinary.com",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self' https://accounts.google.com",
+  ].join('; ');
+
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    const forwardedProto = typeof req.headers['x-forwarded-proto'] === 'string'
+      ? req.headers['x-forwarded-proto'].split(',')[0].trim().toLowerCase()
+      : '';
+    if (isProd && (req.secure || forwardedProto === 'https')) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    if (isProd && !req.path.startsWith('/api/')) {
+      res.setHeader('Content-Security-Policy', PRODUCTION_CSP);
+    }
+    next();
+  });
+
+  // Bounded global API rate limiter (protects all /api/* routes from abuse and DoS)
+  const GLOBAL_API_WINDOW_MS = 60_000;
+  const GLOBAL_API_MAX_REQUESTS = 300;
+  const globalApiRateByIp = new Map<string, { windowStart: number; count: number }>();
+
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 80);
+    const now = Date.now();
+    const limit = req.path === '/health' ? 120 : GLOBAL_API_MAX_REQUESTS;
+    const key = req.path === '/health' ? `health:${clientIp}` : `api:${clientIp}`;
+    const entry = globalApiRateByIp.get(key);
+    if (!entry || now - entry.windowStart > GLOBAL_API_WINDOW_MS) {
+      globalApiRateByIp.set(key, { windowStart: now, count: 1 });
+    } else if (entry.count >= limit) {
+      res.setHeader('Retry-After', '60');
+      res.status(429).json({ error: 'Terlalu banyak permintaan ke server. Silakan coba lagi sebentar.' });
+      return;
+    } else {
+      entry.count += 1;
+    }
+    if (globalApiRateByIp.size > 2000) {
+      for (const [k, v] of globalApiRateByIp.entries()) {
+        if (now - v.windowStart > GLOBAL_API_WINDOW_MS) {
+          globalApiRateByIp.delete(k);
+        }
+      }
+      while (globalApiRateByIp.size > 2000) {
+        const firstKey = globalApiRateByIp.keys().next().value;
+        if (!firstKey) break;
+        globalApiRateByIp.delete(firstKey);
+      }
+    }
     next();
   });
 
@@ -1770,6 +1965,11 @@ async function startServer() {
     const verifiedUser = await authenticateBearerUser(req, res);
     if (!verifiedUser) return;
 
+    if (!(await verifyServerActiveStaff(verifiedUser))) {
+      res.status(403).json({ error: 'Hanya akun staf aktif yang dapat mengirim telemetri.' });
+      return;
+    }
+
     const now = Date.now();
     const prevPost = lastTelemetryPostByUid.get(verifiedUser.uid) || 0;
     if (now - prevPost < 800) {
@@ -1841,17 +2041,19 @@ async function startServer() {
       dailyBucket.deletes += deletes;
       dailyBucket.cacheHits += cacheHits;
 
-      const existing = metricsStore.firestore.byFeature[feature] || {
-        feature,
-        reads: 0,
-        writes: 0,
-        deletes: 0,
-        cacheHits: 0,
-        deduped: 0,
-        skippedWrites: 0,
-        operations: 0,
-        lastActivityAt: now,
-      };
+      const existing = Object.prototype.hasOwnProperty.call(metricsStore.firestore.byFeature, feature)
+        ? metricsStore.firestore.byFeature[feature]
+        : {
+            feature,
+            reads: 0,
+            writes: 0,
+            deletes: 0,
+            cacheHits: 0,
+            deduped: 0,
+            skippedWrites: 0,
+            operations: 0,
+            lastActivityAt: now,
+          };
       existing.reads += reads;
       existing.writes += writes;
       existing.deletes += deletes;
@@ -1882,16 +2084,18 @@ async function startServer() {
       }
 
       const key = `${feature}::${operation}`;
-      const existing = metricsStore.firestore.byOperation[key] || {
-        operation,
-        feature,
-        reads: 0,
-        writes: 0,
-        deletes: 0,
-        cacheHits: 0,
-        calls: 0,
-        lastActivityAt: now,
-      };
+      const existing = Object.prototype.hasOwnProperty.call(metricsStore.firestore.byOperation, key)
+        ? metricsStore.firestore.byOperation[key]
+        : {
+            operation,
+            feature,
+            reads: 0,
+            writes: 0,
+            deletes: 0,
+            cacheHits: 0,
+            calls: 0,
+            lastActivityAt: now,
+          };
       existing.reads += reads;
       existing.writes += writes;
       existing.deletes += deletes;
@@ -2044,6 +2248,10 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     const verifiedUser = await authenticateBearerUser(req, res);
     if (!verifiedUser) return;
+    if (!(await verifyServerActiveStaff(verifiedUser))) {
+      res.status(403).json({ error: 'Hanya akun staf aktif yang dapat memeriksa status penyimpanan.' });
+      return;
+    }
     res.status(200).json({ configured: CLOUDINARY_CFG.configured });
   });
 
@@ -2138,6 +2346,10 @@ async function startServer() {
         res.status(400).json({ error: 'Ukuran foto hasil kompresi melebihi batas aman (1,5 MB).' });
         return;
       }
+      if (!isValidImageMagicBytes(buffer)) {
+        res.status(400).json({ error: 'Isi file bukan gambar WebP, JPEG, atau PNG yang valid.' });
+        return;
+      }
       resourceType = 'image';
       safeMimeType = rawMime;
       publicId = `siakad-docs/${classId}/${subjectId}/${activityId}/photo_${uniqueSuffix}`;
@@ -2152,6 +2364,12 @@ async function startServer() {
       }
       if (buffer.byteLength > MAX_DOC_UPLOAD_BYTES) {
         res.status(400).json({ error: 'Ukuran file dokumen melebihi batas maksimal 2 MB.' });
+        return;
+      }
+      if (!isValidDocumentMagicBytes(buffer, resolvedDoc.ext, encoding)) {
+        res.status(400).json({
+          error: 'Signature isi file dokumen tidak sesuai dengan format ekstensi yang diizinkan.',
+        });
         return;
       }
       resourceType = 'raw';
@@ -2331,6 +2549,11 @@ async function startServer() {
     const verifiedUser = await authenticateBearerUser(req, res);
     if (!verifiedUser) return;
 
+    if (!(await verifyServerActiveStaff(verifiedUser))) {
+      res.status(403).json({ error: 'Hanya akun staf aktif yang diizinkan menghapus foto profil.' });
+      return;
+    }
+
     if (!CLOUDINARY_CFG.configured) {
       res.status(200).json({ ok: true, skipped: true });
       return;
@@ -2477,6 +2700,7 @@ async function startServer() {
       return;
     }
 
+    const expectedScopePrefix = `siakad-docs/${classId}/${subjectId}/`;
     const fields = docSnap.fields;
     try {
       if (kind === 'photo') {
@@ -2484,7 +2708,7 @@ async function startServer() {
         const format = getFsStr(fields, 'docPhotoCloudinaryFormat') || 'webp';
         const version = getFsNum(fields, 'docPhotoCloudinaryVersion');
         const mimeType = getFsStr(fields, 'docPhotoMimeType') || 'image/webp';
-        if (!publicId) {
+        if (!isSafeScopedCloudinaryPublicId(publicId, expectedScopePrefix)) {
           res.status(404).json({ error: 'Foto Cloudinary tidak tersedia pada aktivitas ini.' });
           return;
         }
@@ -2513,7 +2737,7 @@ async function startServer() {
       const encoding = getFsStr(fields, 'docFileEncoding') || 'none';
       const fileName = getFsStr(fields, 'docFileName') || 'dokumen';
       const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
-      if (!publicId || !resolvedDoc) {
+      if (!isSafeScopedCloudinaryPublicId(publicId, expectedScopePrefix) || !resolvedDoc) {
         res.status(404).json({ error: 'Dokumen Cloudinary tidak tersedia pada aktivitas ini.' });
         return;
       }
@@ -2575,6 +2799,7 @@ async function startServer() {
       return;
     }
 
+    const expectedScopePrefix = `siakad-docs/${classId}/${subjectId}/`;
     const fields = docSnap.fields;
     try {
       if (kind === 'photo') {
@@ -2582,7 +2807,7 @@ async function startServer() {
         const format = getFsStr(fields, 'docPhotoCloudinaryFormat') || 'webp';
         const version = getFsNum(fields, 'docPhotoCloudinaryVersion');
         const mimeType = getFsStr(fields, 'docPhotoMimeType') || 'image/webp';
-        if (!publicId) {
+        if (!isSafeScopedCloudinaryPublicId(publicId, expectedScopePrefix)) {
           res.status(404).json({ error: 'Foto Cloudinary tidak tersedia pada aktivitas ini.' });
           return;
         }
@@ -2605,6 +2830,7 @@ async function startServer() {
         res.setHeader('Content-Type', safeMime);
         res.setHeader('ETag', etag);
         res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.setHeader('Content-Disposition', encodeContentDisposition('inline', `foto_${activityId}.${format}`));
         res.status(200).send(rawBuf);
         return;
@@ -2616,7 +2842,7 @@ async function startServer() {
       const encoding = getFsStr(fields, 'docFileEncoding') || 'none';
       const fileName = getFsStr(fields, 'docFileName') || 'dokumen';
       const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
-      if (!publicId || !resolvedDoc) {
+      if (!isSafeScopedCloudinaryPublicId(publicId, expectedScopePrefix) || !resolvedDoc) {
         res.status(404).json({ error: 'Dokumen Cloudinary tidak tersedia pada aktivitas ini.' });
         return;
       }
@@ -2643,6 +2869,7 @@ async function startServer() {
       res.setHeader('Content-Type', resolvedDoc.mime);
       res.setHeader('ETag', etag);
       res.setHeader('Cache-Control', 'private, max-age=86400, immutable');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       res.setHeader('X-Decompressed-From-Gzip', decompressed ? 'true' : 'false');
       res.setHeader(
         'Content-Disposition',
@@ -2657,7 +2884,7 @@ async function startServer() {
 
   // Fast Direct-CDN signed URL resolver for Shared Student Reports (strictly gated by enabled sharedAcademicLinks/{shortId})
   app.get('/api/cloudinary/shared-asset-url', async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.setHeader('Cache-Control', 'private, max-age=60');
     if (!CLOUDINARY_CFG.configured) {
       res.status(503).json({ error: 'Layanan penyimpanan file Cloudinary belum aktif.' });
       return;
@@ -2719,7 +2946,7 @@ async function startServer() {
         const format = getFsStr(actMeta, 'photoCloudinaryFormat') || 'webp';
         const version = getFsNum(actMeta, 'photoCloudinaryVersion');
         const mimeType = getFsStr(actMeta, 'photoMimeType') || 'image/webp';
-        if (!publicId) {
+        if (!isSafeScopedCloudinaryPublicId(publicId, 'siakad-docs/')) {
           res.status(404).json({ error: 'Foto tidak tersedia untuk aktivitas ini.' });
           return;
         }
@@ -2748,7 +2975,7 @@ async function startServer() {
       const encoding = getFsStr(actMeta, 'docFileEncoding') || 'none';
       const fileName = getFsStr(actMeta, 'docFileName') || 'dokumen';
       const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
-      if (!publicId || !resolvedDoc) {
+      if (!isSafeScopedCloudinaryPublicId(publicId, 'siakad-docs/') || !resolvedDoc) {
         res.status(404).json({ error: 'Dokumen tidak tersedia untuk aktivitas ini.' });
         return;
       }
@@ -2838,14 +3065,14 @@ async function startServer() {
         const format = getFsStr(actMeta, 'photoCloudinaryFormat') || 'webp';
         const version = getFsNum(actMeta, 'photoCloudinaryVersion');
         const mimeType = getFsStr(actMeta, 'photoMimeType') || 'image/webp';
-        if (!publicId) {
+        if (!isSafeScopedCloudinaryPublicId(publicId, 'siakad-docs/')) {
           res.status(404).json({ error: 'Foto tidak tersedia untuk aktivitas ini.' });
           return;
         }
         const etag = `"${publicId}:v${version || 0}"`;
         if (req.headers['if-none-match'] === etag) {
           res.setHeader('ETag', etag);
-          res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+          res.setHeader('Cache-Control', 'private, max-age=300');
           res.status(304).end();
           return;
         }
@@ -2860,7 +3087,8 @@ async function startServer() {
 
         res.setHeader('Content-Type', safeMime);
         res.setHeader('ETag', etag);
-        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.setHeader('Content-Disposition', encodeContentDisposition('inline', `foto_${activityId}.${format}`));
         res.status(200).send(rawBuf);
         return;
@@ -2871,7 +3099,7 @@ async function startServer() {
       const encoding = getFsStr(actMeta, 'docFileEncoding') || 'none';
       const fileName = getFsStr(actMeta, 'docFileName') || 'dokumen';
       const resolvedDoc = resolveSafeDocumentExtAndMime(fileName);
-      if (!publicId || !resolvedDoc) {
+      if (!isSafeScopedCloudinaryPublicId(publicId, 'siakad-docs/') || !resolvedDoc) {
         res.status(404).json({ error: 'Dokumen tidak tersedia untuk aktivitas ini.' });
         return;
       }
@@ -2879,7 +3107,7 @@ async function startServer() {
       const etag = `"${publicId}:v${version || 0}"`;
       if (req.headers['if-none-match'] === etag) {
         res.setHeader('ETag', etag);
-        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        res.setHeader('Cache-Control', 'private, max-age=300');
         res.status(304).end();
         return;
       }
@@ -2897,7 +3125,8 @@ async function startServer() {
 
       res.setHeader('Content-Type', resolvedDoc.mime);
       res.setHeader('ETag', etag);
-      res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       res.setHeader('X-Decompressed-From-Gzip', decompressed ? 'true' : 'false');
       res.setHeader(
         'Content-Disposition',
@@ -2957,6 +3186,10 @@ async function startServer() {
         return null;
       } else {
         rateEntry.count += 1;
+      }
+      if (sharedAssetRateByIp.size > 1000) {
+        const firstKey = sharedAssetRateByIp.keys().next().value;
+        if (firstKey) sharedAssetRateByIp.delete(firstKey);
       }
     }
 
@@ -3421,21 +3654,10 @@ async function startServer() {
     };
   }
 
-  app.post('/api/backup/sign', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization || '';
-    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-    if (!match) {
-      res.status(401).json({ error: 'Token otorisasi diperlukan untuk menyegel arsip backup.' });
-      return;
-    }
-
-    let verifiedUser: VerifiedFirebaseUser;
-    try {
-      verifiedUser = await verifyFirebaseIdToken(match[1].trim());
-    } catch {
-      res.status(401).json({ error: 'Token Firebase tidak valid atau kedaluwarsa.' });
-      return;
-    }
+  app.post('/api/backup/sign', apiJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
 
     if (!(await verifyServerActiveStaff(verifiedUser))) {
       res.status(403).json({ error: 'Akun staf tidak aktif.' });
@@ -3477,21 +3699,10 @@ async function startServer() {
     });
   });
 
-  app.post('/api/backup/verify', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization || '';
-    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-    if (!match) {
-      res.status(401).json({ error: 'Token otorisasi diperlukan untuk memverifikasi arsip backup.' });
-      return;
-    }
-
-    let verifiedUser: VerifiedFirebaseUser;
-    try {
-      verifiedUser = await verifyFirebaseIdToken(match[1].trim());
-    } catch {
-      res.status(401).json({ error: 'Token Firebase tidak valid atau kedaluwarsa.' });
-      return;
-    }
+  app.post('/api/backup/verify', apiJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const verifiedUser = await authenticateBearerUser(req, res);
+    if (!verifiedUser) return;
 
     if (!(await verifyServerActiveStaff(verifiedUser))) {
       res.status(403).json({ error: 'Akun staf tidak aktif.' });
@@ -3806,8 +4017,14 @@ async function startServer() {
   }
 
   app.post('/api/link-preview', apiJsonParser, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const authUser = await authenticateBearerUser(req, res);
     if (!authUser) return;
+
+    if (!(await verifyServerActiveStaff(authUser))) {
+      res.status(403).json({ error: 'Hanya akun staf aktif yang dapat mengambil pratinjau tautan.' });
+      return;
+    }
 
     if (!checkLinkPreviewRateLimit(authUser.uid)) {
       res.status(429).json({ error: 'Terlalu banyak permintaan pratinjau tautan. Coba lagi sebentar.' });
@@ -3996,9 +4213,22 @@ export class ErrorOverlay {
     app.use(vite.middlewares);
   } else {
     const distDir = path.join(__dirname, 'dist');
+    // Explicitly serve only /.well-known (e.g. Android TWA assetlinks.json) while denying all other dotfiles
+    app.use(
+      '/.well-known',
+      express.static(path.join(distDir, '.well-known'), {
+        dotfiles: 'ignore',
+        setHeaders: (res, filePath) => {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          if (filePath.endsWith('.json')) {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          }
+        },
+      }),
+    );
     app.use(
       express.static(distDir, {
-        dotfiles: 'allow',
+        dotfiles: 'deny',
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
           if (normalized.endsWith('.webmanifest') || normalized.endsWith('/manifest.json')) {
@@ -4014,13 +4244,9 @@ export class ErrorOverlay {
             res.setHeader('Service-Worker-Allowed', '/');
           } else if (
             normalized.includes('/screenshots/') ||
-            /\/(?:pwa-[^/]+\.png|apple-touch-icon\.png|favicon\.svg)$/i.test(normalized) ||
-            normalized.includes('/.well-known/')
+            /\/(?:pwa-[^/]+\.png|apple-touch-icon\.png|favicon\.svg)$/i.test(normalized)
           ) {
             res.setHeader('Access-Control-Allow-Origin', '*');
-            if (normalized.endsWith('.json')) {
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            }
           }
         },
       }),
@@ -4037,6 +4263,22 @@ export class ErrorOverlay {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  // Sanitized Express error handler: never expose stack traces or raw parser internals
+  app.use((err: unknown, req: Request, res: Response, _next: express.NextFunction) => {
+    const statusErr = err as { status?: number; type?: string };
+    if (statusErr?.type === 'entity.too.large' || statusErr?.status === 413) {
+      res.status(413).json({ error: 'Ukuran payload melebihi batas aman server.' });
+      return;
+    }
+    if (err instanceof SyntaxError && statusErr?.status === 400) {
+      res.status(400).json({ error: 'Format payload JSON tidak valid.' });
+      return;
+    }
+    console.error(`Unhandled server error on ${req.method} ${req.path}:`, err);
+    if (res.headersSent) return;
+    res.status(500).json({ error: 'Terjadi kesalahan internal pada server.' });
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);

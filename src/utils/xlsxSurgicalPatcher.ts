@@ -410,7 +410,11 @@ export async function patchXlsxBufferSurgically(
         vEl.textContent = String(val);
         cellEl.appendChild(vEl);
       } else {
-        const strVal = sanitizeXmlText(String(val));
+        const rawStr = sanitizeXmlText(String(val));
+        const strVal =
+          /^[=+@\t\r]/.test(rawStr) || /^-(?=[A-Za-z0-9(=+@])/.test(rawStr)
+            ? `'${rawStr}`
+            : rawStr;
         cellEl.setAttribute('t', 'inlineStr');
         const isEl = sheetDoc.createElementNS(ns, 'is');
         const tEl = sheetDoc.createElementNS(ns, 't');

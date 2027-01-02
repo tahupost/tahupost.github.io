@@ -57,16 +57,23 @@ service cloud.firestore {
       return isSignedIn() && hasStaffDoc() && staffData().active == true && staffData().role == 'operator';
     }
 
+    function callerOperatorFeatures() {
+      return ('operatorFeatures' in staffData()) ? staffData().operatorFeatures : [
+        'master_classes', 'master_subjects', 'master_students', 'master_merge',
+        'workspace_teaching',
+        'teaching_classes', 'teaching_grades', 'teaching_attendance',
+        'teaching_combined', 'teaching_report_card', 'teaching_excel', 'teaching_share'
+      ];
+    }
+
+    function operatorFeaturesWithinCallerScope(data) {
+      return !('operatorFeatures' in data) ||
+        data.operatorFeatures.size() == 0 ||
+        data.operatorFeatures.toSet().difference(callerOperatorFeatures().toSet()).size() == 0;
+    }
+
     function operatorHasFeature(feature) {
-      return isOperator() && (
-        ('operatorFeatures' in staffData() && feature in staffData().operatorFeatures) ||
-        (!('operatorFeatures' in staffData()) && feature in [
-          'master_classes', 'master_subjects', 'master_students', 'master_merge',
-          'workspace_teaching',
-          'teaching_classes', 'teaching_grades', 'teaching_attendance',
-          'teaching_combined', 'teaching_report_card', 'teaching_excel', 'teaching_share'
-        ])
-      );
+      return isOperator() && (feature in callerOperatorFeatures());
     }
 
     function canManageMasterClasses() {
@@ -174,9 +181,14 @@ service cloud.firestore {
       )) &&
       (!('photoCloudinaryPublicId' in data) || (
         data.photoCloudinaryPublicId is string &&
-        data.photoCloudinaryPublicId.size() <= 240
+        data.photoCloudinaryPublicId.size() <= 240 &&
+        (data.photoCloudinaryPublicId == '' || data.photoCloudinaryPublicId.matches('^siakad-avatars/[a-zA-Z0-9/_.-]+$'))
       )) &&
-      (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 150000)) &&
+      (!('photoDataUrl' in data) || (
+        data.photoDataUrl is string &&
+        data.photoDataUrl.size() <= 150000 &&
+        (data.photoDataUrl == '' || data.photoDataUrl.matches('^data:image/(webp|jpeg|png);base64,.*'))
+      )) &&
       data.role in ['admin', 'guru', 'operator'] &&
       data.active is bool &&
       data.canAccessAllClasses is bool &&
@@ -357,11 +369,17 @@ service cloud.firestore {
         ]) &&
         data.activityId == activityId &&
         data.docText is string && data.docText.size() <= 5000 &&
-        data.docPhotoDataUrl is string && data.docPhotoDataUrl.size() <= 450000 &&
+        data.docPhotoDataUrl is string &&
+        data.docPhotoDataUrl.size() <= 450000 &&
+        (data.docPhotoDataUrl == '' || data.docPhotoDataUrl.matches('^data:image/(webp|jpeg|png);base64,.*')) &&
         (!('docPhotoOriginalSize' in data) || (data.docPhotoOriginalSize is number && data.docPhotoOriginalSize >= 0 && data.docPhotoOriginalSize <= 10000000)) &&
         (!('docPhotoCompressedSize' in data) || (data.docPhotoCompressedSize is number && data.docPhotoCompressedSize >= 0 && data.docPhotoCompressedSize <= 10000000)) &&
         (!('docPhotoStorageProvider' in data) || data.docPhotoStorageProvider in ['firestore', 'cloudinary']) &&
-        (!('docPhotoCloudinaryPublicId' in data) || (data.docPhotoCloudinaryPublicId is string && data.docPhotoCloudinaryPublicId.size() <= 240)) &&
+        (!('docPhotoCloudinaryPublicId' in data) || (
+          data.docPhotoCloudinaryPublicId is string &&
+          data.docPhotoCloudinaryPublicId.size() <= 240 &&
+          (data.docPhotoCloudinaryPublicId == '' || data.docPhotoCloudinaryPublicId.matches('^siakad-docs/[a-zA-Z0-9/_.-]+$'))
+        )) &&
         (!('docPhotoCloudinaryVersion' in data) || (data.docPhotoCloudinaryVersion is number && data.docPhotoCloudinaryVersion >= 0)) &&
         (!('docPhotoCloudinaryFormat' in data) || (data.docPhotoCloudinaryFormat is string && data.docPhotoCloudinaryFormat.size() <= 20)) &&
         (!('docPhotoMimeType' in data) || (data.docPhotoMimeType is string && data.docPhotoMimeType.size() <= 80)) &&
@@ -372,13 +390,25 @@ service cloud.firestore {
         (!('docFileEncoding' in data) || data.docFileEncoding in ['none', 'gzip']) &&
         (!('docFileChunkCount' in data) || (data.docFileChunkCount is number && data.docFileChunkCount >= 0 && data.docFileChunkCount <= 6)) &&
         (!('docFileStorageProvider' in data) || data.docFileStorageProvider in ['firestore', 'cloudinary']) &&
-        (!('docFileCloudinaryPublicId' in data) || (data.docFileCloudinaryPublicId is string && data.docFileCloudinaryPublicId.size() <= 240)) &&
+        (!('docFileCloudinaryPublicId' in data) || (
+          data.docFileCloudinaryPublicId is string &&
+          data.docFileCloudinaryPublicId.size() <= 240 &&
+          (data.docFileCloudinaryPublicId == '' || data.docFileCloudinaryPublicId.matches('^siakad-docs/[a-zA-Z0-9/_.-]+$'))
+        )) &&
         (!('docFileCloudinaryVersion' in data) || (data.docFileCloudinaryVersion is number && data.docFileCloudinaryVersion >= 0)) &&
         (!('docFileCloudinaryFormat' in data) || (data.docFileCloudinaryFormat is string && data.docFileCloudinaryFormat.size() <= 20)) &&
-        (!('docLinkUrl' in data) || (data.docLinkUrl is string && data.docLinkUrl.size() <= 1000)) &&
+        (!('docLinkUrl' in data) || (
+          data.docLinkUrl is string &&
+          data.docLinkUrl.size() <= 1000 &&
+          (data.docLinkUrl == '' || data.docLinkUrl.matches('^https?://.*'))
+        )) &&
         (!('docLinkTitle' in data) || (data.docLinkTitle is string && data.docLinkTitle.size() <= 200)) &&
         (!('docLinkDescription' in data) || (data.docLinkDescription is string && data.docLinkDescription.size() <= 400)) &&
-        (!('docLinkImage' in data) || (data.docLinkImage is string && data.docLinkImage.size() <= 1000)) &&
+        (!('docLinkImage' in data) || (
+          data.docLinkImage is string &&
+          data.docLinkImage.size() <= 1000 &&
+          (data.docLinkImage == '' || data.docLinkImage.matches('^https?://.*'))
+        )) &&
         (!('docLinkSiteName' in data) || (data.docLinkSiteName is string && data.docLinkSiteName.size() <= 100)) &&
         data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
         data.createdAt is timestamp &&
@@ -996,7 +1026,8 @@ service cloud.firestore {
           isAdmin() || (
             canManageAccounts() &&
             incoming().role in ['guru', 'operator'] &&
-            incoming().canAccessAllClasses == false
+            incoming().canAccessAllClasses == false &&
+            (incoming().role == 'guru' || operatorFeaturesWithinCallerScope(incoming()))
           )
         );
       allow update: if isSignedIn() &&
@@ -1011,9 +1042,11 @@ service cloud.firestore {
             (
               isAdmin() || (
                 canManageAccounts() &&
+                request.auth.token.email != emailId &&
                 existing().role in ['guru', 'operator'] &&
                 incoming().role in ['guru', 'operator'] &&
-                incoming().canAccessAllClasses == false
+                incoming().canAccessAllClasses == false &&
+                (incoming().role == 'guru' || operatorFeaturesWithinCallerScope(incoming()))
               )
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1035,7 +1068,11 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidEmailId(emailId) && (
-        isAdmin() || (canManageAccounts() && existing().role in ['guru', 'operator'])
+        isAdmin() || (
+          canManageAccounts() &&
+          request.auth.token.email != emailId &&
+          existing().role in ['guru', 'operator']
+        )
       );
     }
 
@@ -1415,7 +1452,7 @@ service cloud.firestore {
       allow get: if isValidId(formatId) && (
         canManageExcelFormats() || (resource != null && existing().publishedForTeachers == true)
       );
-      allow list: if canManageExcelFormats() || resource.data.publishedForTeachers == true;
+      allow list: if canManageExcelFormats() || (isActiveStaff() && resource.data.publishedForTeachers == true);
       allow create: if isSignedIn() &&
         isValidId(formatId) &&
         isValidSchoolExcelFormat(incoming()) &&
@@ -1442,9 +1479,9 @@ service cloud.firestore {
 
     match /schoolReportCardFormats/{formatId} {
       allow get: if isValidId(formatId) && (
-        canManageReportCardFormats() || (resource != null && existing().publishedForTeachers == true)
+        canManageReportCardFormats() || (isActiveStaff() && resource != null && existing().publishedForTeachers == true)
       );
-      allow list: if canManageReportCardFormats() || resource.data.publishedForTeachers == true;
+      allow list: if canManageReportCardFormats() || (isActiveStaff() && resource.data.publishedForTeachers == true);
       allow create: if isSignedIn() &&
         isValidId(formatId) &&
         canManageReportCardFormats() &&
@@ -1630,6 +1667,7 @@ service cloud.firestore {
         isActiveStaff() &&
         isValidLoginLog(incoming()) &&
         incoming().userId == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(logId) && isAdmin();
@@ -1645,6 +1683,7 @@ service cloud.firestore {
         isActiveStaff() &&
         isValidChangeLog(incoming()) &&
         incoming().actorUid == request.auth.uid &&
+        incoming().actorEmail == request.auth.token.email &&
         incoming().undone == false &&
         incoming().undoneBy == '' &&
         incoming().undoneAt == null &&
@@ -1853,6 +1892,7 @@ service cloud.firestore {
         isValidGradingLockOverride(incoming()) &&
         canManageGradingLockOverrides() &&
         incoming().grantedByUid == request.auth.uid &&
+        incoming().grantedByEmail == request.auth.token.email &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/staffAccounts/$(incoming().teacherEmail)) &&
@@ -1867,6 +1907,7 @@ service cloud.firestore {
         incoming().activityId == existing().activityId &&
         incoming().createdAt == existing().createdAt &&
         incoming().grantedByUid == request.auth.uid &&
+        incoming().grantedByEmail == request.auth.token.email &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'teacherName', 'className', 'subjectName', 'activityTitle', 'activityDate',
@@ -1922,6 +1963,7 @@ service cloud.firestore {
         canSendNotifications() &&
         isValidSystemNotification(incoming()) &&
         incoming().senderUid == request.auth.uid &&
+        incoming().senderEmail == request.auth.token.email &&
         ((isAdmin() && incoming().senderRole == 'admin') || (!isAdmin() && incoming().senderRole == 'operator')) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;

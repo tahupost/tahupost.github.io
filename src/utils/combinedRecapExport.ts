@@ -1316,6 +1316,59 @@ function ensurePrintStylesInjected(): void {
   document.head.appendChild(style);
 }
 
+const UNSAFE_PRINT_TAGS = new Set([
+  'script',
+  'iframe',
+  'object',
+  'embed',
+  'link',
+  'meta',
+  'style',
+  'base',
+  'form',
+  'input',
+  'textarea',
+  'button',
+  'select',
+]);
+
+function sanitizePrintNodeTree(node: Node): void {
+  const children = Array.from(node.childNodes);
+  for (const child of children) {
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      const el = child as Element;
+      const tag = el.tagName.toLowerCase();
+      if (UNSAFE_PRINT_TAGS.has(tag)) {
+        el.remove();
+        continue;
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        const val = attr.value.trim().toLowerCase();
+        if (
+          name.startsWith('on') ||
+          name === 'srcdoc' ||
+          ((name === 'href' || name === 'src' || name === 'xlink:href') &&
+            (val.startsWith('javascript:') || val.startsWith('vbscript:') || val.startsWith('data:')))
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+      sanitizePrintNodeTree(el);
+    }
+  }
+}
+
+function mountSanitizedPrintHtml(container: HTMLElement, rawHtml: string): void {
+  const parser = new DOMParser();
+  const parsedDoc = parser.parseFromString(rawHtml, 'text/html');
+  sanitizePrintNodeTree(parsedDoc.body);
+  const importedNodes = Array.from(parsedDoc.body.childNodes).map((n) =>
+    document.importNode(n, true),
+  );
+  container.replaceChildren(...importedNodes);
+}
+
 export function triggerDirectBrowserPrint(payload: CombinedRecapExportPayload): {
   triggered: boolean;
 } {
@@ -1327,7 +1380,7 @@ export function triggerDirectBrowserPrint(payload: CombinedRecapExportPayload): 
       rootEl.id = PRINT_ROOT_ID;
       document.body.appendChild(rootEl);
     }
-    rootEl.innerHTML = buildCombinedRecapPrintBodyHtml(payload);
+    mountSanitizedPrintHtml(rootEl, buildCombinedRecapPrintBodyHtml(payload));
 
     let afterPrintFired = false;
     const cleanup = () => {

@@ -58,7 +58,7 @@ const OPERATOR_FEATURE_GROUPS: {
 ];
 
 export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
-  const { isAdmin: isTrueAdmin } = useAuth();
+  const { isAdmin: isTrueAdmin, firebaseUser, operatorFeatures: callerOperatorFeatures } = useAuth();
   const { requestDelete } = useDeleteConfirm();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const [accounts, setAccounts] = useState<StaffAccount[]>([]);
@@ -112,6 +112,20 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
     void loadAccounts();
   }, []);
 
+  const callerEmailLower = (firebaseUser?.email || '').trim().toLowerCase();
+  const isEditingOwnAccount = Boolean(
+    editingAccount && callerEmailLower && editingAccount.email.trim().toLowerCase() === callerEmailLower,
+  );
+  const isSelfPrivilegeLocked = !isTrueAdmin && isEditingOwnAccount;
+  const assignableOperatorFeatureSet = useMemo(
+    () => new Set<OperatorFeatureKey>(isTrueAdmin ? ALL_OPERATOR_FEATURES : callerOperatorFeatures),
+    [isTrueAdmin, callerOperatorFeatures],
+  );
+  const assignableOperatorFeatures = useMemo(
+    () => ALL_OPERATOR_FEATURES.filter((k) => assignableOperatorFeatureSet.has(k)),
+    [assignableOperatorFeatureSet],
+  );
+
   const openCreateModal = () => {
     setEditingAccount(null);
     setEmail('');
@@ -120,7 +134,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
     setNip('');
     setRole('guru');
     setActive(true);
-    setOperatorFeatures([...DEFAULT_OPERATOR_FEATURES]);
+    setOperatorFeatures(
+      isTrueAdmin
+        ? [...DEFAULT_OPERATOR_FEATURES]
+        : DEFAULT_OPERATOR_FEATURES.filter((k) => assignableOperatorFeatureSet.has(k)),
+    );
     setErrorMsg(null);
     setModalOpen(true);
   };
@@ -137,13 +155,17 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
     setOperatorFeatures(
       acc.role === 'operator'
         ? resolveOperatorFeatures(acc)
-        : [...DEFAULT_OPERATOR_FEATURES],
+        : isTrueAdmin
+          ? [...DEFAULT_OPERATOR_FEATURES]
+          : DEFAULT_OPERATOR_FEATURES.filter((k) => assignableOperatorFeatureSet.has(k)),
     );
     setErrorMsg(null);
     setModalOpen(true);
   };
 
   const toggleOperatorFeature = (featureKey: OperatorFeatureKey) => {
+    if (isSelfPrivilegeLocked) return;
+    if (!isTrueAdmin && !assignableOperatorFeatureSet.has(featureKey)) return;
     setOperatorFeatures((prev) =>
       prev.includes(featureKey)
         ? prev.filter((item) => item !== featureKey)
@@ -152,11 +174,12 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
   };
 
   const toggleOperatorFeatureGroup = (groupId: 'master' | 'admin_tools') => {
-    const groupKeys = OPERATOR_FEATURE_OPTIONS.filter((opt) => opt.group === groupId).map(
-      (opt) => opt.key,
-    );
+    if (isSelfPrivilegeLocked) return;
+    const groupKeys = OPERATOR_FEATURE_OPTIONS.filter(
+      (opt) => opt.group === groupId && (isTrueAdmin || assignableOperatorFeatureSet.has(opt.key)),
+    ).map((opt) => opt.key);
     setOperatorFeatures((prev) => {
-      const allSelected = groupKeys.every((key) => prev.includes(key));
+      const allSelected = groupKeys.length > 0 && groupKeys.every((key) => prev.includes(key));
       if (allSelected) {
         return prev.filter((key) => !groupKeys.includes(key));
       }
@@ -614,7 +637,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                       ariaLabel="Peran Pengguna"
                       variant="subtle"
                       value={role}
-                      onChange={(val) => setRole(val as StaffRole)}
+                      disabled={isSelfPrivilegeLocked}
+                      onChange={(val) => {
+                        if (isSelfPrivilegeLocked) return;
+                        setRole(val as StaffRole);
+                      }}
                       options={[
                         { value: 'guru', label: 'Guru Pengampu' },
                         { value: 'operator', label: 'Operator' },
@@ -630,7 +657,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                       ariaLabel="Status Akun"
                       variant="subtle"
                       value={active ? '1' : '0'}
-                      onChange={(val) => setActive(val === '1')}
+                      disabled={isSelfPrivilegeLocked}
+                      onChange={(val) => {
+                        if (isSelfPrivilegeLocked) return;
+                        setActive(val === '1');
+                      }}
                       options={[
                         { value: '1', label: 'Aktif (Dapat Masuk)' },
                         { value: '0', label: 'Nonaktif (Dibekukan)' },
@@ -638,6 +669,11 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                     />
                   </div>
                 </div>
+                {isSelfPrivilegeLocked && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                    Peran, status aktif, dan hak fitur akun Anda sendiri hanya dapat diubah oleh Administrator untuk menjaga keamanan sistem.
+                  </p>
+                )}
 
                 <AnimatePresence initial={false} mode="wait">
                 {role === 'guru' && (
@@ -679,16 +715,24 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                       <div className="flex items-center gap-2 text-[11px] font-semibold">
                         <button
                           type="button"
-                          onClick={() => setOperatorFeatures([...ALL_OPERATOR_FEATURES])}
-                          className="text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                          disabled={isSelfPrivilegeLocked}
+                          onClick={() => setOperatorFeatures([...assignableOperatorFeatures])}
+                          className="text-teal-700 dark:text-teal-400 hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Pilih Semua
                         </button>
                         <span className="text-slate-300 dark:text-slate-700">|</span>
                         <button
                           type="button"
-                          onClick={() => setOperatorFeatures([...DEFAULT_OPERATOR_FEATURES])}
-                          className="text-slate-600 dark:text-slate-300 hover:underline cursor-pointer"
+                          disabled={isSelfPrivilegeLocked}
+                          onClick={() =>
+                            setOperatorFeatures(
+                              DEFAULT_OPERATOR_FEATURES.filter((k) =>
+                                assignableOperatorFeatureSet.has(k),
+                              ),
+                            )
+                          }
+                          className="text-slate-600 dark:text-slate-300 hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Standar
                         </button>
@@ -720,8 +764,9 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                               </p>
                               <button
                                 type="button"
+                                disabled={isSelfPrivilegeLocked}
                                 onClick={() => toggleOperatorFeatureGroup(group.id)}
-                                className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
+                                className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                               >
                                 {allGroupChecked ? 'Hapus Grup' : 'Pilih Semua Grup'}
                               </button>
@@ -729,20 +774,26 @@ export const AdminAccountsPanel: React.FC<Props> = ({ onRefreshAuth }) => {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               {groupItems.map((opt) => {
                                 const checked = operatorFeatures.includes(opt.key);
+                                const isDisabledOption =
+                                  isSelfPrivilegeLocked ||
+                                  (!isTrueAdmin && !assignableOperatorFeatureSet.has(opt.key));
                                 return (
                                   <label
                                     key={opt.key}
-                                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-colors cursor-pointer ${
-                                      checked
-                                        ? 'bg-indigo-50/50 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700/80'
-                                        : 'bg-white dark:bg-slate-950/40 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900/60'
+                                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition-colors ${
+                                      isDisabledOption
+                                        ? 'opacity-55 cursor-not-allowed bg-slate-50/70 dark:bg-slate-900/40 border-slate-200/70 dark:border-slate-800'
+                                        : checked
+                                          ? 'cursor-pointer bg-indigo-50/50 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-700/80'
+                                          : 'cursor-pointer bg-white dark:bg-slate-950/40 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900/60'
                                     }`}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={checked}
+                                      disabled={isDisabledOption}
                                       onChange={() => toggleOperatorFeature(opt.key)}
-                                      className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                                      className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0 disabled:cursor-not-allowed"
                                     />
                                     <span className="min-w-0">
                                       <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100 leading-snug">
