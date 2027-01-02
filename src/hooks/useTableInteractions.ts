@@ -435,55 +435,84 @@ interface TouchSample {
 const TOUCH_LOCK_DEADZONE_PX = 3;
 const WHEEL_AXIS_RESET_MS = 150;
 const AXIS_GUARD_WHEEL_MS = 220;
-const AXIS_GUARD_TOUCH_TAIL_MS = 900;
-const TOUCH_VELOCITY_WINDOW_MS = 110;
-const TOUCH_IDLE_CUTOFF_MS = 65;
+const AXIS_GUARD_TOUCH_TAIL_MS = 1500;
+const TOUCH_VELOCITY_WINDOW_MS = 75;
+const TOUCH_SAMPLE_KEEP_MS = 110;
+const TOUCH_IDLE_CUTOFF_MS = 85;
 
 function recordTouchSample(samples: TouchSample[], x: number, y: number, now: number) {
   samples.push({ t: now, x, y });
-  const cutoff = now - TOUCH_VELOCITY_WINDOW_MS;
+  const cutoff = now - TOUCH_SAMPLE_KEEP_MS;
   while (samples.length > 2 && samples[0].t < cutoff) {
     samples.shift();
   }
-  if (samples.length > 8) {
-    samples.splice(0, samples.length - 8);
+  if (samples.length > 10) {
+    samples.splice(0, samples.length - 10);
   }
+}
+
+function computeFlingVelocity(
+  samples: TouchSample[],
+  now: number,
+  zoom: number,
+  axis: 'x' | 'y',
+): number {
+  if (samples.length < 2) return 0;
+  const last = samples[samples.length - 1];
+  if (now - last.t > TOUCH_IDLE_CUTOFF_MS) return 0;
+
+  const coord = (s: TouchSample) => (axis === 'x' ? s.x : s.y);
+
+  const windowCutoff = now - TOUCH_VELOCITY_WINDOW_MS;
+  let windowFirst = samples[0];
+  for (let i = 0; i < samples.length - 1; i += 1) {
+    if (samples[i].t >= windowCutoff) {
+      windowFirst = samples[i];
+      break;
+    }
+  }
+  const windowSpan = last.t - windowFirst.t;
+  if (windowSpan < 2) return 0;
+  const windowVel =
+    (((coord(windowFirst) - coord(last)) / zoom) / Math.max(windowSpan, 5)) * 16.67;
+
+  // Weight toward the final 32ms snap segment so sudden flicks after slower initial touch
+  // preserve full release speed without getting diluted.
+  const tailCutoff = last.t - 32;
+  let tailFirst = samples[samples.length - 2];
+  for (let i = samples.length - 2; i >= 0; i -= 1) {
+    tailFirst = samples[i];
+    if (samples[i].t <= tailCutoff) {
+      break;
+    }
+  }
+  const tailSpan = last.t - tailFirst.t;
+  if (tailSpan < 2) {
+    return windowVel;
+  }
+  const tailVel =
+    (((coord(tailFirst) - coord(last)) / zoom) / Math.max(tailSpan, 5)) * 16.67;
+
+  if (Math.sign(tailVel) !== 0 && Math.sign(tailVel) === Math.sign(windowVel)) {
+    return windowVel * 0.25 + tailVel * 0.75;
+  }
+  return tailVel;
+}
+
+function applyFlingCurve(rawVelocityPerFrame: number, maxVelocityPerFrame: number): number {
+  const absV = Math.abs(rawVelocityPerFrame);
+  if (absV <= 2) return 0;
+  const gain = absV <= 10 ? 1 : 1 + Math.min(0.75, (absV - 10) / 45);
+  const boosted = Math.sign(rawVelocityPerFrame) * absV * gain;
+  return Math.max(-maxVelocityPerFrame, Math.min(maxVelocityPerFrame, boosted));
 }
 
 function computeFlingVelocityX(samples: TouchSample[], now: number, zoom: number): number {
-  if (samples.length < 2) return 0;
-  const last = samples[samples.length - 1];
-  if (now - last.t > TOUCH_IDLE_CUTOFF_MS) return 0;
-
-  const cutoff = now - TOUCH_VELOCITY_WINDOW_MS;
-  let first = samples[0];
-  for (let i = 0; i < samples.length - 1; i += 1) {
-    if (samples[i].t >= cutoff) {
-      first = samples[i];
-      break;
-    }
-  }
-  const span = last.t - first.t;
-  if (span < 8) return 0;
-  return (((first.x - last.x) / zoom) / span) * 16.67;
+  return computeFlingVelocity(samples, now, zoom, 'x');
 }
 
 function computeFlingVelocityY(samples: TouchSample[], now: number, zoom: number): number {
-  if (samples.length < 2) return 0;
-  const last = samples[samples.length - 1];
-  if (now - last.t > TOUCH_IDLE_CUTOFF_MS) return 0;
-
-  const cutoff = now - TOUCH_VELOCITY_WINDOW_MS;
-  let first = samples[0];
-  for (let i = 0; i < samples.length - 1; i += 1) {
-    if (samples[i].t >= cutoff) {
-      first = samples[i];
-      break;
-    }
-  }
-  const span = last.t - first.t;
-  if (span < 8) return 0;
-  return (((first.y - last.y) / zoom) / span) * 16.67;
+  return computeFlingVelocity(samples, now, zoom, 'y');
 }
 
 function resolveWheelAxis(absX: number, absY: number, canOverflowX: boolean): 'x' | 'y' {
@@ -858,7 +887,7 @@ export function useStickyTableScroll(
         }
         const dtFrames = Math.min(2.5, Math.max(0.25, (now - prevTime) / 16.67));
         prevTime = now;
-        if (Math.abs(velocity) < 0.35) {
+        if (Math.abs(velocity) < 0.2) {
           momentumRafId = null;
           return;
         }
@@ -878,7 +907,7 @@ export function useStickyTableScroll(
         if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
           el.scrollTop = lockedScrollTop;
         }
-        velocity *= Math.pow(0.94, dtFrames);
+        velocity *= Math.pow(0.968, dtFrames);
         momentumRafId = window.requestAnimationFrame(step);
       };
       momentumRafId = window.requestAnimationFrame(step);
@@ -888,6 +917,7 @@ export function useStickyTableScroll(
       cancelMomentum();
       let velocity = initialVelocityPxPerFrame;
       let prevTime = performance.now();
+      let remainderY = 0;
       const step = (now: number) => {
         if (!el.isConnected) {
           momentumRafId = null;
@@ -895,7 +925,7 @@ export function useStickyTableScroll(
         }
         const dtFrames = Math.min(2.5, Math.max(0.25, (now - prevTime) / 16.67));
         prevTime = now;
-        if (Math.abs(velocity) < 0.45) {
+        if (Math.abs(velocity) < 0.25) {
           momentumRafId = null;
           return;
         }
@@ -903,12 +933,23 @@ export function useStickyTableScroll(
         if (delta > 0) {
           const movedOuter = scrollOuterDownClamped(delta);
           const leftover = delta - movedOuter;
+          if (movedOuter > 0) {
+            syncDockLockState(false);
+          }
           if (leftover > 0 && allowInnerFallback && canOverflowY()) {
-            const prevTop = el.scrollTop;
-            el.scrollTop += leftover;
-            if (Math.abs(el.scrollTop - prevTop) < 0.25) {
-              momentumRafId = null;
-              return;
+            remainderY += leftover;
+            const wholeInner = Math.floor(remainderY);
+            if (wholeInner > 0) {
+              remainderY -= wholeInner;
+              const prevTop = el.scrollTop;
+              el.scrollTop += wholeInner;
+              lockedScrollTop = el.scrollTop;
+              lastDockedScrollTop = el.scrollTop;
+              syncScrollAttributes();
+              if (Math.abs(el.scrollTop - prevTop) < 0.25) {
+                momentumRafId = null;
+                return;
+              }
             }
           } else if (movedOuter <= 0.25) {
             momentumRafId = null;
@@ -920,7 +961,7 @@ export function useStickyTableScroll(
         if (Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
           el.scrollLeft = lockedScrollLeft;
         }
-        velocity *= Math.pow(0.94, dtFrames);
+        velocity *= Math.pow(0.962, dtFrames);
         momentumRafId = window.requestAnimationFrame(step);
       };
       momentumRafId = window.requestAnimationFrame(step);
@@ -1284,17 +1325,17 @@ export function useStickyTableScroll(
         armAxisGuard(touchState.axis, AXIS_GUARD_TOUCH_TAIL_MS);
         if (touchState.axis === 'x') {
           if (canOverflowX() && !touchState.inOuterChrome) {
-            const vx = computeFlingVelocityX(touchState.samples, now, zoom);
-            if (Math.abs(vx) > 2) {
-              startHorizontalMomentum(Math.max(-48, Math.min(48, vx)));
+            const vx = applyFlingCurve(computeFlingVelocityX(touchState.samples, now, zoom), 125);
+            if (vx !== 0) {
+              startHorizontalMomentum(vx);
             }
           }
         } else if (touchState.axis === 'y') {
-          const v = computeFlingVelocityY(touchState.samples, now, zoom);
-          if (touchState.interceptedOuterDown && v > 2) {
-            startOuterMomentum(Math.min(v, 48), !touchState.inThead && !touchState.inOuterChrome);
-          } else if (touchState.interceptedOuterUp && v < -2) {
-            startOuterMomentum(Math.max(v, -48), false);
+          const v = applyFlingCurve(computeFlingVelocityY(touchState.samples, now, zoom), 95);
+          if (touchState.interceptedOuterDown && v > 0) {
+            startOuterMomentum(v, !touchState.inThead && !touchState.inOuterChrome);
+          } else if (touchState.interceptedOuterUp && v < 0) {
+            startOuterMomentum(v, false);
           }
         }
       }
@@ -1660,7 +1701,7 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
         }
         const dtFrames = Math.min(2.5, Math.max(0.25, (now - prevTime) / 16.67));
         prevTime = now;
-        if (Math.abs(velocity) < 0.35) {
+        if (Math.abs(velocity) < 0.2) {
           momentumRafId = null;
           return;
         }
@@ -1680,7 +1721,7 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
         if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
           el.scrollTop = lockedScrollTop;
         }
-        velocity *= Math.pow(0.94, dtFrames);
+        velocity *= Math.pow(0.968, dtFrames);
         momentumRafId = window.requestAnimationFrame(step);
       };
       momentumRafId = window.requestAnimationFrame(step);
@@ -1856,9 +1897,9 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       if (touchState.active && touchState.axis) {
         armAxisGuard(touchState.axis, AXIS_GUARD_TOUCH_TAIL_MS);
         if (touchState.axis === 'x' && canOverflowX()) {
-          const vx = computeFlingVelocityX(touchState.samples, now, zoom);
-          if (Math.abs(vx) > 2) {
-            startHorizontalMomentum(Math.max(-48, Math.min(48, vx)));
+          const vx = applyFlingCurve(computeFlingVelocityX(touchState.samples, now, zoom), 125);
+          if (vx !== 0) {
+            startHorizontalMomentum(vx);
           }
         }
       }
