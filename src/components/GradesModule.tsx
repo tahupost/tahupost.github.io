@@ -544,6 +544,55 @@ export const GradesModule: React.FC<Props> = ({
   const tableFilterGroupId = useId();
   const tableSumatifSubFilterGroupId = useId();
 
+  const extractTimestampMs = (val: unknown): number => {
+    if (!val) return 0;
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    if (val instanceof Date) return Number.isFinite(val.getTime()) ? val.getTime() : 0;
+    if (typeof val === 'string') {
+      const parsed = Date.parse(val);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (typeof val === 'object') {
+      const obj = val as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+      if (typeof obj.toMillis === 'function') {
+        const ms = obj.toMillis();
+        return Number.isFinite(ms) ? ms : 0;
+      }
+      if (typeof obj.seconds === 'number') {
+        return obj.seconds * 1000 + Math.floor((obj.nanoseconds || 0) / 1e6);
+      }
+    }
+    return 0;
+  };
+
+  const latestChapterId = useMemo(() => {
+    if (chapters.length === 0) return '';
+    let latest = chapters[0];
+    let latestOrder = Number(latest.orderIndex) || 0;
+    let latestCreatedMs = extractTimestampMs(latest.createdAt);
+
+    for (let i = 1; i < chapters.length; i += 1) {
+      const ch = chapters[i];
+      const chOrder = Number(ch.orderIndex) || 0;
+      const chCreatedMs = extractTimestampMs(ch.createdAt);
+      if (chOrder > latestOrder) {
+        latest = ch;
+        latestOrder = chOrder;
+        latestCreatedMs = chCreatedMs;
+      } else if (chOrder === latestOrder) {
+        if (chCreatedMs > 0 || latestCreatedMs > 0) {
+          if (chCreatedMs >= latestCreatedMs) {
+            latest = ch;
+            latestCreatedMs = chCreatedMs;
+          }
+        } else {
+          latest = ch;
+        }
+      }
+    }
+    return latest.id;
+  }, [chapters]);
+
   const selectedModalChapter = useMemo(
     () => chapters.find((ch) => ch.id === actChapterId) || null,
     [chapters, actChapterId],
@@ -558,18 +607,45 @@ export const GradesModule: React.FC<Props> = ({
   );
 
   const computeNextAssessmentTitle = (targetChapterId: string): string => {
-    const dailyActs = activities.filter((a) => isChapterDailyActivity(a));
-    const targetIdx = chapters.findIndex((c) => c.id === targetChapterId);
-    if (targetIdx < 0) {
-      return `Asesmen ${dailyActs.length + 1}`;
+    if (!targetChapterId) {
+      return 'Asesmen 1';
     }
-    const includedChapterIds = new Set(
-      chapters.slice(0, targetIdx + 1).map((c) => c.id),
-    );
-    const countUpToChapter = dailyActs.filter((a) =>
-      includedChapterIds.has(a.chapterId),
-    ).length;
-    return `Asesmen ${countUpToChapter + 1}`;
+    const chapterActs = activities
+      .filter((a) => isChapterDailyActivity(a) && a.chapterId === targetChapterId)
+      .sort((a, b) => {
+        const orderDiff = (Number(a.orderIndex) || 0) - (Number(b.orderIndex) || 0);
+        if (orderDiff !== 0) return orderDiff;
+        const createdDiff = extractTimestampMs(a.createdAt) - extractTimestampMs(b.createdAt);
+        if (createdDiff !== 0) return createdDiff;
+        return (a.date || '').localeCompare(b.date || '');
+      });
+
+    if (chapterActs.length === 0) {
+      return 'Asesmen 1';
+    }
+
+    const usedNumbers = new Set<number>();
+    let maxNumber = 0;
+    let latestNumber: number | null = null;
+
+    chapterActs.forEach((act) => {
+      const match = act.title.trim().match(/^Asesmen\s+(\d+)$/i);
+      if (match) {
+        const num = Number.parseInt(match[1], 10);
+        if (Number.isFinite(num) && num > 0) {
+          usedNumbers.add(num);
+          if (num > maxNumber) maxNumber = num;
+          latestNumber = num;
+        }
+      }
+    });
+
+    if (latestNumber !== null) {
+      const nextFromLatest = latestNumber + 1;
+      return `Asesmen ${usedNumbers.has(nextFromLatest) ? maxNumber + 1 : nextFromLatest}`;
+    }
+
+    return `Asesmen ${chapterActs.length + 1}`;
   };
 
   const handleModalChapterChange = (nextChapterId: string) => {
@@ -584,7 +660,7 @@ export const GradesModule: React.FC<Props> = ({
     if (
       !editingActivity &&
       actCategory === 'chapter_activity' &&
-      (!actTitle.trim() || /^Asesmen \d+$/i.test(actTitle.trim()))
+      (!actTitle.trim() || /^Asesmen\s+\d+$/i.test(actTitle.trim()))
     ) {
       setActTitle(computeNextAssessmentTitle(nextChapterId));
     }
@@ -1661,11 +1737,15 @@ export const GradesModule: React.FC<Props> = ({
     setChapterSaveError(null);
     setSavingChapter(true);
     try {
+      const maxChapterOrderIndex = chapters.reduce(
+        (max, ch) => Math.max(max, Number(ch.orderIndex) || 0),
+        0,
+      );
       await saveChapter(classId, subject.id, {
         id: editingChapter?.id,
         title: formatBabText(chapterTitle),
         learningObjective: chapterObjective.trim(),
-        orderIndex: editingChapter ? editingChapter.orderIndex : chapters.length + 1,
+        orderIndex: editingChapter ? editingChapter.orderIndex : maxChapterOrderIndex + 1,
       });
       if (!editingChapter && pendingPromoteActivity) {
         const { chapter: prevCh, activity: prevAct } = pendingPromoteActivity;
@@ -1718,7 +1798,7 @@ export const GradesModule: React.FC<Props> = ({
       return;
     }
     const noChaptersYet = category === 'chapter_activity' && chapters.length === 0;
-    const targetChapterId = defaultChapterId || chapters[0]?.id || '';
+    const targetChapterId = defaultChapterId || latestChapterId;
     const targetChapter = chapters.find((c) => c.id === targetChapterId) || null;
     const targetObjs = targetChapter
       ? parseLearningObjectives(targetChapter.learningObjective)
@@ -2253,7 +2333,9 @@ export const GradesModule: React.FC<Props> = ({
         docLinkImage: resolvedLinkPreview?.image,
         docLinkSiteName: resolvedLinkPreview?.siteName,
         removeLink: shouldRemoveLink,
-        orderIndex: editingActivity ? editingActivity.orderIndex : activities.length + 1,
+        orderIndex: editingActivity
+          ? editingActivity.orderIndex
+          : activities.reduce((max, act) => Math.max(max, Number(act.orderIndex) || 0), 0) + 1,
         onStorageResolved: (info) => {
           resolvedProviders = info;
         },
@@ -4729,7 +4811,7 @@ export const GradesModule: React.FC<Props> = ({
                                 setActCustomType('');
                               }
                               if (next === 'formatif') {
-                                const fallbackChId = actChapterId || chapters[0]?.id || '';
+                                const fallbackChId = actChapterId || latestChapterId;
                                 if (!actChapterId && fallbackChId) {
                                   handleModalChapterChange(fallbackChId);
                                 }
@@ -4771,14 +4853,14 @@ export const GradesModule: React.FC<Props> = ({
                                 if (nextScope === 'akhir_semester') {
                                   if (
                                     !editingActivity &&
-                                    (!actTitle.trim() || /^Asesmen \d+$/i.test(actTitle.trim()))
+                                    (!actTitle.trim() || /^Asesmen\s+\d+$/i.test(actTitle.trim()))
                                   ) {
                                     setActTitle(
                                       `Sumatif Akhir Semester ${standaloneSumatifAsActivities.length + 1}`,
                                     );
                                   }
                                 } else {
-                                  const fallbackChId = actChapterId || chapters[0]?.id || '';
+                                  const fallbackChId = actChapterId || latestChapterId;
                                   if (!actChapterId && fallbackChId) {
                                     handleModalChapterChange(fallbackChId);
                                   }
