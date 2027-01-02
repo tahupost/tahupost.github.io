@@ -22,13 +22,12 @@ import {
   PanelLeftOpen,
   RotateCcw,
   ShieldCheck,
-  UserCheck,
   WifiOff,
   X,
 } from 'lucide-react';
 import { ActivityHistoryPanel } from './components/ActivityHistoryPanel';
-import { AdaptiveTabGroup, type AdaptiveTabTone } from './components/AdaptiveTabGroup';
 import { AdminAccountsPanel } from './components/AdminAccountsPanel';
+import { SidebarSyncStatusCard } from './components/SidebarSyncStatusCard';
 import { AdminFirestoreMonitorPanel } from './components/AdminFirestoreMonitorPanel';
 import { AdminGradingPolicyPanel } from './components/AdminGradingPolicyPanel';
 import { AdminMasterDataPanel } from './components/AdminMasterDataPanel';
@@ -237,53 +236,6 @@ interface RawSiblingPayload {
 interface RawSiblingRecapState {
   key: string;
   payloads: RawSiblingPayload[];
-}
-
-interface ModeSwitchOption<T extends string> {
-  value: T;
-  label: string;
-  title?: string;
-  icon: React.ComponentType<{ className?: string }>;
-  tone: AdaptiveTabTone;
-}
-
-interface ModeSegmentedSwitchProps<T extends string> {
-  value: T;
-  options: [ModeSwitchOption<T>, ModeSwitchOption<T>];
-  onChange: (next: T) => void;
-  ariaLabel: string;
-  variant: 'header' | 'sidebar' | 'drawer';
-}
-
-function ModeSegmentedSwitch<T extends string>({
-  value,
-  options,
-  onChange,
-  ariaLabel,
-  variant,
-}: ModeSegmentedSwitchProps<T>) {
-  const isHeader = variant === 'header';
-  return (
-    <AdaptiveTabGroup<T>
-      layoutGroupId={`mode-segmented-switch-${variant}`}
-      ariaLabel={ariaLabel}
-      variant="surface"
-      size="sm"
-      fullWidth={!isHeader}
-      fitContent={isHeader}
-      compact={isHeader}
-      className={isHeader ? 'shrink-0' : 'w-full'}
-      value={value}
-      onChange={onChange}
-      items={options.map((opt) => ({
-        id: opt.value,
-        label: opt.label,
-        icon: opt.icon,
-        tone: opt.tone,
-        title: opt.title,
-      }))}
-    />
-  );
 }
 
 function AcademicWorkspace() {
@@ -2536,123 +2488,14 @@ function AcademicWorkspace() {
         </LayoutGroup>
 
         <div
-          className={`sticky bottom-0 z-10 bg-white dark:bg-slate-900 px-3 pb-3 pt-1 shrink-0 transition-shadow duration-200 ${
+          className={`sticky bottom-0 z-20 overflow-visible bg-white dark:bg-slate-900 px-3 pb-3 pt-1 shrink-0 transition-shadow duration-200 ${
             desktopNavShadow.bottom
               ? 'shadow-[0_-6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_-8px_18px_-6px_rgba(0,0,0,0.55)]'
               : 'shadow-none'
           }`}
         >
           <div className="border-t border-slate-200/80 dark:border-slate-800/80 pt-3 space-y-2">
-          {!sidebarCollapsed && staffProfile && (
-            <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2">
-              <div>
-                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {staffProfile.displayName}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {isAdmin
-                    ? 'Administrator'
-                    : isOperator
-                      ? 'Operator'
-                      : 'Guru Pengampu'}
-                </p>
-              </div>
-              {isActualAdmin && (
-                <ModeSegmentedSwitch
-                  variant="sidebar"
-                  ariaLabel="Pengalih Mode Admin dan Guru Pengampu"
-                  value={adminViewMode}
-                  onChange={handleSwitchAdminViewMode}
-                  options={[
-                    {
-                      value: 'admin',
-                      label: 'Admin',
-                      icon: ShieldCheck,
-                      tone: 'teal',
-                    },
-                    {
-                      value: 'guru',
-                      label: 'Guru',
-                      icon: UserCheck,
-                      tone: 'amber',
-                    },
-                  ]}
-                />
-              )}
-              {showOperatorViewSwitcher && (
-                <ModeSegmentedSwitch
-                  variant="sidebar"
-                  ariaLabel="Pengalih Mode Operator dan Guru Pengampu"
-                  value={operatorViewMode}
-                  onChange={handleSwitchOperatorViewMode}
-                  options={[
-                    {
-                      value: 'operator',
-                      label: 'Operator',
-                      icon: Database,
-                      tone: 'blue',
-                    },
-                    {
-                      value: 'guru',
-                      label: 'Guru',
-                      icon: UserCheck,
-                      tone: 'amber',
-                    },
-                  ]}
-                />
-              )}
-            </div>
-          )}
-          {sidebarCollapsed && isActualAdmin && (
-            <button
-              type="button"
-              onClick={() =>
-                handleSwitchAdminViewMode(adminViewMode === 'admin' ? 'guru' : 'admin')
-              }
-              title={
-                adminViewMode === 'admin'
-                  ? 'Mode Admin · Klik untuk Beralih ke Mode Guru Pengampu'
-                  : 'Mode Guru Pengampu · Klik untuk Kembali ke Mode Admin'
-              }
-              className={`w-full min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                adminViewMode === 'admin'
-                  ? 'bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
-                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-              }`}
-            >
-              {adminViewMode === 'admin' ? (
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-              ) : (
-                <UserCheck className="w-4 h-4 shrink-0" />
-              )}
-            </button>
-          )}
-          {sidebarCollapsed && showOperatorViewSwitcher && (
-            <button
-              type="button"
-              onClick={() =>
-                handleSwitchOperatorViewMode(
-                  operatorViewMode === 'operator' ? 'guru' : 'operator',
-                )
-              }
-              title={
-                operatorViewMode === 'operator'
-                  ? 'Mode Operator · Klik untuk Beralih ke Mode Guru Pengampu'
-                  : 'Mode Guru Pengampu · Klik untuk Kembali ke Mode Operator'
-              }
-              className={`w-full min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                operatorViewMode === 'operator'
-                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
-                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-              }`}
-            >
-              {operatorViewMode === 'operator' ? (
-                <Database className="w-4 h-4 shrink-0" />
-              ) : (
-                <UserCheck className="w-4 h-4 shrink-0" />
-              )}
-            </button>
-          )}
+          <SidebarSyncStatusCard collapsed={sidebarCollapsed} />
           <button
             type="button"
             onClick={() => void handleRequestLogout()}
@@ -3782,75 +3625,13 @@ function AcademicWorkspace() {
 
               {/* Sticky Mobile Drawer Footer */}
               <div
-                className={`shrink-0 sticky bottom-0 z-10 bg-white dark:bg-slate-900 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 space-y-3 transition-shadow duration-200 ${
+                className={`shrink-0 sticky bottom-0 z-20 overflow-visible bg-white dark:bg-slate-900 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] border-t border-slate-200 dark:border-slate-800 space-y-3 transition-shadow duration-200 ${
                   mobileNavShadow.bottom
                     ? 'shadow-[0_-6px_14px_-6px_rgba(15,23,42,0.14)] dark:shadow-[0_-8px_18px_-6px_rgba(0,0,0,0.55)]'
                     : 'shadow-none'
                 }`}
               >
-                {staffProfile && (
-                  <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 space-y-2">
-                    <div>
-                      <p className="text-xs font-bold truncate">{staffProfile.displayName}</p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {isAdmin
-                          ? 'Administrator'
-                          : isOperator
-                            ? 'Operator'
-                            : 'Guru Pengampu'}{' '}
-                        · {staffProfile.email}
-                      </p>
-                    </div>
-                    {isActualAdmin && (
-                      <ModeSegmentedSwitch
-                        variant="drawer"
-                        ariaLabel="Pengalih Mode Admin dan Guru Pengampu"
-                        value={adminViewMode}
-                        onChange={(mode) => {
-                          handleSwitchAdminViewMode(mode);
-                        }}
-                        options={[
-                          {
-                            value: 'admin',
-                            label: 'Mode Admin',
-                            icon: ShieldCheck,
-                            tone: 'teal',
-                          },
-                          {
-                            value: 'guru',
-                            label: 'Mode Guru',
-                            icon: UserCheck,
-                            tone: 'amber',
-                          },
-                        ]}
-                      />
-                    )}
-                    {showOperatorViewSwitcher && (
-                      <ModeSegmentedSwitch
-                        variant="drawer"
-                        ariaLabel="Pengalih Mode Operator dan Guru Pengampu"
-                        value={operatorViewMode}
-                        onChange={(mode) => {
-                          handleSwitchOperatorViewMode(mode);
-                        }}
-                        options={[
-                          {
-                            value: 'operator',
-                            label: 'Mode Operator',
-                            icon: Database,
-                            tone: 'blue',
-                          },
-                          {
-                            value: 'guru',
-                            label: 'Mode Guru',
-                            icon: UserCheck,
-                            tone: 'amber',
-                          },
-                        ]}
-                      />
-                    )}
-                  </div>
-                )}
+                <SidebarSyncStatusCard />
                 <button
                   type="button"
                   onClick={() => {
