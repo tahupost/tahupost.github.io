@@ -1956,7 +1956,7 @@ export const HeaderAccountControls: React.FC<HeaderAccountControlsProps> = ({
                       Foto Profil
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Default menggunakan foto akun Google Anda. Foto baru diunggah ke Cloudinary agar ringan dan cepat dimuat.
+                      Default menggunakan foto akun Google Anda.
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <input
