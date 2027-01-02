@@ -106,7 +106,7 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
     if (mode === 'offline') {
       return {
         label: 'Offline',
-        dbLabel: 'DB: Lokal (IndexedDB)',
+        dbLabel: 'Database: Lokal (IndexedDB)',
         storageDetail: `Disimpan sementara di ${deviceLabel}`,
         dotClass: 'bg-orange-500 ring-2 ring-orange-500/20',
         labelClass: 'text-orange-700 dark:text-orange-400',
@@ -114,14 +114,14 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
           'border-orange-200/80 dark:border-orange-900/60 bg-orange-50/50 dark:bg-orange-950/20',
         popoverTitle: 'Mode Offline Aktif',
         popoverDescription: `Internet sedang terputus. Data tetap aman tersimpan di memori browser ${deviceLabel} ini dan akan dikirim otomatis ke server saat online kembali. Jangan hapus data browser sebelum online.`,
-        tooltip: `Offline · DB: Lokal (IndexedDB) · Disimpan sementara di ${deviceLabel}`,
+        tooltip: `Offline · Database: Lokal (IndexedDB) · Disimpan sementara di ${deviceLabel}`,
       };
     }
 
     if (mode === 'syncing') {
       return {
         label: 'Menyinkronkan',
-        dbLabel: 'DB: Cloud & Lokal',
+        dbLabel: 'Database: Cloud & Lokal',
         storageDetail: `Mengirim dari ${deviceLabel} ke server...`,
         dotClass: 'bg-amber-400 ring-2 ring-amber-400/25 animate-pulse',
         labelClass: 'text-amber-700 dark:text-amber-400',
@@ -129,13 +129,13 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
           'border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20',
         popoverTitle: 'Sedang Menyinkronkan',
         popoverDescription: `Koneksi baru pulih. Perubahan yang sebelumnya tersimpan di ${deviceLabel} sedang dikirim otomatis ke server.`,
-        tooltip: `Menyinkronkan · DB: Cloud & Lokal · Mengirim dari ${deviceLabel} ke server...`,
+        tooltip: `Menyinkronkan · Database: Cloud & Lokal · Mengirim dari ${deviceLabel} ke server...`,
       };
     }
 
     return {
       label: 'Online',
-      dbLabel: 'DB: Firestore (Cloud)',
+      dbLabel: 'Database: Firestore (Cloud)',
       storageDetail: formattedLastSync
         ? `Tersimpan di server • ${formattedLastSync}`
         : 'Tersimpan di server',
@@ -147,8 +147,8 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
       popoverDescription:
         'Semua perubahan nilai dan absensi sudah tersimpan aman di server cloud (Firestore) dan bisa langsung diakses dari perangkat lain.',
       tooltip: formattedLastSync
-        ? `Online · DB: Firestore (Cloud) · Tersimpan di server (${formattedLastSync})`
-        : 'Online · DB: Firestore (Cloud) · Tersimpan di server',
+        ? `Online · Database: Firestore (Cloud) · Tersimpan di server (${formattedLastSync})`
+        : 'Online · Database: Firestore (Cloud) · Tersimpan di server',
     };
   }, [mode, deviceLabel, formattedLastSync]);
 
