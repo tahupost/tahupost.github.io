@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useSyncStatus } from '../context/SyncContext';
+import { isElectronDesktop } from '../utils/desktopBridge';
 
 export type DeviceLabel = 'laptop' | 'HP' | 'tablet';
 
@@ -33,6 +34,30 @@ export function getDeviceLabel(): DeviceLabel {
   return 'laptop';
 }
 
+function isDesktopAppRuntime(): boolean {
+  if (isElectronDesktop()) return true;
+  if (typeof navigator !== 'undefined' && /\bElectron\b/i.test(navigator.userAgent || '')) {
+    return true;
+  }
+  return false;
+}
+
+function isStandalonePwaRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isDesktopAppRuntime()) return false;
+  const matchesDisplayMode = [
+    'standalone',
+    'fullscreen',
+    'minimal-ui',
+    'window-controls-overlay',
+  ].some((mode) => window.matchMedia?.(`(display-mode: ${mode})`)?.matches);
+  const iosStandalone =
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const androidTwa =
+    typeof document !== 'undefined' && document.referrer.startsWith('android-app://');
+  return Boolean(matchesDisplayMode || iosStandalone || androidTwa);
+}
+
 function formatSyncTimeHHMM(timestampMs: number | null): string | null {
   if (!timestampMs || !Number.isFinite(timestampMs)) return null;
   try {
@@ -58,7 +83,21 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const deviceLabel = useMemo<DeviceLabel>(() => getDeviceLabel(), []);
+  const isDesktopApp = useMemo<boolean>(() => isDesktopAppRuntime(), []);
+  const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => isStandalonePwaRuntime());
   const formattedLastSync = useMemo(() => formatSyncTimeHHMM(lastSyncedAt), [lastSyncedAt]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || isDesktopApp) return;
+    const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+    const handleDisplayModeChange = () => {
+      setIsStandalonePwa(isStandalonePwaRuntime());
+    };
+    standaloneQuery?.addEventListener?.('change', handleDisplayModeChange);
+    return () => {
+      standaloneQuery?.removeEventListener?.('change', handleDisplayModeChange);
+    };
+  }, [isDesktopApp]);
 
   // Auto-close popover if sidebar collapses
   useEffect(() => {
@@ -103,18 +142,32 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
       : 'online';
 
   const statusMeta = useMemo(() => {
+    const isInstalledApp = isDesktopApp || isStandalonePwa;
+    const appDevicePhrase =
+      isDesktopApp || deviceLabel === 'laptop'
+        ? 'komputer ini'
+        : deviceLabel === 'tablet'
+          ? 'tablet ini'
+          : 'HP ini';
+    const storageTarget = isInstalledApp ? appDevicePhrase : deviceLabel;
+    const browserDeviceLabel = deviceLabel === 'laptop' ? 'laptop/komputer' : deviceLabel;
+
     if (mode === 'offline') {
+      const offlinePopoverDescription = isInstalledApp
+        ? `Internet sedang terputus. Data tetap aman tersimpan di penyimpanan lokal aplikasi di ${appDevicePhrase} dan akan dikirim otomatis ke server saat online kembali. Jangan hapus data aplikasi sebelum online.`
+        : `Internet sedang terputus. Data tetap aman tersimpan di memori browser ${browserDeviceLabel} ini dan akan dikirim otomatis ke server saat online kembali. Jangan hapus data browser sebelum online.`;
+
       return {
         label: 'Offline',
         dbLabel: 'Database: Lokal (IndexedDB)',
-        storageDetail: `Disimpan sementara di ${deviceLabel}`,
+        storageDetail: `Disimpan sementara di ${storageTarget}`,
         dotClass: 'bg-orange-500 ring-2 ring-orange-500/20',
         labelClass: 'text-orange-700 dark:text-orange-400',
         cardBorderClass:
           'border-orange-200/80 dark:border-orange-900/60 bg-orange-50/50 dark:bg-orange-950/20',
         popoverTitle: 'Mode Offline Aktif',
-        popoverDescription: `Internet sedang terputus. Data tetap aman tersimpan di memori browser ${deviceLabel} ini dan akan dikirim otomatis ke server saat online kembali. Jangan hapus data browser sebelum online.`,
-        tooltip: `Offline · Database: Lokal (IndexedDB) · Disimpan sementara di ${deviceLabel}`,
+        popoverDescription: offlinePopoverDescription,
+        tooltip: `Offline · Database: Lokal (IndexedDB) · Disimpan sementara di ${storageTarget}`,
       };
     }
 
@@ -122,14 +175,14 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
       return {
         label: 'Menyinkronkan',
         dbLabel: 'Database: Cloud & Lokal',
-        storageDetail: `Mengirim dari ${deviceLabel} ke server...`,
+        storageDetail: `Mengirim dari ${storageTarget} ke server...`,
         dotClass: 'bg-amber-400 ring-2 ring-amber-400/25 animate-pulse',
         labelClass: 'text-amber-700 dark:text-amber-400',
         cardBorderClass:
           'border-amber-200/80 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20',
         popoverTitle: 'Sedang Menyinkronkan',
-        popoverDescription: `Koneksi baru pulih. Perubahan yang sebelumnya tersimpan di ${deviceLabel} sedang dikirim otomatis ke server.`,
-        tooltip: `Menyinkronkan · Database: Cloud & Lokal · Mengirim dari ${deviceLabel} ke server...`,
+        popoverDescription: `Koneksi baru pulih. Perubahan yang sebelumnya tersimpan di ${storageTarget} sedang dikirim otomatis ke server.`,
+        tooltip: `Menyinkronkan · Database: Cloud & Lokal · Mengirim dari ${storageTarget} ke server...`,
       };
     }
 
@@ -150,7 +203,7 @@ export const SidebarSyncStatusCard: React.FC<SidebarSyncStatusCardProps> = ({
         ? `Online · Database: Firestore (Cloud) · Tersimpan di server (${formattedLastSync})`
         : 'Online · Database: Firestore (Cloud) · Tersimpan di server',
     };
-  }, [mode, deviceLabel, formattedLastSync]);
+  }, [mode, deviceLabel, isDesktopApp, isStandalonePwa, formattedLastSync]);
 
   if (collapsed) {
     return (
