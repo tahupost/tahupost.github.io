@@ -157,8 +157,23 @@ export async function getOrFetchCached<T>(options: {
   forceRefresh?: boolean;
   estimateDocs?: (val: T) => number;
   fetcher: () => Promise<T>;
+  onError?: (
+    err: unknown,
+  ) =>
+    | Promise<{ handled: true; value: T; cacheable?: boolean } | { handled: false }>
+    | { handled: true; value: T; cacheable?: boolean }
+    | { handled: false };
 }): Promise<T> {
-  const { key, ttlMs, feature, operation, forceRefresh = false, estimateDocs, fetcher } = options;
+  const {
+    key,
+    ttlMs,
+    feature,
+    operation,
+    forceRefresh = false,
+    estimateDocs,
+    fetcher,
+    onError,
+  } = options;
 
   if (!forceRefresh) {
     const cached = getCachedValue<T>(key);
@@ -180,6 +195,18 @@ export async function getOrFetchCached<T>(options: {
       const docs = estimateDocs ? estimateDocs(value) : undefined;
       setCachedValue(key, value, ttlMs, docs);
       return value;
+    } catch (err) {
+      if (onError) {
+        const res = await onError(err);
+        if (res.handled) {
+          if (res.cacheable) {
+            const docs = estimateDocs ? estimateDocs(res.value) : undefined;
+            setCachedValue(key, res.value, ttlMs, docs);
+          }
+          return res.value;
+        }
+      }
+      throw err;
     } finally {
       inFlightStore.delete(key);
     }

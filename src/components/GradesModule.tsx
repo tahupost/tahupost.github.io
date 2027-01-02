@@ -190,6 +190,23 @@ interface Props {
   gradeRecordMeta?: Record<string, StudentGradeRecordMeta>;
 }
 
+const FrozenGradebookSlot = React.memo<{
+  active: boolean;
+  renderContent: () => React.ReactNode;
+}>(
+  ({ renderContent }) => <>{renderContent()}</>,
+  (_prev, next) => !next.active,
+);
+
+const KeepAliveGradebookPanel: React.FC<{
+  active: boolean;
+  renderContent: () => React.ReactNode;
+}> = ({ active, renderContent }) => (
+  <div className={active ? undefined : 'hidden'} aria-hidden={!active || undefined}>
+    <FrozenGradebookSlot active={active} renderContent={renderContent} />
+  </div>
+);
+
 export const GradesModule: React.FC<Props> = ({
   classId,
   subject,
@@ -252,9 +269,15 @@ export const GradesModule: React.FC<Props> = ({
       // ignore
     }
   }, [viewMode]);
+  const [hasVisitedTableTab, setHasVisitedTableTab] = useState<boolean>(() => viewMode === 'table');
+  useEffect(() => {
+    if (viewMode === 'table' && !hasVisitedTableTab) {
+      setHasVisitedTableTab(true);
+    }
+  }, [viewMode, hasVisitedTableTab]);
   useStickyTableScroll(
     tableScrollRef,
-    `${isInitialLoading}:${viewMode}:${students.length > 0}:${activities.length > 0}`,
+    `${isInitialLoading}:${hasVisitedTableTab}:${students.length > 0}:${activities.length > 0}`,
   );
   const [missingStatusFilter, setMissingStatusFilter] = useState<'all' | 'unsubmitted' | 'below_kkm'>('all');
   const [missingActivityFilter, setMissingActivityFilter] = useState<string>('all');
@@ -3446,9 +3469,13 @@ export const GradesModule: React.FC<Props> = ({
             </div>
           )}
         </div>
-      ) : (
-        /* Unified Seamless Gradebook Card (Integrated Filter Bar + Fluid Academic Table) */
-        (() => {
+      ) : null}
+
+      {/* Keep Unified Gradebook Card mounted once visited so returning to Tabel Rekap Lengkap is instant */}
+      {!isInitialLoading && students.length > 0 && activities.length > 0 && hasVisitedTableTab && (
+        <KeepAliveGradebookPanel
+          active={viewMode === 'table'}
+          renderContent={() => {
           const activeFilterSummary = (() => {
             if (gradeFilterMode === 'all') {
               return 'Semua kolom penilaian';
@@ -3574,7 +3601,7 @@ export const GradesModule: React.FC<Props> = ({
                       className="overflow-hidden"
                     >
                       <div
-                        className={`px-3.5 pb-3.5 pt-3 sm:px-4 sm:pb-4 border-t border-slate-100 dark:border-slate-800/80 grid transition-[grid-template-columns,grid-template-rows,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        className={`px-3.5 pb-3.5 pt-3 sm:px-4 sm:pb-4 border-t border-slate-100 dark:border-slate-800/80 grid transition-[grid-template-rows] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                           hasSubFilter
                             ? 'grid-cols-1 grid-rows-[auto_1fr] gap-y-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:grid-rows-[auto] xl:gap-x-4 xl:gap-y-0 xl:items-start'
                             : 'grid-cols-1 grid-rows-[auto_0fr] gap-y-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,0fr)] xl:grid-rows-[auto] xl:gap-x-0 xl:gap-y-0 xl:items-start'
@@ -4462,7 +4489,8 @@ export const GradesModule: React.FC<Props> = ({
               )}
             </AcademicTableCard>
           );
-        })()
+        }}
+        />
       )}
 
       {/* Modal Tambah/Edit Bab */}

@@ -1,11 +1,18 @@
 import {
+  DocumentData,
+  DocumentReference,
+  DocumentSnapshot,
+  Query,
+  QuerySnapshot,
   collection,
   deleteDoc,
   deleteField,
   doc,
   documentId,
   getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromCache,
   limit,
   onSnapshot,
   orderBy,
@@ -27,6 +34,7 @@ import {
   safeSaveDoc,
 } from '../lib/firebase';
 import {
+  reportNetworkFailure,
   reportSnapshotSyncMeta,
   unregisterSnapshotSyncSource,
 } from '../lib/syncRuntime';
@@ -136,6 +144,56 @@ function requireUid(): string {
   const uid = auth?.currentUser?.uid;
   if (!uid) throw new Error('Pengguna belum login.');
   return uid;
+}
+
+async function getDocResilient<T extends DocumentData>(
+  ref: DocumentReference<T>,
+): Promise<DocumentSnapshot<T>> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    try {
+      return await getDocFromCache(ref);
+    } catch {
+      // Cache miss while offline; fall through to standard getDoc so caller handles offline fallback
+    }
+  }
+  try {
+    return await getDoc(ref);
+  } catch (err) {
+    if (isFirestoreOfflineError(err)) {
+      reportNetworkFailure();
+      try {
+        return await getDocFromCache(ref);
+      } catch {
+        // Cache miss
+      }
+    }
+    throw err;
+  }
+}
+
+async function getDocsResilient<T extends DocumentData>(
+  q: Query<T>,
+): Promise<QuerySnapshot<T>> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    try {
+      return await getDocsFromCache(q);
+    } catch {
+      // Fall through
+    }
+  }
+  try {
+    return await getDocs(q);
+  } catch (err) {
+    if (isFirestoreOfflineError(err)) {
+      reportNetworkFailure();
+      try {
+        return await getDocsFromCache(q);
+      } catch {
+        // Cache miss
+      }
+    }
+    throw err;
+  }
 }
 
 let currentAuditActor: { role: StaffRole; displayName: string; email: string } | null = null;
@@ -2250,7 +2308,7 @@ export async function getActivityDocumentation(
   forceRefresh = false,
 ): Promise<ActivityDocumentation | null> {
   const path = `classes/${classId}/subjects/${subjectId}/activityDocs/${activityId}`;
-  return getOrFetchCached({
+  return getOrFetchCached<ActivityDocumentation | null>({
     key: `activityDoc:${classId}:${subjectId}:${activityId}`,
     ttlMs: CACHE_TTL.ACTIVITY_DOC,
     feature: 'Penilaian',
@@ -2259,15 +2317,25 @@ export async function getActivityDocumentation(
     estimateDocs: () => 1,
     fetcher: async () => {
       try {
-        const snap = await getDoc(
+        const snap = await getDocResilient(
           doc(db, 'classes', classId, 'subjects', subjectId, 'activityDocs', activityId),
         );
         trackFirestoreRead('Penilaian', 'getActivityDocumentation', 1, path);
         if (!snap.exists()) return null;
         return snap.data() as ActivityDocumentation;
       } catch (err) {
+        if (isFirestoreOfflineError(err)) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.GET, path);
       }
+    },
+    onError: (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+        return { handled: true, value: null, cacheable: false };
+      }
+      return { handled: false };
     },
   });
 }
@@ -3599,7 +3667,7 @@ export async function getExcelTemplate(
   forceRefresh = false,
 ): Promise<ExcelTemplateConfig | null> {
   const path = `classes/${classId}/subjects/${subjectId}/excelTemplates/default`;
-  return getOrFetchCached({
+  return getOrFetchCached<ExcelTemplateConfig | null>({
     key: `excelTemplate:${classId}:${subjectId}`,
     ttlMs: CACHE_TTL.EXCEL_FORMATS,
     feature: 'Ekspor Excel',
@@ -3609,7 +3677,7 @@ export async function getExcelTemplate(
     fetcher: async () => {
       try {
         trackFirestoreRead('Ekspor Excel', 'getExcelTemplate', 1, path);
-        const snap = await getDoc(
+        const snap = await getDocResilient(
           doc(db, 'classes', classId, 'subjects', subjectId, 'excelTemplates', 'default'),
         );
         if (!snap.exists()) return null;
@@ -3618,8 +3686,18 @@ export async function getExcelTemplate(
           ...(snap.data() as Omit<ExcelTemplateConfig, 'id'>),
         };
       } catch (err) {
+        if (isFirestoreOfflineError(err)) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.GET, path);
       }
+    },
+    onError: (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+        return { handled: true, value: null, cacheable: false };
+      }
+      return { handled: false };
     },
   });
 }
@@ -8089,6 +8167,7 @@ export async function ensureSubjectTeacherDisplayName(
 
 const EXAM_REMEDIAL_SETTING_DOC_ID = 'exam_remedial_schedule';
 const EXAM_REMEDIAL_CACHE_KEY = 'academicSettings:exam_remedial_schedule';
+const EXAM_REMEDIAL_LOCAL_STORAGE_KEY = 'siakad_cache_exam_remedial_schedule';
 
 export const DEFAULT_EXAM_REMEDIAL_SETTINGS: ExamRemedialSettings = {
   id: EXAM_REMEDIAL_SETTING_DOC_ID,
@@ -8105,11 +8184,62 @@ function sanitizeOptionalIsoDateStr(val?: string | null): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
 }
 
+function sanitizeExamRemedialSettings(
+  raw: Partial<ExamRemedialSettings> | null | undefined,
+): ExamRemedialSettings {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
+  }
+  return {
+    id: EXAM_REMEDIAL_SETTING_DOC_ID,
+    enabled: Boolean(raw.enabled),
+    midExamStartDate: sanitizeOptionalIsoDateStr(raw.midExamStartDate),
+    midExamEndDate: sanitizeOptionalIsoDateStr(raw.midExamEndDate),
+    semExamStartDate: sanitizeOptionalIsoDateStr(raw.semExamStartDate),
+    semExamEndDate: sanitizeOptionalIsoDateStr(raw.semExamEndDate),
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+function readLocalExamRemedialSettings(): ExamRemedialSettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
+  try {
+    const raw = window.localStorage.getItem(EXAM_REMEDIAL_LOCAL_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<ExamRemedialSettings>;
+    return sanitizeExamRemedialSettings(parsed);
+  } catch {
+    return { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
+  }
+}
+
+function writeLocalExamRemedialSettings(settings: ExamRemedialSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      EXAM_REMEDIAL_LOCAL_STORAGE_KEY,
+      JSON.stringify({
+        id: EXAM_REMEDIAL_SETTING_DOC_ID,
+        enabled: settings.enabled,
+        midExamStartDate: settings.midExamStartDate,
+        midExamEndDate: settings.midExamEndDate,
+        semExamStartDate: settings.semExamStartDate,
+        semExamEndDate: settings.semExamEndDate,
+        updatedBy: settings.updatedBy || '',
+      }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export async function getExamRemedialSettings(
   forceRefresh = false,
 ): Promise<ExamRemedialSettings> {
   const path = `academicSettings/${EXAM_REMEDIAL_SETTING_DOC_ID}`;
-  return getOrFetchCached({
+  return getOrFetchCached<ExamRemedialSettings>({
     key: EXAM_REMEDIAL_CACHE_KEY,
     ttlMs: CACHE_TTL.MASTER_CATALOG,
     feature: 'Penilaian',
@@ -8118,26 +8248,30 @@ export async function getExamRemedialSettings(
     fetcher: async () => {
       try {
         const ref = doc(db, 'academicSettings', EXAM_REMEDIAL_SETTING_DOC_ID);
-        const snap = await getDoc(ref);
+        const snap = await getDocResilient(ref);
         trackFirestoreRead('Penilaian', 'getExamRemedialSettings', 1, path);
-        if (!snap.exists()) {
-          return { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
-        }
-        const raw = snap.data() as Partial<ExamRemedialSettings>;
-        return {
-          id: EXAM_REMEDIAL_SETTING_DOC_ID,
-          enabled: Boolean(raw.enabled),
-          midExamStartDate: sanitizeOptionalIsoDateStr(raw.midExamStartDate),
-          midExamEndDate: sanitizeOptionalIsoDateStr(raw.midExamEndDate),
-          semExamStartDate: sanitizeOptionalIsoDateStr(raw.semExamStartDate),
-          semExamEndDate: sanitizeOptionalIsoDateStr(raw.semExamEndDate),
-          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
-          createdAt: raw.createdAt,
-          updatedAt: raw.updatedAt,
-        };
+        const resolved = snap.exists()
+          ? sanitizeExamRemedialSettings(snap.data() as Partial<ExamRemedialSettings>)
+          : { ...DEFAULT_EXAM_REMEDIAL_SETTINGS };
+        writeLocalExamRemedialSettings(resolved);
+        return resolved;
       } catch (err) {
+        if (isFirestoreOfflineError(err)) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.GET, path);
       }
+    },
+    onError: (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+        return {
+          handled: true,
+          value: readLocalExamRemedialSettings(),
+          cacheable: false,
+        };
+      }
+      return { handled: false };
     },
   });
 }
@@ -8218,6 +8352,7 @@ export async function saveExamRemedialSettings(payload: {
       CACHE_TTL.MASTER_CATALOG,
       1,
     );
+    writeLocalExamRemedialSettings(saved);
     return saved;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -8228,6 +8363,7 @@ export async function saveExamRemedialSettings(payload: {
 
 const GRADING_POLICY_SETTING_DOC_ID = 'grading_policy';
 const GRADING_POLICY_CACHE_KEY = 'academicSettings:grading_policy';
+const GRADING_POLICY_LOCAL_STORAGE_KEY = 'siakad_cache_grading_policy';
 let gradingPolicySaveVersion = 0;
 
 export const DEFAULT_GRADING_POLICY_SETTINGS: GradingPolicySettings = {
@@ -8281,12 +8417,108 @@ function sanitizeLateDayMaxScoresArray(
   return result;
 }
 
+function sanitizeGradingPolicySettings(
+  raw: Partial<GradingPolicySettings> | null | undefined,
+): GradingPolicySettings {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_GRADING_POLICY_SETTINGS,
+      lateDayMaxScores: [...DEFAULT_GRADING_POLICY_SETTINGS.lateDayMaxScores],
+    };
+  }
+  const legacyDefaults: [number, number, number] = [
+    sanitizePolicyScore(raw.lateDay1MaxScore, DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore),
+    sanitizePolicyScore(raw.lateDay2MaxScore, DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore),
+    sanitizePolicyScore(raw.lateDay3MaxScore, DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore),
+  ];
+  const inferredDays =
+    Array.isArray(raw.lateDayMaxScores) && raw.lateDayMaxScores.length > 0
+      ? raw.lateDayMaxScores.length
+      : DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays;
+  const maxLateDays = sanitizePolicyMaxLateDays(
+    raw.maxLateDays !== undefined ? raw.maxLateDays : inferredDays,
+    DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays,
+  );
+  const lateDayMaxScores = sanitizeLateDayMaxScoresArray(
+    raw.lateDayMaxScores,
+    maxLateDays,
+    legacyDefaults,
+  );
+  const lastLateScore = lateDayMaxScores[lateDayMaxScores.length - 1] ?? 80;
+  const susulanMinScore = sanitizePolicyScore(
+    raw.susulanMinScore,
+    DEFAULT_GRADING_POLICY_SETTINGS.susulanMinScore,
+  );
+  const susulanMaxScore = Math.max(
+    susulanMinScore,
+    sanitizePolicyScore(raw.susulanMaxScore, DEFAULT_GRADING_POLICY_SETTINGS.susulanMaxScore),
+  );
+  return {
+    id: GRADING_POLICY_SETTING_DOC_ID,
+    lockEnabled:
+      typeof raw.lockEnabled === 'boolean'
+        ? raw.lockEnabled
+        : DEFAULT_GRADING_POLICY_SETTINGS.lockEnabled,
+    maxLateDays,
+    lateDayMaxScores,
+    lateDay1MaxScore: lateDayMaxScores[0] ?? legacyDefaults[0],
+    lateDay2MaxScore: lateDayMaxScores[1] ?? lastLateScore,
+    lateDay3MaxScore: lateDayMaxScores[2] ?? lastLateScore,
+    susulanMinScore,
+    susulanMaxScore,
+    remedialMaxScore: sanitizePolicyScore(
+      raw.remedialMaxScore,
+      DEFAULT_GRADING_POLICY_SETTINGS.remedialMaxScore,
+    ),
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+function readLocalGradingPolicySettings(): GradingPolicySettings {
+  if (typeof window === 'undefined') {
+    return sanitizeGradingPolicySettings(null);
+  }
+  try {
+    const raw = window.localStorage.getItem(GRADING_POLICY_LOCAL_STORAGE_KEY);
+    if (!raw) return sanitizeGradingPolicySettings(null);
+    return sanitizeGradingPolicySettings(JSON.parse(raw) as Partial<GradingPolicySettings>);
+  } catch {
+    return sanitizeGradingPolicySettings(null);
+  }
+}
+
+function writeLocalGradingPolicySettings(settings: GradingPolicySettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      GRADING_POLICY_LOCAL_STORAGE_KEY,
+      JSON.stringify({
+        id: GRADING_POLICY_SETTING_DOC_ID,
+        lockEnabled: settings.lockEnabled,
+        maxLateDays: settings.maxLateDays,
+        lateDayMaxScores: settings.lateDayMaxScores,
+        lateDay1MaxScore: settings.lateDay1MaxScore,
+        lateDay2MaxScore: settings.lateDay2MaxScore,
+        lateDay3MaxScore: settings.lateDay3MaxScore,
+        susulanMinScore: settings.susulanMinScore,
+        susulanMaxScore: settings.susulanMaxScore,
+        remedialMaxScore: settings.remedialMaxScore,
+        updatedBy: settings.updatedBy || '',
+      }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export async function getGradingPolicySettings(
   forceRefresh = false,
 ): Promise<GradingPolicySettings> {
   const path = `academicSettings/${GRADING_POLICY_SETTING_DOC_ID}`;
   const versionAtStart = gradingPolicySaveVersion;
-  return getOrFetchCached({
+  return getOrFetchCached<GradingPolicySettings>({
     key: GRADING_POLICY_CACHE_KEY,
     ttlMs: CACHE_TTL.MASTER_CATALOG,
     feature: 'Penilaian',
@@ -8295,7 +8527,7 @@ export async function getGradingPolicySettings(
     fetcher: async () => {
       try {
         const ref = doc(db, 'academicSettings', GRADING_POLICY_SETTING_DOC_ID);
-        const snap = await getDoc(ref);
+        const snap = await getDocResilient(ref);
         trackFirestoreRead('Penilaian', 'getGradingPolicySettings', 1, path);
 
         // If a newer save completed while this read was in flight, never overwrite with stale data
@@ -8306,77 +8538,28 @@ export async function getGradingPolicySettings(
           }
         }
 
-        if (!snap.exists()) {
-          return {
-            ...DEFAULT_GRADING_POLICY_SETTINGS,
-            lateDayMaxScores: [...DEFAULT_GRADING_POLICY_SETTINGS.lateDayMaxScores],
-          };
-        }
-        const raw = snap.data() as Partial<GradingPolicySettings>;
-        const legacyDefaults: [number, number, number] = [
-          sanitizePolicyScore(
-            raw.lateDay1MaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.lateDay1MaxScore,
-          ),
-          sanitizePolicyScore(
-            raw.lateDay2MaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.lateDay2MaxScore,
-          ),
-          sanitizePolicyScore(
-            raw.lateDay3MaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.lateDay3MaxScore,
-          ),
-        ];
-        const inferredDays =
-          Array.isArray(raw.lateDayMaxScores) && raw.lateDayMaxScores.length > 0
-            ? raw.lateDayMaxScores.length
-            : DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays;
-        const maxLateDays = sanitizePolicyMaxLateDays(
-          raw.maxLateDays !== undefined ? raw.maxLateDays : inferredDays,
-          DEFAULT_GRADING_POLICY_SETTINGS.maxLateDays,
-        );
-        const lateDayMaxScores = sanitizeLateDayMaxScoresArray(
-          raw.lateDayMaxScores,
-          maxLateDays,
-          legacyDefaults,
-        );
-        const lastLateScore = lateDayMaxScores[lateDayMaxScores.length - 1] ?? 80;
-
-        const susulanMinScore = sanitizePolicyScore(
-          raw.susulanMinScore,
-          DEFAULT_GRADING_POLICY_SETTINGS.susulanMinScore,
-        );
-        const susulanMaxScore = Math.max(
-          susulanMinScore,
-          sanitizePolicyScore(
-            raw.susulanMaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.susulanMaxScore,
-          ),
-        );
-        return {
-          id: GRADING_POLICY_SETTING_DOC_ID,
-          lockEnabled:
-            typeof raw.lockEnabled === 'boolean'
-              ? raw.lockEnabled
-              : DEFAULT_GRADING_POLICY_SETTINGS.lockEnabled,
-          maxLateDays,
-          lateDayMaxScores,
-          lateDay1MaxScore: lateDayMaxScores[0] ?? legacyDefaults[0],
-          lateDay2MaxScore: lateDayMaxScores[1] ?? lastLateScore,
-          lateDay3MaxScore: lateDayMaxScores[2] ?? lastLateScore,
-          susulanMinScore,
-          susulanMaxScore,
-          remedialMaxScore: sanitizePolicyScore(
-            raw.remedialMaxScore,
-            DEFAULT_GRADING_POLICY_SETTINGS.remedialMaxScore,
-          ),
-          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : '',
-          createdAt: raw.createdAt,
-          updatedAt: raw.updatedAt,
-        };
+        const resolved = snap.exists()
+          ? sanitizeGradingPolicySettings(snap.data() as Partial<GradingPolicySettings>)
+          : sanitizeGradingPolicySettings(null);
+        writeLocalGradingPolicySettings(resolved);
+        return resolved;
       } catch (err) {
+        if (isFirestoreOfflineError(err)) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.GET, path);
       }
+    },
+    onError: (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+        return {
+          handled: true,
+          value: readLocalGradingPolicySettings(),
+          cacheable: false,
+        };
+      }
+      return { handled: false };
     },
   });
 }
@@ -8470,6 +8653,7 @@ export async function saveGradingPolicySettings(payload: {
       CACHE_TTL.MASTER_CATALOG,
       1,
     );
+    writeLocalGradingPolicySettings(saved);
     return saved;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -8718,7 +8902,7 @@ export async function listGradingLockOverridesForTeacher(
   if (!emailNorm) return [];
   const path = GRADING_LOCK_OVERRIDES_COLLECTION;
 
-  return getOrFetchCached({
+  return getOrFetchCached<GradingLockOverride[]>({
     key: `gradingLockOverrides:teacher:${emailNorm}`,
     ttlMs: GRADING_LOCK_OVERRIDES_CACHE_TTL_MS,
     feature: 'Penilaian',
@@ -8731,14 +8915,24 @@ export async function listGradingLockOverridesForTeacher(
           where('teacherEmail', '==', emailNorm),
           limit(100),
         );
-        const snap = await getDocs(q);
+        const snap = await getDocsResilient(q);
         trackFirestoreRead('Penilaian', 'listGradingLockOverridesForTeacher', snap.size, path);
         return snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<GradingLockOverride, 'id'>) }))
           .sort((a, b) => b.expiresAtMs - a.expiresAtMs);
       } catch (err) {
+        if (isFirestoreOfflineError(err)) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.LIST, path);
       }
+    },
+    onError: (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+        return { handled: true, value: [], cacheable: false };
+      }
+      return { handled: false };
     },
   });
 }
@@ -9144,7 +9338,7 @@ export async function listSystemNotifications(params: {
       try {
         const colRef = collection(db, SYSTEM_NOTIFICATIONS_COLLECTION);
         if (params.isAdmin) {
-          const snap = await getDocs(query(colRef, limit(40)));
+          const snap = await getDocsResilient(query(colRef, limit(40)));
           trackFirestoreRead('Notifikasi', 'listSystemNotificationsAdmin', snap.size, path);
           return snap.docs
             .map((d) => ({ id: d.id, ...(d.data() as Omit<SystemNotification, 'id'>) }))
@@ -9156,10 +9350,10 @@ export async function listSystemNotifications(params: {
         }
 
         const queries = [
-          getDocs(query(colRef, where('targetAudience', '==', 'all'), limit(25))),
-          getDocs(query(colRef, where('targetAudience', '==', params.role), limit(20))),
+          getDocsResilient(query(colRef, where('targetAudience', '==', 'all'), limit(25))),
+          getDocsResilient(query(colRef, where('targetAudience', '==', params.role), limit(20))),
           emailNorm
-            ? getDocs(
+            ? getDocsResilient(
                 query(
                   colRef,
                   where('targetAudience', '==', 'email'),
@@ -9191,8 +9385,18 @@ export async function listSystemNotifications(params: {
             resolveNotificationTimestampMs(a.createdAt),
         );
       } catch (err) {
+        if (isFirestoreOfflineError(err)) {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.LIST, path);
       }
+    },
+    onError: (err) => {
+      if (isFirestoreOfflineError(err)) {
+        reportNetworkFailure();
+        return { handled: true, value: [], cacheable: false };
+      }
+      return { handled: false };
     },
   });
 }

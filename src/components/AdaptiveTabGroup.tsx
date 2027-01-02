@@ -456,6 +456,8 @@ export function AdaptiveTabGroup<T extends string = string>({
   const activeControlsRef = useRef<AnimationPlaybackControls[]>([]);
   const animTokenRef = useRef<number>(0);
   const watchdogTimerRef = useRef<number | null>(null);
+  const startAnimRafRef = useRef<number | null>(null);
+  const activeTargetRef = useRef<PillGeometry | null>(null);
   const isAnimatingRef = useRef<boolean>(false);
   const isWidthAnimatingRef = useRef<boolean>(false);
   const lastWidthsRef = useRef<Record<string, number>>({});
@@ -580,6 +582,11 @@ export function AdaptiveTabGroup<T extends string = string>({
 
   const stopActiveAnimations = useCallback(() => {
     clearWatchdog();
+    if (startAnimRafRef.current !== null) {
+      window.cancelAnimationFrame(startAnimRafRef.current);
+      startAnimRafRef.current = null;
+    }
+    activeTargetRef.current = null;
     animTokenRef.current += 1;
     if (activeControlsRef.current.length > 0) {
       for (const ctrl of activeControlsRef.current) {
@@ -639,6 +646,11 @@ export function AdaptiveTabGroup<T extends string = string>({
   useEffect(() => {
     return () => {
       clearWatchdog();
+      if (startAnimRafRef.current !== null) {
+        window.cancelAnimationFrame(startAnimRafRef.current);
+        startAnimRafRef.current = null;
+      }
+      activeTargetRef.current = null;
       for (const ctrl of activeControlsRef.current) {
         ctrl.stop();
       }
@@ -672,13 +684,18 @@ export function AdaptiveTabGroup<T extends string = string>({
       : { ...lastWidthsRef.current };
 
     // 2) Stop any in-flight width locks so DOM measures true target layout synchronously before paint
-    const wasSlidingDirect = isAnimatingRef.current && !isWidthAnimatingRef.current;
+    const wasAnimating = isAnimatingRef.current;
+    const wasSlidingDirect = wasAnimating && !isWidthAnimatingRef.current;
     if (!wasSlidingDirect) {
       stopActiveAnimations();
     } else {
       // For direct MotionValue spring slides, keep MotionValue velocity intact until we launch
-      // the new target springs below; just clear watchdog and increment token.
+      // the new target springs below; cancel pending start rAF, clear watchdog, and bump token.
       clearWatchdog();
+      if (startAnimRafRef.current !== null) {
+        window.cancelAnimationFrame(startAnimRafRef.current);
+        startAnimRafRef.current = null;
+      }
       animTokenRef.current += 1;
     }
     clearButtonWidthLocks();
@@ -699,7 +716,7 @@ export function AdaptiveTabGroup<T extends string = string>({
 
     const reducedMotion = prefersReducedMotion();
     const shouldAnimateSlide =
-      !reducedMotion && valueChanged && !expandModeChanged && startPill !== null;
+      !reducedMotion && startPill !== null && (valueChanged || wasAnimating);
 
     if (!shouldAnimateSlide || !startPill) {
       stopActiveAnimations();
@@ -721,6 +738,7 @@ export function AdaptiveTabGroup<T extends string = string>({
         (item) => (startWidths[item.id] ?? 0) > 0 && (targetWidths[item.id] ?? 0) > 0,
       );
     const hasMeaningfulWidthDelta =
+      !expandModeChanged &&
       hasAllWidths &&
       currentItems.some(
         (item) => Math.abs((targetWidths[item.id] ?? 0) - (startWidths[item.id] ?? 0)) > 1.5,
@@ -748,6 +766,7 @@ export function AdaptiveTabGroup<T extends string = string>({
         for (const ctrl of activeControlsRef.current) ctrl.stop();
         activeControlsRef.current = [];
       }
+      activeTargetRef.current = targetPill;
       trackEl.setAttribute('data-expanding', 'true');
 
       const inactiveChromePx = currentItems.length >= 4 || compact ? 36 : 40;
@@ -824,97 +843,125 @@ export function AdaptiveTabGroup<T extends string = string>({
       }
       isWidthAnimatingRef.current = true;
 
-      const ctrl = animate(0, 1, {
-        ...EXPAND_SPRING,
-        onUpdate: (p) => {
-          if (animTokenRef.current !== token) return;
-          const clamped = Math.min(1, Math.max(0, p));
-          for (const item of currentItems) {
-            const btn = buttonRefs.current[item.id];
-            if (!btn) continue;
-            const sw = startWidths[item.id];
-            const tw = targetWidths[item.id];
-            if (!(sw > 0) || !(tw > 0)) continue;
-            const curW = sw + (tw - sw) * clamped;
-            btn.style.width = `${curW}px`;
-            btn.style.maxWidth = `${curW}px`;
-          }
+      startAnimRafRef.current = window.requestAnimationFrame(() => {
+        startAnimRafRef.current = null;
+        if (animTokenRef.current !== token) return;
 
-          for (const plan of expandPlans) {
-            const hiddenCount = plan.totalChars - plan.startVis;
-            if (hiddenCount > 0) {
-              const revealEndMax = 0.9;
-              const windowLen = Math.min(0.24, Math.max(0.1, 1.35 / hiddenCount));
-              const staggerSpan = Math.max(0.01, revealEndMax - 0.04 - windowLen);
-              for (let i = plan.startVis; i < plan.totalChars; i += 1) {
-                const k = i - plan.startVis;
-                const charStart =
-                  hiddenCount === 1
-                    ? 0.06
-                    : 0.04 + (k / (hiddenCount - 1)) * staggerSpan;
-                const alpha = Math.min(1, Math.max(0, (clamped - charStart) / windowLen));
-                plan.charEls[i].style.opacity = alpha.toFixed(3);
+        const ctrl = animate(0, 1, {
+          ...EXPAND_SPRING,
+          onUpdate: (p) => {
+            if (animTokenRef.current !== token) return;
+            const clamped = Math.min(1, Math.max(0, p));
+            for (const item of currentItems) {
+              const btn = buttonRefs.current[item.id];
+              if (!btn) continue;
+              const sw = startWidths[item.id];
+              const tw = targetWidths[item.id];
+              if (!(sw > 0) || !(tw > 0)) continue;
+              const curW = sw + (tw - sw) * clamped;
+              btn.style.width = `${curW}px`;
+              btn.style.maxWidth = `${curW}px`;
+            }
+
+            for (const plan of expandPlans) {
+              const hiddenCount = plan.totalChars - plan.startVis;
+              if (hiddenCount > 0) {
+                const revealEndMax = 0.9;
+                const windowLen = Math.min(0.24, Math.max(0.1, 1.35 / hiddenCount));
+                const staggerSpan = Math.max(0.01, revealEndMax - 0.04 - windowLen);
+                for (let i = plan.startVis; i < plan.totalChars; i += 1) {
+                  const k = i - plan.startVis;
+                  const charStart =
+                    hiddenCount === 1
+                      ? 0.06
+                      : 0.04 + (k / (hiddenCount - 1)) * staggerSpan;
+                  const alpha = Math.min(1, Math.max(0, (clamped - charStart) / windowLen));
+                  plan.charEls[i].style.opacity = alpha.toFixed(3);
+                }
+              }
+              if (plan.animateBadgeIn && plan.badgeEl) {
+                const badgeProgress = Math.min(1, Math.max(0, (clamped - 0.6) / 0.4));
+                plan.badgeEl.style.opacity = badgeProgress.toFixed(3);
+                plan.badgeEl.style.maxWidth = `${(badgeProgress * 48).toFixed(1)}px`;
+                plan.badgeEl.style.transform = `scale(${(0.85 + 0.15 * badgeProgress).toFixed(3)})`;
               }
             }
-            if (plan.animateBadgeIn && plan.badgeEl) {
-              const badgeProgress = Math.min(1, Math.max(0, (clamped - 0.6) / 0.4));
-              plan.badgeEl.style.opacity = badgeProgress.toFixed(3);
-              plan.badgeEl.style.maxWidth = `${(badgeProgress * 48).toFixed(1)}px`;
-              plan.badgeEl.style.transform = `scale(${(0.85 + 0.15 * badgeProgress).toFixed(3)})`;
-            }
-          }
 
-          for (const plan of collapsePlans) {
-            const fadeCount = plan.totalChars - plan.targetVis;
-            if (fadeCount > 0) {
-              for (let i = plan.targetVis; i < plan.totalChars; i += 1) {
-                const revIdx = plan.totalChars - 1 - i;
-                const fadeStart = fadeCount === 1 ? 0 : (revIdx / (fadeCount - 1)) * 0.4;
-                const alpha = 1 - Math.min(1, Math.max(0, (clamped - fadeStart) / 0.24));
-                plan.charEls[i].style.opacity = alpha.toFixed(3);
+            for (const plan of collapsePlans) {
+              const fadeCount = plan.totalChars - plan.targetVis;
+              if (fadeCount > 0) {
+                for (let i = plan.targetVis; i < plan.totalChars; i += 1) {
+                  const revIdx = plan.totalChars - 1 - i;
+                  const fadeStart = fadeCount === 1 ? 0 : (revIdx / (fadeCount - 1)) * 0.4;
+                  const alpha = 1 - Math.min(1, Math.max(0, (clamped - fadeStart) / 0.24));
+                  plan.charEls[i].style.opacity = alpha.toFixed(3);
+                }
               }
             }
-          }
 
-          pillX.set(startPill.x + (targetPill.x - startPill.x) * clamped);
-          pillY.set(startPill.y + (targetPill.y - startPill.y) * clamped);
-          pillW.set(startPill.width + (targetPill.width - startPill.width) * clamped);
-          pillH.set(startPill.height + (targetPill.height - startPill.height) * clamped);
-        },
-        onComplete: () => {
-          if (animTokenRef.current !== token) return;
-          settleNow();
-        },
+            pillX.set(startPill.x + (targetPill.x - startPill.x) * clamped);
+            pillY.set(startPill.y + (targetPill.y - startPill.y) * clamped);
+            pillW.set(startPill.width + (targetPill.width - startPill.width) * clamped);
+            pillH.set(startPill.height + (targetPill.height - startPill.height) * clamped);
+          },
+          onComplete: () => {
+            if (animTokenRef.current !== token) return;
+            settleNow();
+          },
+        });
+
+        activeControlsRef.current = [ctrl];
+        clearWatchdog();
+        watchdogTimerRef.current = window.setTimeout(() => {
+          if (animTokenRef.current === token) {
+            settleNow();
+          }
+        }, WATCHDOG_MAX_MS);
       });
-
-      activeControlsRef.current = [ctrl];
     } else {
       // Path A: Direct velocity-preserving spring glide on MotionValues (silky retargeting!)
       isWidthAnimatingRef.current = false;
-      const controls: AnimationPlaybackControls[] = [
-        animate(pillX, targetPill.x, PILL_SPRING),
-        animate(pillY, targetPill.y, PILL_SPRING),
-        animate(pillW, targetPill.width, PILL_SPRING),
-        animate(pillH, targetPill.height, PILL_SPRING),
-      ];
-      activeControlsRef.current = controls;
+      activeTargetRef.current = targetPill;
 
-      Promise.all(controls.map((c) => c.finished))
-        .then(() => {
-          if (animTokenRef.current !== token) return;
-          settleNow();
-        })
-        .catch(() => {
-          // Stopped by newer animation
-        });
+      startAnimRafRef.current = window.requestAnimationFrame(() => {
+        startAnimRafRef.current = null;
+        if (animTokenRef.current !== token) return;
+
+        const liveTarget = measureActiveButtonRect() ?? targetPill;
+        activeTargetRef.current = liveTarget;
+
+        const controls: AnimationPlaybackControls[] = [
+          animate(pillX, liveTarget.x, PILL_SPRING),
+          animate(pillY, liveTarget.y, PILL_SPRING),
+          animate(pillW, liveTarget.width, PILL_SPRING),
+          animate(pillH, liveTarget.height, PILL_SPRING),
+        ];
+        activeControlsRef.current = controls;
+
+        Promise.all(controls.map((c) => c.finished))
+          .then(() => {
+            if (animTokenRef.current !== token) return;
+            settleNow();
+          })
+          .catch(() => {
+            // Stopped by newer animation
+          });
+
+        clearWatchdog();
+        watchdogTimerRef.current = window.setTimeout(() => {
+          if (animTokenRef.current === token) {
+            settleNow();
+          }
+        }, WATCHDOG_MAX_MS);
+      });
     }
 
-    // Stuck-pill watchdog: guarantees exact final landing even if browser stalls rAF under heavy load
+    // Fallback watchdog in case rAF is suspended in a background tab
     watchdogTimerRef.current = window.setTimeout(() => {
       if (animTokenRef.current === token) {
         settleNow();
       }
-    }, WATCHDOG_MAX_MS);
+    }, WATCHDOG_MAX_MS + 180);
   }, [
     value,
     isCompactExpand,
@@ -939,8 +986,50 @@ export function AdaptiveTabGroup<T extends string = string>({
     if (!trackEl) return;
 
     const handleResizeObservation = () => {
-      // Never interrupt an active spring slide or adaptive expand; settleNow() handles final lock-in
-      if (isAnimatingRef.current) return;
+      if (isAnimatingRef.current) {
+        // If Path A (direct spring slide) is actively running and the container resized
+        // (e.g. parent CSS grid/panel transition), smoothly retarget the pill instead of snapping later.
+        if (
+          !isWidthAnimatingRef.current &&
+          startAnimRafRef.current === null &&
+          !prefersReducedMotion()
+        ) {
+          const latestTarget = measureActiveButtonRect();
+          const prevTarget = activeTargetRef.current;
+          if (
+            latestTarget &&
+            (!prevTarget ||
+              Math.abs(latestTarget.x - prevTarget.x) > 0.6 ||
+              Math.abs(latestTarget.y - prevTarget.y) > 0.6 ||
+              Math.abs(latestTarget.width - prevTarget.width) > 0.6 ||
+              Math.abs(latestTarget.height - prevTarget.height) > 0.6)
+          ) {
+            clearWatchdog();
+            animTokenRef.current += 1;
+            const token = animTokenRef.current;
+            activeTargetRef.current = latestTarget;
+            const controls: AnimationPlaybackControls[] = [
+              animate(pillX, latestTarget.x, PILL_SPRING),
+              animate(pillY, latestTarget.y, PILL_SPRING),
+              animate(pillW, latestTarget.width, PILL_SPRING),
+              animate(pillH, latestTarget.height, PILL_SPRING),
+            ];
+            activeControlsRef.current = controls;
+            Promise.all(controls.map((c) => c.finished))
+              .then(() => {
+                if (animTokenRef.current !== token) return;
+                settleNow();
+              })
+              .catch(() => {});
+            watchdogTimerRef.current = window.setTimeout(() => {
+              if (animTokenRef.current === token) {
+                settleNow();
+              }
+            }, WATCHDOG_MAX_MS);
+          }
+        }
+        return;
+      }
       syncPillIfDrifted();
     };
 
@@ -993,7 +1082,7 @@ export function AdaptiveTabGroup<T extends string = string>({
       window.removeEventListener('resize', handleWindowResize);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [itemsSignature, isCompactExpand, fullWidth, settleNow, syncPillIfDrifted]);
+  }, [itemsSignature, isCompactExpand, fullWidth, clearWatchdog, measureActiveButtonRect, pillH, pillW, pillX, pillY, settleNow, syncPillIfDrifted]);
 
   if (items.length === 0) return null;
 

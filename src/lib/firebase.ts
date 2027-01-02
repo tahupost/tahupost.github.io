@@ -17,6 +17,7 @@ import { trackFirestoreRead } from './firestoreUsageTracker';
 import {
   OFFLINE_DELETED_TOAST_MESSAGE,
   OFFLINE_SAVED_TOAST_MESSAGE,
+  clearNetworkFailureSignal,
   emitSyncToast,
   hasAnyPendingWritesRuntime,
   markWriteQueued,
@@ -49,12 +50,13 @@ let persistentCacheEnabled = false;
 function createFirestoreInstance(app: FirebaseApp, databaseId?: string): Firestore {
   const targetDbId = databaseId || undefined;
   try {
-    // Multi-tab IndexedDB persistent cache + long-polling options for proxy/mobile resilience.
+    // Multi-tab IndexedDB persistent cache + auto-detect long-polling for proxy/mobile resilience.
+    // Auto-detect avoids 10s forced-long-polling stalls on healthy connections while falling back when needed.
     // Never call disableNetwork() automatically — let the Firestore SDK manage auto-reconnect.
     const instance = initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         experimentalLongPollingOptions: { timeoutSeconds: 20 },
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
@@ -74,7 +76,7 @@ function createFirestoreInstance(app: FirebaseApp, databaseId?: string): Firesto
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
           experimentalLongPollingOptions: { timeoutSeconds: 20 },
           localCache: memoryLocalCache(),
         },
@@ -189,7 +191,12 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  if (isFirestoreOfflineError(error)) {
+    reportNetworkFailure();
+    console.warn('Firestore Offline:', JSON.stringify(errInfo));
+  } else {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -360,6 +367,9 @@ export async function testConnection(): Promise<void> {
       console.warn(
         'Koneksi awal ke Cloud Firestore belum merespons. Aplikasi akan mencoba menghubungkan ulang saat jaringan tersedia.',
       );
+    } else if (isFirestorePermissionError(error)) {
+      // Server responded (with expected deny on test/connection), so backend is reachable.
+      clearNetworkFailureSignal();
     }
   }
 }
