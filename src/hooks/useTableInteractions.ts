@@ -433,7 +433,7 @@ interface TouchSample {
 }
 
 const TOUCH_LOCK_DEADZONE_PX = 3;
-const WHEEL_AXIS_RESET_MS = 95;
+const WHEEL_AXIS_RESET_MS = 150;
 const AXIS_GUARD_WHEEL_MS = 220;
 const AXIS_GUARD_TOUCH_TAIL_MS = 900;
 const TOUCH_VELOCITY_WINDOW_MS = 110;
@@ -448,6 +448,24 @@ function recordTouchSample(samples: TouchSample[], x: number, y: number, now: nu
   if (samples.length > 8) {
     samples.splice(0, samples.length - 8);
   }
+}
+
+function computeFlingVelocityX(samples: TouchSample[], now: number, zoom: number): number {
+  if (samples.length < 2) return 0;
+  const last = samples[samples.length - 1];
+  if (now - last.t > TOUCH_IDLE_CUTOFF_MS) return 0;
+
+  const cutoff = now - TOUCH_VELOCITY_WINDOW_MS;
+  let first = samples[0];
+  for (let i = 0; i < samples.length - 1; i += 1) {
+    if (samples[i].t >= cutoff) {
+      first = samples[i];
+      break;
+    }
+  }
+  const span = last.t - first.t;
+  if (span < 8) return 0;
+  return (((first.x - last.x) / zoom) / span) * 16.67;
 }
 
 function computeFlingVelocityY(samples: TouchSample[], now: number, zoom: number): number {
@@ -545,9 +563,11 @@ export function useStickyTableScroll(
     const isFlexDockCard = hasOuterCard && dockCardEl.dataset.flexDockCard === 'true';
 
     let wheelAxis: 'x' | 'y' | null = null;
+    let wheelIntercepted = false;
     let wheelResetTimer: number | null = null;
     let activeGuardAxis: 'x' | 'y' | null = null;
     let axisGuardUntilMs = 0;
+    let axisGuardTimer: number | null = null;
     let lockedScrollLeft = el.scrollLeft;
     let lockedScrollTop = el.scrollTop;
     let lastDockedScrollTop = el.scrollTop;
@@ -556,19 +576,29 @@ export function useStickyTableScroll(
     let geometryRafId: number | null = null;
     let appliedMaxHeight = '';
     let appliedStickyTop = '';
+    let appliedOverflowX = '';
     let appliedOverflowY = '';
     let appliedDockedFlag = '';
     let appliedScrolledX = '';
     let appliedOverscrollY = '';
     let touchOuterRemainderY = 0;
+    let touchInnerRemainderX = 0;
     let cachedGapPx = getCardDockClearanceGap(dockCardEl);
     let cachedHeaderBottom = getDashboardHeaderBottom();
     let cachedIsSticky =
       hasOuterCard && window.getComputedStyle(dockCardEl).position === 'sticky';
 
     const clearAxisGuard = () => {
+      if (axisGuardTimer !== null) {
+        window.clearTimeout(axisGuardTimer);
+        axisGuardTimer = null;
+      }
       activeGuardAxis = null;
       axisGuardUntilMs = 0;
+      if (appliedOverflowX !== '') {
+        el.style.overflowX = '';
+        appliedOverflowX = '';
+      }
     };
 
     const armAxisGuard = (axis: 'x' | 'y', durationMs: number, capturePositions = false) => {
@@ -579,6 +609,24 @@ export function useStickyTableScroll(
       }
       activeGuardAxis = axis;
       axisGuardUntilMs = now + durationMs;
+      if (axisGuardTimer !== null) {
+        window.clearTimeout(axisGuardTimer);
+      }
+      axisGuardTimer = window.setTimeout(() => {
+        axisGuardTimer = null;
+        if (performance.now() >= axisGuardUntilMs) {
+          clearAxisGuard();
+        }
+      }, durationMs);
+
+      const nextOverflowX = axis === 'y' ? 'hidden' : '';
+      if (appliedOverflowX !== nextOverflowX) {
+        el.style.overflowX = nextOverflowX;
+        appliedOverflowX = nextOverflowX;
+        if (nextOverflowX === 'hidden' && Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
+          el.scrollLeft = lockedScrollLeft;
+        }
+      }
     };
 
     const cancelMomentum = () => {
@@ -785,6 +833,57 @@ export function useStickyTableScroll(
       return whole;
     };
 
+    const scrollInnerTouchHorizontal = (deltaX: number) => {
+      touchInnerRemainderX += deltaX;
+      const whole =
+        touchInnerRemainderX > 0
+          ? Math.floor(touchInnerRemainderX)
+          : Math.ceil(touchInnerRemainderX);
+      if (whole === 0) return;
+      touchInnerRemainderX -= whole;
+      el.scrollLeft += whole;
+      lockedScrollLeft = el.scrollLeft;
+      syncScrollAttributes();
+    };
+
+    const startHorizontalMomentum = (initialVelocityPxPerFrame: number) => {
+      cancelMomentum();
+      let velocity = initialVelocityPxPerFrame;
+      let prevTime = performance.now();
+      let remainderX = 0;
+      const step = (now: number) => {
+        if (!el.isConnected) {
+          momentumRafId = null;
+          return;
+        }
+        const dtFrames = Math.min(2.5, Math.max(0.25, (now - prevTime) / 16.67));
+        prevTime = now;
+        if (Math.abs(velocity) < 0.35) {
+          momentumRafId = null;
+          return;
+        }
+        remainderX += velocity * dtFrames;
+        const whole = remainderX > 0 ? Math.floor(remainderX) : Math.ceil(remainderX);
+        if (whole !== 0) {
+          remainderX -= whole;
+          const prevLeft = el.scrollLeft;
+          el.scrollLeft = prevLeft + whole;
+          lockedScrollLeft = el.scrollLeft;
+          syncScrollAttributes();
+          if (Math.abs(el.scrollLeft - prevLeft) < 0.25) {
+            momentumRafId = null;
+            return;
+          }
+        }
+        if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
+          el.scrollTop = lockedScrollTop;
+        }
+        velocity *= Math.pow(0.94, dtFrames);
+        momentumRafId = window.requestAnimationFrame(step);
+      };
+      momentumRafId = window.requestAnimationFrame(step);
+    };
+
     const startOuterMomentum = (initialVelocityPxPerFrame: number, allowInnerFallback: boolean) => {
       cancelMomentum();
       let velocity = initialVelocityPxPerFrame;
@@ -850,27 +949,33 @@ export function useStickyTableScroll(
       }
       wheelResetTimer = window.setTimeout(() => {
         wheelAxis = null;
+        wheelIntercepted = false;
         wheelResetTimer = null;
       }, WHEEL_AXIS_RESET_MS);
 
       const hasX = canOverflowX();
-      const isDiagonalWheel = absX > 1 && absY > 1;
-      if (e.shiftKey && hasX && absX > 0 && absY === 0) {
+      if (e.shiftKey && hasX) {
         wheelAxis = 'x';
-      } else if (!isDiagonalWheel || !wheelAxis) {
+      } else if (!wheelAxis) {
         wheelAxis = resolveWheelAxis(absX, absY, hasX);
+      }
+      if (absX > 0 && absY > 0) {
+        wheelIntercepted = true;
       }
 
       armAxisGuard(wheelAxis, AXIS_GUARD_WHEEL_MS);
 
       if (wheelAxis === 'x') {
-        // Pure horizontal wheel without vertical component: allow native browser smooth X scroll
-        if (absY === 0 && hasX) {
+        // Pure horizontal wheel without vertical component (outside a diagonal burst):
+        // allow native browser smooth X scroll.
+        if (absY === 0 && !wheelIntercepted && hasX) {
           return;
         }
+        wheelIntercepted = true;
         e.preventDefault();
         if (dx !== 0 && hasX) {
           el.scrollLeft += dx;
+          lockedScrollLeft = el.scrollLeft;
           syncScrollAttributes();
         }
         if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
@@ -880,7 +985,11 @@ export function useStickyTableScroll(
       }
 
       if (dy === 0) {
+        wheelIntercepted = true;
         e.preventDefault();
+        if (Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
+          el.scrollLeft = lockedScrollLeft;
+        }
         return;
       }
 
@@ -892,17 +1001,19 @@ export function useStickyTableScroll(
         if (dy > 0) {
           // While undocked on pages whose natural bottom stops cleanly at dock top,
           // let native smooth wheel scroll glide seamlessly into the dock without jitter.
-          if (!dockedBeforeWheel && absX === 0 && !canOuterOvershootDock()) {
+          if (!dockedBeforeWheel && absX === 0 && !wheelIntercepted && !canOuterOvershootDock()) {
             return;
           }
+          wheelIntercepted = true;
           e.preventDefault();
           scrollOuterDownClamped(dy);
           return;
         }
         // Upward wheel on `<thead>`: let native smooth scroll glide up when undocked or at row 0
-        if ((!dockedBeforeWheel || el.scrollTop <= 0) && absX === 0) {
+        if ((!dockedBeforeWheel || el.scrollTop <= 0) && absX === 0 && !wheelIntercepted) {
           return;
         }
+        wheelIntercepted = true;
         e.preventDefault();
         scrollOuterVertically(el, dy);
         syncDockLockState();
@@ -914,19 +1025,22 @@ export function useStickyTableScroll(
       // vertical wheel events to run 100% natively on the compositor when no overshoot is possible.
       if (!dockedBeforeWheel) {
         if (dy > 0) {
-          if (absX === 0 && !canOuterOvershootDock()) {
+          if (absX === 0 && !wheelIntercepted && !canOuterOvershootDock()) {
             return;
           }
+          wheelIntercepted = true;
           e.preventDefault();
           const outerStep = scrollOuterDownClamped(dy);
           const leftover = dy - outerStep;
           const dockedAfterWheel = syncDockLockState();
           if (dockedAfterWheel && leftover > 0 && canOverflowY()) {
             el.scrollTop += leftover;
+            lockedScrollTop = el.scrollTop;
             lastDockedScrollTop = el.scrollTop;
           }
           syncScrollAttributes();
-        } else if (absX > 0) {
+        } else if (absX > 0 || wheelIntercepted) {
+          wheelIntercepted = true;
           e.preventDefault();
           scrollOuterVertically(el, dy);
           syncDockLockState();
@@ -939,7 +1053,8 @@ export function useStickyTableScroll(
         dy > 0 && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 1;
 
       if (dy < 0 && !canScrollUp) {
-        if (absX > 0) {
+        if (absX > 0 || wheelIntercepted) {
+          wheelIntercepted = true;
           e.preventDefault();
           scrollOuterVertically(el, dy);
           syncDockLockState();
@@ -949,6 +1064,7 @@ export function useStickyTableScroll(
 
       // Reached bottom row: NEVER force card container past the top clearance gap
       if (dy > 0 && !canScrollDown) {
+        wheelIntercepted = true;
         e.preventDefault();
         scrollOuterDownClamped(dy);
         syncDockLockState();
@@ -956,9 +1072,11 @@ export function useStickyTableScroll(
       }
 
       // Prevent diagonal drift when trackpad simultaneously emits horizontal delta during vertical scroll
-      if (absX > 0) {
+      if (absX > 0 || wheelIntercepted) {
+        wheelIntercepted = true;
         e.preventDefault();
         el.scrollTop += dy;
+        lockedScrollTop = el.scrollTop;
         lastDockedScrollTop = el.scrollTop;
         syncScrollAttributes();
       }
@@ -982,6 +1100,7 @@ export function useStickyTableScroll(
       cancelMomentum();
       clearAxisGuard();
       touchOuterRemainderY = 0;
+      touchInnerRemainderX = 0;
       if (e.touches.length !== 1) {
         touchState.active = false;
         return;
@@ -1018,6 +1137,7 @@ export function useStickyTableScroll(
       const zoom = getRootCssZoom();
       const totalDx = (touchState.startX - t.clientX) / zoom;
       const totalDy = (touchState.startY - t.clientY) / zoom;
+      const stepX = (touchState.lastX - t.clientX) / zoom;
       const stepY = (touchState.lastY - t.clientY) / zoom;
       touchState.lastX = t.clientX;
       touchState.lastY = t.clientY;
@@ -1035,16 +1155,25 @@ export function useStickyTableScroll(
         armAxisGuard(touchState.axis, AXIS_GUARD_TOUCH_TAIL_MS);
       }
 
-      // Horizontal touch drag: keep 100% native smooth browser pan & fling inertia while clamping vertical drift
+      // Horizontal touch drag: prevent native diagonal pan so vertical position never oscillates,
+      // and drive smooth 1:1 subpixel-accumulated horizontal scroll with inertia on release.
       if (touchState.axis === 'x') {
-        if (Math.abs(el.scrollTop - lockedScrollTop) > 1.5) {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        if (hasX && stepX !== 0) {
+          scrollInnerTouchHorizontal(stepX);
+        }
+        lockedScrollLeft = el.scrollLeft;
+        if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
           el.scrollTop = lockedScrollTop;
         }
         return;
       }
 
-      // Vertical touch drag: clamp meaningful horizontal drift without disturbing fractional DPR subpixels
-      if (Math.abs(el.scrollLeft - lockedScrollLeft) > 1.5) {
+      // Vertical touch drag: compositor horizontal lock (`overflow-x: hidden`) prevents X vibration;
+      // keep fallback clamp for safety.
+      if (Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
         el.scrollLeft = lockedScrollLeft;
       }
 
@@ -1086,6 +1215,7 @@ export function useStickyTableScroll(
           const dockedNow = syncDockLockState(false);
           if (dockedNow && leftover > 0 && canOverflowY()) {
             el.scrollTop += leftover;
+            lockedScrollTop = el.scrollTop;
             lastDockedScrollTop = el.scrollTop;
           }
           syncScrollAttributes();
@@ -1122,6 +1252,7 @@ export function useStickyTableScroll(
         if (stepY > 0 && canScrollDown) {
           e.preventDefault();
           el.scrollTop += stepY;
+          lockedScrollTop = el.scrollTop;
           lastDockedScrollTop = el.scrollTop;
           syncScrollAttributes();
           return;
@@ -1129,6 +1260,7 @@ export function useStickyTableScroll(
         if (stepY < 0 && el.scrollTop > 0) {
           e.preventDefault();
           el.scrollTop = Math.max(0, el.scrollTop + stepY);
+          lockedScrollTop = el.scrollTop;
           lastDockedScrollTop = el.scrollTop;
           syncScrollAttributes();
           return;
@@ -1142,7 +1274,7 @@ export function useStickyTableScroll(
         }
       }
 
-      // Normal docked touch scroll: keep 100% native browser touch scroll & momentum (orthogonal clamp prevents diagonal X drift).
+      // Normal docked touch scroll: keep 100% native browser touch scroll & momentum (compositor overflow-x lock prevents diagonal X drift).
     };
 
     const handleTouchEnd = () => {
@@ -1150,7 +1282,14 @@ export function useStickyTableScroll(
       const zoom = getRootCssZoom();
       if (touchState.active && touchState.axis) {
         armAxisGuard(touchState.axis, AXIS_GUARD_TOUCH_TAIL_MS);
-        if (touchState.axis === 'y') {
+        if (touchState.axis === 'x') {
+          if (canOverflowX() && !touchState.inOuterChrome) {
+            const vx = computeFlingVelocityX(touchState.samples, now, zoom);
+            if (Math.abs(vx) > 2) {
+              startHorizontalMomentum(Math.max(-48, Math.min(48, vx)));
+            }
+          }
+        } else if (touchState.axis === 'y') {
           const v = computeFlingVelocityY(touchState.samples, now, zoom);
           if (touchState.interceptedOuterDown && v > 2) {
             startOuterMomentum(Math.min(v, 48), !touchState.inThead && !touchState.inOuterChrome);
@@ -1160,6 +1299,7 @@ export function useStickyTableScroll(
         }
       }
       touchOuterRemainderY = 0;
+      touchInnerRemainderX = 0;
       touchState.active = false;
       touchState.inThead = false;
       touchState.inOuterChrome = false;
@@ -1177,9 +1317,9 @@ export function useStickyTableScroll(
       if (el.dataset.thumbDragging) {
         clearAxisGuard();
       } else if (activeGuardAxis && performance.now() <= axisGuardUntilMs) {
-        if (activeGuardAxis === 'y' && Math.abs(el.scrollLeft - lockedScrollLeft) > 1.5) {
+        if (activeGuardAxis === 'y' && Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
           el.scrollLeft = lockedScrollLeft;
-        } else if (activeGuardAxis === 'x' && Math.abs(el.scrollTop - lockedScrollTop) > 1.5) {
+        } else if (activeGuardAxis === 'x' && Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
           el.scrollTop = lockedScrollTop;
         }
       }
@@ -1365,6 +1505,7 @@ export function useStickyTableScroll(
       cancelMomentum();
       if (geometryRafId !== null) window.cancelAnimationFrame(geometryRafId);
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+      if (axisGuardTimer !== null) window.clearTimeout(axisGuardTimer);
       settleTimers.forEach((id) => window.clearTimeout(id));
       resizeObserver?.disconnect();
       el.removeEventListener('wheel', handleWheel);
@@ -1381,6 +1522,9 @@ export function useStickyTableScroll(
       window.removeEventListener(PWA_VIEWPORT_SYNC_EVENT, scheduleDockGeometrySync);
       delete el.dataset.stickyTableBound;
       delete el.dataset.docked;
+      if (appliedOverflowX !== '') {
+        el.style.overflowX = '';
+      }
       el.style.overflowY = '';
       el.style.overscrollBehaviorY = '';
       if (isFlexDockCard) {
@@ -1412,16 +1556,29 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
     if (!el) return;
 
     let wheelAxis: 'x' | 'y' | null = null;
+    let wheelIntercepted = false;
     let wheelResetTimer: number | null = null;
     let activeGuardAxis: 'x' | 'y' | null = null;
     let axisGuardUntilMs = 0;
+    let axisGuardTimer: number | null = null;
+    let momentumRafId: number | null = null;
+    let appliedOverflowX = '';
+    let touchInnerRemainderX = 0;
     let lockedScrollLeft = el.scrollLeft;
     let lockedScrollTop = el.scrollTop;
     let lockedOuterScrollTop = 0;
 
     const clearAxisGuard = () => {
+      if (axisGuardTimer !== null) {
+        window.clearTimeout(axisGuardTimer);
+        axisGuardTimer = null;
+      }
       activeGuardAxis = null;
       axisGuardUntilMs = 0;
+      if (appliedOverflowX !== '') {
+        el.style.overflowX = '';
+        appliedOverflowX = '';
+      }
     };
 
     const armAxisGuard = (axis: 'x' | 'y', durationMs: number, capturePositions = false) => {
@@ -1432,6 +1589,31 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       }
       activeGuardAxis = axis;
       axisGuardUntilMs = now + durationMs;
+      if (axisGuardTimer !== null) {
+        window.clearTimeout(axisGuardTimer);
+      }
+      axisGuardTimer = window.setTimeout(() => {
+        axisGuardTimer = null;
+        if (performance.now() >= axisGuardUntilMs) {
+          clearAxisGuard();
+        }
+      }, durationMs);
+
+      const nextOverflowX = axis === 'y' ? 'hidden' : '';
+      if (appliedOverflowX !== nextOverflowX) {
+        el.style.overflowX = nextOverflowX;
+        appliedOverflowX = nextOverflowX;
+        if (nextOverflowX === 'hidden' && Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
+          el.scrollLeft = lockedScrollLeft;
+        }
+      }
+    };
+
+    const cancelMomentum = () => {
+      if (momentumRafId !== null) {
+        window.cancelAnimationFrame(momentumRafId);
+        momentumRafId = null;
+      }
     };
 
     const canOverflowX = () => el.scrollWidth > el.clientWidth + 1;
@@ -1453,11 +1635,63 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       return scroller.scrollTop;
     };
 
+    const scrollInnerTouchHorizontal = (deltaX: number) => {
+      touchInnerRemainderX += deltaX;
+      const whole =
+        touchInnerRemainderX > 0
+          ? Math.floor(touchInnerRemainderX)
+          : Math.ceil(touchInnerRemainderX);
+      if (whole === 0) return;
+      touchInnerRemainderX -= whole;
+      el.scrollLeft += whole;
+      lockedScrollLeft = el.scrollLeft;
+      syncStandaloneAttributes();
+    };
+
+    const startHorizontalMomentum = (initialVelocityPxPerFrame: number) => {
+      cancelMomentum();
+      let velocity = initialVelocityPxPerFrame;
+      let prevTime = performance.now();
+      let remainderX = 0;
+      const step = (now: number) => {
+        if (!el.isConnected || el.dataset.stickyTableBound === 'true') {
+          momentumRafId = null;
+          return;
+        }
+        const dtFrames = Math.min(2.5, Math.max(0.25, (now - prevTime) / 16.67));
+        prevTime = now;
+        if (Math.abs(velocity) < 0.35) {
+          momentumRafId = null;
+          return;
+        }
+        remainderX += velocity * dtFrames;
+        const whole = remainderX > 0 ? Math.floor(remainderX) : Math.ceil(remainderX);
+        if (whole !== 0) {
+          remainderX -= whole;
+          const prevLeft = el.scrollLeft;
+          el.scrollLeft = prevLeft + whole;
+          lockedScrollLeft = el.scrollLeft;
+          syncStandaloneAttributes();
+          if (Math.abs(el.scrollLeft - prevLeft) < 0.25) {
+            momentumRafId = null;
+            return;
+          }
+        }
+        if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
+          el.scrollTop = lockedScrollTop;
+        }
+        velocity *= Math.pow(0.94, dtFrames);
+        momentumRafId = window.requestAnimationFrame(step);
+      };
+      momentumRafId = window.requestAnimationFrame(step);
+    };
+
     const handleWheel = (e: WheelEvent) => {
       if (!el.isConnected || el.dataset.stickyTableBound === 'true') return;
       if (isInsidePopupOrNativeScroll(e.target) && !(e.target instanceof Element && e.target.closest('table'))) {
         return;
       }
+      cancelMomentum();
 
       const zoom = getRootCssZoom();
       const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? el.clientHeight : 1 / zoom;
@@ -1478,26 +1712,31 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       }
       wheelResetTimer = window.setTimeout(() => {
         wheelAxis = null;
+        wheelIntercepted = false;
         wheelResetTimer = null;
       }, WHEEL_AXIS_RESET_MS);
 
       const hasX = canOverflowX();
-      const isDiagonalWheel = absX > 1 && absY > 1;
-      if (e.shiftKey && hasX && absX > 0 && absY === 0) {
+      if (e.shiftKey && hasX) {
         wheelAxis = 'x';
-      } else if (!isDiagonalWheel || !wheelAxis) {
+      } else if (!wheelAxis) {
         wheelAxis = resolveWheelAxis(absX, absY, hasX);
+      }
+      if (absX > 0 && absY > 0) {
+        wheelIntercepted = true;
       }
 
       armAxisGuard(wheelAxis, AXIS_GUARD_WHEEL_MS);
 
       if (wheelAxis === 'x') {
-        if (absY === 0 && hasX) {
+        if (absY === 0 && !wheelIntercepted && hasX) {
           return;
         }
+        wheelIntercepted = true;
         e.preventDefault();
         if (dx !== 0 && hasX) {
           el.scrollLeft += dx;
+          lockedScrollLeft = el.scrollLeft;
           syncStandaloneAttributes();
         }
         if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
@@ -1507,17 +1746,23 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       }
 
       if (dy === 0) {
+        wheelIntercepted = true;
         e.preventDefault();
+        if (Math.abs(el.scrollLeft - lockedScrollLeft) > 0.5) {
+          el.scrollLeft = lockedScrollLeft;
+        }
         return;
       }
 
-      if (absX > 0) {
+      if (absX > 0 || wheelIntercepted) {
+        wheelIntercepted = true;
         e.preventDefault();
         const canInnerUp = dy < 0 && el.scrollTop > 0;
         const canInnerDown =
           dy > 0 && canOverflowY() && Math.ceil(el.scrollTop + el.clientHeight) < el.scrollHeight - 1;
         if (canInnerUp || canInnerDown) {
           el.scrollTop += dy;
+          lockedScrollTop = el.scrollTop;
           syncStandaloneAttributes();
         } else {
           scrollOuterVertically(el, dy);
@@ -1529,21 +1774,28 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       active: false,
       startX: 0,
       startY: 0,
+      lastX: 0,
       axis: null as 'x' | 'y' | null,
+      samples: [] as TouchSample[],
     };
 
     const handleTouchStart = (e: TouchEvent) => {
       if (!el.isConnected || el.dataset.stickyTableBound === 'true') return;
+      cancelMomentum();
       clearAxisGuard();
+      touchInnerRemainderX = 0;
       if (e.touches.length !== 1) {
         touchState.active = false;
         return;
       }
       const t = e.touches[0];
+      const now = performance.now();
       touchState.active = true;
       touchState.startX = t.clientX;
       touchState.startY = t.clientY;
+      touchState.lastX = t.clientX;
       touchState.axis = null;
+      touchState.samples = [{ t: now, x: t.clientX, y: t.clientY }];
       lockedScrollLeft = el.scrollLeft;
       lockedScrollTop = el.scrollTop;
       lockedOuterScrollTop = getOuterScrollTop(findOuterVerticalScroller(el));
@@ -1559,9 +1811,13 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
         return;
       }
       const t = e.touches[0];
+      const now = performance.now();
       const zoom = getRootCssZoom();
       const totalDx = (touchState.startX - t.clientX) / zoom;
       const totalDy = (touchState.startY - t.clientY) / zoom;
+      const stepX = (touchState.lastX - t.clientX) / zoom;
+      touchState.lastX = t.clientX;
+      recordTouchSample(touchState.samples, t.clientX, t.clientY, now);
       const hasX = canOverflowX();
 
       if (!touchState.axis) {
@@ -1575,6 +1831,13 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       }
 
       if (touchState.axis === 'x') {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        if (hasX && stepX !== 0) {
+          scrollInnerTouchHorizontal(stepX);
+        }
+        lockedScrollLeft = el.scrollLeft;
         if (Math.abs(el.scrollTop - lockedScrollTop) > 0.5) {
           el.scrollTop = lockedScrollTop;
         }
@@ -1588,11 +1851,21 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
         touchState.active = false;
         return;
       }
+      const now = performance.now();
+      const zoom = getRootCssZoom();
       if (touchState.active && touchState.axis) {
         armAxisGuard(touchState.axis, AXIS_GUARD_TOUCH_TAIL_MS);
+        if (touchState.axis === 'x' && canOverflowX()) {
+          const vx = computeFlingVelocityX(touchState.samples, now, zoom);
+          if (Math.abs(vx) > 2) {
+            startHorizontalMomentum(Math.max(-48, Math.min(48, vx)));
+          }
+        }
       }
+      touchInnerRemainderX = 0;
       touchState.active = false;
       touchState.axis = null;
+      touchState.samples = [];
     };
 
     const handleInnerScroll = () => {
@@ -1627,12 +1900,14 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
     };
 
     const handlePointerDownReset = (e: PointerEvent) => {
+      if (el.dataset.stickyTableBound === 'true') return;
       if (e.pointerType !== 'touch') {
         clearAxisGuard();
       }
     };
 
     const handleFocusInReset = () => {
+      if (el.dataset.stickyTableBound === 'true') return;
       clearAxisGuard();
     };
 
@@ -1642,7 +1917,7 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
 
     el.addEventListener('wheel', handleWheel, { passive: false });
     el.addEventListener('touchstart', handleTouchStart, { passive: true });
-    el.addEventListener('touchmove', handleTouchMove, { passive: true });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
     el.addEventListener('touchend', handleTouchEnd, { passive: true });
     el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
     el.addEventListener('scroll', handleInnerScroll, { passive: true });
@@ -1652,7 +1927,9 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
     fullscreenScroller?.addEventListener('scroll', handleOuterScroll, { passive: true });
 
     return () => {
+      cancelMomentum();
       if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+      if (axisGuardTimer !== null) window.clearTimeout(axisGuardTimer);
       el.removeEventListener('wheel', handleWheel);
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
@@ -1663,6 +1940,9 @@ export function useOrthogonalTableScroll(scrollRef: RefObject<HTMLDivElement | n
       el.removeEventListener('focusin', handleFocusInReset);
       window.removeEventListener('scroll', handleOuterScroll);
       fullscreenScroller?.removeEventListener('scroll', handleOuterScroll);
+      if (appliedOverflowX !== '') {
+        el.style.overflowX = '';
+      }
     };
   }, [scrollRef]);
 }
